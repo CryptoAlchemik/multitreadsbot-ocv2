@@ -259,26 +259,18 @@ export async function openCommand(ctx: CommandContext<Context>): Promise<void> {
 
     clearOpenPathIndex();
 
-    const roots = getBrowserRoots();
-    if (roots.length === 1) {
-      const view = await renderBrowseView(roots[0]);
-      if ("error" in view) {
-        await ctx.reply(t("open.scan_error", { error: view.error }));
-        return;
-      }
-
-      await replyWithInlineMenu(ctx, {
-        menuKind: "open",
-        text: view.text,
-        keyboard: view.keyboard,
-      });
+    // Используем /var/opt по умолчанию
+    const defaultPath = "/var/opt";
+    const view = await renderBrowseView(defaultPath);
+    if ("error" in view) {
+      await ctx.reply(t("open.scan_error", { error: view.error }));
       return;
     }
 
     await replyWithInlineMenu(ctx, {
       menuKind: "open",
-      text: t("open.select_root"),
-      keyboard: buildRootsKeyboard(),
+      text: view.text,
+      keyboard: view.keyboard,
     });
   } catch (error) {
     logger.error("[Bot] Error opening directory browser:", error);
