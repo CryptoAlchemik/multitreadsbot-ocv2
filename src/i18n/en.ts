@@ -195,6 +195,9 @@ export const en = {
   "open.open_error": "🔴 Failed to open directory browser.",
   "open.selected": "✅ Project added: {project}\n\n📋 Use /sessions or /new to start working.",
   "open.select_error": "🔴 Failed to add project.",
+  "open.create_folder": "🆕 Create folder",
+  "open.folder_created": "✅ Folder created",
+  "open.folder_create_error": "🔴 Failed to create folder.",
   "open.no_subfolders": "📭 No subfolders",
   "open.subfolder_count": "{count} subfolder",
   "open.subfolders_count": "{count} subfolders",
@@ -350,6 +353,8 @@ export const en = {
   "model.menu.favorites_empty": "— Empty.",
   "model.menu.recent_title": "🕘 Recent",
   "model.menu.recent_empty": "— Empty.",
+  "model.menu.available_title": "📦 All available runtime models",
+  "model.menu.available_empty": "— No runtime models returned by OpenCode.",
   "model.menu.favorites_hint":
     "ℹ️ Add models to favorites in OpenCode CLI to keep them at the top.",
   "model.menu.error": "🔴 Failed to get models list",

@@ -161,6 +161,9 @@ export const de: I18nDictionary = {
   "open.selected":
     "✅ Projekt hinzugefügt: {project}\n\n📋 Verwende /sessions oder /new zum Arbeiten.",
   "open.select_error": "🔴 Projekt konnte nicht hinzugefügt werden.",
+  "open.create_folder": "🆕 Ordner erstellen",
+  "open.folder_created": "✅ Ordner erstellt",
+  "open.folder_create_error": "🔴 Ordner konnte nicht erstellt werden.",
   "open.no_subfolders": "📭 Keine Unterordner",
   "open.subfolder_count": "{count} Unterordner",
   "open.subfolders_count": "{count} Unterordner",
@@ -324,6 +327,8 @@ export const de: I18nDictionary = {
   "model.menu.favorites_empty": "— Leer.",
   "model.menu.recent_title": "🕘 Zuletzt verwendet",
   "model.menu.recent_empty": "— Leer.",
+  "model.menu.available_title": "📦 Alle verfügbaren Laufzeitmodelle",
+  "model.menu.available_empty": "— OpenCode hat keine Laufzeitmodelle zurückgegeben.",
   "model.menu.favorites_hint":
     "ℹ️ Füge Modelle in OpenCode CLI zu den Favoriten hinzu, damit sie oben angezeigt werden.",
   "model.menu.error": "🔴 Modellliste konnte nicht geladen werden",

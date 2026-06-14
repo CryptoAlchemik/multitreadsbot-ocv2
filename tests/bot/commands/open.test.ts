@@ -147,16 +147,19 @@ describe("bot/commands/open", () => {
     );
   });
 
-  it("shows root selection when multiple roots are configured", async () => {
+  it("opens the first configured root when multiple roots are configured", async () => {
     mocked.getBrowserRootsMock.mockReturnValue(["/home/user", "/opt/repos"]);
+    mocked.scanDirectoryMock.mockResolvedValue(
+      makeScanResult([{ name: "projects", fullPath: "/home/user/projects" }], "/home/user"),
+    );
 
     const ctx = createCommandContext();
     await openCommand(ctx as never);
 
-    expect(mocked.scanDirectoryMock).not.toHaveBeenCalled();
+    expect(mocked.scanDirectoryMock).toHaveBeenCalledWith("/home/user", 0);
     expect(mocked.replyWithInlineMenuMock).toHaveBeenCalledWith(
       ctx,
-      expect.objectContaining({ text: t("open.select_root"), menuKind: "open" }),
+      expect.objectContaining({ menuKind: "open" }),
     );
   });
 

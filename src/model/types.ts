@@ -21,6 +21,7 @@ export interface FavoriteModel {
 export interface ModelSelectionLists {
   favorites: FavoriteModel[];
   recent: FavoriteModel[];
+  available: FavoriteModel[];
 }
 
 /**

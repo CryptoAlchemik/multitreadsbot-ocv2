@@ -21,7 +21,7 @@ vi.mock("../../src/session/cache-manager.js", () => ({
   __resetSessionDirectoryCacheForTests: vi.fn(),
 }));
 
-import { getProjects } from "../../src/project/manager.js";
+import { createProjectInfoFromWorktree, getProjectByWorktree, getProjects } from "../../src/project/manager.js";
 
 describe("project/manager", () => {
   let tempRoot = "";
@@ -100,5 +100,17 @@ describe("project/manager", () => {
       { id: "main", worktree: mainWorktree, name: "Main" },
       { id: "feature", worktree: linkedWorktree, name: "Feature" },
     ]);
+  });
+
+  it("creates a virtual project for unknown worktrees", async () => {
+    projectListMock.mockResolvedValueOnce({
+      data: [{ id: "p1", worktree: "/repo-a", name: "Repo A" }],
+      error: null,
+    });
+    cachedSessionProjectsMock.mockResolvedValueOnce([]);
+
+    await expect(getProjectByWorktree("/var/opt/new-repo")).resolves.toEqual(
+      createProjectInfoFromWorktree("/var/opt/new-repo"),
+    );
   });
 });

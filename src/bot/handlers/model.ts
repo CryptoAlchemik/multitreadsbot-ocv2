@@ -35,6 +35,12 @@ function buildModelSelectionMenuText(modelLists: ModelSelectionLists): string {
     lines.push(t("model.menu.recent_empty"));
   }
 
+  lines.push(t("model.menu.available_title"));
+
+  if (modelLists.available.length === 0) {
+    lines.push(t("model.menu.available_empty"));
+  }
+
   return lines.join("\n");
 }
 
@@ -154,9 +160,10 @@ export async function buildModelSelectionMenu(
   const lists = modelLists ?? (await getModelSelectionLists());
   const favorites = lists.favorites;
   const recent = lists.recent;
+  const available = lists.available;
 
-  if (favorites.length === 0 && recent.length === 0) {
-    logger.warn("[ModelHandler] No model choices found in favorites/recent");
+  if (favorites.length === 0 && recent.length === 0 && available.length === 0) {
+    logger.warn("[ModelHandler] No model choices found in favorites/recent/runtime catalog");
     return keyboard;
   }
 
@@ -175,6 +182,7 @@ export async function buildModelSelectionMenu(
 
   favorites.forEach((model) => addButton(model, "⭐"));
   recent.forEach((model) => addButton(model, "🕘"));
+  available.forEach((model) => addButton(model, "📦"));
 
   return keyboard;
 }
