@@ -143,6 +143,9 @@ export const zh: I18nDictionary = {
   "open.open_error": "🔴 无法打开目录浏览器。",
   "open.selected": "✅ 项目已添加：{project}\n\n📋 使用 /sessions 或 /new 开始工作。",
   "open.select_error": "🔴 添加项目失败。",
+  "open.create_folder": "🆕 新建文件夹",
+  "open.folder_created": "✅ 文件夹已创建",
+  "open.folder_create_error": "🔴 创建文件夹失败。",
   "open.no_subfolders": "📭 无子文件夹",
   "open.subfolder_count": "{count} 个子文件夹",
   "open.subfolders_count": "{count} 个子文件夹",
@@ -277,6 +280,8 @@ export const zh: I18nDictionary = {
   "model.menu.favorites_empty": "— 列表为空。",
   "model.menu.recent_title": "🕘 最近使用",
   "model.menu.recent_empty": "— 列表为空。",
+  "model.menu.available_title": "📦 所有可用运行时模型",
+  "model.menu.available_empty": "— OpenCode 未返回任何运行时模型。",
   "model.menu.favorites_hint": "ℹ️ 可在 OpenCode CLI 中将模型加入收藏，使其显示在列表顶部。",
   "model.menu.error": "🔴 获取模型列表失败",
 

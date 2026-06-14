@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { opencodeClient } from "../opencode/client.js";
 import { ProjectInfo } from "../settings/manager.js";
 import { getCachedSessionProjects } from "../session/cache-manager.js";
@@ -7,12 +8,32 @@ interface InternalProject extends ProjectInfo {
   lastUpdated: number;
 }
 
+/**
+ * Create a short, deterministic hash from an input string.
+ * Used to keep callback data within Telegram's 64-byte limit.
+ */
+function shortHash(input: string): string {
+  return crypto.createHash("sha256").update(input).digest("hex").slice(0, 12);
+}
+
 function worktreeKey(worktree: string): string {
   if (process.platform === "win32") {
     return worktree.toLowerCase();
   }
 
   return worktree;
+}
+
+function createVirtualProjectId(worktree: string): string {
+  return shortHash(worktree);
+}
+
+export function createProjectInfoFromWorktree(worktree: string): ProjectInfo {
+  return {
+    id: createVirtualProjectId(worktree),
+    worktree,
+    name: worktree,
+  };
 }
 
 export async function getProjects(): Promise<ProjectInfo[]> {
@@ -41,7 +62,7 @@ export async function getProjects(): Promise<ProjectInfo[]> {
 
       const normalizedSandbox = sandbox.trim();
       apiProjects.push({
-        id: `${project.id}:${normalizedSandbox}`,
+        id: `${project.id}:${shortHash(normalizedSandbox)}`,
         worktree: normalizedSandbox,
         name: normalizedSandbox,
         lastUpdated: project.time?.updated ?? 0,
@@ -99,7 +120,10 @@ export async function getProjectByWorktree(worktree: string): Promise<ProjectInf
   const projects = await getProjects();
   const project = projects.find((p) => p.worktree === worktree);
   if (!project) {
-    throw new Error(`Project with worktree ${worktree} not found`);
+    logger.info(
+      `[ProjectManager] Worktree not found in OpenCode projects, creating virtual project for: ${worktree}`,
+    );
+    return createProjectInfoFromWorktree(worktree);
   }
   return project;
 }

@@ -10,6 +10,11 @@ interface OpenCodeModelState {
   recent?: Array<{ providerID?: string; modelID?: string }>;
 }
 
+interface ProviderCatalogEntry {
+  id: string;
+  models: Record<string, unknown>;
+}
+
 const MODEL_CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
 
 let cachedValidModelKeys: Set<string> | null = null;
@@ -117,6 +122,41 @@ async function getValidModelKeys(): Promise<Set<string> | null> {
   return modelCatalogFetchInFlight;
 }
 
+async function getCatalogModels(): Promise<FavoriteModel[]> {
+  try {
+    const response = await opencodeClient.config.providers();
+
+    if (response.error || !response.data) {
+      logger.warn("[ModelManager] Failed to load provider catalog for model menu:", response.error);
+      return [];
+    }
+
+    const catalogModels: FavoriteModel[] = [];
+
+    for (const provider of response.data.providers as ProviderCatalogEntry[]) {
+      for (const modelID of Object.keys(provider.models)) {
+        if (!provider.id || !modelID) {
+          continue;
+        }
+
+        catalogModels.push({
+          providerID: provider.id,
+          modelID,
+        });
+      }
+    }
+
+    return dedupeModels(catalogModels).sort((left, right) => {
+      const leftKey = getModelKey(left.providerID, left.modelID);
+      const rightKey = getModelKey(right.providerID, right.modelID);
+      return leftKey.localeCompare(rightKey);
+    });
+  } catch (err) {
+    logger.warn("[ModelManager] Error loading provider catalog for model menu:", err);
+    return [];
+  }
+}
+
 function normalizeFavoriteModels(state: OpenCodeModelState): FavoriteModel[] {
   if (!Array.isArray(state.favorite)) {
     return [];
@@ -172,6 +212,7 @@ function getOpenCodeModelStatePath(): string {
  */
 export async function getModelSelectionLists(): Promise<ModelSelectionLists> {
   const envDefaultModel = getEnvDefaultModel();
+  const catalogModels = await getCatalogModels();
 
   try {
     const fs = await import("fs/promises");
@@ -217,21 +258,34 @@ export async function getModelSelectionLists(): Promise<ModelSelectionLists> {
     const recent = dedupeModels(validatedRecent).filter(
       (model) => !favoriteKeys.has(getModelKey(model.providerID, model.modelID)),
     );
-
-    logger.debug(
-      `[ModelManager] Loaded model selection lists from ${stateFilePath}: favorites=${favorites.length}, recent=${recent.length}`,
+    const usedKeys = new Set([
+      ...favorites.map((model) => getModelKey(model.providerID, model.modelID)),
+      ...recent.map((model) => getModelKey(model.providerID, model.modelID)),
+    ]);
+    const available = catalogModels.filter(
+      (model) => !usedKeys.has(getModelKey(model.providerID, model.modelID)),
     );
 
-    return { favorites, recent };
+    logger.debug(
+      `[ModelManager] Loaded model selection lists from ${stateFilePath}: favorites=${favorites.length}, recent=${recent.length}, available=${available.length}`,
+    );
+
+    return { favorites, recent, available };
   } catch (err) {
     if (envDefaultModel) {
       logger.warn(
         "[ModelManager] Failed to load OpenCode model state, using config model as favorite:",
         err,
       );
+      const available = catalogModels.filter(
+        (model) =>
+          getModelKey(model.providerID, model.modelID) !==
+          getModelKey(envDefaultModel.providerID, envDefaultModel.modelID),
+      );
       return {
         favorites: [envDefaultModel],
         recent: [],
+        available,
       };
     }
 
@@ -239,6 +293,7 @@ export async function getModelSelectionLists(): Promise<ModelSelectionLists> {
     return {
       favorites: [],
       recent: [],
+      available: catalogModels,
     };
   }
 }

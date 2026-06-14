@@ -4,6 +4,7 @@ import { logger } from "../../utils/logger.js";
 import { config } from "../../config.js";
 
 let resolvedRoots: string[] | null = null;
+const DEFAULT_BROWSER_ROOT = "/var/opt";
 
 function isWindows(): boolean {
   return process.platform === "win32";
@@ -30,9 +31,9 @@ function initBrowserRoots(): void {
   const raw = config.bot.openBrowserRoots;
 
   if (!raw || raw.trim() === "") {
-    resolvedRoots = [normalizePath(os.homedir())];
+    resolvedRoots = [normalizePath(DEFAULT_BROWSER_ROOT)];
     logger.debug(
-      `[BrowserRoots] No OPEN_BROWSER_ROOTS configured, defaulting to home: ${resolvedRoots[0]}`,
+      `[BrowserRoots] No OPEN_BROWSER_ROOTS configured, defaulting to: ${resolvedRoots[0]}`,
     );
     return;
   }
@@ -44,8 +45,10 @@ function initBrowserRoots(): void {
     .map((entry) => normalizePath(entry));
 
   if (roots.length === 0) {
-    resolvedRoots = [normalizePath(os.homedir())];
-    logger.warn("[BrowserRoots] All configured roots were invalid, falling back to home");
+    resolvedRoots = [normalizePath(DEFAULT_BROWSER_ROOT)];
+    logger.warn(
+      `[BrowserRoots] All configured roots were invalid, falling back to: ${resolvedRoots[0]}`,
+    );
     return;
   }
 

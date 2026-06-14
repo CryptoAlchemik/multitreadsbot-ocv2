@@ -73,6 +73,8 @@ export const fr: I18nDictionary = {
   "legacy.models.fetch_error":
     "🔴 Impossible de récupérer la liste des modèles. Vérifiez l'état du serveur avec /status.",
   "legacy.models.empty": "📋 Aucun modèle disponible. Configurez les fournisseurs dans OpenCode.",
+  "model.menu.available_title": "📦 Tous les modèles runtime disponibles",
+  "model.menu.available_empty": "— OpenCode n'a renvoyé aucun modèle runtime.",
   "pinned.line.cost": "Coût : {cost}",
   "subagent.completed": "Terminé",
   "subagent.failed": "Échec",

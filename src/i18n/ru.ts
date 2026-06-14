@@ -154,6 +154,9 @@ export const ru: I18nDictionary = {
   "open.selected":
     "✅ Проект добавлен: {project}\n\n📋 Используйте /sessions или /new для начала работы.",
   "open.select_error": "🔴 Не удалось добавить проект.",
+  "open.create_folder": "🆕 Создать папку",
+  "open.folder_created": "✅ Папка создана",
+  "open.folder_create_error": "🔴 Не удалось создать папку.",
   "open.no_subfolders": "📭 Нет подпапок",
   "open.subfolder_count": "{count} подпапка",
   "open.subfolders_count": "{count} подпапок",
@@ -313,6 +316,8 @@ export const ru: I18nDictionary = {
   "model.menu.favorites_empty": "— Список пуст.",
   "model.menu.recent_title": "🕘 Недавние",
   "model.menu.recent_empty": "— Список пуст.",
+  "model.menu.available_title": "📦 Все runtime-модели",
+  "model.menu.available_empty": "— OpenCode не вернул runtime-модели.",
   "model.menu.favorites_hint":
     "ℹ️ Добавляйте модели в избранное через OpenCode CLI, чтобы они были вверху списка.",
   "model.menu.error": "🔴 Не удалось получить список моделей",

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { mkdir } from "node:fs/promises";
 import { CommandContext, Context, InlineKeyboard } from "grammy";
 import {
   appendInlineMenuCancelButton,
@@ -27,6 +28,7 @@ import { getProjectLockState } from "./projects.js";
 const CALLBACK_PREFIX = "open:";
 const CALLBACK_NAV_PREFIX = "open:nav:";
 const CALLBACK_SELECT_PREFIX = "open:sel:";
+const CALLBACK_CREATE_PREFIX = "open:new:";
 const CALLBACK_PAGE_PREFIX = "open:pg:";
 const CALLBACK_ROOTS = "open:roots";
 const MAX_BUTTON_LABEL_LENGTH = 64;
@@ -159,7 +161,12 @@ function buildBrowseKeyboard(
     encodePathForCallback(CALLBACK_SELECT_PREFIX, currentPath),
   );
 
-  return appendInlineMenuCancelButton(keyboard, "open");
+  keyboard.row().text(
+    t("open.create_folder"),
+    encodePathForCallback(CALLBACK_CREATE_PREFIX, currentPath),
+  );
+
+  return keyboard;
 }
 
 async function renderBrowseView(dirPath: string, page: number = 0) {
@@ -194,12 +201,46 @@ function buildRootsKeyboard(): InlineKeyboard {
       .row();
   }
 
-  return appendInlineMenuCancelButton(keyboard, "open");
+  return keyboard;
+}
+
+function buildNewFolderName(): string {
+  const now = new Date();
+  const iso = now.toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
+  return `new-project-${iso}`;
+}
+
+async function createFolderAndRefresh(ctx: Context, parentPath: string): Promise<void> {
+  if (!isWithinAllowedRoot(parentPath)) {
+    await ctx.answerCallbackQuery({ text: t("open.access_denied") });
+    return;
+  }
+
+  const newFolderPath = path.join(parentPath, buildNewFolderName());
+
+  try {
+    await mkdir(newFolderPath, { recursive: false });
+    const view = await renderBrowseView(parentPath);
+    if ("error" in view) {
+      await ctx.answerCallbackQuery({ text: view.error });
+      return;
+    }
+
+    await ctx.answerCallbackQuery({ text: t("open.folder_created") });
+    await ctx.editMessageText(view.text, {
+      reply_markup: appendInlineMenuCancelButton(view.keyboard, "open"),
+    });
+  } catch (error) {
+    logger.error("[Bot] Error creating folder from open menu:", error);
+    await ctx.answerCallbackQuery({ text: t("open.folder_create_error") });
+  }
 }
 
 async function showRoots(ctx: Context): Promise<void> {
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText(t("open.select_root"), { reply_markup: buildRootsKeyboard() });
+  await ctx.editMessageText(t("open.select_root"), {
+    reply_markup: appendInlineMenuCancelButton(buildRootsKeyboard(), "open"),
+  });
 }
 
 async function navigateTo(ctx: Context, dirPath: string, page: number = 0): Promise<void> {
@@ -210,7 +251,9 @@ async function navigateTo(ctx: Context, dirPath: string, page: number = 0): Prom
   }
 
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText(view.text, { reply_markup: view.keyboard });
+  await ctx.editMessageText(view.text, {
+    reply_markup: appendInlineMenuCancelButton(view.keyboard, "open"),
+  });
 }
 
 async function selectDirectory(ctx: Context, directory: string): Promise<void> {
@@ -259,9 +302,15 @@ export async function openCommand(ctx: CommandContext<Context>): Promise<void> {
 
     clearOpenPathIndex();
 
-    // Используем /var/opt по умолчанию
-    const defaultPath = "/var/opt";
-    const view = await renderBrowseView(defaultPath);
+    const roots = getBrowserRoots();
+    const initialPath = roots[0];
+
+    if (!initialPath) {
+      await ctx.reply(t("open.open_error"));
+      return;
+    }
+
+    const view = await renderBrowseView(initialPath);
     if ("error" in view) {
       await ctx.reply(t("open.scan_error", { error: view.error }));
       return;
@@ -292,6 +341,12 @@ export async function handleOpenCallback(ctx: Context): Promise<boolean> {
   try {
     if (data === CALLBACK_ROOTS) {
       await showRoots(ctx);
+      return true;
+    }
+
+    const createPath = decodePathFromCallback(CALLBACK_CREATE_PREFIX, data);
+    if (createPath !== null) {
+      await createFolderAndRefresh(ctx, createPath);
       return true;
     }
 
