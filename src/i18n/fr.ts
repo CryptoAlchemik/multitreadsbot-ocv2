@@ -20,6 +20,8 @@ export const fr: I18nDictionary = {
   "cmd.description.opencode_stop": "Arrêter le serveur OpenCode",
   "cmd.description.help": "Aide",
   "cmd.description.open": "Ajouter un projet en parcourant les dossiers",
+  "cmd.description.ls": "Lister le contenu du répertoire",
+  "cmd.description.mcps": "MCP servers",
   "common.unknown": "inconnu",
   "common.unknown_error": "erreur inconnue",
   "commands.select": "Choisissez une commande OpenCode :",

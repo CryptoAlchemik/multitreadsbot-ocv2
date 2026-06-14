@@ -37,6 +37,8 @@ import {
   skillsCommand,
 } from "./commands/skills.js";
 import { ttsCommand } from "./commands/tts.js";
+import { lsCommand, handleLsCallback } from "./commands/ls.js";
+import { mcpsCommand, handleMcpsCallback } from "./commands/mcps.js";
 import {
   handleQuestionCallback,
   showCurrentQuestion,
@@ -1351,6 +1353,8 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.RENAME, renameCommand);
   bot.command(BOT_COMMAND.COMMANDS, commandsCommand);
   bot.command(BOT_COMMAND.SKILLS, skillsCommand);
+  bot.command(BOT_COMMAND.LS, lsCommand);
+  bot.command(BOT_COMMAND.MCPS, mcpsCommand);
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1382,9 +1386,11 @@ export function createBot(): Bot<Context> {
         ensureEventSubscription,
         prepareSessionForPrompt,
       });
+      const handledLs = await handleLsCallback(ctx);
+      const handledMcps = await handleMcpsCallback(ctx);
 
       logger.debug(
-        `[Bot] Callback handled: inlineCancel=${handledInlineCancel}, session=${handledSession}, project=${handledProject}, open=${handledOpen}, taskList=${handledTaskList}, question=${handledQuestion}, permission=${handledPermission}, agent=${handledAgent}, model=${handledModel}, variant=${handledVariant}, compactConfirm=${handledCompactConfirm}, rename=${handledRenameCancel}, commands=${handledCommands}, skills=${handledSkills}`,
+        `[Bot] Callback handled: inlineCancel=${handledInlineCancel}, session=${handledSession}, project=${handledProject}, open=${handledOpen}, taskList=${handledTaskList}, question=${handledQuestion}, permission=${handledPermission}, agent=${handledAgent}, model=${handledModel}, variant=${handledVariant}, compactConfirm=${handledCompactConfirm}, rename=${handledRenameCancel}, commands=${handledCommands}, skills=${handledSkills}, ls=${handledLs}, mcps=${handledMcps}`,
       );
 
       if (
@@ -1401,7 +1407,9 @@ export function createBot(): Bot<Context> {
         !handledCompactConfirm &&
         !handledRenameCancel &&
         !handledCommands &&
-        !handledSkills
+        !handledSkills &&
+        !handledLs &&
+        !handledMcps
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
