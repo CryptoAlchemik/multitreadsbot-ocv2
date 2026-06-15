@@ -43,6 +43,8 @@ This repository is a product fork of the original single-chat project at `grinev
 - `13a8948` adapted port: scoped agent selection now falls back to an available project agent before prompts, commands, topic creation, and scheduled tasks
 - `a25af98` ported: bot UI now labels the selector as `agent` instead of `mode`
 - `2f22851` adapted port: `/open` now adds projects by browsing configurable allowed roots while still respecting this fork's group/topic project-lock rules and scoped state reset flow
+- `5a055df` adapted port: `/ls` interactive file browser ported with scope-aware replies and topic-thread delivery; project root derived from scoped `getCurrentProject`
+- `f82fab6` adapted port: `/mcps` command ported with scope-aware `interactionManager` and topic-thread delivery; MCP list, detail, and toggle flows all use `scopeKey`
 
 ## Upstream Changes Intentionally Adapted
 
