@@ -103,8 +103,10 @@ Current command set:
 - [x] `/sessions` - show and switch recent sessions
 - [x] `/projects` - show and switch projects
 - [x] `/open` - add and select a project by browsing allowed directories
+- [x] `/ls` - interactive file browser for the current project directory
 - [x] `/rename` - rename current session
 - [x] `/commands` - browse and run custom commands (plus built-ins like `init` and `review`)
+- [x] `/mcps` - browse and toggle MCP servers
 - [x] `/task` - create a scheduled task for the current project
 - [x] `/tasklist` - list and delete scheduled tasks for the current project
 - [x] `/opencode_start` - start local OpenCode server
@@ -117,7 +119,7 @@ Text messages (non-commands) are treated as prompts for OpenCode only when no bl
 
 Interaction routing rules:
 
-- Only one interactive flow can be active at a time (inline menu, permission, question, rename, commands, scheduled task creation)
+- Only one interactive flow can be active at a time (inline menu, permission, question, rename, commands, skills, mcps, scheduled task creation)
 - While an interaction is active, unrelated input is blocked with a contextual hint
 - Allowed utility commands during active interactions: `/help`, `/status`, `/abort`
 - Unknown slash commands return an explicit fallback message
@@ -154,12 +156,14 @@ Model picker behavior:
 - [x] Single-user security model (allowed Telegram user ID)
 - [x] Persistent bot settings (`settings.json`) between restarts
 - [x] Localization structure via dedicated i18n files
+- [x] Interactive project file browsing and file download from Telegram (`/ls`)
+- [x] MCP server browsing and toggle from Telegram (`/mcps`)
 
 ## Current Task List
 
 Open tasks for upcoming iterations:
 
-- [ ] Display MCP servers, formatters, and plugins in bot status/details
+- [x] Display MCP servers, formatters, and plugins in bot status/details
 - [x] Configure visibility level for thinking and intermediate steps
 - [ ] Add server crash notifications in Telegram
 - [ ] Add periodic health checks and optional auto-restart for OpenCode server
@@ -176,5 +180,5 @@ Open tasks for upcoming iterations:
 Optional or longer-term enhancements:
 
 - [ ] Create new OpenCode projects directly from Telegram
-- [ ] Add project file browsing helpers (for example, `ls` and `open` flows)
+- [x] Add project file browsing helpers (for example, `ls` and `open` flows)
 - [ ] Improve support for git worktree-based workflows
