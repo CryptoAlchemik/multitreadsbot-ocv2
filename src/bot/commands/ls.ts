@@ -28,6 +28,7 @@ const MAX_BUTTON_LABEL_LENGTH = 64;
 const sessionDirectories = new Map<number, string>();
 const pathIndex = new Map<string, string>();
 let pathCounter = 0;
+let activeScopeKey: string | undefined;
 
 interface LsEntry {
   name: string;
@@ -110,8 +111,8 @@ function isPathWithinDirectory(targetPath: string, directoryPath: string): boole
   return relativePath === "" || (!relativePath.startsWith("..") && !pathApi.isAbsolute(relativePath));
 }
 
-function getProjectRoot(): string | null {
-  return getCurrentProject()?.worktree ?? null;
+function getProjectRoot(scopeKey?: string): string | null {
+  return getCurrentProject(scopeKey ?? activeScopeKey)?.worktree ?? null;
 }
 
 function isWithinProjectRoot(targetPath: string): boolean {
@@ -416,6 +417,7 @@ export async function lsCommand(ctx: CommandContext<Context>): Promise<void> {
   const scopeKey = scope?.key ?? getScopeKeyFromContext(ctx);
   const threadOptions = getThreadSendOptions(scope?.threadId ?? null);
 
+  activeScopeKey = scopeKey;
   clearLsPathIndex();
 
   const projectRoot = getProjectRoot();
@@ -510,6 +512,8 @@ export async function handleLsCallback(ctx: Context): Promise<boolean> {
   if (!data || !data.startsWith(CALLBACK_PREFIX)) {
     return false;
   }
+
+  activeScopeKey = getScopeKeyFromContext(ctx);
 
   const isActiveMenu = await ensureActiveInlineMenu(ctx, "ls");
   if (!isActiveMenu) {

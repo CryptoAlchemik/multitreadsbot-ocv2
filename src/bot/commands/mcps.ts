@@ -322,7 +322,7 @@ export async function mcpsCommand(ctx: CommandContext<Context>): Promise<void> {
   const threadOptions = getThreadSendOptions(scope?.threadId ?? null);
 
   try {
-    const currentProject = getCurrentProject();
+    const currentProject = getCurrentProject(scopeKey);
     if (!currentProject) {
       await ctx.reply(t("bot.project_not_selected"), threadOptions);
       return;
