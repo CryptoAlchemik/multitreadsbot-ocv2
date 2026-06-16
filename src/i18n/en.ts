@@ -290,6 +290,10 @@ export const en = {
   "task.list.deleted": "Scheduled task deleted",
   "task.list.delete_missing": "Scheduled task not found",
   "task.list.delete_error": "Failed to delete scheduled task",
+  "task.run.error.interactive_question":
+    "Scheduled task requested an interactive question and cannot continue unattended.",
+  "task.run.error.interactive_permission":
+    "Scheduled task requested interactive permission and cannot continue unattended.",
 
   "cleanup.topic_use_general": "⚠️ Run /cleanup from the General topic.",
   "cleanup.requires_forum_general":

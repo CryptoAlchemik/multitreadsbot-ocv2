@@ -259,6 +259,10 @@ export const de: I18nDictionary = {
   "task.list.deleted": "Geplante Aufgabe gelöscht",
   "task.list.delete_missing": "Geplante Aufgabe nicht gefunden",
   "task.list.delete_error": "Geplante Aufgabe konnte nicht gelöscht werden",
+  "task.run.error.interactive_question":
+    "Die geplante Aufgabe hat eine interaktive Frage gestellt und kann unbeaufsichtigt nicht fortfahren.",
+  "task.run.error.interactive_permission":
+    "Die geplante Aufgabe hat eine interaktive Berechtigung angefordert und kann unbeaufsichtigt nicht fortfahren.",
 
   "cleanup.topic_use_general": "⚠️ Führe /cleanup im General-Thema aus.",
   "cleanup.requires_forum_general":

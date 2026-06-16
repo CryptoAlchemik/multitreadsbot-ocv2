@@ -258,6 +258,10 @@ export const es: I18nDictionary = {
   "task.list.deleted": "Tarea programada eliminada",
   "task.list.delete_missing": "No se encontró la tarea programada",
   "task.list.delete_error": "No se pudo eliminar la tarea programada",
+  "task.run.error.interactive_question":
+    "La tarea programada solicitó una pregunta interactiva y no puede continuar sin supervisión.",
+  "task.run.error.interactive_permission":
+    "La tarea programada solicitó un permiso interactivo y no puede continuar sin supervisión.",
 
   "cleanup.topic_use_general": "⚠️ Ejecuta /cleanup desde el tema General.",
   "cleanup.requires_forum_general":

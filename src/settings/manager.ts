@@ -32,6 +32,11 @@ export interface ServerProcessInfo {
   startTime: string;
 }
 
+export interface ScheduledTaskSessionIgnoreInfo {
+  sessionId: string;
+  createdAt: string;
+}
+
 export interface SessionDirectoryCacheInfo {
   version: 1;
   lastSyncedUpdatedAt: number;
@@ -90,6 +95,7 @@ export interface Settings {
   groups?: Record<string, GroupSettings>;
   scheduledTasks?: ScheduledTask[];
   scheduledTaskTopics?: ScheduledTaskTopicBinding[];
+  scheduledTaskSessionIgnores?: ScheduledTaskSessionIgnoreInfo[];
   serverProcess?: ServerProcessInfo;
   sessionDirectoryCache?: SessionDirectoryCacheInfo;
 }
@@ -183,6 +189,12 @@ function cloneScheduledTaskTopicBinding(
 
 function cloneTopicSessionBinding(binding: TopicSessionBinding): TopicSessionBinding {
   return { ...binding };
+}
+
+function cloneScheduledTaskSessionIgnores(
+  ignores: ScheduledTaskSessionIgnoreInfo[] | undefined,
+): ScheduledTaskSessionIgnoreInfo[] | undefined {
+  return ignores?.map((ignore) => ({ ...ignore }));
 }
 
 function normalizeScopeKey(scopeKey: string): string {
@@ -428,6 +440,39 @@ function sanitizeScheduledTaskTopics(value: unknown): ScheduledTaskTopicBinding[
     .filter((binding): binding is ScheduledTaskTopicBinding => binding !== undefined);
 
   return bindings.length > 0 ? bindings : undefined;
+}
+
+function sanitizeScheduledTaskSessionIgnoreInfo(
+  value: unknown,
+): ScheduledTaskSessionIgnoreInfo | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const sessionId = typeof value.sessionId === "string" ? value.sessionId : "";
+  const createdAt = isValidIsoDatetime(value.createdAt) ? value.createdAt : "";
+
+  if (!sessionId || !createdAt) {
+    return undefined;
+  }
+
+  return { sessionId, createdAt };
+}
+
+function sanitizeScheduledTaskSessionIgnores(
+  value: unknown,
+): ScheduledTaskSessionIgnoreInfo[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const ignores = value
+    .map((ignore) => sanitizeScheduledTaskSessionIgnoreInfo(ignore))
+    .filter(
+      (ignore): ignore is ScheduledTaskSessionIgnoreInfo => ignore !== undefined,
+    );
+
+  return ignores.length > 0 ? ignores : undefined;
 }
 
 function sanitizeScheduledTask(value: unknown): ScheduledTask | undefined {
@@ -809,6 +854,9 @@ function sanitizeSettingsV2(value: unknown): Settings {
     groups: groups && Object.keys(groups).length > 0 ? groups : undefined,
     scheduledTasks: sanitizeScheduledTasks(value.scheduledTasks),
     scheduledTaskTopics: sanitizeScheduledTaskTopics(value.scheduledTaskTopics),
+    scheduledTaskSessionIgnores: sanitizeScheduledTaskSessionIgnores(
+      value.scheduledTaskSessionIgnores,
+    ),
     serverProcess: sanitizeServerProcessInfo(value.serverProcess),
     sessionDirectoryCache: sanitizeSessionDirectoryCacheInfo(value.sessionDirectoryCache),
   };
@@ -1441,6 +1489,17 @@ export function setScheduledTaskTopics(topics: ScheduledTaskTopicBinding[]): Pro
     topics.length > 0
       ? topics.map((binding) => cloneScheduledTaskTopicBinding(binding))
       : undefined;
+  return writeSettingsFile(currentSettings);
+}
+
+export function getScheduledTaskSessionIgnores(): ScheduledTaskSessionIgnoreInfo[] {
+  return cloneScheduledTaskSessionIgnores(currentSettings.scheduledTaskSessionIgnores) ?? [];
+}
+
+export function setScheduledTaskSessionIgnores(
+  ignores: ScheduledTaskSessionIgnoreInfo[],
+): Promise<void> {
+  currentSettings.scheduledTaskSessionIgnores = cloneScheduledTaskSessionIgnores(ignores);
   return writeSettingsFile(currentSettings);
 }
 

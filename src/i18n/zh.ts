@@ -226,6 +226,8 @@ export const zh: I18nDictionary = {
   "task.list.deleted": "定时任务已删除",
   "task.list.delete_missing": "未找到定时任务",
   "task.list.delete_error": "删除定时任务失败",
+  "task.run.error.interactive_question": "定时任务请求了交互式问题，无法在无人值守时继续。",
+  "task.run.error.interactive_permission": "定时任务请求了交互式权限，无法在无人值守时继续。",
 
   "cleanup.topic_use_general": "⚠️ 请在 General 话题中运行 /cleanup。",
   "cleanup.requires_forum_general": "⚠️ /cleanup 仅在启用论坛的超级群 General 话题中可用。",
