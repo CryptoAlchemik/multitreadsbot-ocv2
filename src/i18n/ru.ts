@@ -250,6 +250,10 @@ export const ru: I18nDictionary = {
   "task.list.deleted": "Отложенная задача удалена",
   "task.list.delete_missing": "Отложенная задача не найдена",
   "task.list.delete_error": "Не удалось удалить отложенную задачу",
+  "task.run.error.interactive_question":
+    "Задача по расписанию задала интерактивный вопрос и не может продолжить выполнение без участия пользователя.",
+  "task.run.error.interactive_permission":
+    "Задача по расписанию запросила интерактивное разрешение и не может продолжить выполнение без участия пользователя.",
 
   "cleanup.topic_use_general": "⚠️ Выполните /cleanup из темы General.",
   "cleanup.requires_forum_general":
