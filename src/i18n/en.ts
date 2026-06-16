@@ -360,6 +360,12 @@ export const en = {
   "model.menu.favorites_hint":
     "ℹ️ Add models to favorites in OpenCode CLI to keep them at the top.",
   "model.menu.error": "🔴 Failed to get models list",
+  "model.search.button": "🔍 Search",
+  "model.search.prompt": "🔍 Enter model name to search:",
+  "model.search.results_title": 'Search results for "{query}":',
+  "model.search.no_results": 'No models found for "{query}"',
+  "model.search.search_again": "↩ Search again",
+  "model.search.error": "Search failed",
 
   "variant.model_not_selected_callback": "Error: model is not selected",
   "variant.changed_callback": "Variant changed: {name}",
