@@ -46,7 +46,13 @@ import {
 } from "./handlers/question.js";
 import { handlePermissionCallback, showPermissionRequest } from "./handlers/permission.js";
 import { handleAgentSelect, showAgentSelectionMenu } from "./handlers/agent.js";
-import { handleModelSelect, showModelSelectionMenu } from "./handlers/model.js";
+import {
+  handleModelSelect,
+  handleModelSearchCallback,
+  handleModelSearchResults,
+  handleModelSearchTextInput,
+  showModelSelectionMenu,
+} from "./handlers/model.js";
 import { handleVariantSelect, showVariantSelectionMenu } from "./handlers/variant.js";
 import { handleContextButtonPress, handleCompactConfirm } from "./handlers/context.js";
 import { handleInlineMenuCancel } from "./handlers/inline-menu.js";
@@ -1377,6 +1383,8 @@ export function createBot(): Bot<Context> {
       const handledPermission = await handlePermissionCallback(ctx);
       const handledAgent = await handleAgentSelect(ctx);
       const handledModel = await handleModelSelect(ctx);
+      const handledModelSearch = await handleModelSearchCallback(ctx);
+      const handledModelSearchResults = await handleModelSearchResults(ctx);
       const handledVariant = await handleVariantSelect(ctx);
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledRenameCancel = await handleRenameCancel(ctx);
@@ -1390,7 +1398,7 @@ export function createBot(): Bot<Context> {
       const handledMcps = await handleMcpsCallback(ctx);
 
       logger.debug(
-        `[Bot] Callback handled: inlineCancel=${handledInlineCancel}, session=${handledSession}, project=${handledProject}, open=${handledOpen}, taskList=${handledTaskList}, question=${handledQuestion}, permission=${handledPermission}, agent=${handledAgent}, model=${handledModel}, variant=${handledVariant}, compactConfirm=${handledCompactConfirm}, rename=${handledRenameCancel}, commands=${handledCommands}, skills=${handledSkills}, ls=${handledLs}, mcps=${handledMcps}`,
+        `[Bot] Callback handled: inlineCancel=${handledInlineCancel}, session=${handledSession}, project=${handledProject}, open=${handledOpen}, taskList=${handledTaskList}, question=${handledQuestion}, permission=${handledPermission}, agent=${handledAgent}, model=${handledModel}, modelSearch=${handledModelSearch}, modelSearchResults=${handledModelSearchResults}, variant=${handledVariant}, compactConfirm=${handledCompactConfirm}, rename=${handledRenameCancel}, commands=${handledCommands}, skills=${handledSkills}, ls=${handledLs}, mcps=${handledMcps}`,
       );
 
       if (
@@ -1403,6 +1411,8 @@ export function createBot(): Bot<Context> {
         !handledPermission &&
         !handledAgent &&
         !handledModel &&
+        !handledModelSearch &&
+        !handledModelSearchResults &&
         !handledVariant &&
         !handledCompactConfirm &&
         !handledRenameCancel &&
@@ -1697,6 +1707,11 @@ export function createBot(): Bot<Context> {
 
     const handledTask = await handleTaskTextAnswer(ctx);
     if (handledTask) {
+      return;
+    }
+
+    const handledModelSearch = await handleModelSearchTextInput(ctx);
+    if (handledModelSearch) {
       return;
     }
 
