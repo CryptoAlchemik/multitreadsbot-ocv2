@@ -81,12 +81,10 @@ OpenCode Server
 
 - **Commits:** Never create commits automatically. Commit only when the user explicitly asks.
 
-### Windows / PowerShell
+### Process Management & Lifecycle
 
-- Keep in mind the runtime environment is Windows.
-- Avoid fragile one-liners that can break in PowerShell.
-- Use absolute paths when working with file tools (`read`, `write`, `edit`).
-
+- **Start/Stop/Restart:** Always start, stop, and restart the bot or the OpenCode server on this host using the `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh` helper script (e.g., `opencode-stack.sh start`, `opencode-stack.sh stop`, `opencode-stack.sh supervisor`).
+- **Do NOT** execute raw background `npm start`, `node dist/index.js`, or manual process kills (`kill -9`) directly, as the supervisor process will auto-restart the bot causing multiple conflicting instances ('getUpdates' 409 Conflict errors). Always invoke the lifecycle commands through the stack script.
 ## Coding rules
 
 ### Language
