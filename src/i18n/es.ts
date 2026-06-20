@@ -9,6 +9,7 @@ export const es: I18nDictionary = {
   "cmd.description.last": "Mostrar el último mensaje de la sesión",
   "cmd.description.tts": "Alternar respuestas de audio",
   "cmd.description.projects": "Listar proyectos",
+  "cmd.description.worktree": "Cambiar worktrees de git",
   "cmd.description.task": "Crear una tarea programada",
   "cmd.description.tasklist": "Listar tareas programadas",
   "cmd.description.commands": "Comandos personalizados",
@@ -564,6 +565,21 @@ export const es: I18nDictionary = {
     "⚠️ This topic is linked to a worktree that is no longer available. Switch to Session Control, choose an available worktree, and create a new topic.",
   "projects.worktree_missing":
     "⚠️ The selected project directory is no longer available. Choose an available project or worktree from /projects.",
+  "worktree.branch_detached": "detached HEAD",
+  "worktree.select_with_current": "Selecciona un worktree:",
+  "worktree.project_not_selected":
+    "🏗 No hay un proyecto seleccionado.\n\nPrimero selecciona un proyecto con /projects.",
+  "worktree.not_git_repo":
+    "🌿 Los git worktrees no están disponibles para el proyecto actual. Selecciona primero un repositorio git.",
+  "worktree.not_git_repo_callback": "El proyecto actual no es un repositorio git",
+  "worktree.empty": "📭 No se encontraron git worktrees para el repositorio actual.",
+  "worktree.fetch_error": "🔴 No se pudieron cargar los git worktrees.",
+  "worktree.page_empty_callback": "No hay worktrees en esta página",
+  "worktree.selection_missing_callback": "El worktree seleccionado ya no está disponible",
+  "worktree.already_selected_callback": "Este worktree ya está seleccionado",
+  "worktree.selected":
+    "✅ Worktree seleccionado: {worktree}\n\n📋 La sesión se reinició. Usa /sessions o /new para continuar.",
+  "worktree.select_error": "🔴 No se pudo seleccionar el worktree.",
   "skills.select": "Choose an OpenCode skill:",
   "skills.empty": "📭 No OpenCode skills are available for this project.",
   "skills.fetch_error": "🔴 Failed to load OpenCode skills.",

@@ -7,6 +7,7 @@ export const en = {
   "cmd.description.last": "Show latest session message",
   "cmd.description.tts": "Toggle audio replies",
   "cmd.description.projects": "List projects",
+  "cmd.description.worktree": "Switch git worktrees",
   "cmd.description.task": "Create a scheduled task",
   "cmd.description.tasklist": "List scheduled tasks",
   "cmd.description.commands": "Custom commands",
@@ -167,6 +168,21 @@ export const en = {
   "projects.locked.callback": "Project switching is locked for this group.",
   "projects.worktree_missing":
     "⚠️ The selected project directory is no longer available. Choose an available project or worktree from /projects.",
+  "worktree.branch_detached": "detached HEAD",
+  "worktree.select_with_current": "Select a worktree:",
+  "worktree.project_not_selected":
+    "🏗 Project is not selected.\n\nFirst select a project with /projects.",
+  "worktree.not_git_repo":
+    "🌿 Git worktrees are unavailable for the current project. Select a git repository first.",
+  "worktree.not_git_repo_callback": "Current project is not a git repository",
+  "worktree.empty": "📭 No git worktrees found for the current repository.",
+  "worktree.fetch_error": "🔴 Failed to load git worktrees.",
+  "worktree.page_empty_callback": "No worktrees on this page",
+  "worktree.selection_missing_callback": "Selected worktree is no longer available",
+  "worktree.already_selected_callback": "This worktree is already selected",
+  "worktree.selected":
+    "✅ Worktree selected: {worktree}\n\n📋 Session was reset. Use /sessions or /new to continue.",
+  "worktree.select_error": "🔴 Failed to select worktree.",
   "skills.select": "Choose an OpenCode skill:",
   "skills.empty": "📭 No OpenCode skills are available for this project.",
   "skills.fetch_error": "🔴 Failed to load OpenCode skills.",
