@@ -9,6 +9,7 @@ export const ru: I18nDictionary = {
   "cmd.description.last": "Показать последнее сообщение сессии",
   "cmd.description.tts": "Переключить аудиоответы",
   "cmd.description.projects": "Список проектов",
+  "cmd.description.worktree": "Переключить git worktree",
   "cmd.description.task": "Создать отложенную задачу",
   "cmd.description.tasklist": "Список отложенных задач",
   "cmd.description.commands": "Пользовательские команды",
@@ -552,6 +553,21 @@ export const ru: I18nDictionary = {
     "⚠️ This topic is linked to a worktree that is no longer available. Switch to Session Control, choose an available worktree, and create a new topic.",
   "projects.worktree_missing":
     "⚠️ The selected project directory is no longer available. Choose an available project or worktree from /projects.",
+  "worktree.branch_detached": "detached HEAD",
+  "worktree.select_with_current": "Выберите worktree:",
+  "worktree.project_not_selected":
+    "🏗 Проект не выбран.\n\nСначала выберите проект командой /projects.",
+  "worktree.not_git_repo":
+    "🌿 Git worktree недоступны для текущего проекта. Сначала выберите git-репозиторий.",
+  "worktree.not_git_repo_callback": "Текущий проект не является git-репозиторием",
+  "worktree.empty": "📭 Для текущего репозитория не найдено ни одного worktree.",
+  "worktree.fetch_error": "🔴 Не удалось загрузить git worktree.",
+  "worktree.page_empty_callback": "На этой странице нет worktree",
+  "worktree.selection_missing_callback": "Выбранный worktree больше недоступен",
+  "worktree.already_selected_callback": "Этот worktree уже выбран",
+  "worktree.selected":
+    "✅ Выбран worktree: {worktree}\n\n📋 Сессия была сброшена. Используйте /sessions или /new для продолжения.",
+  "worktree.select_error": "🔴 Не удалось выбрать worktree.",
   "skills.select": "Choose an OpenCode skill:",
   "skills.empty": "📭 No OpenCode skills are available for this project.",
   "skills.fetch_error": "🔴 Failed to load OpenCode skills.",

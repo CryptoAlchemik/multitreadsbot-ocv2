@@ -7,6 +7,7 @@ export const fr: I18nDictionary = {
   "cmd.description.sessions": "Lister les sessions",
   "cmd.description.last": "Afficher le dernier message de la session",
   "cmd.description.tts": "Basculer les réponses audio",
+  "cmd.description.worktree": "Changer de worktree git",
   "tts.enabled": "🔊 Réponses audio activées globalement.",
   "tts.not_configured":
     "⚠️ Les réponses audio ne sont pas disponibles. Définissez d'abord `TTS_API_URL` et `TTS_API_KEY`.",
@@ -94,6 +95,21 @@ export const fr: I18nDictionary = {
     "⚠️ This topic is linked to a worktree that is no longer available. Switch to Session Control, choose an available worktree, and create a new topic.",
   "projects.worktree_missing":
     "⚠️ The selected project directory is no longer available. Choose an available project or worktree from /projects.",
+  "worktree.branch_detached": "detached HEAD",
+  "worktree.select_with_current": "Sélectionnez un worktree :",
+  "worktree.project_not_selected":
+    "🏗 Aucun projet sélectionné.\n\nSélectionnez d'abord un projet avec /projects.",
+  "worktree.not_git_repo":
+    "🌿 Les git worktrees ne sont pas disponibles pour le projet actuel. Sélectionnez d'abord un dépôt git.",
+  "worktree.not_git_repo_callback": "Le projet actuel n'est pas un dépôt git",
+  "worktree.empty": "📭 Aucun git worktree trouvé pour le dépôt actuel.",
+  "worktree.fetch_error": "🔴 Impossible de charger les git worktrees.",
+  "worktree.page_empty_callback": "Aucun worktree sur cette page",
+  "worktree.selection_missing_callback": "Le worktree sélectionné n'est plus disponible",
+  "worktree.already_selected_callback": "Ce worktree est déjà sélectionné",
+  "worktree.selected":
+    "✅ Worktree sélectionné : {worktree}\n\n📋 La session a été réinitialisée. Utilisez /sessions ou /new pour continuer.",
+  "worktree.select_error": "🔴 Impossible de sélectionner le worktree.",
   "skills.select": "Choose an OpenCode skill:",
   "skills.empty": "📭 No OpenCode skills are available for this project.",
   "skills.fetch_error": "🔴 Failed to load OpenCode skills.",
