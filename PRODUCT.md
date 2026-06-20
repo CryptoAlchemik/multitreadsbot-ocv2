@@ -107,6 +107,7 @@ Current command set:
 - [x] `/rename` - rename current session
 - [x] `/commands` - browse and run custom commands (plus built-ins like `init` and `review`)
 - [x] `/mcps` - browse and toggle MCP servers
+- [x] `/worktree` - show and switch existing git worktrees for the current repository
 - [x] `/task` - create a scheduled task for the current project
 - [x] `/tasklist` - list and delete scheduled tasks for the current project
 - [x] `/opencode_start` - start local OpenCode server
