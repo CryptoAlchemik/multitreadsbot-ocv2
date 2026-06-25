@@ -45,7 +45,6 @@ This repository is a product fork of the original single-chat project at `grinev
 - `2f22851` adapted port: `/open` now adds projects by browsing configurable allowed roots while still respecting this fork's group/topic project-lock rules and scoped state reset flow
 - `5a055df` adapted port: `/ls` interactive file browser ported with scope-aware replies and topic-thread delivery; project root derived from scoped `getCurrentProject`
 - `f82fab6` adapted port: `/mcps` command ported with scope-aware `interactionManager` and topic-thread delivery; MCP list, detail, and toggle flows all use `scopeKey`
-- `c820b93` adapted port: `/worktree` git worktrees switcher command ported with scope-aware `switchToProject` transitions and thread-level delivery
 - `7aa8f59` + `9b2934b` ported: scheduled task timeout fix and empty assistant response race rechecks in `scheduled-task/executor.ts`
 - `73796d5` + `6554591` ported: scheduled tasks detail view now displays model name and contains a status footer
 - `ae62bbb` ported: scheduled tasks execution fails with clear, localized errors when interactive user action is required

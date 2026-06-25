@@ -23,6 +23,7 @@ const mocked = vi.hoisted(() => ({
   pinnedGetContextLimitMock: vi.fn(),
   pinnedRefreshContextLimitMock: vi.fn(),
   pinnedGetContextInfoMock: vi.fn(),
+  checkStackServicesMock: vi.fn(),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -83,6 +84,10 @@ vi.mock("../../../src/pinned/manager.js", () => ({
   },
 }));
 
+vi.mock("../../../src/service/stack-status.js", () => ({
+  checkStackServices: mocked.checkStackServicesMock,
+}));
+
 describe("bot/commands/status", () => {
   beforeEach(() => {
     mocked.healthMock.mockReset();
@@ -105,6 +110,7 @@ describe("bot/commands/status", () => {
     mocked.pinnedGetContextLimitMock.mockReset();
     mocked.pinnedRefreshContextLimitMock.mockReset();
     mocked.pinnedGetContextInfoMock.mockReset();
+    mocked.checkStackServicesMock.mockReset();
 
     mocked.healthMock.mockResolvedValue({ data: { healthy: true, version: "1.0.0" }, error: null });
     mocked.projectListMock.mockResolvedValue({ data: [{ id: "p1" }], error: null });
@@ -123,6 +129,13 @@ describe("bot/commands/status", () => {
     mocked.pinnedGetContextLimitMock.mockReturnValue(200000);
     mocked.pinnedRefreshContextLimitMock.mockResolvedValue(undefined);
     mocked.pinnedGetContextInfoMock.mockReturnValue(null);
+    mocked.checkStackServicesMock.mockResolvedValue([
+      { name: "opencode-server", running: true, healthy: true },
+      { name: "telegram-bot", running: true, healthy: null },
+      { name: "telegram-bot-ocsingle", running: false, healthy: null },
+      { name: "cli-proxy-api", running: true, healthy: true },
+      { name: "cli-tg-bot", running: false, healthy: null },
+    ]);
   });
 
   it("routes group-thread status response to message thread", async () => {
@@ -157,5 +170,38 @@ describe("bot/commands/status", () => {
     expect(message).toContain("Projects");
     expect(message).toContain("Sessions");
     expect(message).toContain("TTS");
+  });
+
+  it("includes stack services section in group status", async () => {
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -100, type: "supergroup" },
+      message: { text: "/status", message_thread_id: 10 },
+      api: {},
+      reply: replyMock,
+    } as unknown as Context;
+
+    await statusCommand(ctx as never);
+
+    const message = replyMock.mock.calls[0]?.[0] as string;
+    expect(message).toContain("opencode-server");
+    expect(message).toContain("telegram-bot");
+    expect(message).toContain("cli-proxy-api");
+  });
+
+  it("includes stack services section in DM status", async () => {
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: 42, type: "private" },
+      message: { text: "/status" },
+      reply: replyMock,
+      api: {},
+    } as unknown as Context;
+
+    await statusCommand(ctx as never);
+
+    const message = replyMock.mock.calls[0]?.[0] as string;
+    expect(message).toContain("opencode-server");
+    expect(message).toContain("telegram-bot");
   });
 });

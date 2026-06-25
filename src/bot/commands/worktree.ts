@@ -135,7 +135,7 @@ async function loadCurrentWorktreeContext(scopeKey: string) {
 
 export async function worktreeCommand(ctx: CommandContext<Context>) {
   const scope = getScopeFromContext(ctx);
-  const scopeKey = scope?.key ?? getScopeKeyFromContext(ctx);
+  const scopeKey = getScopeKeyFromContext(ctx) || scope?.key || "global";
 
   try {
     const { currentProject, context } = await loadCurrentWorktreeContext(scopeKey);
