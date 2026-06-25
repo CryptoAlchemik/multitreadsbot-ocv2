@@ -99,6 +99,7 @@ Current command set:
 
 - [x] `/status` - server, project, and session status
 - [x] `/new` - create a new session
+- [x] `/end` - archive the current topic session and delete its Telegram topic
 - [x] `/abort` - stop the current task
 - [x] `/sessions` - show and switch recent sessions
 - [x] `/projects` - show and switch projects

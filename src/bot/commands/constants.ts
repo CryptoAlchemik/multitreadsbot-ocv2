@@ -3,6 +3,7 @@ export const BOT_COMMAND = {
   HELP: "help",
   STATUS: "status",
   NEW: "new",
+  END: "end",
   ABORT: "abort",
   SESSIONS: "sessions",
   LAST: "last",

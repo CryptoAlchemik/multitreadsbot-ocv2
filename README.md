@@ -138,6 +138,7 @@ If that works, your group workspace is ready.
 | ----------------- | ------------------------------------------------------- |
 | `/status`         | Server health, current project, session, and model info |
 | `/new`            | Create a new session topic                              |
+| `/end`            | Archive the current session and delete its topic         |
 | `/abort`          | Abort the current task                                  |
 | `/sessions`       | Browse and switch between recent sessions               |
 | `/projects`       | Switch between OpenCode projects                        |
@@ -151,6 +152,8 @@ If that works, your group workspace is ready.
 | `/help`           | Show available commands                                 |
 
 Any normal text message in a session topic is treated as a prompt when no blocking interaction is active.
+
+Use `/end` from inside a dedicated session topic when the work in that lane is finished. The bot archives the OpenCode session, posts a final status in the General topic so agentmemory processing is visible, and then deletes the Telegram topic. The bot must be an admin with permission to manage/delete topics; if Telegram refuses deletion, the session remains archived and the General topic receives a warning for manual cleanup.
 
 ## How This Fork Differs From Upstream
 
