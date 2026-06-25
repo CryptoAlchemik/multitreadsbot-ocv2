@@ -57,6 +57,7 @@ import {
 
 const SESSION_CALLBACK_PREFIX = "session:";
 const SESSION_PAGE_CALLBACK_PREFIX = "session:page:";
+const SESSION_ARCHIVED_PAGE_CALLBACK_PREFIX = "session:archived:";
 const SESSION_FETCH_EXTRA_COUNT = 1;
 
 type SessionListItem = {
@@ -65,6 +66,7 @@ type SessionListItem = {
   directory: string;
   time: {
     created: number;
+    archived?: number;
   };
 };
 
@@ -72,24 +74,31 @@ type SessionPage = {
   sessions: SessionListItem[];
   hasNext: boolean;
   page: number;
+  includeArchived: boolean;
 };
 
-function buildSessionPageCallback(page: number): string {
-  return `${SESSION_PAGE_CALLBACK_PREFIX}${page}`;
+function buildSessionPageCallback(page: number, includeArchived: boolean): string {
+  const prefix = includeArchived
+    ? SESSION_ARCHIVED_PAGE_CALLBACK_PREFIX
+    : SESSION_PAGE_CALLBACK_PREFIX;
+  return `${prefix}${page}`;
 }
 
-function parseSessionPageCallback(data: string): number | null {
-  if (!data.startsWith(SESSION_PAGE_CALLBACK_PREFIX)) {
+function parseSessionPageCallback(data: string): { page: number; includeArchived: boolean } | null {
+  const includeArchived = data.startsWith(SESSION_ARCHIVED_PAGE_CALLBACK_PREFIX);
+  const prefix = includeArchived ? SESSION_ARCHIVED_PAGE_CALLBACK_PREFIX : SESSION_PAGE_CALLBACK_PREFIX;
+
+  if (!data.startsWith(prefix)) {
     return null;
   }
 
-  const rawPage = data.slice(SESSION_PAGE_CALLBACK_PREFIX.length);
+  const rawPage = data.slice(prefix.length);
   const page = Number(rawPage);
   if (!Number.isInteger(page) || page < 0) {
     return null;
   }
 
-  return page;
+  return { page, includeArchived };
 }
 
 function parseSessionIdCallback(data: string): string | null {
@@ -101,11 +110,23 @@ function parseSessionIdCallback(data: string): string | null {
     return null;
   }
 
+  if (data.startsWith(SESSION_ARCHIVED_PAGE_CALLBACK_PREFIX)) {
+    return null;
+  }
+
   const sessionId = data.slice(SESSION_CALLBACK_PREFIX.length);
   return sessionId.length > 0 ? sessionId : null;
 }
 
-function formatSessionsSelectText(page: number): string {
+function formatSessionsSelectText(page: number, includeArchived: boolean): string {
+  if (includeArchived && page === 0) {
+    return t("sessions.select_with_archived");
+  }
+
+  if (includeArchived) {
+    return t("sessions.select_with_archived_page", { page: page + 1 });
+  }
+
   if (page === 0) {
     return t("sessions.select");
   }
@@ -153,6 +174,7 @@ async function loadSessionPage(
   directory: string,
   page: number,
   pageSize: number,
+  includeArchived: boolean,
 ): Promise<SessionPage> {
   const startIndex = page * pageSize;
   const endExclusive = startIndex + pageSize;
@@ -167,17 +189,21 @@ async function loadSessionPage(
     throw error || new Error("No data received from server");
   }
 
-  const hasNext = sessions.length > endExclusive;
-  const pagedSessions = sessions.slice(startIndex, endExclusive);
+  const visibleSessions = includeArchived
+    ? sessions
+    : sessions.filter((session) => session.time.archived === undefined);
+  const hasNext = visibleSessions.length > endExclusive;
+  const pagedSessions = visibleSessions.slice(startIndex, endExclusive);
 
   logger.debug(
-    `[Sessions] Loaded page=${page + 1}, startIndex=${startIndex}, endExclusive=${endExclusive}, pageSize=${pageSize}, items=${pagedSessions.length}, hasNext=${hasNext}`,
+    `[Sessions] Loaded page=${page + 1}, includeArchived=${includeArchived}, startIndex=${startIndex}, endExclusive=${endExclusive}, pageSize=${pageSize}, items=${pagedSessions.length}, hasNext=${hasNext}`,
   );
 
   return {
     sessions: pagedSessions as SessionListItem[],
     hasNext,
     page,
+    includeArchived,
   };
 }
 
@@ -193,15 +219,25 @@ function buildSessionsKeyboard(pageData: SessionPage, pageSize: number): InlineK
   });
 
   if (pageData.page > 0) {
-    keyboard.text(t("sessions.button.prev_page"), buildSessionPageCallback(pageData.page - 1));
+    keyboard.text(
+      t("sessions.button.prev_page"),
+      buildSessionPageCallback(pageData.page - 1, pageData.includeArchived),
+    );
   }
 
   if (pageData.hasNext) {
-    keyboard.text(t("sessions.button.next_page"), buildSessionPageCallback(pageData.page + 1));
+    keyboard.text(
+      t("sessions.button.next_page"),
+      buildSessionPageCallback(pageData.page + 1, pageData.includeArchived),
+    );
   }
 
   if (pageData.page > 0 || pageData.hasNext) {
     keyboard.row();
+  }
+
+  if (!pageData.includeArchived) {
+    keyboard.text(t("sessions.button.show_archived"), buildSessionPageCallback(0, true)).row();
   }
 
   return keyboard;
@@ -230,7 +266,7 @@ export async function sessionsCommand(ctx: CommandContext<Context>) {
 
     logger.debug(`[Sessions] Fetching sessions for directory: ${currentProject.worktree}`);
 
-    const firstPage = await loadSessionPage(currentProject.worktree, 0, pageSize);
+    const firstPage = await loadSessionPage(currentProject.worktree, 0, pageSize, false);
 
     logger.debug(`[Sessions] Found ${firstPage.sessions.length} sessions on page 1`);
     firstPage.sessions.forEach((session) => {
@@ -246,7 +282,7 @@ export async function sessionsCommand(ctx: CommandContext<Context>) {
 
     await replyWithInlineMenu(ctx, {
       menuKind: "session",
-      text: formatSessionsSelectText(firstPage.page),
+      text: formatSessionsSelectText(firstPage.page, firstPage.includeArchived),
       keyboard,
     });
   } catch (error) {
@@ -264,7 +300,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     return false;
   }
 
-  const page = parseSessionPageCallback(callbackQuery.data);
+  const pageRequest = parseSessionPageCallback(callbackQuery.data);
   const sessionId = parseSessionIdCallback(callbackQuery.data);
 
   const isActiveMenu = await ensureActiveInlineMenu(ctx, "session");
@@ -285,10 +321,15 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       return true;
     }
 
-    if (page !== null) {
+    if (pageRequest !== null) {
       try {
         const pageSize = config.bot.sessionsListLimit;
-        const pageData = await loadSessionPage(currentProject.worktree, page, pageSize);
+        const pageData = await loadSessionPage(
+          currentProject.worktree,
+          pageRequest.page,
+          pageSize,
+          pageRequest.includeArchived,
+        );
         if (pageData.sessions.length === 0) {
           await ctx.answerCallbackQuery({ text: t("sessions.page_empty_callback") });
           return true;
@@ -296,9 +337,12 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
 
         const keyboard = buildSessionsKeyboard(pageData, pageSize);
         appendInlineMenuCancelButton(keyboard, "session");
-        await ctx.editMessageText(formatSessionsSelectText(pageData.page), {
+        await ctx.editMessageText(
+          formatSessionsSelectText(pageData.page, pageData.includeArchived),
+          {
           reply_markup: keyboard,
-        });
+          },
+        );
         await ctx.answerCallbackQuery();
       } catch (error) {
         logger.error("[Sessions] Error loading sessions page:", error);

@@ -3,6 +3,7 @@ import type { I18nDictionary } from "./en.js";
 export const es: I18nDictionary = {
   "cmd.description.status": "Estado del servidor y de la sesión",
   "cmd.description.new": "Crear una sesión nueva",
+  "cmd.description.end": "Finalizar y archivar la sesión del tema actual",
   "cmd.description.abort": "Abortar la acción actual",
   "cmd.description.stop": "Detener la acción actual",
   "cmd.description.sessions": "Listar sesiones",
@@ -58,6 +59,22 @@ export const es: I18nDictionary = {
 
   "common.unknown": "desconocido",
   "common.unknown_error": "error desconocido",
+
+  "end.topic_only": "⚠️ Usa /end dentro de un tema dedicado de sesión.",
+  "end.no_active_session": "⚠️ Este tema no tiene una sesión activa de OpenCode para finalizar.",
+  "end.topic_unbound": "⚠️ Este tema no está vinculado a la sesión actual de OpenCode.",
+  "end.in_progress": "🔄 Finalizando esta sesión y preparando el traspaso a memoria...",
+  "end.archive_error": "🔴 No se pudo archivar esta sesión de OpenCode. El tema no se eliminó.",
+  "end.report_error": "🔴 No se pudo enviar el estado final a General. El tema no se eliminó.",
+  "end.agentmemory_triggered":
+    "Se envió la señal de archivado de OpenCode; agentmemory debería procesar la parada mediante su plugin de OpenCode.",
+  "end.general_report":
+    "🧠 Sesión finalizada\n\nSesión: {title}\nID: {sessionId}\nAgentmemory: {agentmemory}\n\nEliminando ahora el tema de Telegram.",
+  "end.topic_delete_no_rights":
+    "⚠️ La sesión fue archivada, pero no puedo eliminar el tema. Concede al bot permisos Manage Topics/Delete Messages y elimina el tema manualmente.",
+  "end.topic_delete_error":
+    "⚠️ La sesión fue archivada, pero falló la eliminación del tema de Telegram. El tema queda para limpieza manual.",
+  "end.completed": "✅ Sesión archivada y tema eliminado.",
 
   "start.welcome":
     "👋 ¡Bienvenido a OpenCode Telegram Group Topics Bot!\n\nUsa los comandos:\n/projects — seleccionar proyecto\n/sessions — lista de sesiones\n/new — sesión nueva\n/status — estado\n/help — ayuda\n\nUsa los botones inferiores para elegir modo, modelo y variante.",
@@ -182,6 +199,9 @@ export const es: I18nDictionary = {
   "sessions.empty": "📭 No se encontraron sesiones.\n\nCrea una sesión nueva con /new.",
   "sessions.select": "Selecciona una sesión:",
   "sessions.select_page": "Selecciona una sesión (página {page}):",
+  "sessions.select_with_archived": "Selecciona una sesión (incluidas las archivadas):",
+  "sessions.select_with_archived_page":
+    "Selecciona una sesión (incluidas las archivadas, página {page}):",
   "sessions.fetch_error":
     "🔴 OpenCode Server no está disponible u ocurrió un error al cargar las sesiones.",
   "sessions.select_project_first": "🔴 No hay un proyecto seleccionado. Usa /projects.",
@@ -189,6 +209,7 @@ export const es: I18nDictionary = {
   "sessions.page_load_error_callback": "No se puede cargar esta página. Inténtalo de nuevo.",
   "sessions.button.prev_page": "⬅️ Anterior",
   "sessions.button.next_page": "Siguiente ➡️",
+  "sessions.button.show_archived": "📦 Mostrar también sesiones archivadas",
   "sessions.topic_locked":
     "⚠️ Este tema está vinculado a su sesión actual. Usa /new en General para crear otro tema.",
   "sessions.general_overview": "Resumen de sesiones por tema:",

@@ -1,6 +1,7 @@
 export const en = {
   "cmd.description.status": "Server and session status",
   "cmd.description.new": "Create a new session",
+  "cmd.description.end": "End and archive current topic session",
   "cmd.description.abort": "Abort current action",
   "cmd.description.stop": "Stop current action",
   "cmd.description.sessions": "List sessions",
@@ -56,6 +57,22 @@ export const en = {
 
   "common.unknown": "unknown",
   "common.unknown_error": "unknown error",
+
+  "end.topic_only": "⚠️ Use /end inside a dedicated session topic.",
+  "end.no_active_session": "⚠️ This topic has no active OpenCode session to end.",
+  "end.topic_unbound": "⚠️ This topic is not linked to the current OpenCode session.",
+  "end.in_progress": "🔄 Ending this session and preparing the memory handoff...",
+  "end.archive_error": "🔴 Failed to archive this OpenCode session. The topic was not deleted.",
+  "end.report_error": "🔴 Failed to send the final status to General. The topic was not deleted.",
+  "end.agentmemory_triggered":
+    "OpenCode archive signal sent; agentmemory should process session stop via its OpenCode plugin.",
+  "end.general_report":
+    "🧠 Session ended\n\nSession: {title}\nID: {sessionId}\nAgentmemory: {agentmemory}\n\nDeleting the Telegram topic now.",
+  "end.topic_delete_no_rights":
+    "⚠️ Session was archived, but I cannot delete the topic. Grant the bot Manage Topics/Delete Messages rights, then remove the topic manually.",
+  "end.topic_delete_error":
+    "⚠️ Session was archived, but Telegram topic deletion failed. The topic was left in place for manual cleanup.",
+  "end.completed": "✅ Session archived and topic deleted.",
 
   "start.welcome":
     "👋 Welcome to OpenCode Telegram Group Topics Bot!\n\nUse commands:\n/projects — select project\n/sessions — session list\n/new — new session\n/status — status\n/help — help\n\nUse the bottom buttons to select the agent, model, and variant.",
@@ -231,6 +248,8 @@ export const en = {
   "sessions.empty": "📭 No sessions found.\n\nCreate a new session with /new.",
   "sessions.select": "Select a session:",
   "sessions.select_page": "Select a session (page {page}):",
+  "sessions.select_with_archived": "Select a session (including archived):",
+  "sessions.select_with_archived_page": "Select a session (including archived, page {page}):",
   "sessions.fetch_error":
     "🔴 OpenCode Server is unavailable or an error occurred while loading sessions.",
   "sessions.select_project_first": "🔴 Project is not selected. Use /projects.",
@@ -238,6 +257,7 @@ export const en = {
   "sessions.page_load_error_callback": "Cannot load this page. Please try again.",
   "sessions.button.prev_page": "⬅️ Prev",
   "sessions.button.next_page": "Next ➡️",
+  "sessions.button.show_archived": "📦 Show archived sessions too",
   "sessions.topic_locked":
     "⚠️ This topic is bound to its current session. Use /new in General to create another topic.",
   "sessions.general_overview": "Topic sessions overview:",
