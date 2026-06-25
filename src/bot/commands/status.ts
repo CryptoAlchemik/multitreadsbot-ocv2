@@ -9,6 +9,7 @@ import { formatModelForDisplay } from "../../model/types.js";
 import { processManager } from "../../process/manager.js";
 import { keyboardManager } from "../../keyboard/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
+import { checkStackServices } from "../../service/stack-status.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
 import { createDmKeyboard } from "../utils/keyboard.js";
@@ -24,6 +25,28 @@ export async function statusCommand(ctx: CommandContext<Context>) {
 
     if (error || !data) {
       throw error || new Error("No data received from server");
+    }
+
+    const stackServices = await checkStackServices();
+
+    function formatStackSection(): string {
+      if (stackServices.length === 0) {
+        return "";
+      }
+      let section = `\n${t("status.stack.header")}\n`;
+      for (const svc of stackServices) {
+        const icon = svc.running
+          ? t("status.stack.icon.running")
+          : t("status.stack.icon.stopped");
+        let line = t("status.stack.service", { icon, name: svc.name });
+        if (svc.healthy === true) {
+          line += t("status.stack.healthy");
+        } else if (svc.healthy === false) {
+          line += t("status.stack.unhealthy");
+        }
+        section += `${line}\n`;
+      }
+      return section;
     }
 
     if (isPrivateChat) {
@@ -56,6 +79,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
       dmMessage += `\n${t("status.global_overview")}\n`;
       dmMessage += `${t("status.global_projects", { count: projectCount })}\n`;
       dmMessage += `${t("status.global_sessions", { count: sessionCount })}\n\n`;
+      dmMessage += formatStackSection();
       dmMessage += t("status.dm.hint");
 
       await ctx.reply(dmMessage, { reply_markup: createDmKeyboard() });
@@ -109,6 +133,8 @@ export async function statusCommand(ctx: CommandContext<Context>) {
       message += `\n${t("status.session_not_selected")}\n`;
       message += t("status.session_hint");
     }
+
+    message += formatStackSection();
 
     if (ctx.chat) {
       if (usePinned && !pinnedMessageManager.isInitialized(scopeKey)) {
