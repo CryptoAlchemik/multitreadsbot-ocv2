@@ -90,6 +90,7 @@ type SessionStub = {
   directory: string;
   time: {
     created: number;
+    archived?: number;
   };
 };
 
@@ -225,7 +226,68 @@ describe("bot/commands/sessions", () => {
     expect(keyboardRows[0]?.[0]?.callback_data).toBe("session:session-1");
     expect(keyboardRows[9]?.[0]?.callback_data).toBe("session:session-10");
     expect(keyboardRows[10]?.[0]?.callback_data).toBe("session:page:1");
-    expect(keyboardRows[11]?.[0]?.callback_data).toBe("inline:cancel:session");
+    expect(keyboardRows[11]?.[0]?.callback_data).toBe("session:archived:0");
+    expect(keyboardRows[12]?.[0]?.callback_data).toBe("inline:cancel:session");
+  });
+
+  it("hides archived sessions by default and offers an archived sessions button", async () => {
+    const activeSession = createSession(0);
+    const archivedSession = {
+      ...createSession(1),
+      time: {
+        ...createSession(1).time,
+        archived: 1700000100000,
+      },
+    };
+    mocked.sessionListMock.mockResolvedValueOnce({
+      data: [activeSession, archivedSession],
+      error: null,
+    });
+
+    const ctx = createCommandContext();
+    await sessionsCommand(ctx as never);
+
+    const keyboardRows = getKeyboardButtons(ctx);
+    expect(keyboardRows[0]?.[0]?.callback_data).toBe("session:session-1");
+    expect(keyboardRows[1]?.[0]?.callback_data).toBe("session:archived:0");
+    expect(keyboardRows[1]?.[0]?.text).toBe(t("sessions.button.show_archived"));
+    expect(keyboardRows[2]?.[0]?.callback_data).toBe("inline:cancel:session");
+  });
+
+  it("handles archived sessions callback and preserves archived mode in pagination", async () => {
+    const sessions = Array.from({ length: 11 }, (_, index) => ({
+      ...createSession(index),
+      time: {
+        ...createSession(index).time,
+        archived: 1700000100000 + index,
+      },
+    }));
+    mocked.sessionListMock.mockResolvedValueOnce({ data: sessions, error: null });
+
+    startActiveSessionInlineMenu();
+
+    const ctx = createCallbackContext("session:archived:0", 456);
+    const handled = await handleSessionSelect(ctx);
+
+    expect(handled).toBe(true);
+    expect(mocked.sessionListMock).toHaveBeenCalledWith({
+      directory: "/repo",
+      limit: 11,
+      roots: true,
+    });
+    expect(ctx.editMessageText).toHaveBeenCalledTimes(1);
+
+    const [text, options] = (ctx.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      { reply_markup: { inline_keyboard: Array<Array<{ callback_data?: string }>> } },
+    ];
+
+    expect(text).toBe(t("sessions.select_with_archived"));
+    const inlineRows = options.reply_markup.inline_keyboard;
+    expect(inlineRows[0]?.[0]?.callback_data).toBe("session:session-1");
+    expect(inlineRows[9]?.[0]?.callback_data).toBe("session:session-10");
+    expect(inlineRows[10]?.[0]?.callback_data).toBe("session:archived:1");
+    expect(inlineRows[11]?.[0]?.callback_data).toBe("inline:cancel:session");
   });
 
   it("handles next-page callback and renders second page with prev button", async () => {
@@ -255,7 +317,8 @@ describe("bot/commands/sessions", () => {
     expect(inlineRows[0]?.[0]?.callback_data).toBe("session:session-11");
     expect(inlineRows[1]?.[0]?.callback_data).toBe("session:session-12");
     expect(inlineRows[2]?.[0]?.callback_data).toBe("session:page:0");
-    expect(inlineRows[3]?.[0]?.callback_data).toBe("inline:cancel:session");
+    expect(inlineRows[3]?.[0]?.callback_data).toBe("session:archived:0");
+    expect(inlineRows[4]?.[0]?.callback_data).toBe("inline:cancel:session");
   });
 
   it("returns page-empty callback message when requested page has no sessions", async () => {

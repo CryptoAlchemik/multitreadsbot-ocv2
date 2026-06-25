@@ -3,6 +3,7 @@ import type { I18nDictionary } from "./en.js";
 export const zh: I18nDictionary = {
   "cmd.description.status": "服务器和会话状态",
   "cmd.description.new": "创建新会话",
+  "cmd.description.end": "结束并归档当前话题会话",
   "cmd.description.abort": "中止当前操作",
   "cmd.description.stop": "停止当前操作",
   "cmd.description.sessions": "列出会话",
@@ -51,6 +52,22 @@ export const zh: I18nDictionary = {
 
   "common.unknown": "未知",
   "common.unknown_error": "未知错误",
+
+  "end.topic_only": "⚠️ 请在专用会话话题中使用 /end。",
+  "end.no_active_session": "⚠️ 此话题没有可结束的 OpenCode 活动会话。",
+  "end.topic_unbound": "⚠️ 此话题未绑定到当前 OpenCode 会话。",
+  "end.in_progress": "🔄 正在结束此会话并准备记忆交接...",
+  "end.archive_error": "🔴 无法归档此 OpenCode 会话。话题未删除。",
+  "end.report_error": "🔴 无法向 General 发送最终状态。话题未删除。",
+  "end.agentmemory_triggered":
+    "已发送 OpenCode 归档信号；agentmemory 应通过其 OpenCode 插件处理会话停止。",
+  "end.general_report":
+    "🧠 会话已结束\n\n会话：{title}\nID：{sessionId}\nAgentmemory：{agentmemory}\n\n现在删除 Telegram 话题。",
+  "end.topic_delete_no_rights":
+    "⚠️ 会话已归档，但我无法删除话题。请授予机器人 Manage Topics/Delete Messages 权限，然后手动删除话题。",
+  "end.topic_delete_error":
+    "⚠️ 会话已归档，但 Telegram 话题删除失败。话题保留以便手动清理。",
+  "end.completed": "✅ 会话已归档，话题已删除。",
 
   "start.welcome":
     "👋 欢迎使用 OpenCode Telegram Group Topics Bot！\n\n可用命令：\n/projects — 选择项目\n/sessions — 会话列表\n/new — 新建会话\n/status — 状态\n/help — 帮助\n\n请使用底部按钮选择模式、模型和变体。",
@@ -163,12 +180,15 @@ export const zh: I18nDictionary = {
   "sessions.empty": "📭 未找到会话。\n\n使用 /new 创建新会话。",
   "sessions.select": "请选择一个会话：",
   "sessions.select_page": "请选择一个会话（第 {page} 页）：",
+  "sessions.select_with_archived": "请选择一个会话（包含已归档）：",
+  "sessions.select_with_archived_page": "请选择一个会话（包含已归档，第 {page} 页）：",
   "sessions.fetch_error": "🔴 OpenCode 服务器不可用，或加载会话时发生错误。",
   "sessions.select_project_first": "🔴 未选择项目。使用 /projects。",
   "sessions.page_empty_callback": "这一页没有会话",
   "sessions.page_load_error_callback": "无法加载此页面。请重试。",
   "sessions.button.prev_page": "⬅️ 上一页",
   "sessions.button.next_page": "下一页 ➡️",
+  "sessions.button.show_archived": "📦 同时显示已归档会话",
   "sessions.topic_locked": "⚠️ 此话题已绑定当前会话。请在 General 话题中使用 /new 创建新话题。",
   "sessions.general_overview": "话题会话概览：",
   "sessions.general_item": "• {topic}（线程 #{thread}）- {status}",

@@ -3,6 +3,7 @@ import type { I18nDictionary } from "./en.js";
 export const ru: I18nDictionary = {
   "cmd.description.status": "Статус сервера и сессии",
   "cmd.description.new": "Создать новую сессию",
+  "cmd.description.end": "Завершить и архивировать сессию топика",
   "cmd.description.abort": "Прервать текущее действие",
   "cmd.description.stop": "Прервать текущее действие",
   "cmd.description.sessions": "Список сессий",
@@ -55,6 +56,22 @@ export const ru: I18nDictionary = {
 
   "common.unknown": "неизвестна",
   "common.unknown_error": "неизвестная ошибка",
+
+  "end.topic_only": "⚠️ Используйте /end внутри отдельного топика сессии.",
+  "end.no_active_session": "⚠️ В этом топике нет активной сессии OpenCode для завершения.",
+  "end.topic_unbound": "⚠️ Этот топик не связан с текущей сессией OpenCode.",
+  "end.in_progress": "🔄 Завершаю сессию и готовлю передачу в память...",
+  "end.archive_error": "🔴 Не удалось архивировать сессию OpenCode. Топик не удален.",
+  "end.report_error": "🔴 Не удалось отправить финальный статус в General. Топик не удален.",
+  "end.agentmemory_triggered":
+    "Сигнал архивации OpenCode отправлен; agentmemory должен обработать остановку сессии через свой OpenCode plugin.",
+  "end.general_report":
+    "🧠 Сессия завершена\n\nСессия: {title}\nID: {sessionId}\nAgentmemory: {agentmemory}\n\nСейчас удаляю топик Telegram.",
+  "end.topic_delete_no_rights":
+    "⚠️ Сессия архивирована, но я не могу удалить топик. Выдайте боту права Manage Topics/Delete Messages и удалите топик вручную.",
+  "end.topic_delete_error":
+    "⚠️ Сессия архивирована, но Telegram не дал удалить топик. Топик оставлен для ручной очистки.",
+  "end.completed": "✅ Сессия архивирована, топик удален.",
 
   "start.welcome":
     "👋 Добро пожаловать в OpenCode Telegram Group Topics Bot!\n\nИспользуйте команды:\n/projects — выбрать проект\n/sessions — список сессий\n/new — новая сессия\n/status — статус\n/help — справка\n\nРежим, модель и вариант выбираются кнопками внизу.",
@@ -175,6 +192,9 @@ export const ru: I18nDictionary = {
   "sessions.empty": "📭 Сессий нет.\n\nСоздайте новую сессию командой /new.",
   "sessions.select": "Выберите сессию:",
   "sessions.select_page": "Выберите сессию (страница {page}):",
+  "sessions.select_with_archived": "Выберите сессию (включая архивные):",
+  "sessions.select_with_archived_page":
+    "Выберите сессию (включая архивные, страница {page}):",
   "sessions.fetch_error":
     "🔴 OpenCode Server недоступен или произошла ошибка при получении списка сессий.",
   "sessions.select_project_first": "🔴 Проект не выбран. Используйте /projects.",
@@ -183,6 +203,7 @@ export const ru: I18nDictionary = {
     "Не удалось загрузить эту страницу. Пожалуйста, попробуйте снова.",
   "sessions.button.prev_page": "⬅️ Назад",
   "sessions.button.next_page": "Вперёд ➡️",
+  "sessions.button.show_archived": "📦 Показать также архивные сессии",
   "sessions.topic_locked":
     "⚠️ Эта тема привязана к текущей сессии. Используйте /new в General, чтобы создать новую тему.",
   "sessions.general_overview": "Обзор сессий по темам:",

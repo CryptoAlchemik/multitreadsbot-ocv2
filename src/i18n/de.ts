@@ -3,6 +3,7 @@ import type { I18nDictionary } from "./en.js";
 export const de: I18nDictionary = {
   "cmd.description.status": "Server- und Sitzungsstatus",
   "cmd.description.new": "Neue Sitzung erstellen",
+  "cmd.description.end": "Aktuelle Themen-Sitzung beenden und archivieren",
   "cmd.description.abort": "Aktuelle Aktion abbrechen",
   "cmd.description.stop": "Aktuelle Aktion stoppen",
   "cmd.description.sessions": "Sitzungen auflisten",
@@ -58,6 +59,22 @@ export const de: I18nDictionary = {
 
   "common.unknown": "unbekannt",
   "common.unknown_error": "unbekannter Fehler",
+
+  "end.topic_only": "⚠️ Verwende /end in einem dedizierten Sitzungsthema.",
+  "end.no_active_session": "⚠️ Dieses Thema hat keine aktive OpenCode-Sitzung zum Beenden.",
+  "end.topic_unbound": "⚠️ Dieses Thema ist nicht mit der aktuellen OpenCode-Sitzung verknüpft.",
+  "end.in_progress": "🔄 Beende diese Sitzung und bereite die Speicherübergabe vor...",
+  "end.archive_error": "🔴 OpenCode-Sitzung konnte nicht archiviert werden. Das Thema wurde nicht gelöscht.",
+  "end.report_error": "🔴 Der Abschlussstatus konnte nicht an General gesendet werden. Das Thema wurde nicht gelöscht.",
+  "end.agentmemory_triggered":
+    "OpenCode-Archivsignal gesendet; agentmemory sollte den Sitzungsstopp über sein OpenCode-Plugin verarbeiten.",
+  "end.general_report":
+    "🧠 Sitzung beendet\n\nSitzung: {title}\nID: {sessionId}\nAgentmemory: {agentmemory}\n\nDas Telegram-Thema wird jetzt gelöscht.",
+  "end.topic_delete_no_rights":
+    "⚠️ Die Sitzung wurde archiviert, aber ich kann das Thema nicht löschen. Gib dem Bot Manage Topics/Delete Messages-Rechte und entferne das Thema manuell.",
+  "end.topic_delete_error":
+    "⚠️ Die Sitzung wurde archiviert, aber das Telegram-Thema konnte nicht gelöscht werden. Es bleibt zur manuellen Bereinigung bestehen.",
+  "end.completed": "✅ Sitzung archiviert und Thema gelöscht.",
 
   "start.welcome":
     "👋 Willkommen beim OpenCode Telegram Group Topics Bot!\n\nNutze Befehle:\n/projects — Projekt auswählen\n/sessions — Sitzungsliste\n/new — neue Sitzung\n/status — Status\n/help — Hilfe\n\nNutze die unteren Buttons, um Modus, Modell und Variante zu wählen.",
@@ -182,6 +199,9 @@ export const de: I18nDictionary = {
   "sessions.empty": "📭 Keine Sitzungen gefunden.\n\nErstelle eine neue Sitzung mit /new.",
   "sessions.select": "Sitzung auswählen:",
   "sessions.select_page": "Sitzung auswählen (Seite {page}):",
+  "sessions.select_with_archived": "Sitzung auswählen (inklusive archivierter):",
+  "sessions.select_with_archived_page":
+    "Sitzung auswählen (inklusive archivierter, Seite {page}):",
   "sessions.fetch_error":
     "🔴 OpenCode-Server ist nicht verfügbar oder beim Laden der Sitzungen ist ein Fehler aufgetreten.",
   "sessions.select_project_first": "🔴 Projekt ist nicht ausgewählt. Nutze /projects.",
@@ -190,6 +210,7 @@ export const de: I18nDictionary = {
     "Diese Seite kann nicht geladen werden. Bitte versuche es erneut.",
   "sessions.button.prev_page": "⬅️ Zurück",
   "sessions.button.next_page": "Weiter ➡️",
+  "sessions.button.show_archived": "📦 Archivierte Sitzungen auch anzeigen",
   "sessions.topic_locked":
     "⚠️ Dieses Thema ist an seine aktuelle Sitzung gebunden. Verwende /new im General-Thema, um ein weiteres Thema zu erstellen.",
   "sessions.general_overview": "Übersicht der Themen-Sitzungen:",
