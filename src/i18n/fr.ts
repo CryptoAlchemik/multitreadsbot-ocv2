@@ -4,6 +4,7 @@ export const fr: I18nDictionary = {
   ...en,
   "cmd.description.status": "Statut du serveur et de la session",
   "cmd.description.new": "Créer une nouvelle session",
+  "cmd.description.end": "Terminer et archiver la session du sujet courant",
   "cmd.description.sessions": "Lister les sessions",
   "cmd.description.last": "Afficher le dernier message de la session",
   "cmd.description.tts": "Basculer les réponses audio",
@@ -25,6 +26,21 @@ export const fr: I18nDictionary = {
   "cmd.description.mcps": "MCP servers",
   "common.unknown": "inconnu",
   "common.unknown_error": "erreur inconnue",
+  "end.topic_only": "⚠️ Utilisez /end dans un sujet dédié à une session.",
+  "end.no_active_session": "⚠️ Ce sujet n'a aucune session OpenCode active à terminer.",
+  "end.topic_unbound": "⚠️ Ce sujet n'est pas lié à la session OpenCode actuelle.",
+  "end.in_progress": "🔄 Fin de la session et préparation du transfert mémoire...",
+  "end.archive_error": "🔴 Impossible d'archiver cette session OpenCode. Le sujet n'a pas été supprimé.",
+  "end.report_error": "🔴 Impossible d'envoyer le statut final dans General. Le sujet n'a pas été supprimé.",
+  "end.agentmemory_triggered":
+    "Signal d'archivage OpenCode envoyé ; agentmemory devrait traiter l'arrêt via son plugin OpenCode.",
+  "end.general_report":
+    "🧠 Session terminée\n\nSession : {title}\nID : {sessionId}\nAgentmemory : {agentmemory}\n\nSuppression du sujet Telegram maintenant.",
+  "end.topic_delete_no_rights":
+    "⚠️ La session a été archivée, mais je ne peux pas supprimer le sujet. Accordez au bot les droits Manage Topics/Delete Messages, puis supprimez le sujet manuellement.",
+  "end.topic_delete_error":
+    "⚠️ La session a été archivée, mais la suppression du sujet Telegram a échoué. Le sujet est conservé pour nettoyage manuel.",
+  "end.completed": "✅ Session archivée et sujet supprimé.",
   "commands.select": "Choisissez une commande OpenCode :",
   "commands.select_page": "Choisissez une commande OpenCode ({current}/{total}) :",
   "commands.empty": "📭 Aucune commande OpenCode n'est disponible pour ce projet.",

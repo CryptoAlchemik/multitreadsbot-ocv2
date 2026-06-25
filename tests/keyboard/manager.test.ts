@@ -30,4 +30,26 @@ describe("keyboard/manager", () => {
 
     contextStateManager.clear(scopeKey);
   });
+
+  it("clears keyboard and context state for only one scope", () => {
+    const clearedScopeKey = "-100123:77";
+    const preservedScopeKey = "-100123:88";
+
+    keyboardManager.updateAgent("build", clearedScopeKey);
+    keyboardManager.updateAgent("build", preservedScopeKey);
+    keyboardManager.updateContext(42_000, 1_100_000, clearedScopeKey);
+    keyboardManager.updateContext(21_000, 1_100_000, preservedScopeKey);
+
+    keyboardManager.clear(clearedScopeKey);
+
+    expect(keyboardManager.getKeyboard(clearedScopeKey)).toBeUndefined();
+    expect(contextStateManager.get(clearedScopeKey)).toBeNull();
+    expect(keyboardManager.getKeyboard(preservedScopeKey)).toBeDefined();
+    expect(contextStateManager.get(preservedScopeKey)).toEqual({
+      tokensUsed: 21_000,
+      tokensLimit: 1_100_000,
+    });
+
+    keyboardManager.clear(preservedScopeKey);
+  });
 });

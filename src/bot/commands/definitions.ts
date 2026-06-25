@@ -24,6 +24,7 @@ interface BotCommandI18nDefinition {
 const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
   { command: BOT_COMMAND.STATUS, descriptionKey: "cmd.description.status" },
   { command: BOT_COMMAND.NEW, descriptionKey: "cmd.description.new" },
+  { command: BOT_COMMAND.END, descriptionKey: "cmd.description.end" },
   { command: BOT_COMMAND.ABORT, descriptionKey: "cmd.description.abort" },
   { command: BOT_COMMAND.SESSIONS, descriptionKey: "cmd.description.sessions" },
   { command: BOT_COMMAND.LAST, descriptionKey: "cmd.description.last" },

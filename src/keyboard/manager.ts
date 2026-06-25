@@ -74,6 +74,12 @@ class KeyboardManager {
     contextStateManager.clear(scopeKey);
   }
 
+  public clear(scopeKey: string = "global"): void {
+    this.stateByScope.delete(scopeKey);
+    this.lastUpdateTimeByScope.delete(scopeKey);
+    contextStateManager.clear(scopeKey);
+  }
+
   public getContextInfo(scopeKey: string = "global"): ContextInfo | null {
     return contextStateManager.get(scopeKey);
   }
