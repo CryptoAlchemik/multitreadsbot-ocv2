@@ -16,12 +16,14 @@ import { getRuntimePaths } from "../runtime/paths.js";
 import { logger } from "../utils/logger.js";
 
 export interface ProjectInfo {
+  serverId?: string;
   id: string;
   worktree: string;
   name?: string;
 }
 
 export interface SessionInfo {
+  serverId?: string;
   id: string;
   title: string;
   directory: string;
@@ -57,6 +59,7 @@ export const TOPIC_SESSION_STATUS = {
 export type TopicSessionStatus = (typeof TOPIC_SESSION_STATUS)[keyof typeof TOPIC_SESSION_STATUS];
 
 export interface TopicSessionBinding {
+  serverId?: string;
   scopeKey: string;
   chatId: number;
   threadId: number;
@@ -151,12 +154,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function normalizeServerId(value: unknown): string {
+  return typeof value === "string" && value.trim().length > 0 ? value : "default";
+}
+
 function cloneProjectInfo(project: ProjectInfo): ProjectInfo {
-  return { ...project };
+  return { ...project, serverId: normalizeServerId(project.serverId) };
 }
 
 function cloneSessionInfo(session: SessionInfo): SessionInfo {
-  return { ...session };
+  return { ...session, serverId: normalizeServerId(session.serverId) };
 }
 
 function cloneModelInfo(model: ModelInfo): ModelInfo {
@@ -188,7 +195,7 @@ function cloneScheduledTaskTopicBinding(
 }
 
 function cloneTopicSessionBinding(binding: TopicSessionBinding): TopicSessionBinding {
-  return { ...binding };
+  return { ...binding, serverId: normalizeServerId(binding.serverId) };
 }
 
 function cloneScheduledTaskSessionIgnores(
@@ -296,6 +303,7 @@ function sanitizeProjectInfo(value: unknown): ProjectInfo | undefined {
   }
 
   return {
+    serverId: normalizeServerId(value.serverId),
     id,
     worktree,
     name: typeof value.name === "string" ? value.name : undefined,
@@ -314,7 +322,7 @@ function sanitizeSessionInfo(value: unknown): SessionInfo | undefined {
     return undefined;
   }
 
-  return { id, title, directory };
+  return { serverId: normalizeServerId(value.serverId), id, title, directory };
 }
 
 function sanitizeModelInfo(value: unknown): ModelInfo | undefined {
@@ -686,6 +694,7 @@ function sanitizeTopicSessionBinding(
   }
 
   return {
+    serverId: normalizeServerId(value.serverId),
     scopeKey: canonicalScopeKey,
     chatId,
     threadId,
