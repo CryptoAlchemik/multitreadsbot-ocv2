@@ -108,6 +108,32 @@ describe("opencode/events", () => {
     expect((signalB as { aborted: boolean } | null)?.aborted ?? null).toBe(false);
   });
 
+  it("keeps separate streams for the same directory on different servers", async () => {
+    subscribeMock.mockImplementation(async (_params, options: { signal: AbortSignal }) => ({
+      stream: createAbortableStream(options.signal),
+    }));
+
+    const { subscribeToServerEvents } = await import("../../src/opencode/events.js");
+
+    await subscribeToServerEvents("server-a", "/repo/a", vi.fn());
+    await subscribeToServerEvents("server-b", "/repo/a", vi.fn());
+
+    await vi.waitFor(() => {
+      expect(subscribeMock).toHaveBeenCalledTimes(2);
+    });
+
+    expect(subscribeMock).toHaveBeenNthCalledWith(
+      1,
+      { directory: "/repo/a" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(subscribeMock).toHaveBeenNthCalledWith(
+      2,
+      { directory: "/repo/a" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
   it("can unsubscribe a callback without stopping other listeners", async () => {
     subscribeMock.mockImplementation(async (_params, options: { signal: AbortSignal }) => ({
       stream: createAbortableStream(options.signal),

@@ -5,7 +5,9 @@ import { logger } from "../utils/logger.js";
 type EventCallback = (event: Event) => void | Promise<void>;
 
 interface DirectoryStreamWorker {
+  serverId: string;
   directory: string;
+  key: string;
   callbacks: Set<EventCallback>;
   abortController: AbortController;
   loopPromise: Promise<void> | null;
@@ -16,6 +18,10 @@ const RECONNECT_MAX_DELAY_MS = 15000;
 const FATAL_NO_STREAM_ERROR = "No stream returned from event subscription";
 
 const workersByDirectory = new Map<string, DirectoryStreamWorker>();
+
+function createWorkerKey(serverId: string, directory: string): string {
+  return `${serverId}:${directory}`;
+}
 
 function getReconnectDelayMs(attempt: number): number {
   const exponentialDelay = RECONNECT_BASE_DELAY_MS * Math.pow(2, Math.max(0, attempt - 1));
@@ -44,20 +50,23 @@ function waitWithAbort(ms: number, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-function getOrCreateWorker(directory: string): DirectoryStreamWorker {
-  const existingWorker = workersByDirectory.get(directory);
+function getOrCreateWorker(serverId: string, directory: string): DirectoryStreamWorker {
+  const key = createWorkerKey(serverId, directory);
+  const existingWorker = workersByDirectory.get(key);
   if (existingWorker) {
     return existingWorker;
   }
 
   const nextWorker: DirectoryStreamWorker = {
+    serverId,
     directory,
+    key,
     callbacks: new Set<EventCallback>(),
     abortController: new AbortController(),
     loopPromise: null,
   };
 
-  workersByDirectory.set(directory, nextWorker);
+  workersByDirectory.set(key, nextWorker);
   return nextWorker;
 }
 
@@ -69,7 +78,7 @@ async function dispatchEvent(worker: DirectoryStreamWorker, event: Event): Promi
     } catch (error) {
       logger.error(
         "[Events] Event callback failed",
-        { directory: worker.directory, eventType: event.type },
+        { serverId: worker.serverId, directory: worker.directory, eventType: event.type },
         error,
       );
     }
@@ -153,26 +162,43 @@ function ensureWorkerStarted(worker: DirectoryStreamWorker): void {
     .catch((error) => {
       logger.error(
         "[Events] Worker loop failed unexpectedly",
-        { directory: worker.directory },
+        { serverId: worker.serverId, directory: worker.directory },
         error,
       );
     })
     .finally(() => {
       worker.loopPromise = null;
       if (worker.callbacks.size === 0 || worker.abortController.signal.aborted) {
-        workersByDirectory.delete(worker.directory);
+        workersByDirectory.delete(worker.key);
       }
     });
 }
 
 export async function subscribeToEvents(directory: string, callback: EventCallback): Promise<void> {
-  const worker = getOrCreateWorker(directory);
+  await subscribeToServerEvents("default", directory, callback);
+}
+
+export async function subscribeToServerEvents(
+  serverId: string,
+  directory: string,
+  callback: EventCallback,
+): Promise<void> {
+  const worker = getOrCreateWorker(serverId, directory);
   worker.callbacks.add(callback);
   ensureWorkerStarted(worker);
 }
 
 export function unsubscribeFromEvents(directory: string, callback: EventCallback): void {
-  const worker = workersByDirectory.get(directory);
+  unsubscribeFromServerEvents("default", directory, callback);
+}
+
+export function unsubscribeFromServerEvents(
+  serverId: string,
+  directory: string,
+  callback: EventCallback,
+): void {
+  const key = createWorkerKey(serverId, directory);
+  const worker = workersByDirectory.get(key);
   if (!worker) {
     return;
   }
@@ -183,18 +209,18 @@ export function unsubscribeFromEvents(directory: string, callback: EventCallback
   }
 
   worker.abortController.abort();
-  workersByDirectory.delete(directory);
+  workersByDirectory.delete(key);
 }
 
 export function stopEventListening(directory?: string): void {
   if (directory) {
-    const worker = workersByDirectory.get(directory);
+    const worker = workersByDirectory.get(createWorkerKey("default", directory));
     if (!worker) {
       return;
     }
 
     worker.abortController.abort();
-    workersByDirectory.delete(directory);
+    workersByDirectory.delete(worker.key);
     logger.info("[Events] Stopped event listener", { directory });
     return;
   }
@@ -205,4 +231,16 @@ export function stopEventListening(directory?: string): void {
   }
 
   logger.info("[Events] Stopped all event listeners");
+}
+
+export function stopServerEventListening(serverId: string, directory: string): void {
+  const key = createWorkerKey(serverId, directory);
+  const worker = workersByDirectory.get(key);
+  if (!worker) {
+    return;
+  }
+
+  worker.abortController.abort();
+  workersByDirectory.delete(key);
+  logger.info("[Events] Stopped event listener", { serverId, directory });
 }
