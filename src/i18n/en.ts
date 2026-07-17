@@ -22,6 +22,7 @@ export const en = {
   "cmd.description.open": "Add a project by browsing directories",
   "cmd.description.ls": "List directory contents",
   "cmd.description.mcps": "MCP servers",
+  "cmd.description.servers": "Select OpenCode server",
 
   "callback.unknown_command": "Unknown command",
   "callback.processing_error": "Processing error",

@@ -74,6 +74,7 @@ export interface TopicSessionBinding {
 }
 
 export interface ScopeState {
+  selectedServerId?: string;
   project?: ProjectInfo;
   session?: SessionInfo;
   agent?: string;
@@ -737,6 +738,10 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
 
   const project = sanitizeProjectInfo(value.project);
   const session = sanitizeSessionInfo(value.session);
+  const selectedServerId =
+    typeof value.selectedServerId === "string" && value.selectedServerId.trim().length > 0
+      ? value.selectedServerId
+      : undefined;
   const agent = typeof value.agent === "string" ? value.agent : undefined;
   const model = sanitizeModelInfo(value.model);
   const pinnedMessageId =
@@ -746,6 +751,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
   if (
     !project &&
     !session &&
+    !selectedServerId &&
     !agent &&
     !model &&
     pinnedMessageId === undefined &&
@@ -755,6 +761,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
   }
 
   return {
+    selectedServerId,
     project,
     session,
     agent,
@@ -916,6 +923,7 @@ function isEmptyScopeState(state: ScopeState | TopicScopeState | undefined): boo
   }
 
   return (
+    state.selectedServerId === undefined &&
     state.project === undefined &&
     state.session === undefined &&
     state.agent === undefined &&
@@ -1307,6 +1315,37 @@ export function setCurrentProject(
 
 export function clearProject(scopeKey: string = GLOBAL_SCOPE_KEY): void {
   updateScopeState(scopeKey, "project", undefined);
+}
+
+export function getSelectedServerId(scopeKey: string = GLOBAL_SCOPE_KEY): string | undefined {
+  const normalizedScopeKey = normalizeScopeKey(scopeKey);
+  const parsed = parseScopeKey(normalizedScopeKey);
+
+  if (normalizedScopeKey === GLOBAL_SCOPE_KEY) {
+    return currentSettings.global?.selectedServerId;
+  }
+
+  if (!parsed) {
+    return undefined;
+  }
+
+  if (parsed.context === SCOPE_CONTEXT.DM) {
+    return currentSettings.dmScopes?.[String(parsed.chatId)]?.selectedServerId;
+  }
+
+  const group = currentSettings.groups?.[String(parsed.chatId)];
+  if (parsed.context === SCOPE_CONTEXT.GROUP_GENERAL || parsed.threadId === undefined) {
+    return group?.general?.selectedServerId;
+  }
+
+  return group?.topics?.[String(parsed.threadId)]?.selectedServerId;
+}
+
+export function setSelectedServerId(
+  serverId: string,
+  scopeKey: string = GLOBAL_SCOPE_KEY,
+): void {
+  updateScopeState(scopeKey, "selectedServerId", serverId);
 }
 
 export function getCurrentSession(scopeKey: string = GLOBAL_SCOPE_KEY): SessionInfo | undefined {

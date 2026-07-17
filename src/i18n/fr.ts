@@ -24,6 +24,7 @@ export const fr: I18nDictionary = {
   "cmd.description.open": "Ajouter un projet en parcourant les dossiers",
   "cmd.description.ls": "Lister le contenu du répertoire",
   "cmd.description.mcps": "MCP servers",
+  "cmd.description.servers": "Select OpenCode server",
   "common.unknown": "inconnu",
   "common.unknown_error": "erreur inconnue",
   "end.topic_only": "⚠️ Utilisez /end dans un sujet dédié à une session.",

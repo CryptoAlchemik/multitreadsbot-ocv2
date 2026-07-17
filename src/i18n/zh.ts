@@ -23,6 +23,7 @@ export const zh: I18nDictionary = {
   "cmd.description.open": "通过浏览目录添加项目",
   "cmd.description.ls": "列出目录内容",
   "cmd.description.mcps": "MCP servers",
+  "cmd.description.servers": "Select OpenCode server",
 
   "callback.unknown_command": "未知命令",
   "callback.processing_error": "处理错误",

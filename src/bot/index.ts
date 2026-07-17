@@ -41,6 +41,7 @@ import {
 import { ttsCommand } from "./commands/tts.js";
 import { lsCommand, handleLsCallback } from "./commands/ls.js";
 import { mcpsCommand, handleMcpsCallback } from "./commands/mcps.js";
+import { handleServersCallback, serversCommand } from "./commands/servers.js";
 import {
   handleQuestionCallback,
   showCurrentQuestion,
@@ -1365,6 +1366,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.SKILLS, skillsCommand);
   bot.command(BOT_COMMAND.LS, lsCommand);
   bot.command(BOT_COMMAND.MCPS, mcpsCommand);
+  bot.command(BOT_COMMAND.SERVERS, serversCommand);
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1401,9 +1403,10 @@ export function createBot(): Bot<Context> {
       });
       const handledLs = await handleLsCallback(ctx);
       const handledMcps = await handleMcpsCallback(ctx);
+      const handledServers = await handleServersCallback(ctx);
 
       logger.debug(
-        `[Bot] Callback handled: inlineCancel=${handledInlineCancel}, session=${handledSession}, project=${handledProject}, worktree=${handledWorktree}, open=${handledOpen}, taskList=${handledTaskList}, question=${handledQuestion}, permission=${handledPermission}, agent=${handledAgent}, model=${handledModel}, modelSearch=${handledModelSearch}, modelSearchResults=${handledModelSearchResults}, variant=${handledVariant}, compactConfirm=${handledCompactConfirm}, rename=${handledRenameCancel}, commands=${handledCommands}, skills=${handledSkills}, ls=${handledLs}, mcps=${handledMcps}`,
+        `[Bot] Callback handled: inlineCancel=${handledInlineCancel}, session=${handledSession}, project=${handledProject}, worktree=${handledWorktree}, open=${handledOpen}, taskList=${handledTaskList}, question=${handledQuestion}, permission=${handledPermission}, agent=${handledAgent}, model=${handledModel}, modelSearch=${handledModelSearch}, modelSearchResults=${handledModelSearchResults}, variant=${handledVariant}, compactConfirm=${handledCompactConfirm}, rename=${handledRenameCancel}, commands=${handledCommands}, skills=${handledSkills}, ls=${handledLs}, mcps=${handledMcps}, servers=${handledServers}`,
       );
 
       if (
@@ -1424,8 +1427,9 @@ export function createBot(): Bot<Context> {
         !handledRenameCancel &&
         !handledCommands &&
         !handledSkills &&
-        !handledLs &&
-        !handledMcps
+          !handledLs &&
+          !handledMcps &&
+          !handledServers
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
