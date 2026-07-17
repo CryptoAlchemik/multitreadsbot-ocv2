@@ -2,55 +2,26 @@ import { promises as fs } from "fs";
 import { exec } from "child_process";
 import { promisify } from "util";
 import { logger } from "../utils/logger.js";
+import { loadStackServicesConfig, type StackServiceSpec } from "./stack-config.js";
 
 const execAsync = promisify(exec);
 
-const STATE_DIR = "/run/opencode-stack";
-const APP_NAME = "opencode-stack";
-
 export interface ServiceStatus {
+  id: string;
   name: string;
+  enabled: boolean;
   running: boolean;
   /** HTTP endpoint health — null when not applicable or check skipped */
   healthy: boolean | null;
+  disabledReason?: string;
 }
 
-interface ServiceSpec {
-  name: string;
-  marker?: string;
-  healthUrl?: string;
-  healthAuth?: string;
-  dockerContainer?: string;
+export interface CheckStackServicesOptions {
+  configFilePath?: string;
 }
 
-const SERVICES: ServiceSpec[] = [
-  {
-    name: "opencode-server",
-    marker: `${APP_NAME}.opencode-server`,
-    healthUrl: "http://127.0.0.1:4416/healthz",
-    healthAuth: `opencode:${process.env.OPENCODE_SERVER_PASSWORD ?? ""}`,
-  },
-  {
-    name: "telegram-bot",
-    marker: `${APP_NAME}.telegram-bot`,
-  },
-  {
-    name: "telegram-bot-ocsingle",
-    marker: `${APP_NAME}.telegram-bot-ocsingle`,
-  },
-  {
-    name: "cli-proxy-api",
-    dockerContainer: "cli-proxy-api",
-    healthUrl: "http://127.0.0.1:8317/healthz",
-  },
-  {
-    name: "cli-tg-bot",
-    marker: `${APP_NAME}.cli-tg-bot`,
-  },
-];
-
-async function isPidAlive(marker: string): Promise<boolean> {
-  const pidFile = `${STATE_DIR}/${marker}.pid`;
+async function isPidAlive(stateDir: string, marker: string): Promise<boolean> {
+  const pidFile = `${stateDir}/${marker}.pid`;
   try {
     const raw = await fs.readFile(pidFile, "utf-8");
     const pid = parseInt(raw.trim(), 10);
@@ -77,6 +48,15 @@ async function isDockerRunning(container: string): Promise<boolean> {
   }
 }
 
+function getHealthAuth(spec: StackServiceSpec): string | undefined {
+  if (!spec.health?.authUsername || !spec.health.authEnv) {
+    return undefined;
+  }
+
+  const password = process.env[spec.health.authEnv];
+  return password ? `${spec.health.authUsername}:${password}` : undefined;
+}
+
 async function httpOk(url: string, auth?: string): Promise<boolean> {
   const authFlag = auth ? `-u "${auth}"` : "";
   try {
@@ -89,26 +69,40 @@ async function httpOk(url: string, auth?: string): Promise<boolean> {
   }
 }
 
-async function checkService(spec: ServiceSpec): Promise<ServiceStatus> {
+async function checkService(stateDir: string, spec: StackServiceSpec): Promise<ServiceStatus> {
+  if (!spec.enabled) {
+    return {
+      id: spec.id,
+      name: spec.name,
+      enabled: false,
+      running: false,
+      healthy: null,
+      disabledReason: spec.disabledReason,
+    };
+  }
+
   let running = false;
 
-  if (spec.marker) {
-    running = await isPidAlive(spec.marker);
-  } else if (spec.dockerContainer) {
+  if (spec.type === "shell" && spec.marker) {
+    running = await isPidAlive(stateDir, spec.marker);
+  } else if (spec.type === "docker" && spec.dockerContainer) {
     running = await isDockerRunning(spec.dockerContainer);
   }
 
   let healthy: boolean | null = null;
-  if (spec.healthUrl && running) {
-    healthy = await httpOk(spec.healthUrl, spec.healthAuth);
+  if (spec.health?.type === "http" && running) {
+    healthy = await httpOk(spec.health.url, getHealthAuth(spec));
   }
 
-  return { name: spec.name, running, healthy };
+  return { id: spec.id, name: spec.name, enabled: true, running, healthy };
 }
 
-export async function checkStackServices(): Promise<ServiceStatus[]> {
+export async function checkStackServices(
+  options: CheckStackServicesOptions = {},
+): Promise<ServiceStatus[]> {
   try {
-    return await Promise.all(SERVICES.map(checkService));
+    const config = await loadStackServicesConfig({ filePath: options.configFilePath });
+    return await Promise.all(config.services.map((service) => checkService(config.stateDir, service)));
   } catch (err) {
     logger.warn("[StackStatus] Failed to check stack services:", err);
     return [];
