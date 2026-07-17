@@ -7,6 +7,8 @@ export interface RuntimePaths {
   appHome: string;
   envFilePath: string;
   settingsFilePath: string;
+  serversFilePath: string;
+  stackServicesFilePath: string;
   logsDirPath: string;
   runDirPath: string;
 }
@@ -49,6 +51,8 @@ export function getRuntimePaths(): RuntimePaths {
     appHome,
     envFilePath: path.join(appHome, ".env"),
     settingsFilePath: path.join(appHome, "settings.json"),
+    serversFilePath: path.join(appHome, "servers.json"),
+    stackServicesFilePath: path.join(appHome, "stack-services.json"),
     logsDirPath: path.join(appHome, "logs"),
     runDirPath: path.join(appHome, "run"),
   };
