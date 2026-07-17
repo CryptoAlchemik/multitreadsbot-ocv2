@@ -80,6 +80,8 @@ export const fr: I18nDictionary = {
     "⚠️ Le serveur OpenCode a démarré, mais ne répond pas encore\n\nPID : {pid}\n\nLe serveur est peut-être encore en cours de démarrage. Essayez /status dans quelques secondes.",
   "opencode_start.success":
     "✅ Serveur OpenCode démarré avec succès\n\nPID : {pid}\nVersion : {version}",
+  "opencode_start.stack_success": "✅ OpenCode stack start command completed\n\nServer: {server}",
+  "opencode_stop.stack_success": "✅ OpenCode stack stop command completed\n\nServer: {server}",
   "permission.header": "{emoji} Demande d'autorisation : {name}\n\n",
   "permission.button.allow": "✅ Autoriser une fois",
   "permission.button.always": "🔓 Toujours autoriser",
