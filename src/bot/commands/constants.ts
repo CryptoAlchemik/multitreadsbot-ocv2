@@ -18,6 +18,7 @@ export const BOT_COMMAND = {
   SKILLS: "skills",
   LS: "ls",
   MCPS: "mcps",
+  SERVERS: "servers",
   OPENCODE_START: "opencode_start",
   OPENCODE_STOP: "opencode_stop",
 } as const;

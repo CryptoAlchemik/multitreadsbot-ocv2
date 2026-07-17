@@ -23,6 +23,7 @@ export const ru: I18nDictionary = {
   "cmd.description.open": "Добавить проект через обзор папок",
   "cmd.description.ls": "Список содержимого каталога",
   "cmd.description.mcps": "MCP серверы",
+  "cmd.description.servers": "Select OpenCode server",
 
   "callback.unknown_command": "Неизвестная команда",
   "callback.processing_error": "Ошибка обработки",

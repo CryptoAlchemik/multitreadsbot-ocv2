@@ -23,6 +23,7 @@ export const de: I18nDictionary = {
   "cmd.description.open": "Projekt durch Ordner-Auswahl hinzufügen",
   "cmd.description.ls": "Verzeichnisinhalt auflisten",
   "cmd.description.mcps": "MCP servers",
+  "cmd.description.servers": "Select OpenCode server",
 
   "callback.unknown_command": "Unbekannter Befehl",
   "callback.processing_error": "Verarbeitungsfehler",
