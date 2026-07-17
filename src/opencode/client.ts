@@ -15,6 +15,7 @@ const getAuth = () => {
   return `Basic ${Buffer.from(credentials).toString("base64")}`;
 };
 
+// Compatibility default client. New multi-server code should use OpenCodeClientProvider.
 export const opencodeClient = createOpencodeClient({
   baseUrl: config.opencode.apiUrl,
   headers: config.opencode.password ? { Authorization: getAuth() } : undefined,
