@@ -285,6 +285,7 @@ export const zh: I18nDictionary = {
   "opencode_start.started_not_ready":
     "⚠️ OpenCode 服务器已启动，但未响应\n\nPID：{pid}\n\n服务器可能仍在启动中。几秒后试试 /status。",
   "opencode_start.success": "✅ OpenCode 服务器启动成功\n\nPID：{pid}\n版本：{version}",
+  "opencode_start.stack_success": "✅ OpenCode stack start command completed\n\nServer: {server}",
   "opencode_start.error": "🔴 启动服务器时发生错误。\n\n请查看应用日志了解详情。",
   "opencode_stop.external_running":
     "⚠️ OpenCode 服务器正作为外部进程运行\n\n该服务器不是通过 /opencode-start 启动的。\n请手动停止它，或使用 /status 检查状态。",
@@ -292,6 +293,7 @@ export const zh: I18nDictionary = {
   "opencode_stop.stopping": "🛑 正在停止 OpenCode 服务器...\n\nPID：{pid}",
   "opencode_stop.stop_error": "🔴 停止 OpenCode 服务器失败\n\n错误：{error}",
   "opencode_stop.success": "✅ OpenCode 服务器已成功停止",
+  "opencode_stop.stack_success": "✅ OpenCode stack stop command completed\n\nServer: {server}",
   "opencode_stop.error": "🔴 停止服务器时发生错误。\n\n请查看应用日志了解详情。",
 
   "agent.changed_callback": "模式已更改：{name}",

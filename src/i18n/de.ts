@@ -332,6 +332,7 @@ export const de: I18nDictionary = {
     "⚠️ OpenCode-Server gestartet, aber reagiert nicht\n\nPID: {pid}\n\nDer Server startet möglicherweise noch. Versuche /status in ein paar Sekunden.",
   "opencode_start.success":
     "✅ OpenCode-Server erfolgreich gestartet\n\nPID: {pid}\nVersion: {version}",
+  "opencode_start.stack_success": "✅ OpenCode stack start command completed\n\nServer: {server}",
   "opencode_start.error":
     "🔴 Beim Starten des Servers ist ein Fehler aufgetreten.\n\nSiehe Anwendungslogs für Details.",
   "opencode_stop.external_running":
@@ -340,6 +341,7 @@ export const de: I18nDictionary = {
   "opencode_stop.stopping": "🛑 Stoppe OpenCode-Server...\n\nPID: {pid}",
   "opencode_stop.stop_error": "🔴 OpenCode-Server konnte nicht gestoppt werden\n\nFehler: {error}",
   "opencode_stop.success": "✅ OpenCode-Server erfolgreich gestoppt",
+  "opencode_stop.stack_success": "✅ OpenCode stack stop command completed\n\nServer: {server}",
   "opencode_stop.error":
     "🔴 Beim Stoppen des Servers ist ein Fehler aufgetreten.\n\nSiehe Anwendungslogs für Details.",
 

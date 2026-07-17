@@ -373,6 +373,7 @@ export const en = {
     "⚠️ OpenCode Server started, but is not responding\n\nPID: {pid}\n\nServer may still be starting. Try /status in a few seconds.",
   "opencode_start.success":
     "✅ OpenCode Server started successfully\n\nPID: {pid}\nVersion: {version}",
+  "opencode_start.stack_success": "✅ OpenCode stack start command completed\n\nServer: {server}",
   "opencode_start.error":
     "🔴 An error occurred while starting server.\n\nCheck application logs for details.",
   "opencode_stop.external_running":
@@ -381,6 +382,7 @@ export const en = {
   "opencode_stop.stopping": "🛑 Stopping OpenCode Server...\n\nPID: {pid}",
   "opencode_stop.stop_error": "🔴 Failed to stop OpenCode Server\n\nError: {error}",
   "opencode_stop.success": "✅ OpenCode Server stopped successfully",
+  "opencode_stop.stack_success": "✅ OpenCode stack stop command completed\n\nServer: {server}",
   "opencode_stop.error":
     "🔴 An error occurred while stopping server.\n\nCheck application logs for details.",
 
