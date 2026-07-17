@@ -1,0 +1,66 @@
+import { execFile } from "child_process";
+import { promisify } from "util";
+import type { ServerConfig } from "./types.js";
+
+const execFileAsync = promisify(execFile);
+
+export type ServerStackAction = "start" | "stop" | "restart" | "status";
+
+export interface ServerManagementResult {
+  success: boolean;
+  stdout?: string;
+  stderr?: string;
+  error?: string;
+}
+
+interface ExecFileLike {
+  (file: string, args: string[], options: { timeout: number }): Promise<{
+    stdout: string;
+    stderr: string;
+  }>;
+}
+
+export interface ServerManagementManagerDeps {
+  execFile?: ExecFileLike;
+  timeoutMs?: number;
+}
+
+export class ServerManagementManager {
+  private readonly execFile: ExecFileLike;
+  private readonly timeoutMs: number;
+
+  constructor(deps: ServerManagementManagerDeps = {}) {
+    this.execFile = deps.execFile ?? execFileAsync;
+    this.timeoutMs = deps.timeoutMs ?? 30000;
+  }
+
+  async run(server: ServerConfig, action: ServerStackAction): Promise<ServerManagementResult> {
+    if (server.management.mode === "external") {
+      return { success: false, error: `Server ${server.id} is external-managed` };
+    }
+
+    if (server.management.mode !== "stack") {
+      return {
+        success: false,
+        error: `Management mode ${server.management.mode} is not implemented in MVP`,
+      };
+    }
+
+    const args = action === "status" ? ["status", "--json"] : [action];
+
+    try {
+      const result = server.management.sshAlias
+        ? await this.execFile("ssh", [server.management.sshAlias, server.management.stackScript, ...args], {
+            timeout: this.timeoutMs,
+          })
+        : await this.execFile(server.management.stackScript, args, { timeout: this.timeoutMs });
+
+      return { success: true, stdout: result.stdout, stderr: result.stderr };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { success: false, error: message };
+    }
+  }
+}
+
+export const serverManagementManager = new ServerManagementManager();
