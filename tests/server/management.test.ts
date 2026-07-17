@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ServerConfig } from "../../src/server/types.js";
+
+describe("server/management", () => {
+  it("runs local stack commands with execFile", async () => {
+    const execFile = vi.fn().mockResolvedValue({ stdout: "ok", stderr: "" });
+    const { ServerManagementManager } = await import("../../src/server/management.js");
+    const manager = new ServerManagementManager({ execFile });
+    const server: ServerConfig = {
+      id: "local",
+      name: "Local",
+      enabled: true,
+      api: { url: "http://127.0.0.1:4416" },
+      management: { mode: "stack", stackScript: "/opt/stack.sh" },
+    };
+
+    const result = await manager.run(server, "restart");
+
+    expect(result).toEqual({ success: true, stdout: "ok", stderr: "" });
+    expect(execFile).toHaveBeenCalledWith(
+      "/opt/stack.sh",
+      ["restart"],
+      expect.objectContaining({ timeout: 30000 }),
+    );
+  });
+
+  it("runs remote stack commands through ssh alias", async () => {
+    const execFile = vi.fn().mockResolvedValue({ stdout: "ok", stderr: "" });
+    const { ServerManagementManager } = await import("../../src/server/management.js");
+    const manager = new ServerManagementManager({ execFile });
+    const server: ServerConfig = {
+      id: "staging",
+      name: "Staging",
+      enabled: true,
+      api: { url: "https://staging.example.com" },
+      management: { mode: "stack", sshAlias: "staging-box", stackScript: "/opt/stack.sh" },
+    };
+
+    await manager.run(server, "status");
+
+    expect(execFile).toHaveBeenCalledWith(
+      "ssh",
+      ["staging-box", "/opt/stack.sh", "status", "--json"],
+      expect.objectContaining({ timeout: 30000 }),
+    );
+  });
+
+  it("rejects external-managed lifecycle commands", async () => {
+    const execFile = vi.fn();
+    const { ServerManagementManager } = await import("../../src/server/management.js");
+    const manager = new ServerManagementManager({ execFile });
+    const server: ServerConfig = {
+      id: "prod",
+      name: "Production",
+      enabled: true,
+      api: { url: "https://prod.example.com" },
+      management: { mode: "external" },
+    };
+
+    const result = await manager.run(server, "restart");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("external-managed");
+    expect(execFile).not.toHaveBeenCalled();
+  });
+});
