@@ -22,12 +22,15 @@ describe("settings scoped values", () => {
 
   it("stores project per scope", () => {
     setCurrentProject({ id: "p-global", worktree: "/global" });
-    setCurrentProject({ id: "p-a", worktree: "/a" }, "chat:1:10");
-    setCurrentProject({ id: "p-b", worktree: "/b" }, "chat:1:20");
+    setCurrentProject({ id: "p-a", worktree: "/a", serverId: "staging" }, "chat:1:10");
+    setCurrentProject({ id: "p-b", worktree: "/b", serverId: "prod" }, "chat:1:20");
 
     expect(getCurrentProject("chat:1:10")?.id).toBe("p-a");
+    expect(getCurrentProject("chat:1:10")?.serverId).toBe("staging");
     expect(getCurrentProject("chat:1:20")?.id).toBe("p-b");
+    expect(getCurrentProject("chat:1:20")?.serverId).toBe("prod");
     expect(getCurrentProject("global")?.id).toBe("p-global");
+    expect(getCurrentProject("global")?.serverId).toBe("default");
   });
 
   it("stores agent and model per scope", () => {
@@ -49,12 +52,17 @@ describe("settings scoped values", () => {
 
   it("stores session and pinned message per scope", () => {
     setCurrentSession({ id: "ses-global", title: "Global", directory: "/global" });
-    setCurrentSession({ id: "ses-topic", title: "Topic", directory: "/topic" }, "-100:22");
+    setCurrentSession(
+      { id: "ses-topic", title: "Topic", directory: "/topic", serverId: "staging" },
+      "-100:22",
+    );
     setScopedPinnedMessageId("chat:-100", 10);
     setScopedPinnedMessageId("-100:22", 20);
 
     expect(getCurrentSession("global")?.id).toBe("ses-global");
+    expect(getCurrentSession("global")?.serverId).toBe("default");
     expect(getCurrentSession("-100:22")?.id).toBe("ses-topic");
+    expect(getCurrentSession("-100:22")?.serverId).toBe("staging");
     expect(getScopedPinnedMessageId("chat:-100")).toBe(10);
     expect(getScopedPinnedMessageId("-100:22")).toBe(20);
   });
@@ -74,6 +82,7 @@ describe("settings scoped values", () => {
     setCurrentProject({ id: "p-general", worktree: "/general" }, "-100:1");
 
     expect(getCurrentProject("-100:1")?.id).toBe("p-general");
+    expect(getCurrentProject("-100:1")?.serverId).toBe("default");
     expect(getCurrentProject("chat:-100")?.id).toBe("p-general");
   });
 });

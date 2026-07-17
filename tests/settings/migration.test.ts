@@ -83,8 +83,11 @@ describe("settings migration", () => {
     await loadSettings();
 
     expect(getCurrentProject("chat:-1001")?.id).toBe("proj-general");
+    expect(getCurrentProject("chat:-1001")?.serverId).toBe("default");
     expect(getCurrentProject("-1001:22")?.id).toBe("proj-topic");
+    expect(getCurrentProject("-1001:22")?.serverId).toBe("default");
     expect(getCurrentSession("-1001:22")?.id).toBe("ses-topic");
+    expect(getCurrentSession("-1001:22")?.serverId).toBe("default");
     expect(getCurrentAgent("chat:-1001")).toBe("plan");
     expect(getCurrentModel("-1001:22")?.modelID).toBe("gpt-5");
     expect(getScopedPinnedMessageId("chat:-1001")).toBe(77);
@@ -102,7 +105,7 @@ describe("settings migration", () => {
               project?: { id: string };
               session?: { id: string };
               model?: { modelID: string };
-              binding?: { sessionId: string };
+              binding?: { sessionId: string; serverId: string };
             }
           >;
         }
@@ -119,6 +122,7 @@ describe("settings migration", () => {
     expect(migrated.groups["-1001"]?.topics?.["22"]?.session?.id).toBe("ses-topic");
     expect(migrated.groups["-1001"]?.topics?.["22"]?.model?.modelID).toBe("gpt-5");
     expect(migrated.groups["-1001"]?.topics?.["22"]?.binding?.sessionId).toBe("ses-topic");
+    expect(migrated.groups["-1001"]?.topics?.["22"]?.binding?.serverId).toBe("default");
   });
 
   it("writes new mutations directly into nested v2 structure", async () => {
@@ -129,6 +133,7 @@ describe("settings migration", () => {
     setCurrentSession({ id: "ses-topic", title: "Topic", directory: "/repo/general" }, "-2002:44");
     setScopedPinnedMessageId("-2002:44", 55);
     setTopicSessionBinding("-2002:44", {
+      serverId: "staging",
       scopeKey: "-2002:44",
       chatId: -2002,
       threadId: 44,
@@ -153,7 +158,7 @@ describe("settings migration", () => {
             {
               session?: { id: string };
               pinnedMessageId?: number;
-              binding?: { sessionId: string; projectId: string };
+              binding?: { sessionId: string; projectId: string; serverId: string };
             }
           >;
         }
@@ -167,6 +172,7 @@ describe("settings migration", () => {
     expect(stored.groups["-2002"]?.topics?.["44"]?.pinnedMessageId).toBe(55);
     expect(stored.groups["-2002"]?.topics?.["44"]?.binding?.sessionId).toBe("ses-topic");
     expect(stored.groups["-2002"]?.topics?.["44"]?.binding?.projectId).toBe("proj-general");
+    expect(stored.groups["-2002"]?.topics?.["44"]?.binding?.serverId).toBe("staging");
   });
 
   it("upgrades nested settings without version metadata instead of wiping them", async () => {
@@ -195,7 +201,9 @@ describe("settings migration", () => {
     await loadSettings();
 
     expect(getCurrentProject("chat:-3003")?.id).toBe("proj-general");
+    expect(getCurrentProject("chat:-3003")?.serverId).toBe("default");
     expect(getCurrentSession("-3003:9")?.id).toBe("ses-topic");
+    expect(getCurrentSession("-3003:9")?.serverId).toBe("default");
 
     const upgraded = JSON.parse(await readFile(settingsPath, "utf-8")) as {
       settingsVersion: number;
@@ -224,6 +232,7 @@ describe("settings migration", () => {
     await loadSettings();
 
     expect(getCurrentProject("chat:-4004")?.id).toBe("proj-general");
+    expect(getCurrentProject("chat:-4004")?.serverId).toBe("default");
     expect(getCurrentAgent("chat:-4004")).toBeUndefined();
 
     setCurrentAgent("build", "chat:-4004");
@@ -238,6 +247,7 @@ describe("settings migration", () => {
   it("rejects mismatched topic binding keys", () => {
     expect(() =>
       setTopicSessionBinding("-5005:88", {
+        serverId: "default",
         scopeKey: "-5005:89",
         chatId: -5005,
         threadId: 89,
@@ -254,6 +264,7 @@ describe("settings migration", () => {
   it("rejects mismatched topic binding scope keys", () => {
     expect(() =>
       setTopicSessionBinding("-5005:89", {
+        serverId: "default",
         scopeKey: "-5005:90",
         chatId: -5005,
         threadId: 89,
