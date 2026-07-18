@@ -122,6 +122,7 @@ export const en = {
   "status.health.healthy": "Healthy",
   "status.health.unhealthy": "Unhealthy",
   "status.line.health": "Status: {health}",
+  "status.line.server": "Server: {server}",
   "status.line.version": "Version: {version}",
   "status.line.managed_yes": "Started by this bot: Yes",
   "status.line.managed_no": "Started by this bot: No (external process)",
