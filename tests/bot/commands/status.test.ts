@@ -24,6 +24,13 @@ const mocked = vi.hoisted(() => ({
   pinnedRefreshContextLimitMock: vi.fn(),
   pinnedGetContextInfoMock: vi.fn(),
   checkStackServicesMock: vi.fn(),
+  getCurrentServerIdMock: vi.fn(),
+  loadServerRegistryMock: vi.fn(),
+  getClientMock: vi.fn(),
+  scopedHealthMock: vi.fn(),
+  scopedProjectListMock: vi.fn(),
+  scopedSessionListMock: vi.fn(),
+  managementRunMock: vi.fn(),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -88,6 +95,22 @@ vi.mock("../../../src/service/stack-status.js", () => ({
   checkStackServices: mocked.checkStackServicesMock,
 }));
 
+vi.mock("../../../src/server/scope.js", () => ({
+  getCurrentServerId: mocked.getCurrentServerIdMock,
+}));
+
+vi.mock("../../../src/server/registry.js", () => ({
+  loadServerRegistry: mocked.loadServerRegistryMock,
+}));
+
+vi.mock("../../../src/server/client-provider.js", () => ({
+  OpenCodeClientProvider: vi.fn(() => ({ getClient: mocked.getClientMock })),
+}));
+
+vi.mock("../../../src/server/management.js", () => ({
+  serverManagementManager: { run: mocked.managementRunMock },
+}));
+
 describe("bot/commands/status", () => {
   beforeEach(() => {
     mocked.healthMock.mockReset();
@@ -111,6 +134,13 @@ describe("bot/commands/status", () => {
     mocked.pinnedRefreshContextLimitMock.mockReset();
     mocked.pinnedGetContextInfoMock.mockReset();
     mocked.checkStackServicesMock.mockReset();
+    mocked.getCurrentServerIdMock.mockReset();
+    mocked.loadServerRegistryMock.mockReset();
+    mocked.getClientMock.mockReset();
+    mocked.scopedHealthMock.mockReset();
+    mocked.scopedProjectListMock.mockReset();
+    mocked.scopedSessionListMock.mockReset();
+    mocked.managementRunMock.mockReset();
 
     mocked.healthMock.mockResolvedValue({ data: { healthy: true, version: "1.0.0" }, error: null });
     mocked.projectListMock.mockResolvedValue({ data: [{ id: "p1" }], error: null });
@@ -136,6 +166,33 @@ describe("bot/commands/status", () => {
       { name: "cli-proxy-api", running: true, healthy: true },
       { name: "cli-tg-bot", running: false, healthy: null },
     ]);
+    mocked.getCurrentServerIdMock.mockReturnValue("default");
+    mocked.loadServerRegistryMock.mockResolvedValue({
+      getServer: vi.fn(() => ({
+        id: "default",
+        name: "Local",
+        enabled: true,
+        api: { url: "http://127.0.0.1:4096" },
+        management: { mode: "stack", stackScript: "/opt/stack.sh" },
+      })),
+    });
+    mocked.getClientMock.mockReturnValue({
+      global: { health: mocked.scopedHealthMock },
+      project: { list: mocked.scopedProjectListMock },
+      session: { list: mocked.scopedSessionListMock },
+    });
+    mocked.scopedHealthMock.mockResolvedValue({ data: { healthy: true, version: "2.0.0" }, error: null });
+    mocked.scopedProjectListMock.mockResolvedValue({ data: [{ id: "p1" }], error: null });
+    mocked.scopedSessionListMock.mockResolvedValue({ data: [{ id: "s1" }], error: null });
+    mocked.managementRunMock.mockResolvedValue({
+      success: true,
+      stdout: JSON.stringify({
+        services: [
+          { id: "opencode-server", name: "opencode-server", enabled: true, running: true, healthy: true },
+        ],
+      }),
+      stderr: "",
+    });
   });
 
   it("routes group-thread status response to message thread", async () => {
@@ -203,5 +260,33 @@ describe("bot/commands/status", () => {
     const message = replyMock.mock.calls[0]?.[0] as string;
     expect(message).toContain("opencode-server");
     expect(message).toContain("telegram-bot");
+  });
+
+  it("uses selected non-default server for health and stack status", async () => {
+    const stagingServer = {
+      id: "staging",
+      name: "Staging",
+      enabled: true,
+      api: { url: "https://staging.example.com" },
+      management: { mode: "stack", sshAlias: "staging-box", stackScript: "/opt/stack.sh" },
+    };
+    mocked.getCurrentServerIdMock.mockReturnValue("staging");
+    mocked.loadServerRegistryMock.mockResolvedValue({ getServer: vi.fn(() => stagingServer) });
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -100, type: "supergroup" },
+      message: { text: "/status" },
+      api: {},
+      reply: replyMock,
+    } as unknown as Context;
+
+    await statusCommand(ctx as never);
+
+    expect(mocked.getClientMock).toHaveBeenCalledWith("staging");
+    expect(mocked.scopedHealthMock).toHaveBeenCalled();
+    expect(mocked.managementRunMock).toHaveBeenCalledWith(stagingServer, "status");
+    const message = replyMock.mock.calls[0]?.[0] as string;
+    expect(message).toContain("Staging");
+    expect(message).toContain("2.0.0");
   });
 });

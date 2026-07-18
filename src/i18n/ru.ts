@@ -119,6 +119,7 @@ export const ru: I18nDictionary = {
   "status.health.healthy": "Healthy",
   "status.health.unhealthy": "Unhealthy",
   "status.line.health": "Статус: {health}",
+  "status.line.server": "Server: {server}",
   "status.line.version": "Версия: {version}",
   "status.line.managed_yes": "Управляется ботом: Да",
   "status.line.managed_no": "Управляется ботом: Нет",

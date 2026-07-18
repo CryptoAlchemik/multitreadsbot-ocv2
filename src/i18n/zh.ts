@@ -111,6 +111,7 @@ export const zh: I18nDictionary = {
   "status.health.healthy": "健康",
   "status.health.unhealthy": "不健康",
   "status.line.health": "状态：{health}",
+  "status.line.server": "Server: {server}",
   "status.line.version": "版本：{version}",
   "status.line.managed_yes": "由机器人管理：是",
   "status.line.managed_no": "由机器人管理：否",

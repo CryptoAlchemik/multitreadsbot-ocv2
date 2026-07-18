@@ -125,6 +125,7 @@ export const de: I18nDictionary = {
   "status.health.healthy": "OK",
   "status.health.unhealthy": "Nicht OK",
   "status.line.health": "Status: {health}",
+  "status.line.server": "Server: {server}",
   "status.line.version": "Version: {version}",
   "status.line.managed_yes": "Vom Bot verwaltet: Ja",
   "status.line.managed_no": "Vom Bot verwaltet: Nein",

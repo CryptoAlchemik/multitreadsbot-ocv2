@@ -1,5 +1,9 @@
 import { CommandContext, Context } from "grammy";
 import { opencodeClient } from "../../opencode/client.js";
+import { OpenCodeClientProvider } from "../../server/client-provider.js";
+import { serverManagementManager } from "../../server/management.js";
+import { loadServerRegistry } from "../../server/registry.js";
+import { getCurrentServerId } from "../../server/scope.js";
 import { getCurrentSession } from "../../session/manager.js";
 import { getCurrentProject, isTtsEnabled } from "../../settings/manager.js";
 import { fetchCurrentAgent } from "../../agent/manager.js";
@@ -9,11 +13,29 @@ import { formatModelForDisplay } from "../../model/types.js";
 import { processManager } from "../../process/manager.js";
 import { keyboardManager } from "../../keyboard/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
-import { checkStackServices } from "../../service/stack-status.js";
+import { checkStackServices, type ServiceStatus } from "../../service/stack-status.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
 import { createDmKeyboard } from "../utils/keyboard.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+
+interface StackStatusJson {
+  services?: ServiceStatus[];
+}
+
+function parseStackStatus(stdout: string | undefined): ServiceStatus[] {
+  if (!stdout) {
+    return [];
+  }
+
+  try {
+    const parsed = JSON.parse(stdout) as StackStatusJson;
+    return Array.isArray(parsed.services) ? parsed.services : [];
+  } catch (error) {
+    logger.warn("[StatusCommand] Could not parse stack status JSON", error);
+    return [];
+  }
+}
 
 export async function statusCommand(ctx: CommandContext<Context>) {
   try {
@@ -21,13 +43,21 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     const scope = getScopeFromContext(ctx);
     const usePinned = ctx.chat?.type !== "private";
     const isPrivateChat = ctx.chat?.type === "private";
-    const { data, error } = await opencodeClient.global.health();
+    const serverId = getCurrentServerId(scopeKey);
+    const registry = await loadServerRegistry();
+    const server = registry.getServer(serverId);
+    const client = serverId === "default"
+      ? opencodeClient
+      : new OpenCodeClientProvider({ registry }).getClient(serverId);
+    const { data, error } = await client.global.health();
 
     if (error || !data) {
       throw error || new Error("No data received from server");
     }
 
-    const stackServices = await checkStackServices();
+    const stackServices = serverId === "default"
+      ? await checkStackServices()
+      : parseStackStatus((await serverManagementManager.run(server, "status")).stdout);
 
     function formatStackSection(): string {
       if (stackServices.length === 0) {
@@ -51,8 +81,8 @@ export async function statusCommand(ctx: CommandContext<Context>) {
 
     if (isPrivateChat) {
       const [projectsResult, sessionsResult] = await Promise.all([
-        opencodeClient.project.list(),
-        opencodeClient.session.list({ limit: 200 }),
+        client.project.list(),
+        client.session.list({ limit: 200 }),
       ]);
 
       const projectCount = projectsResult.data?.length ?? 0;
@@ -60,6 +90,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
 
       const healthLabel = data.healthy ? t("status.health.healthy") : t("status.health.unhealthy");
       let dmMessage = `📊 ${t("status.dm.title")}\n\n`;
+      dmMessage += `${t("status.line.server", { server: server.name })}\n`;
       dmMessage += `${t("status.line.health", { health: healthLabel })}\n`;
       if (data.version) {
         dmMessage += `${t("status.line.version", { version: data.version })}\n`;
@@ -87,6 +118,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     }
 
     let message = `${t("status.header_running")}\n\n`;
+    message += `${t("status.line.server", { server: server.name })}\n`;
     const healthLabel = data.healthy ? t("status.health.healthy") : t("status.health.unhealthy");
     message += `${t("status.line.health", { health: healthLabel })}\n`;
     if (data.version) {
