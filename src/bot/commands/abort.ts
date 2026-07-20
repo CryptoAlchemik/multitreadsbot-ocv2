@@ -1,5 +1,4 @@
 import { CommandContext, Context } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
 import { clearAllInteractionState } from "../../interaction/cleanup.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import { getCurrentSession } from "../../session/manager.js";
@@ -10,6 +9,7 @@ import { updateTopicBindingStatusBySessionId } from "../../topic/manager.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 import { getScopeKeyFromContext } from "../scope.js";
+import { getClientForServer } from "../../server/client-scope.js";
 
 type SessionState = "idle" | "busy" | "not-found";
 
@@ -31,6 +31,14 @@ function stopLocalStreaming(scopeKey: string, sessionId?: string): void {
 }
 
 async function pollSessionStatus(
+  client: {
+    session: {
+      status: (input: { directory: string }) => Promise<{
+        data?: Record<string, { type?: string }>;
+        error?: unknown;
+      }>;
+    };
+  },
   sessionId: string,
   directory: string,
   maxWaitMs: number = 5000,
@@ -40,7 +48,7 @@ async function pollSessionStatus(
 
   while (Date.now() - startedAt < maxWaitMs) {
     try {
-      const { data, error } = await opencodeClient.session.status({ directory });
+      const { data, error } = await client.session.status({ directory });
 
       if (error || !data) {
         break;
@@ -88,6 +96,7 @@ export async function abortCurrentOperation(
   }
 
   stopLocalStreaming(scopeKey, currentSession.id);
+  const { client } = await getClientForServer(currentSession.serverId ?? "default");
 
   const waitingMessage =
     options.notifyUser === false ? null : await ctx.reply(t("stop.in_progress"));
@@ -96,7 +105,7 @@ export async function abortCurrentOperation(
   const timeoutId = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const { data: abortResult, error: abortError } = await opencodeClient.session.abort(
+    const { data: abortResult, error: abortError } = await client.session.abort(
       {
         sessionID: currentSession.id,
         directory: currentSession.directory,
@@ -132,7 +141,7 @@ export async function abortCurrentOperation(
       return;
     }
 
-    const finalStatus = await pollSessionStatus(currentSession.id, currentSession.directory, 5000);
+    const finalStatus = await pollSessionStatus(client, currentSession.id, currentSession.directory, 5000);
 
     if (finalStatus === "idle" || finalStatus === "not-found") {
       await ctx.api.editMessageText(ctx.chat!.id, waitingMessage!.message_id, t("stop.success"));

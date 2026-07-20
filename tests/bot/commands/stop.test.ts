@@ -15,6 +15,7 @@ const mocked = vi.hoisted(() => ({
   currentSession: null as { id: string; title: string; directory: string } | null,
   abortMock: vi.fn(),
   statusMock: vi.fn(),
+  getClientForServerMock: vi.fn(),
 }));
 
 vi.mock("../../../src/session/manager.js", () => ({
@@ -28,6 +29,10 @@ vi.mock("../../../src/opencode/client.js", () => ({
       status: mocked.statusMock,
     },
   },
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForServer: mocked.getClientForServerMock,
 }));
 
 const TEST_QUESTION: Question = {
@@ -66,6 +71,15 @@ describe("bot/commands/abort", () => {
     mocked.currentSession = null;
     mocked.abortMock.mockReset();
     mocked.statusMock.mockReset();
+    mocked.getClientForServerMock.mockReset();
+    mocked.getClientForServerMock.mockResolvedValue({
+      client: {
+        session: {
+          abort: mocked.abortMock,
+          status: mocked.statusMock,
+        },
+      },
+    });
   });
 
   it("clears interaction state even when there is no active session", async () => {
@@ -156,5 +170,32 @@ describe("bot/commands/abort", () => {
     expect(permissionManager.isActive()).toBe(false);
     expect(renameManager.isWaitingForName()).toBe(false);
     expect(interactionManager.getSnapshot()).toBeNull();
+  });
+
+  it("aborts a topic session through its stored server instead of General selection", async () => {
+    mocked.currentSession = {
+      id: "session-staging",
+      title: "Topic session",
+      directory: "/srv/app",
+      serverId: "staging",
+    };
+    mocked.abortMock.mockResolvedValue({ data: true, error: null });
+    mocked.statusMock.mockResolvedValue({
+      data: { "session-staging": { type: "idle" } },
+      error: null,
+    });
+    const ctx = {
+      chat: { id: 777 },
+      reply: vi.fn().mockResolvedValue({ message_id: 88 }),
+      api: { editMessageText: vi.fn().mockResolvedValue(undefined) },
+    } as unknown as Context;
+
+    await abortCommand(ctx as never);
+
+    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("staging");
+    expect(mocked.abortMock).toHaveBeenCalledWith(
+      { sessionID: "session-staging", directory: "/srv/app" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 });
