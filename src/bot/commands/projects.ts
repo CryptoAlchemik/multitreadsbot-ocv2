@@ -23,6 +23,7 @@ import {
   getThreadSendOptions,
 } from "../scope.js";
 import { BOT_I18N_KEY } from "../constants.js";
+import { getClientForScope } from "../../server/client-scope.js";
 
 const MAX_INLINE_BUTTON_LABEL_LENGTH = 64;
 const PROJECT_PAGE_CALLBACK_PREFIX = "projects:page:";
@@ -260,7 +261,8 @@ export async function projectsCommand(ctx: CommandContext<Context>) {
     }
 
     await syncSessionDirectoryCache();
-    const projects = await getProjects();
+    const { client, serverId } = await getClientForScope(scopeKey);
+    const projects = await getProjects(client, serverId);
 
     if (projects.length === 0) {
       await ctx.reply(t("projects.empty"));
@@ -306,7 +308,8 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
     }
 
     try {
-      const projects = getVisibleProjectsForScope(ctx, await getProjects(), scopeKey);
+      const { client, serverId } = await getClientForScope(scopeKey);
+      const projects = getVisibleProjectsForScope(ctx, await getProjects(client, serverId), scopeKey);
       if (projects.length === 0) {
         await ctx.answerCallbackQuery();
         await ctx.reply(t("projects.empty"), getThreadSendOptions(scope?.threadId ?? null));
@@ -347,7 +350,8 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
   }
 
   try {
-    const projects = getVisibleProjectsForScope(ctx, await getProjects(), scopeKey);
+    const { client, serverId } = await getClientForScope(scopeKey);
+    const projects = getVisibleProjectsForScope(ctx, await getProjects(client, serverId), scopeKey);
     const selectedProject = projects.find((p) => p.id === projectId);
 
     if (!selectedProject) {

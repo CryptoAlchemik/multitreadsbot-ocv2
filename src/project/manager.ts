@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { opencodeClient } from "../opencode/client.js";
-import { ProjectInfo } from "../settings/manager.js";
+import type { ProjectInfo } from "../settings/manager.js";
 import { getCachedSessionProjects } from "../session/cache-manager.js";
 import { logger } from "../utils/logger.js";
 
@@ -28,16 +28,20 @@ function createVirtualProjectId(worktree: string): string {
   return shortHash(worktree);
 }
 
-export function createProjectInfoFromWorktree(worktree: string): ProjectInfo {
+export function createProjectInfoFromWorktree(worktree: string, serverId = "default"): ProjectInfo {
   return {
+    serverId,
     id: createVirtualProjectId(worktree),
     worktree,
     name: worktree,
   };
 }
 
-export async function getProjects(): Promise<ProjectInfo[]> {
-  const { data: projects, error } = await opencodeClient.project.list();
+export async function getProjects(
+  client: Pick<typeof opencodeClient, "project"> = opencodeClient,
+  serverId = "default",
+): Promise<ProjectInfo[]> {
+  const { data: projects, error } = await client.project.list();
 
   if (error || !projects) {
     throw error || new Error("No data received from server");
@@ -104,11 +108,11 @@ export async function getProjects(): Promise<ProjectInfo[]> {
     `[ProjectManager] Projects resolved: api=${projects.length}, expanded=${apiProjects.length}, cached=${cachedProjects.length}, total=${visibleProjects.length}`,
   );
 
-  return visibleProjects.map(({ id, worktree, name }) => ({ id, worktree, name }));
+  return visibleProjects.map(({ id, worktree, name }) => ({ id, worktree, name, serverId }));
 }
 
-export async function getProjectById(id: string): Promise<ProjectInfo> {
-  const projects = await getProjects();
+export async function getProjectById(id: string, serverId = "default"): Promise<ProjectInfo> {
+  const projects = await getProjects(opencodeClient, serverId);
   const project = projects.find((p) => p.id === id);
   if (!project) {
     throw new Error(`Project with id ${id} not found`);
@@ -116,14 +120,17 @@ export async function getProjectById(id: string): Promise<ProjectInfo> {
   return project;
 }
 
-export async function getProjectByWorktree(worktree: string): Promise<ProjectInfo> {
-  const projects = await getProjects();
+export async function getProjectByWorktree(
+  worktree: string,
+  serverId = "default",
+): Promise<ProjectInfo> {
+  const projects = await getProjects(opencodeClient, serverId);
   const project = projects.find((p) => p.worktree === worktree);
   if (!project) {
     logger.info(
       `[ProjectManager] Worktree not found in OpenCode projects, creating virtual project for: ${worktree}`,
     );
-    return createProjectInfoFromWorktree(worktree);
+    return createProjectInfoFromWorktree(worktree, serverId);
   }
   return project;
 }
