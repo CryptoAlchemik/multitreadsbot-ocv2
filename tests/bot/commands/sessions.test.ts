@@ -10,6 +10,7 @@ const mocked = vi.hoisted(() => ({
     worktree: "/repo",
   } as { id: string; worktree: string; name?: string } | null,
   sessionListMock: vi.fn(),
+  scopedSessionListMock: vi.fn(),
   sessionGetMock: vi.fn(),
   sessionMessagesMock: vi.fn(),
   setCurrentSessionMock: vi.fn(),
@@ -28,6 +29,18 @@ const mocked = vi.hoisted(() => ({
   pinnedGetContextLimitMock: vi.fn(() => 0),
   pinnedRefreshContextLimitMock: vi.fn(),
   safeBackgroundTaskMock: vi.fn(),
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: vi.fn(async () => ({
+    serverId: "staging",
+    client: {
+      session: {
+        list: mocked.scopedSessionListMock,
+        get: mocked.sessionGetMock,
+      },
+    },
+  })),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -172,6 +185,8 @@ describe("bot/commands/sessions", () => {
     };
 
     mocked.sessionListMock.mockReset();
+    mocked.scopedSessionListMock.mockReset();
+    mocked.scopedSessionListMock.mockImplementation((...args) => mocked.sessionListMock(...args));
     mocked.sessionGetMock.mockReset();
     mocked.sessionMessagesMock.mockReset();
     mocked.sessionMessagesMock.mockResolvedValue({
@@ -207,6 +222,23 @@ describe("bot/commands/sessions", () => {
     mocked.pinnedRefreshContextLimitMock.mockReset();
     mocked.pinnedRefreshContextLimitMock.mockResolvedValue(undefined);
     mocked.safeBackgroundTaskMock.mockReset();
+  });
+
+  it("lists sessions through the current scope server client", async () => {
+    const ctx = createCommandContext();
+    mocked.scopedSessionListMock.mockResolvedValueOnce({
+      data: [createSession(0)],
+      error: null,
+    });
+
+    await sessionsCommand(ctx as never);
+
+    expect(mocked.scopedSessionListMock).toHaveBeenCalledWith({
+      directory: "/repo",
+      limit: expect.any(Number),
+      roots: true,
+    });
+    expect(mocked.sessionListMock).not.toHaveBeenCalled();
   });
 
   it("shows next-page button when sessions exceed page size", async () => {
