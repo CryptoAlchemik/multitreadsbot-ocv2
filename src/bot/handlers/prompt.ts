@@ -32,6 +32,7 @@ import { getTopicBindingByScopeKey } from "../../topic/manager.js";
 import { getScheduledTaskTopicByChatAndThread } from "../../scheduled-task/store.js";
 import { assistantRunState } from "../assistant-run-state.js";
 import { defaultSessionRoute, sessionRouteKey, type SessionRoute } from "../../session/route.js";
+import { getClientForScope } from "../../server/client-scope.js";
 
 /** Module-level references for async callbacks that don't have ctx. */
 let botInstance: Bot<Context> | null = null;
@@ -520,7 +521,8 @@ export async function processUserPrompt(
 
     await ctx.reply(t("bot.creating_session"));
 
-    const { data: session, error } = await opencodeClient.session.create({
+    const { client, serverId } = await getClientForScope(scopeKey);
+    const { data: session, error } = await client.session.create({
       directory: currentProject.worktree,
     });
 
@@ -537,6 +539,7 @@ export async function processUserPrompt(
       id: session.id,
       title: session.title,
       directory: currentProject.worktree,
+      serverId,
     };
 
     setCurrentSession(currentSession, scopeKey);
