@@ -64,7 +64,7 @@ interface ExecuteCommandParams {
 }
 
 export interface ExecuteCommandDeps {
-  ensureEventSubscription: (directory: string) => Promise<void>;
+  ensureEventSubscription: (serverId: string, directory: string) => Promise<void>;
 }
 
 function formatExecutingCommandMessage(commandName: string, args: string): string {
@@ -454,7 +454,7 @@ async function executeCommand(
     return;
   }
 
-  await deps.ensureEventSubscription(session.directory);
+  await deps.ensureEventSubscription(session.serverId ?? "default", session.directory);
   summaryAggregator.setSession(session.id);
 
   const sessionIsBusy = await isSessionBusy(session.id, session.directory);

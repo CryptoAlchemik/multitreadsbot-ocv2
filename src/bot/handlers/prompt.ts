@@ -415,7 +415,7 @@ function resetMismatchedSessionContextForScope(scopeKey: string): void {
 
 export interface ProcessPromptDeps {
   bot: Bot<Context>;
-  ensureEventSubscription: (directory: string) => Promise<void>;
+  ensureEventSubscription: (serverId: string, directory: string) => Promise<void>;
   prepareSessionForPrompt?: (sessionId: string) => Promise<void>;
 }
 
@@ -575,7 +575,7 @@ export async function processUserPrompt(
     }
   }
 
-  await ensureEventSubscription(currentSession.directory);
+  await ensureEventSubscription(currentSession.serverId ?? "default", currentSession.directory);
 
   summaryAggregator.setSession(currentSession.id);
 

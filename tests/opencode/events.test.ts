@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Event } from "@opencode-ai/sdk/v2";
 
-const { subscribeMock } = vi.hoisted(() => ({
+const { getClientForServerMock, subscribeMock } = vi.hoisted(() => ({
+  getClientForServerMock: vi.fn(),
   subscribeMock: vi.fn(),
 }));
 
@@ -11,6 +12,10 @@ vi.mock("../../src/opencode/client.js", () => ({
       subscribe: subscribeMock,
     },
   },
+}));
+
+vi.mock("../../src/server/client-scope.js", () => ({
+  getClientForServer: getClientForServerMock,
 }));
 
 import {
@@ -36,9 +41,22 @@ function createAbortableStream(signal: AbortSignal): AsyncGenerator<Event, void,
 }
 
 describe("opencode/events", () => {
+  beforeEach(() => {
+    getClientForServerMock.mockResolvedValue({
+      serverId: "default",
+      server: {},
+      client: {
+        event: {
+          subscribe: subscribeMock,
+        },
+      },
+    });
+  });
+
   afterEach(() => {
     stopEventListening();
     subscribeMock.mockReset();
+    getClientForServerMock.mockClear();
   });
 
   it("subscribes once per directory and forwards events", async () => {
@@ -121,6 +139,9 @@ describe("opencode/events", () => {
     await vi.waitFor(() => {
       expect(subscribeMock).toHaveBeenCalledTimes(2);
     });
+
+    expect(getClientForServerMock).toHaveBeenNthCalledWith(1, "server-a");
+    expect(getClientForServerMock).toHaveBeenNthCalledWith(2, "server-b");
 
     expect(subscribeMock).toHaveBeenNthCalledWith(
       1,

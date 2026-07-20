@@ -195,7 +195,12 @@ export async function handleRenameTextAnswer(ctx: Context): Promise<boolean> {
       await pinnedMessageManager.onSessionTitleUpdate(newTitle, scopeKey);
 
       try {
-        await syncTopicTitleForSession(ctx.api, sessionInfo.sessionId, newTitle);
+        await syncTopicTitleForSession(
+          ctx.api,
+          getCurrentSession(scopeKey)?.serverId ?? "default",
+          sessionInfo.sessionId,
+          newTitle,
+        );
       } catch (syncError) {
         logger.debug("[RenameHandler] Failed to sync forum topic title", {
           sessionId: sessionInfo.sessionId,
