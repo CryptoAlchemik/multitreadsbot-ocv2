@@ -6,6 +6,7 @@ const mocked = vi.hoisted(() => ({
   sessionCreateMock: vi.fn(),
   sessionPromptAsyncMock: vi.fn(),
   sessionGetMock: vi.fn(),
+  scopedSessionCreateMock: vi.fn(),
   setCurrentProjectMock: vi.fn(),
   setCurrentSessionMock: vi.fn(),
   setCurrentAgentMock: vi.fn(),
@@ -50,6 +51,19 @@ const mocked = vi.hoisted(() => ({
   loggerInfoMock: vi.fn(),
   loggerWarnMock: vi.fn(),
   loggerErrorMock: vi.fn(),
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: vi.fn(async () => ({
+    serverId: "staging",
+    client: {
+      session: {
+        create: mocked.scopedSessionCreateMock,
+        promptAsync: mocked.sessionPromptAsyncMock,
+        get: mocked.sessionGetMock,
+      },
+    },
+  })),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -202,6 +216,7 @@ describe("bot/commands/new", () => {
     mocked.sessionCreateMock.mockReset();
     mocked.sessionPromptAsyncMock.mockReset();
     mocked.sessionGetMock.mockReset();
+    mocked.scopedSessionCreateMock.mockReset();
     mocked.setCurrentProjectMock.mockReset();
     mocked.setCurrentSessionMock.mockReset();
     mocked.setCurrentAgentMock.mockReset();
@@ -273,6 +288,13 @@ describe("bot/commands/new", () => {
       },
       error: null,
     });
+    mocked.scopedSessionCreateMock.mockResolvedValue({
+      data: {
+        id: "session-123",
+        title: "Open PRs and unpushed branch audit",
+      },
+      error: null,
+    });
   });
 
   it("ensures event subscription before tracking and prompting a new session", async () => {
@@ -297,6 +319,37 @@ describe("bot/commands/new", () => {
       "sessions.preview.you\nAudit branches",
       { message_thread_id: 777 },
     ]);
+  });
+
+  it("creates a topic session with the General scope server", async () => {
+    const ensureEventSubscription = vi.fn().mockResolvedValue(undefined);
+    const command = createNewCommand({ ensureEventSubscription });
+
+    await command(createContext() as never);
+
+    expect(mocked.scopedSessionCreateMock).toHaveBeenCalledWith({
+      directory: "/repo/culinary-commander",
+    });
+    expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
+      {
+        id: "project-1",
+        worktree: "/repo/culinary-commander",
+        serverId: "staging",
+      },
+      "chat:-100123:thread:777",
+    );
+    expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(
+      {
+        id: "session-123",
+        title: "Open PRs and unpushed branch audit",
+        directory: "/repo/culinary-commander",
+        serverId: "staging",
+      },
+      "chat:-100123:thread:777",
+    );
+    expect(mocked.registerTopicSessionBindingMock).toHaveBeenCalledWith(
+      expect.objectContaining({ serverId: "staging" }),
+    );
   });
 
   it("echoes the inline /new prompt into the created topic before background submission", async () => {
@@ -349,6 +402,10 @@ describe("bot/commands/new", () => {
     const ctx = createContext();
 
     mocked.sessionCreateMock.mockResolvedValue({
+      data: null,
+      error: new Error("server unavailable"),
+    });
+    mocked.scopedSessionCreateMock.mockResolvedValue({
       data: null,
       error: new Error("server unavailable"),
     });
