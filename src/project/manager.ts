@@ -74,7 +74,7 @@ export async function getProjects(
     }
   }
 
-  const cachedProjects = await getCachedSessionProjects();
+  const cachedProjects = serverId === "default" ? await getCachedSessionProjects() : [];
   const mergedByWorktree = new Map<string, InternalProject>();
 
   for (const apiProject of apiProjects) {
