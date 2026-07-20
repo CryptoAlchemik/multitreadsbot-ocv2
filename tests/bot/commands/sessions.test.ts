@@ -13,6 +13,9 @@ const mocked = vi.hoisted(() => ({
   scopedSessionListMock: vi.fn(),
   sessionGetMock: vi.fn(),
   sessionMessagesMock: vi.fn(),
+  scopedSessionMessagesMock: vi.fn(),
+  setCurrentProjectMock: vi.fn(),
+  registerTopicSessionBindingMock: vi.fn(),
   setCurrentSessionMock: vi.fn(),
   clearSummaryMock: vi.fn(),
   setSummarySessionMock: vi.fn(),
@@ -38,6 +41,7 @@ vi.mock("../../../src/server/client-scope.js", () => ({
       session: {
         list: mocked.scopedSessionListMock,
         get: mocked.sessionGetMock,
+        messages: mocked.scopedSessionMessagesMock,
       },
     },
   })),
@@ -55,10 +59,26 @@ vi.mock("../../../src/opencode/client.js", () => ({
 
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: vi.fn(() => mocked.currentProject),
+  setCurrentProject: mocked.setCurrentProjectMock,
+  setCurrentAgent: vi.fn(),
+  setCurrentModel: vi.fn(),
+  getCurrentAgent: vi.fn(() => "build"),
+  getCurrentModel: vi.fn(() => ({ providerID: "openai", modelID: "gpt-5" })),
+  TOPIC_SESSION_STATUS: { ACTIVE: "active" },
+}));
+
+vi.mock("../../../src/topic/manager.js", () => ({
+  getTopicBindingBySessionId: vi.fn(),
+  registerTopicSessionBinding: mocked.registerTopicSessionBindingMock,
 }));
 
 vi.mock("../../../src/session/manager.js", () => ({
   setCurrentSession: mocked.setCurrentSessionMock,
+}));
+
+vi.mock("../../../src/agent/manager.js", () => ({
+  getStoredAgent: vi.fn(() => "build"),
+  resolveProjectAgent: vi.fn(async (agent: string) => agent),
 }));
 
 vi.mock("../../../src/summary/aggregator.js", () => ({
@@ -132,14 +152,16 @@ function createCommandContext(): Context {
   } as unknown as Context;
 }
 
-function createCallbackContext(data: string, messageId: number): Context {
+function createCallbackContext(data: string, messageId: number, isForumGeneral = false): Context {
   return {
-    chat: { id: 111 },
+    chat: isForumGeneral
+      ? { id: 111, type: "supergroup", is_forum: true }
+      : { id: 111 },
     callbackQuery: {
       data,
       message: {
         message_id: messageId,
-        message_thread_id: 777,
+        message_thread_id: isForumGeneral ? 1 : 777,
       },
     } as Context["callbackQuery"],
     answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
@@ -147,6 +169,7 @@ function createCallbackContext(data: string, messageId: number): Context {
     editMessageText: vi.fn().mockResolvedValue(undefined),
     reply: vi.fn().mockResolvedValue(undefined),
     api: {
+      createForumTopic: vi.fn().mockResolvedValue({ message_thread_id: 999 }),
       sendMessage: vi.fn().mockResolvedValue({ message_id: 888 }),
       deleteMessage: vi.fn().mockResolvedValue(true),
       editMessageText: vi.fn().mockResolvedValue(true),
@@ -154,7 +177,7 @@ function createCallbackContext(data: string, messageId: number): Context {
   } as unknown as Context;
 }
 
-function startActiveSessionInlineMenu(): void {
+function startActiveSessionInlineMenu(scopeKey = "111:777"): void {
   interactionManager.start(
     {
       kind: "inline",
@@ -164,7 +187,7 @@ function startActiveSessionInlineMenu(): void {
         messageId: 456,
       },
     },
-    "111:777",
+    scopeKey,
   );
 }
 
@@ -189,11 +212,23 @@ describe("bot/commands/sessions", () => {
     mocked.scopedSessionListMock.mockImplementation((...args) => mocked.sessionListMock(...args));
     mocked.sessionGetMock.mockReset();
     mocked.sessionMessagesMock.mockReset();
+    mocked.scopedSessionMessagesMock.mockReset();
+    mocked.setCurrentProjectMock.mockReset();
+    mocked.registerTopicSessionBindingMock.mockReset();
     mocked.sessionMessagesMock.mockResolvedValue({
       data: [
         {
           info: { role: "assistant", time: { created: 2 } },
           parts: [{ type: "text", text: "Latest agent reply" }],
+        },
+      ],
+      error: null,
+    });
+    mocked.scopedSessionMessagesMock.mockResolvedValue({
+      data: [
+        {
+          info: { role: "assistant", time: { created: 2 } },
+          parts: [{ type: "text", text: "Scoped agent reply" }],
         },
       ],
       error: null,
@@ -445,6 +480,52 @@ describe("bot/commands/sessions", () => {
     expect(previewCall?.[1]).toContain(t("sessions.resume.assistant_title"));
   });
 
+  it("loads preview history from the scoped client", async () => {
+    mocked.sessionGetMock.mockResolvedValueOnce({
+      data: { id: "session-1", title: "Thread Session" },
+      error: null,
+    });
+    mocked.sessionMessagesMock.mockResolvedValue({
+      data: [
+        {
+          info: { role: "assistant", time: { created: 3 } },
+          parts: [{ type: "text", text: "Default agent reply" }],
+        },
+      ],
+      error: null,
+    });
+    startActiveSessionInlineMenu();
+
+    await handleSessionSelect(createCallbackContext("session:session-1", 456));
+
+    const queued = mocked.safeBackgroundTaskMock.mock.calls[0]?.[0] as {
+      task: () => Promise<void>;
+    };
+    await queued.task();
+
+    expect(mocked.scopedSessionMessagesMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      directory: "/repo",
+    });
+    expect(mocked.sessionMessagesMock).not.toHaveBeenCalled();
+  });
+
+  it("copies the resolved server into a legacy General project when creating a topic", async () => {
+    mocked.sessionGetMock.mockResolvedValueOnce({
+      data: { id: "session-1", title: "Topic Session" },
+      error: null,
+    });
+    const ctx = createCallbackContext("session:session-1", 456, true);
+    startActiveSessionInlineMenu("111:1");
+
+    await handleSessionSelect(ctx);
+
+    expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
+      { id: "project-1", worktree: "/repo", serverId: "staging" },
+      expect.any(String),
+    );
+  });
+
   it("falls back to the last visible turn when no assistant reply exists", async () => {
     mocked.sessionGetMock.mockResolvedValueOnce({
       data: {
@@ -453,7 +534,7 @@ describe("bot/commands/sessions", () => {
       },
       error: null,
     });
-    mocked.sessionMessagesMock
+    mocked.scopedSessionMessagesMock
       .mockResolvedValueOnce({
         data: [
           {

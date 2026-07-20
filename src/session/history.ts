@@ -20,6 +20,8 @@ type SessionMessageInfo = {
   };
 };
 
+export type SessionHistoryClient = Pick<typeof opencodeClient, "session">;
+
 function extractTextParts(parts: SessionMessagePart[]): string | null {
   const textParts = parts
     .filter((part) => part.type === "text" && typeof part.text === "string")
@@ -46,6 +48,7 @@ export async function loadSessionHistoryItems(
   sessionId: string,
   directory: string,
   limit?: number,
+  client: SessionHistoryClient = opencodeClient,
 ): Promise<SessionHistoryItem[]> {
   try {
     const parameters = {
@@ -54,7 +57,7 @@ export async function loadSessionHistoryItems(
       ...(typeof limit === "number" ? { limit } : {}),
     };
 
-    const { data: messages, error } = await opencodeClient.session.messages(parameters);
+    const { data: messages, error } = await client.session.messages(parameters);
 
     if (error || !messages) {
       logger.warn("[SessionHistory] Failed to fetch session messages:", error);
@@ -103,15 +106,17 @@ export async function loadSessionHistoryItems(
 export async function loadLastAssistantMessage(
   sessionId: string,
   directory: string,
+  client: SessionHistoryClient = opencodeClient,
 ): Promise<SessionHistoryItem | null> {
-  const items = await loadSessionHistoryItems(sessionId, directory);
+  const items = await loadSessionHistoryItems(sessionId, directory, undefined, client);
   return items.find((item) => item.role === "assistant") ?? null;
 }
 
 export async function loadLastVisibleTurn(
   sessionId: string,
   directory: string,
+  client: SessionHistoryClient = opencodeClient,
 ): Promise<SessionHistoryItem | null> {
-  const items = await loadSessionHistoryItems(sessionId, directory);
+  const items = await loadSessionHistoryItems(sessionId, directory, undefined, client);
   return items[0] ?? null;
 }
