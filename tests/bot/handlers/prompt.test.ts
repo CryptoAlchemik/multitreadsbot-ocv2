@@ -19,6 +19,11 @@ const mocked = vi.hoisted(() => ({
   safeBackgroundTaskMock: vi.fn(),
   sessionStatusMock: vi.fn(),
   sessionPromptAsyncMock: vi.fn(),
+  scopedSessionCreateMock: vi.fn(),
+  getClientForScopeMock: vi.fn(),
+  setCurrentSessionMock: vi.fn(),
+  setSessionMock: vi.fn(),
+  getScopeFromContextMock: vi.fn(),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -34,7 +39,7 @@ vi.mock("../../../src/opencode/client.js", () => ({
 vi.mock("../../../src/session/manager.js", () => ({
   clearSession: vi.fn(),
   getCurrentSession: mocked.getCurrentSessionMock,
-  setCurrentSession: vi.fn(),
+  setCurrentSession: mocked.setCurrentSessionMock,
 }));
 
 vi.mock("../../../src/session/cache-manager.js", () => ({
@@ -85,7 +90,7 @@ vi.mock("../../../src/pinned/manager.js", () => ({
 
 vi.mock("../../../src/summary/aggregator.js", () => ({
   summaryAggregator: {
-    setSession: vi.fn(),
+    setSession: mocked.setSessionMock,
     clear: vi.fn(),
   },
 }));
@@ -123,15 +128,23 @@ vi.mock("../../../src/bot/scope.js", () => ({
   SCOPE_CONTEXT: {
     GROUP_TOPIC: "group-topic",
   },
-  getScopeFromContext: vi.fn((ctx: Context) => ({
-    key: "-100123:555",
-    context: "group-topic",
-    threadId: ctx.message?.message_thread_id ?? null,
-  })),
+  getScopeFromContext: mocked.getScopeFromContextMock,
   getThreadSendOptions: vi.fn((threadId: number | null) =>
     threadId === null ? {} : { message_thread_id: threadId },
   ),
 }));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: mocked.getClientForScopeMock,
+}));
+
+function defaultScope(ctx: Context) {
+  return {
+    key: "-100123:555",
+    context: "group-topic",
+    threadId: ctx.message?.message_thread_id ?? null,
+  };
+}
 
 vi.mock("../../../src/bot/constants.js", () => ({
   BOT_I18N_KEY: {
@@ -183,6 +196,11 @@ describe("bot/handlers/prompt", () => {
     mocked.safeBackgroundTaskMock.mockReset();
     mocked.sessionStatusMock.mockReset();
     mocked.sessionPromptAsyncMock.mockReset();
+    mocked.scopedSessionCreateMock.mockReset();
+    mocked.getClientForScopeMock.mockReset();
+    mocked.setCurrentSessionMock.mockReset();
+    mocked.setSessionMock.mockReset();
+    mocked.getScopeFromContextMock.mockReset();
 
     mocked.getCurrentProjectMock.mockReturnValue({ id: "project-1", worktree: "/repo/app" });
     mocked.isTtsEnabledMock.mockReturnValue(false);
@@ -203,6 +221,15 @@ describe("bot/handlers/prompt", () => {
       error: null,
     });
     mocked.sessionPromptAsyncMock.mockResolvedValue({ error: null });
+    mocked.getScopeFromContextMock.mockImplementation(defaultScope);
+    mocked.getClientForScopeMock.mockResolvedValue({
+      serverId: "staging",
+      client: {
+        session: {
+          create: mocked.scopedSessionCreateMock,
+        },
+      },
+    });
     mocked.safeBackgroundTaskMock.mockImplementation(
       async ({
         task,
@@ -317,5 +344,50 @@ describe("bot/handlers/prompt", () => {
 
     expect(consumePromptResponseMode("session-1")).toBe("text_and_tts");
     expect(mocked.isTtsEnabledMock).toHaveBeenCalledWith();
+  });
+
+  it("creates a new session through the selected server and retains its route", async () => {
+    // Given a selected staging server with no current session in a non-topic scope.
+    mocked.getScopeFromContextMock.mockReturnValue({
+      key: "-100123:0",
+      context: "group-general",
+      threadId: null,
+    });
+    mocked.getCurrentSessionMock.mockReturnValue(null);
+    mocked.getCurrentProjectMock.mockReturnValue({
+      id: "project-1",
+      worktree: "/repo/app",
+      serverId: "staging",
+    });
+    mocked.scopedSessionCreateMock.mockResolvedValue({
+      data: { id: "created-on-staging", title: "Created" },
+      error: null,
+    });
+    const ensureEventSubscription = vi.fn().mockResolvedValue(undefined);
+    const ctx = createContext();
+
+    // When a prompt creates a new OpenCode session.
+    await processUserPrompt(ctx, "Test", {
+      bot: { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>,
+      ensureEventSubscription,
+    });
+
+    // Then session creation, persistence, subscription, and aggregation all use staging.
+    expect(mocked.getClientForScopeMock).toHaveBeenCalledWith("-100123:0");
+    expect(mocked.scopedSessionCreateMock).toHaveBeenCalledWith({ directory: "/repo/app" });
+    expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(
+      {
+        id: "created-on-staging",
+        title: "Created",
+        directory: "/repo/app",
+        serverId: "staging",
+      },
+      "-100123:0",
+    );
+    expect(ensureEventSubscription).toHaveBeenCalledWith("staging", "/repo/app");
+    expect(mocked.setSessionMock).toHaveBeenCalledWith({
+      serverId: "staging",
+      sessionId: "created-on-staging",
+    });
   });
 });
