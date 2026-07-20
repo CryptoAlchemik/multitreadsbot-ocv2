@@ -7,67 +7,66 @@ import type {
   ToolFileInfo,
   ToolInfo,
 } from "../summary/aggregator.js";
+import {
+  defaultSessionRoute,
+  sessionRouteKey,
+  type SessionRoute,
+} from "../session/route.js";
+
+interface SessionOutputActionBase {
+  readonly sessionRoute?: SessionRoute;
+  readonly sessionId: string;
+}
 
 export type SessionOutputAction =
-  | {
+  | (SessionOutputActionBase & {
       kind: "assistant_update";
-      sessionId: string;
       messageId: string;
       text: string;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "assistant_complete";
-      sessionId: string;
       messageId: string;
       text: string;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "tool";
-      sessionId: string;
       toolInfo: ToolInfo;
       visibleToUser: boolean;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "subagent";
-      sessionId: string;
       subagents: SubagentInfo[];
       visibleToUser: boolean;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "tool_file";
-      sessionId: string;
       fileInfo: ToolFileInfo;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "question";
-      sessionId: string;
       questions: Question[];
       requestId: string;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "permission";
-      sessionId: string;
       request: PermissionRequest;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "thinking";
-      sessionId: string;
       visibleToUser: boolean;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "session_idle";
-      sessionId: string;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "session_error";
-      sessionId: string;
       message: string;
-    }
-  | {
+    })
+  | (SessionOutputActionBase & {
       kind: "session_retry";
-      sessionId: string;
       retryInfo: SessionRetryInfo;
-    };
+    });
 
 interface SessionOutputActionHandlers {
   onAssistantUpdate: (
@@ -92,8 +91,11 @@ interface SessionOutputActionHandlers {
 
 interface SessionOutputCoordinatorOptions {
   settleMs: number;
-  onFinalizeSession: (sessionId: string, pendingCompletionText: string | null) => Promise<boolean>;
-  onFinalDeliveryCommitted: (sessionId: string) => Promise<void>;
+  onFinalizeSession: (
+    sessionRoute: SessionRoute | string,
+    pendingCompletionText: string | null,
+  ) => Promise<boolean>;
+  onFinalDeliveryCommitted: (sessionRoute: SessionRoute | string) => Promise<void>;
   handlers: SessionOutputActionHandlers;
 }
 
@@ -105,10 +107,10 @@ interface PendingAssistantCompletion {
 export class SessionOutputCoordinator {
   private readonly settleMs: number;
   private readonly onFinalizeSession: (
-    sessionId: string,
+    sessionRoute: SessionRoute | string,
     pendingCompletionText: string | null,
   ) => Promise<boolean>;
-  private readonly onFinalDeliveryCommitted: (sessionId: string) => Promise<void>;
+  private readonly onFinalDeliveryCommitted: (sessionRoute: SessionRoute | string) => Promise<void>;
   private readonly handlers: SessionOutputActionHandlers;
   private readonly sessionTasks = new Map<string, Promise<void>>();
   private readonly finalDeliveryTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -124,159 +126,170 @@ export class SessionOutputCoordinator {
   }
 
   dispatch(action: SessionOutputAction): void {
+    const sessionRoute = this.resolveRoute(action);
     if (this.shouldMarkActivity(action)) {
-      this.markActivity(action.sessionId);
+      this.markActivity(sessionRoute);
     }
 
     switch (action.kind) {
       case "assistant_update":
-        this.enqueue(action.sessionId, async () => {
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onAssistantUpdate(action);
         });
         return;
       case "assistant_complete":
-        this.trackAssistantCompletion(action.sessionId, action.text);
-        this.enqueue(action.sessionId, async () => {
+        this.trackAssistantCompletion(sessionRoute, action.text);
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onAssistantComplete(action);
         });
         return;
       case "tool":
-        this.enqueue(action.sessionId, async () => {
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onTool(action);
         });
         return;
       case "subagent":
-        this.enqueue(action.sessionId, async () => {
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onSubagent(action);
         });
         return;
       case "tool_file":
-        this.enqueue(action.sessionId, async () => {
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onToolFile(action);
         });
         return;
       case "question":
-        this.enqueue(action.sessionId, async () => {
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onQuestion(action);
         });
         return;
       case "permission":
-        this.enqueue(action.sessionId, async () => {
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onPermission(action);
         });
         return;
       case "thinking":
-        this.enqueue(action.sessionId, async () => {
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onThinking(action);
         });
         return;
       case "session_idle":
-        this.scheduleFinalDelivery(action.sessionId);
+        this.scheduleFinalDelivery(sessionRoute);
         return;
       case "session_error":
-        this.clearSession(action.sessionId);
-        this.enqueue(action.sessionId, async () => {
+        this.clearSession(sessionRoute);
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onSessionError(action);
         });
         return;
       case "session_retry":
-        this.enqueue(action.sessionId, async () => {
+        this.enqueue(sessionRoute, async () => {
           await this.handlers.onSessionRetry(action);
         });
         return;
     }
   }
 
-  enqueue(sessionId: string, task: () => Promise<void>): void {
-    void this.enqueueTask(sessionId, task);
+  enqueue(sessionRoute: SessionRoute | string, task: () => Promise<void>): void {
+    void this.enqueueTask(this.normalizeRoute(sessionRoute), task);
   }
 
-  async flushPendingFinalDelivery(sessionId: string): Promise<boolean> {
-    if (!this.pendingFinalDeliveries.has(sessionId)) {
+  async flushPendingFinalDelivery(sessionRoute: SessionRoute | string): Promise<boolean> {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const routeKey = sessionRouteKey(normalizedRoute);
+    if (!this.pendingFinalDeliveries.has(routeKey)) {
       return false;
     }
 
-    this.clearFinalDeliveryTimer(sessionId);
-    return await this.enqueueTask(sessionId, async () => await this.runFinalDelivery(sessionId));
+    this.clearFinalDeliveryTimer(normalizedRoute);
+    return await this.enqueueTask(normalizedRoute, async () => await this.runFinalDelivery(normalizedRoute));
   }
 
-  private enqueueTask<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-    const previousTask: Promise<unknown> = this.sessionTasks.get(sessionId) ?? Promise.resolve();
+  private enqueueTask<T>(sessionRoute: SessionRoute, task: () => Promise<T>): Promise<T> {
+    const routeKey = sessionRouteKey(sessionRoute);
+    const previousTask: Promise<unknown> = this.sessionTasks.get(routeKey) ?? Promise.resolve();
     const nextTask = previousTask
       .catch(() => undefined)
       .then(() => task())
       .catch((error) => {
         logger.error("[Bot] Session delivery task failed", {
-          sessionId,
+          sessionRoute,
           error,
         });
         throw error;
       })
       .finally(() => {
-        if (this.sessionTasks.get(sessionId) === trackedTask) {
-          this.sessionTasks.delete(sessionId);
+        if (this.sessionTasks.get(routeKey) === trackedTask) {
+          this.sessionTasks.delete(routeKey);
         }
       });
 
     const trackedTask = nextTask.then(() => undefined).catch(() => undefined);
-    this.sessionTasks.set(sessionId, trackedTask);
+    this.sessionTasks.set(routeKey, trackedTask);
     return nextTask;
   }
 
-  markActivity(sessionId: string): void {
-    if (!sessionId) {
+  markActivity(sessionRoute: SessionRoute | string): void {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    if (!normalizedRoute.sessionId) {
       return;
     }
 
-    const nextVersion = (this.activityVersions.get(sessionId) ?? 0) + 1;
-    this.activityVersions.set(sessionId, nextVersion);
+    const routeKey = sessionRouteKey(normalizedRoute);
+    const nextVersion = (this.activityVersions.get(routeKey) ?? 0) + 1;
+    this.activityVersions.set(routeKey, nextVersion);
 
-    if (!this.pendingFinalDeliveries.has(sessionId)) {
+    if (!this.pendingFinalDeliveries.has(routeKey)) {
       return;
     }
 
-    this.clearFinalDeliveryTimer(sessionId);
-    this.scheduleFinalDelivery(sessionId);
+    this.clearFinalDeliveryTimer(normalizedRoute);
+    this.scheduleFinalDelivery(normalizedRoute);
   }
 
-  scheduleFinalDelivery(sessionId: string): void {
-    if (!sessionId) {
+  scheduleFinalDelivery(sessionRoute: SessionRoute | string): void {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    if (!normalizedRoute.sessionId) {
       return;
     }
 
-    this.pendingFinalDeliveries.add(sessionId);
-    this.clearFinalDeliveryTimer(sessionId);
-    const expectedVersion = this.activityVersions.get(sessionId) ?? 0;
+    const routeKey = sessionRouteKey(normalizedRoute);
+    this.pendingFinalDeliveries.add(routeKey);
+    this.clearFinalDeliveryTimer(normalizedRoute);
+    const expectedVersion = this.activityVersions.get(routeKey) ?? 0;
 
     const timer = setTimeout(() => {
-      this.finalDeliveryTimers.delete(sessionId);
-      void this.enqueueTask(sessionId, async () => {
-        if (!this.pendingFinalDeliveries.has(sessionId)) {
+      this.finalDeliveryTimers.delete(routeKey);
+      void this.enqueueTask(normalizedRoute, async () => {
+        if (!this.pendingFinalDeliveries.has(routeKey)) {
           return false;
         }
 
-        const currentVersion = this.activityVersions.get(sessionId) ?? 0;
+        const currentVersion = this.activityVersions.get(routeKey) ?? 0;
         if (currentVersion !== expectedVersion) {
-          this.scheduleFinalDelivery(sessionId);
+          this.scheduleFinalDelivery(normalizedRoute);
           return false;
         }
 
-        return await this.runFinalDelivery(sessionId);
+        return await this.runFinalDelivery(normalizedRoute);
       });
     }, this.settleMs);
 
-    this.finalDeliveryTimers.set(sessionId, timer);
+    this.finalDeliveryTimers.set(routeKey, timer);
   }
 
-  cancelFinalDelivery(sessionId: string): void {
-    this.clearFinalDeliveryTimer(sessionId);
-    this.pendingFinalDeliveries.delete(sessionId);
-    this.activityVersions.delete(sessionId);
+  cancelFinalDelivery(sessionRoute: SessionRoute | string): void {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const routeKey = sessionRouteKey(normalizedRoute);
+    this.clearFinalDeliveryTimer(normalizedRoute);
+    this.pendingFinalDeliveries.delete(routeKey);
+    this.activityVersions.delete(routeKey);
   }
 
-  clearSession(sessionId: string): void {
-    this.cancelFinalDelivery(sessionId);
-    this.pendingAssistantCompletions.delete(sessionId);
+  clearSession(sessionRoute: SessionRoute | string): void {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    this.cancelFinalDelivery(normalizedRoute);
+    this.pendingAssistantCompletions.delete(sessionRouteKey(normalizedRoute));
   }
 
   clearAll(): void {
@@ -290,48 +303,54 @@ export class SessionOutputCoordinator {
     this.activityVersions.clear();
   }
 
-  private clearFinalDeliveryTimer(sessionId: string): void {
-    const timer = this.finalDeliveryTimers.get(sessionId);
+  private clearFinalDeliveryTimer(sessionRoute: SessionRoute): void {
+    const routeKey = sessionRouteKey(sessionRoute);
+    const timer = this.finalDeliveryTimers.get(routeKey);
     if (!timer) {
       return;
     }
 
     clearTimeout(timer);
-    this.finalDeliveryTimers.delete(sessionId);
+    this.finalDeliveryTimers.delete(routeKey);
   }
 
-  private trackAssistantCompletion(sessionId: string, text: string): void {
+  private trackAssistantCompletion(sessionRoute: SessionRoute, text: string): void {
     const normalizedText = text.trim();
-    if (!sessionId || !normalizedText) {
+    if (!sessionRoute.sessionId || !normalizedText) {
       return;
     }
 
-    const nextVersion = (this.pendingAssistantCompletions.get(sessionId)?.version ?? 0) + 1;
-    this.pendingAssistantCompletions.set(sessionId, {
+    const routeKey = sessionRouteKey(sessionRoute);
+    const nextVersion = (this.pendingAssistantCompletions.get(routeKey)?.version ?? 0) + 1;
+    this.pendingAssistantCompletions.set(routeKey, {
       text: normalizedText,
       version: nextVersion,
     });
   }
 
-  private async runFinalDelivery(sessionId: string): Promise<boolean> {
-    const completionSnapshot = this.pendingAssistantCompletions.get(sessionId) ?? null;
-    const finalized = await this.onFinalizeSession(sessionId, completionSnapshot?.text ?? null);
+  private async runFinalDelivery(sessionRoute: SessionRoute): Promise<boolean> {
+    const routeKey = sessionRouteKey(sessionRoute);
+    const completionSnapshot = this.pendingAssistantCompletions.get(routeKey) ?? null;
+    const finalized = await this.onFinalizeSession(
+      this.callbackSessionRoute(sessionRoute),
+      completionSnapshot?.text ?? null,
+    );
     if (!finalized) {
-      this.scheduleFinalDelivery(sessionId);
+      this.scheduleFinalDelivery(sessionRoute);
       return false;
     }
 
-    const latestCompletion = this.pendingAssistantCompletions.get(sessionId) ?? null;
+    const latestCompletion = this.pendingAssistantCompletions.get(routeKey) ?? null;
     const completionChanged = completionSnapshot?.version !== latestCompletion?.version;
     if (completionChanged) {
-      this.scheduleFinalDelivery(sessionId);
+      this.scheduleFinalDelivery(sessionRoute);
       return false;
     }
 
-    this.pendingFinalDeliveries.delete(sessionId);
-    this.activityVersions.delete(sessionId);
-    this.pendingAssistantCompletions.delete(sessionId);
-    await this.onFinalDeliveryCommitted(sessionId);
+    this.pendingFinalDeliveries.delete(routeKey);
+    this.activityVersions.delete(routeKey);
+    this.pendingAssistantCompletions.delete(routeKey);
+    await this.onFinalDeliveryCommitted(this.callbackSessionRoute(sessionRoute));
     return true;
   }
 
@@ -353,5 +372,21 @@ export class SessionOutputCoordinator {
       case "session_error":
         return false;
     }
+  }
+
+  private normalizeRoute(sessionRoute: SessionRoute | string): SessionRoute {
+    return typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+  }
+
+  private resolveRoute(action: SessionOutputAction): SessionRoute {
+    if (action.sessionRoute) {
+      return action.sessionRoute;
+    }
+
+    return defaultSessionRoute(action.sessionId);
+  }
+
+  private callbackSessionRoute(sessionRoute: SessionRoute): SessionRoute | string {
+    return sessionRoute.serverId === "default" ? sessionRoute.sessionId : sessionRoute;
   }
 }
