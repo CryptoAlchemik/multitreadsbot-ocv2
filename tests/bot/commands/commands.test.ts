@@ -403,8 +403,11 @@ describe("bot/commands/commands", () => {
     expect(interactionManager.getSnapshot()).toBeNull();
     expect(ctx.deleteMessage).toHaveBeenCalledTimes(1);
     expect(ctx.reply).toHaveBeenCalledWith(t("commands.executing", { command: "/poem" }), {});
-    expect(mocked.ensureEventSubscriptionMock).toHaveBeenCalledWith("D:\\Projects\\Repo");
-    expect(mocked.setSessionSummaryMock).toHaveBeenCalledWith("session-1");
+    expect(mocked.ensureEventSubscriptionMock).toHaveBeenCalledWith("default", "D:\\Projects\\Repo");
+    expect(mocked.setSessionSummaryMock).toHaveBeenCalledWith({
+      serverId: "default",
+      sessionId: "session-1",
+    });
     expect(mocked.sessionCommandMock).toHaveBeenCalledWith({
       sessionID: "session-1",
       directory: "D:\\Projects\\Repo",

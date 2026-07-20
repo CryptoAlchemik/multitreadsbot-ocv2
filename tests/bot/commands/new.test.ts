@@ -304,7 +304,7 @@ describe("bot/commands/new", () => {
 
     await command(ctx as never);
 
-    expect(ensureEventSubscription).toHaveBeenCalledWith("/repo/culinary-commander");
+    expect(ensureEventSubscription).toHaveBeenCalledWith("staging", "/repo/culinary-commander");
     expect(ensureEventSubscription.mock.invocationCallOrder[0]).toBeLessThan(
       mocked.setSummarySessionMock.mock.invocationCallOrder[0],
     );

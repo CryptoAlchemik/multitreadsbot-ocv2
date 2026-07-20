@@ -31,6 +31,7 @@ import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import { getTopicBindingByScopeKey } from "../../topic/manager.js";
 import { getScheduledTaskTopicByChatAndThread } from "../../scheduled-task/store.js";
 import { assistantRunState } from "../assistant-run-state.js";
+import { defaultSessionRoute, sessionRouteKey, type SessionRoute } from "../../session/route.js";
 
 /** Module-level references for async callbacks that don't have ctx. */
 let botInstance: Bot<Context> | null = null;
@@ -63,6 +64,7 @@ type PromptErrorLogContext = {
 };
 
 interface QueuedPromptRequest {
+  readonly sessionRoute: SessionRoute;
   sessionId: string;
   chatId: number;
   threadId: number | null;
@@ -88,28 +90,30 @@ export function getPromptChatId(): number | null {
   return chatIdInstance;
 }
 
-function getQueuedPromptCount(sessionId: string): number {
-  return queuedPromptRequests.get(sessionId)?.length ?? 0;
+function getQueuedPromptCount(sessionRoute: SessionRoute): number {
+  return queuedPromptRequests.get(sessionRouteKey(sessionRoute))?.length ?? 0;
 }
 
 function enqueuePromptRequest(request: QueuedPromptRequest): number {
-  const queue = queuedPromptRequests.get(request.sessionId) ?? [];
+  const routeKey = sessionRouteKey(request.sessionRoute);
+  const queue = queuedPromptRequests.get(routeKey) ?? [];
   queue.push(request);
-  queuedPromptRequests.set(request.sessionId, queue);
+  queuedPromptRequests.set(routeKey, queue);
   return queue.length;
 }
 
-function takeNextQueuedPromptRequest(sessionId: string): QueuedPromptRequest | null {
-  const queue = queuedPromptRequests.get(sessionId);
+function takeNextQueuedPromptRequest(sessionRoute: SessionRoute): QueuedPromptRequest | null {
+  const routeKey = sessionRouteKey(sessionRoute);
+  const queue = queuedPromptRequests.get(routeKey);
   if (!queue || queue.length === 0) {
     return null;
   }
 
   const nextRequest = queue.shift() ?? null;
   if (queue.length === 0) {
-    queuedPromptRequests.delete(sessionId);
+    queuedPromptRequests.delete(routeKey);
   } else {
-    queuedPromptRequests.set(sessionId, queue);
+    queuedPromptRequests.set(routeKey, queue);
   }
 
   return nextRequest;
@@ -217,8 +221,8 @@ function buildPromptRequest(
   };
 }
 
-function setActivePromptResponseMode(sessionId: string, responseMode: PromptResponseMode): void {
-  activePromptResponseModes.set(sessionId, responseMode);
+function setActivePromptResponseMode(sessionRoute: SessionRoute, responseMode: PromptResponseMode): void {
+  activePromptResponseModes.set(sessionRouteKey(sessionRoute), responseMode);
 }
 
 export function getDefaultPromptResponseMode(): PromptResponseMode {
@@ -226,25 +230,33 @@ export function getDefaultPromptResponseMode(): PromptResponseMode {
 }
 
 export function activatePromptResponseMode(
-  sessionId: string,
+  sessionRoute: SessionRoute | string,
   responseMode: PromptResponseMode,
 ): void {
-  setActivePromptResponseMode(sessionId, responseMode);
+  setActivePromptResponseMode(
+    typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute,
+    responseMode,
+  );
 }
 
-export function clearPromptResponseMode(sessionId: string): void {
-  activePromptResponseModes.delete(sessionId);
+export function clearPromptResponseMode(sessionRoute: SessionRoute | string): void {
+  activePromptResponseModes.delete(
+    sessionRouteKey(typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute),
+  );
 }
 
-export function consumePromptResponseMode(sessionId: string): PromptResponseMode | null {
-  const responseMode = activePromptResponseModes.get(sessionId) ?? null;
-  activePromptResponseModes.delete(sessionId);
+export function consumePromptResponseMode(sessionRoute: SessionRoute | string): PromptResponseMode | null {
+  const routeKey = sessionRouteKey(
+    typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute,
+  );
+  const responseMode = activePromptResponseModes.get(routeKey) ?? null;
+  activePromptResponseModes.delete(routeKey);
   return responseMode;
 }
 
 function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): void {
-  setActivePromptResponseMode(request.sessionId, request.responseMode);
-  assistantRunState.startRun(request.sessionId, {
+  setActivePromptResponseMode(request.sessionRoute, request.responseMode);
+  assistantRunState.startRun(request.sessionRoute, {
     startedAt: Date.now(),
     configuredAgent: request.promptOptions.agent,
     configuredProviderID: request.promptOptions.model?.providerID,
@@ -270,7 +282,7 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
         logger.error("[Bot] session.promptAsync raw API error object:", error);
 
         if (errorType === "busy") {
-          assistantRunState.clearRun(request.sessionId, "prompt_busy_requeued");
+          assistantRunState.clearRun(request.sessionRoute, "prompt_busy_requeued");
           const position = enqueuePromptRequest({
             ...request,
             notifyOnQueue: false,
@@ -286,7 +298,7 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
             ? "bot.prompt_send_error_session_not_found"
             : "bot.prompt_send_error";
 
-        assistantRunState.clearRun(request.sessionId, "prompt_submit_error");
+        assistantRunState.clearRun(request.sessionRoute, "prompt_submit_error");
 
         void bot.api
           .sendMessage(request.chatId, t(errorMessageKey), {
@@ -309,8 +321,8 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
       logger.error("[Bot] session.promptAsync raw background error object:", error);
 
       if (errorType === "busy") {
-        clearPromptResponseMode(request.sessionId);
-        assistantRunState.clearRun(request.sessionId, "prompt_busy_background_requeued");
+        clearPromptResponseMode(request.sessionRoute);
+        assistantRunState.clearRun(request.sessionRoute, "prompt_busy_background_requeued");
         const position = enqueuePromptRequest({
           ...request,
           notifyOnQueue: false,
@@ -326,8 +338,8 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
           ? "bot.prompt_send_error_session_not_found"
           : "bot.prompt_send_error";
 
-      clearPromptResponseMode(request.sessionId);
-      assistantRunState.clearRun(request.sessionId, "prompt_submit_background_error");
+      clearPromptResponseMode(request.sessionRoute);
+      assistantRunState.clearRun(request.sessionRoute, "prompt_submit_background_error");
 
       void bot.api
         .sendMessage(request.chatId, t(errorMessageKey), {
@@ -338,23 +350,29 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
   });
 }
 
-export async function dispatchNextQueuedPrompt(sessionId: string): Promise<boolean> {
+export async function dispatchNextQueuedPrompt(sessionRoute: SessionRoute | string): Promise<boolean> {
+  const normalizedRoute =
+    typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+  const routeKey = sessionRouteKey(normalizedRoute);
   if (
     !botInstance ||
-    drainingQueuedSessions.has(sessionId) ||
-    getQueuedPromptCount(sessionId) === 0
+    drainingQueuedSessions.has(routeKey) ||
+    getQueuedPromptCount(normalizedRoute) === 0
   ) {
     return false;
   }
 
-  const nextRequest = takeNextQueuedPromptRequest(sessionId);
+  const nextRequest = takeNextQueuedPromptRequest(normalizedRoute);
   if (!nextRequest) {
     return false;
   }
 
-  drainingQueuedSessions.add(sessionId);
+  drainingQueuedSessions.add(routeKey);
   try {
-    const sessionBusy = await isSessionBusy(sessionId, nextRequest.promptOptions.directory);
+    const sessionBusy = await isSessionBusy(
+      normalizedRoute.sessionId,
+      nextRequest.promptOptions.directory,
+    );
     if (sessionBusy) {
       enqueuePromptRequest(nextRequest);
       return false;
@@ -367,7 +385,7 @@ export async function dispatchNextQueuedPrompt(sessionId: string): Promise<boole
     });
     return true;
   } finally {
-    drainingQueuedSessions.delete(sessionId);
+    drainingQueuedSessions.delete(routeKey);
   }
 }
 
@@ -416,7 +434,7 @@ function resetMismatchedSessionContextForScope(scopeKey: string): void {
 export interface ProcessPromptDeps {
   bot: Bot<Context>;
   ensureEventSubscription: (serverId: string, directory: string) => Promise<void>;
-  prepareSessionForPrompt?: (sessionId: string) => Promise<void>;
+  prepareSessionForPrompt?: (sessionRoute: SessionRoute) => Promise<void>;
 }
 
 /**
@@ -590,7 +608,12 @@ export async function processUserPrompt(
       text,
       fileParts,
     );
+    const sessionRoute = {
+      serverId: currentSession.serverId ?? "default",
+      sessionId: currentSession.id,
+    };
     const position = enqueuePromptRequest({
+      sessionRoute,
       sessionId: currentSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
@@ -611,11 +634,18 @@ export async function processUserPrompt(
     const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
     const storedModel = getStoredModel(scopeKey);
     if (prepareSessionForPrompt) {
-      await prepareSessionForPrompt(currentSession.id);
+      await prepareSessionForPrompt({
+        serverId: currentSession.serverId ?? "default",
+        sessionId: currentSession.id,
+      });
     }
 
     const request = buildPromptRequest(currentSession, currentAgent, storedModel, text, fileParts);
     submitPromptRequest(bot, {
+      sessionRoute: {
+        serverId: currentSession.serverId ?? "default",
+        sessionId: currentSession.id,
+      },
       sessionId: currentSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,

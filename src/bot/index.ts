@@ -123,6 +123,7 @@ import { SessionOutputCoordinator } from "./session-output-coordinator.js";
 import { assistantRunState } from "./assistant-run-state.js";
 import { formatAssistantRunFooter } from "./utils/assistant-run-footer.js";
 import { renderAssistantFinalPartsSafe } from "./utils/assistant-rendering.js";
+import { defaultSessionRoute, type SessionRoute } from "../session/route.js";
 
 let botInstance: Bot<Context> | null = null;
 const initializedCommandChats = new Set<number>();
@@ -184,13 +185,11 @@ function bindBotInstance(bot: Bot<Context>): void {
   botInstance = bot;
 }
 
-function getTargetBySessionId(
-  sessionId: string,
-  serverId?: string,
+function getTargetBySessionRoute(
+  sessionRoute: SessionRoute | string,
 ): { chatId: number; threadId: number | null; scopeKey: string } | null {
-  const target = serverId
-    ? getSessionRouteTarget(serverId, sessionId)
-    : getSessionRouteTarget(sessionId);
+  const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+  const target = getSessionRouteTarget(route.serverId, route.sessionId);
   if (!target) {
     return null;
   }
@@ -259,19 +258,20 @@ function getToolStreamKey(callId: string): string {
 }
 
 async function finalizeSessionDelivery(
-  sessionId: string,
+  sessionRoute: SessionRoute | string,
   pendingCompletionText: string | null,
 ): Promise<boolean> {
+  const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
   let deliveryComplete = false;
 
   try {
-    await liveStream.flushSession(sessionId);
+    await liveStream.flushSession(route);
     if (pendingCompletionText) {
-      deliveryComplete = await deliverAssistantCompletion(sessionId, pendingCompletionText)
+      deliveryComplete = await deliverAssistantCompletion(route, pendingCompletionText)
         .then(() => true)
         .catch((error) => {
           logger.error("[Bot] Failed to deliver pending assistant completion", {
-            sessionId,
+            sessionRoute: route,
             error,
           });
           return false;
@@ -284,9 +284,9 @@ async function finalizeSessionDelivery(
       return false;
     }
 
-    await liveStream.cleanupAfterFinalDelivery(sessionId);
+    await liveStream.cleanupAfterFinalDelivery(route);
 
-    const target = getTargetBySessionId(sessionId);
+    const target = getTargetBySessionRoute(route);
     if (target && pinnedMessageManager.isInitialized(target.scopeKey)) {
       syncKeyboardContextFromPinnedState(target.scopeKey);
       await pinnedMessageManager.flush(target.scopeKey);
@@ -303,15 +303,12 @@ async function finalizeSessionDelivery(
 const sessionOutputCoordinator = new SessionOutputCoordinator({
   settleMs: FINAL_DELIVERY_SETTLE_MS,
   onFinalizeSession: async (sessionRoute, pendingCompletionText) =>
-    await finalizeSessionDelivery(
-      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
-      pendingCompletionText,
-    ),
+    await finalizeSessionDelivery(sessionRoute, pendingCompletionText),
   onFinalDeliveryCommitted: async (sessionRoute) => {
-    const sessionId = typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId;
-    summaryAggregator.stopTypingIndicator(sessionId);
+    const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+    summaryAggregator.stopTypingIndicator(route);
     await liveStream.sealCurrentMessage(sessionRoute, true);
-    await dispatchNextQueuedPrompt(sessionId);
+    await dispatchNextQueuedPrompt(route);
   },
   handlers: {
     onAssistantUpdate: async ({ sessionId, sessionRoute, messageId, text }) => {
@@ -332,7 +329,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       }
 
       try {
-        const target = getTargetBySessionId(sessionId);
+        const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
         const projectWorktree = target ? getCurrentProject(target.scopeKey)?.worktree : undefined;
         const message = formatToolInfo(toolInfo, projectWorktree);
         if (!message) {
@@ -384,13 +381,13 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       }
 
       try {
-        const target = getTargetBySessionId(sessionId);
+        const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
         const projectWorktree = target ? getCurrentProject(target.scopeKey)?.worktree : undefined;
         const toolMessage = formatToolInfo(fileInfo, projectWorktree);
         const caption = prepareDocumentCaption(toolMessage || fileInfo.fileData.caption);
 
         await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, false, true);
-        await sendSessionDocumentMessage(sessionId, {
+        await sendSessionDocumentMessage(sessionRoute ?? sessionId, {
           ...fileInfo.fileData,
           caption,
         });
@@ -406,7 +403,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
 
       await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, true);
 
-      const target = getTargetBySessionId(sessionId);
+      const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
       if (!target) {
         return;
       }
@@ -437,7 +434,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         return;
       }
 
-      const target = getTargetBySessionId(sessionId);
+      const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
       if (!target) {
         return;
       }
@@ -460,7 +457,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         return;
       }
 
-      const target = getTargetBySessionId(sessionId);
+      const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
       if (!target) {
         return;
       }
@@ -470,20 +467,20 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
     },
     onSessionError: async ({ sessionId, sessionRoute, message }) => {
       if (!botInstance) {
-        clearPromptResponseMode(sessionId);
-        assistantRunState.clearRun(sessionId, "session_error_no_bot");
+        clearPromptResponseMode(sessionRoute ?? sessionId);
+        assistantRunState.clearRun(sessionRoute ?? sessionId, "session_error_no_bot");
         return;
       }
 
-      const target = getTargetBySessionId(sessionId);
+      const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
       if (!target) {
-        clearPromptResponseMode(sessionId);
-        assistantRunState.clearRun(sessionId, "session_error_no_target");
+        clearPromptResponseMode(sessionRoute ?? sessionId);
+        assistantRunState.clearRun(sessionRoute ?? sessionId, "session_error_no_target");
         return;
       }
 
-      clearPromptResponseMode(sessionId);
-      assistantRunState.clearRun(sessionId, "session_error");
+      clearPromptResponseMode(sessionRoute ?? sessionId);
+      assistantRunState.clearRun(sessionRoute ?? sessionId, "session_error");
       await liveStream.flushSession(sessionRoute ?? sessionId);
       await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, true);
 
@@ -493,7 +490,13 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         return;
       }
 
-      if (sessionErrorThrottle.shouldSuppress(sessionId, normalizedMessage)) {
+      const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+      if (
+        sessionErrorThrottle.shouldSuppress(
+          `${route?.serverId ?? "default"}:${sessionId}`,
+          normalizedMessage,
+        )
+      ) {
         logger.debug(`[Bot] Suppressing duplicate session.error notification for ${sessionId}`);
         return;
       }
@@ -557,26 +560,30 @@ function prepareDocumentCaption(caption: string): string {
   return `${normalizedCaption.slice(0, TELEGRAM_DOCUMENT_CAPTION_MAX_LENGTH - 3)}...`;
 }
 
-async function deliverAssistantCompletion(sessionId: string, messageText: string): Promise<void> {
+async function deliverAssistantCompletion(
+  sessionRoute: SessionRoute | string,
+  messageText: string,
+): Promise<void> {
+  const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
   const normalizedMessageText = messageText.trim();
   if (!normalizedMessageText) {
     return;
   }
 
-  const currentRun = assistantRunState.getRun(sessionId);
+  const currentRun = assistantRunState.getRun(route);
   const finalMessageText = currentRun
     ? `${normalizedMessageText}\n\n${formatAssistantRunFooter(currentRun)}`
     : normalizedMessageText;
 
   if (!botInstance) {
-    clearPromptResponseMode(sessionId);
+    clearPromptResponseMode(route);
     logger.error("Bot not available for sending message");
     return;
   }
 
-  const target = getTargetBySessionId(sessionId);
+  const target = getTargetBySessionRoute(route);
   if (!target) {
-    clearPromptResponseMode(sessionId);
+    clearPromptResponseMode(route);
     return;
   }
 
@@ -585,7 +592,7 @@ async function deliverAssistantCompletion(sessionId: string, messageText: string
   try {
     const activeBot = botInstance;
     if (!activeBot) {
-      clearPromptResponseMode(sessionId);
+      clearPromptResponseMode(route);
       return;
     }
 
@@ -595,7 +602,7 @@ async function deliverAssistantCompletion(sessionId: string, messageText: string
     const formattedParts = formatSummaryWithRawFallback(finalMessageText);
 
     if (formattedParts.length === 1) {
-      const finalizedInPlace = await liveStream.finalizeCurrentMessage(sessionId, {
+      const finalizedInPlace = await liveStream.finalizeCurrentMessage(route, {
         format,
         includeKeyboard: keyboardManager.isInitialized(target.scopeKey),
         rawFallbackText: formattedParts[0]?.rawFallbackText,
@@ -605,17 +612,17 @@ async function deliverAssistantCompletion(sessionId: string, messageText: string
       if (finalizedInPlace) {
         const ttsSent = await sendTtsResponseForSession({
           api: activeBot.api,
-          sessionId,
+          sessionId: route.sessionId,
           chatId: target.chatId,
           threadId: target.threadId,
           text: normalizedMessageText,
         });
 
         logger.debug("[Bot] Assistant completion finalized in place", {
-          sessionId,
+          sessionRoute: route,
           ttsSent,
         });
-        assistantRunState.finishRun(sessionId, "final_delivery_in_place");
+        assistantRunState.finishRun(route, "final_delivery_in_place");
         return;
       }
     }
@@ -647,7 +654,7 @@ async function deliverAssistantCompletion(sessionId: string, messageText: string
           logger.info(
             `[Bot] Telegram rate limit; retrying final message send in ${retryAfterMs}ms`,
             {
-              sessionId,
+              sessionRoute: route,
             },
           );
           await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
@@ -657,20 +664,20 @@ async function deliverAssistantCompletion(sessionId: string, messageText: string
 
     const ttsSent = await sendTtsResponseForSession({
       api: activeBot.api,
-      sessionId,
+      sessionId: route.sessionId,
       chatId: target.chatId,
       threadId: target.threadId,
       text: normalizedMessageText,
     });
 
     logger.debug("[Bot] Assistant completion finalized", {
-      sessionId,
+      sessionRoute: route,
       partCount: finalParts.length,
       ttsSent,
     });
-    assistantRunState.finishRun(sessionId, "final_delivery_sent");
+    assistantRunState.finishRun(route, "final_delivery_sent");
   } catch (err) {
-    clearPromptResponseMode(sessionId);
+    clearPromptResponseMode(route);
     logger.error("Failed to send message to Telegram:", err);
     logger.warn("[Bot] Assistant message delivery failed; keeping event processing active");
     throw err;
@@ -688,7 +695,7 @@ function syncKeyboardContextFromPinnedState(scopeKey: string): void {
 }
 
 async function sendSessionTextMessage(
-  sessionId: string,
+  sessionRoute: SessionRoute | string,
   text: string,
   format: "raw" | "markdown_v2" = "raw",
   includeKeyboard: boolean = false,
@@ -697,7 +704,7 @@ async function sendSessionTextMessage(
     return null;
   }
 
-  const target = getTargetBySessionId(sessionId);
+  const target = getTargetBySessionRoute(sessionRoute);
   if (!target) {
     return null;
   }
@@ -725,7 +732,7 @@ async function sendSessionTextMessage(
 }
 
 async function editSessionTextMessage(
-  sessionId: string,
+  sessionRoute: SessionRoute | string,
   messageId: number,
   text: string,
   format: "raw" | "markdown_v2" = "raw",
@@ -736,7 +743,7 @@ async function editSessionTextMessage(
     return;
   }
 
-  const target = getTargetBySessionId(sessionId);
+  const target = getTargetBySessionRoute(sessionRoute);
   if (!target) {
     return;
   }
@@ -758,7 +765,7 @@ async function editSessionTextMessage(
   } catch (error) {
     if (isTelegramMessageNotModifiedError(error)) {
       logger.debug("[Bot] Suppressing no-op message edit", {
-        sessionId,
+        sessionRoute,
         messageId,
       });
       return;
@@ -768,12 +775,15 @@ async function editSessionTextMessage(
   }
 }
 
-async function deleteSessionMessage(sessionId: string, messageId: number): Promise<void> {
+async function deleteSessionMessage(
+  sessionRoute: SessionRoute | string,
+  messageId: number,
+): Promise<void> {
   if (!botInstance) {
     return;
   }
 
-  const target = getTargetBySessionId(sessionId);
+  const target = getTargetBySessionRoute(sessionRoute);
   if (!target) {
     return;
   }
@@ -787,14 +797,14 @@ async function deleteSessionMessage(sessionId: string, messageId: number): Promi
 }
 
 async function sendSessionDocumentMessage(
-  sessionId: string,
+  sessionRoute: SessionRoute | string,
   fileData: { filename: string; buffer: Buffer; caption: string },
 ): Promise<void> {
   if (!botInstance) {
     return;
   }
 
-  const target = getTargetBySessionId(sessionId);
+  const target = getTargetBySessionRoute(sessionRoute);
   if (!target) {
     return;
   }
@@ -805,7 +815,7 @@ async function sendSessionDocumentMessage(
   }
 
   logger.debug(
-    `[Bot] Sending code file: ${fileData.filename} (${fileData.buffer.length} bytes, session=${sessionId})`,
+    `[Bot] Sending code file: ${fileData.filename} (${fileData.buffer.length} bytes, session=${typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId})`,
   );
 
   while (true) {
@@ -827,7 +837,7 @@ async function sendSessionDocumentMessage(
       }
 
       logger.info(`[Bot] Telegram rate limit; retrying document send in ${retryAfterMs}ms`, {
-        sessionId,
+        sessionRoute,
         filename: fileData.filename,
       });
       await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
@@ -844,7 +854,7 @@ const liveStream = new LiveStream({
     includeKeyboard: boolean = false,
   ) =>
     await sendSessionTextMessage(
-      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
+      sessionRoute,
       text,
       format,
       includeKeyboard,
@@ -858,7 +868,7 @@ const liveStream = new LiveStream({
     rawFallbackText?: string,
   ) =>
     await editSessionTextMessage(
-      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
+      sessionRoute,
       messageId,
       text,
       format,
@@ -870,9 +880,7 @@ const liveStream = new LiveStream({
       return;
     }
 
-    const target = getTargetBySessionId(
-      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
-    );
+    const target = getTargetBySessionRoute(sessionRoute);
     if (!target) {
       return;
     }
@@ -886,7 +894,7 @@ const liveStream = new LiveStream({
   },
   deleteText: async (sessionRoute, messageId) =>
     await deleteSessionMessage(
-      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
+      sessionRoute,
       messageId,
     ),
 });
@@ -1037,12 +1045,12 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     });
   });
 
-  summaryAggregator.setOnTypingIndicator((sessionId) => {
+  summaryAggregator.setOnTypingIndicator((sessionId, route) => {
     if (!botInstance) {
       return;
     }
 
-    const target = getTargetBySessionId(sessionId);
+    const target = getTargetBySessionRoute(route ?? sessionId);
     if (!target) {
       return;
     }
@@ -1072,8 +1080,8 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     });
   });
 
-  summaryAggregator.setOnTokens(async (sessionId, tokens) => {
-    const target = getTargetBySessionId(sessionId);
+  summaryAggregator.setOnTokens(async (sessionId, tokens, route) => {
+    const target = getTargetBySessionRoute(route ?? sessionId);
     if (!target) {
       return;
     }
@@ -1104,8 +1112,8 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     }
   });
 
-  summaryAggregator.setOnSessionCompacted(async (sessionId, directory) => {
-    const target = getTargetBySessionId(sessionId);
+  summaryAggregator.setOnSessionCompacted(async (sessionId, directory, route) => {
+    const target = getTargetBySessionRoute(route ?? sessionId);
     if (!target || !pinnedMessageManager.isInitialized(target.scopeKey)) {
       return;
     }
@@ -1161,8 +1169,8 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     });
   });
 
-  summaryAggregator.setOnSessionDiff(async (sessionId, diffs) => {
-    const target = getTargetBySessionId(sessionId);
+  summaryAggregator.setOnSessionDiff(async (sessionId, diffs, route) => {
+    const target = getTargetBySessionRoute(route ?? sessionId);
     if (!target || !pinnedMessageManager.isInitialized(target.scopeKey)) {
       return;
     }
@@ -1174,8 +1182,8 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     }
   });
 
-  summaryAggregator.setOnFileChange((change, sessionId) => {
-    const target = getTargetBySessionId(sessionId);
+  summaryAggregator.setOnFileChange((change, sessionId, route) => {
+    const target = getTargetBySessionRoute(route ?? sessionId);
     if (!target || !pinnedMessageManager.isInitialized(target.scopeKey)) {
       return;
     }
@@ -1233,9 +1241,9 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
   });
 }
 
-async function prepareSessionForPrompt(sessionId: string): Promise<void> {
-  await sessionOutputCoordinator.flushPendingFinalDelivery(sessionId);
-  await liveStream.sealCurrentMessage(sessionId, true);
+async function prepareSessionForPrompt(sessionRoute: SessionRoute): Promise<void> {
+  await sessionOutputCoordinator.flushPendingFinalDelivery(sessionRoute);
+  await liveStream.sealCurrentMessage(sessionRoute, true);
 }
 
 export function createBot(): Bot<Context> {
