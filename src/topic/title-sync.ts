@@ -13,10 +13,11 @@ interface TopicEditApi {
 
 export async function syncTopicTitleForSession(
   api: TopicEditApi,
+  serverId: string,
   sessionId: string,
   sessionTitle: string,
 ): Promise<boolean> {
-  const binding = getTopicBindingBySessionId(sessionId);
+  const binding = getTopicBindingBySessionId(serverId, sessionId);
   if (!binding) {
     return false;
   }
@@ -32,7 +33,7 @@ export async function syncTopicTitleForSession(
       break;
     } catch (error) {
       if (error instanceof Error && error.message.includes("TOPIC_NOT_MODIFIED")) {
-        updateTopicBindingNameBySessionId(sessionId, topicName);
+        updateTopicBindingNameBySessionId(serverId, sessionId, topicName);
         return false;
       }
 
@@ -51,7 +52,7 @@ export async function syncTopicTitleForSession(
     }
   }
 
-  updateTopicBindingNameBySessionId(sessionId, topicName);
+  updateTopicBindingNameBySessionId(serverId, sessionId, topicName);
 
   logger.info(
     `[TopicTitle] Synced topic title for session ${sessionId}: thread=${binding.threadId}, title=${topicName}`,

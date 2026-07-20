@@ -4,13 +4,10 @@ const mocked = vi.hoisted(() => {
   const bindings = new Map<string, any>();
 
   const findBySessionId = (sessionId: string) => {
-    for (const binding of bindings.values()) {
-      if (binding.sessionId === sessionId) {
-        return binding;
-      }
-    }
-
-    return undefined;
+    const matches = Array.from(bindings.values()).filter(
+      (binding) => binding.sessionId === sessionId,
+    );
+    return matches.length === 1 ? matches[0] : undefined;
   };
 
   return {
@@ -39,6 +36,11 @@ vi.mock("../../src/settings/manager.js", () => ({
   }),
   findTopicSessionBindingBySessionId: vi.fn((sessionId: string) =>
     mocked.findBySessionId(sessionId),
+  ),
+  findTopicSessionBindingByServerAndSessionId: vi.fn((serverId: string, sessionId: string) =>
+    Array.from(mocked.bindings.values()).find(
+      (binding) => binding.serverId === serverId && binding.sessionId === sessionId,
+    ),
   ),
   getTopicSessionBinding: vi.fn((bindingKey: string) => mocked.bindings.get(bindingKey)),
   getTopicSessionBindings: vi.fn(() => Object.fromEntries(mocked.bindings.entries())),
@@ -77,8 +79,9 @@ describe("topic/manager", () => {
     mocked.getScopedSessionsMock.mockReturnValue({});
   });
 
-  it("rebinds session to new topic instead of throwing", () => {
+  it("rebinds the same server session to a new topic instead of throwing", () => {
     mocked.bindings.set(createTopicBindingKey(-100, 11), {
+      serverId: "server-a",
       scopeKey: "-100:11",
       chatId: -100,
       threadId: 11,
@@ -90,6 +93,7 @@ describe("topic/manager", () => {
     });
 
     registerTopicSessionBinding({
+      serverId: "server-a",
       scopeKey: "-200:22",
       chatId: -200,
       threadId: 22,
@@ -107,6 +111,7 @@ describe("topic/manager", () => {
 
   it("returns route target from binding when available", () => {
     mocked.bindings.set(createTopicBindingKey(-300, 33), {
+      serverId: "server-a",
       scopeKey: "-300:33",
       chatId: -300,
       threadId: 33,
@@ -117,12 +122,71 @@ describe("topic/manager", () => {
       updatedAt: 1,
     });
 
-    const target = getSessionRouteTarget("ses-2");
+    const target = getSessionRouteTarget("server-a", "ses-2");
 
     expect(target).toEqual({
       scopeKey: "-300:33",
       chatId: -300,
       threadId: 33,
     });
+  });
+
+  it("keeps same session IDs on different servers in their respective topics", () => {
+    registerTopicSessionBinding({
+      serverId: "server-a",
+      scopeKey: "-100:11",
+      chatId: -100,
+      threadId: 11,
+      sessionId: "ses-collision",
+      projectId: "project-a",
+      status: "active",
+    });
+    registerTopicSessionBinding({
+      serverId: "server-b",
+      scopeKey: "-200:22",
+      chatId: -200,
+      threadId: 22,
+      sessionId: "ses-collision",
+      projectId: "project-b",
+      status: "active",
+    });
+
+    expect(getSessionRouteTarget("server-a", "ses-collision")).toEqual({
+      scopeKey: "-100:11",
+      chatId: -100,
+      threadId: 11,
+    });
+    expect(getSessionRouteTarget("server-b", "ses-collision")).toEqual({
+      scopeKey: "-200:22",
+      chatId: -200,
+      threadId: 22,
+    });
+  });
+
+  it("returns no compatibility route for a session ID bound on multiple servers", () => {
+    mocked.bindings.set(createTopicBindingKey(-100, 11), {
+      serverId: "server-a",
+      scopeKey: "-100:11",
+      chatId: -100,
+      threadId: 11,
+      sessionId: "ses-collision",
+      projectId: "project-a",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    mocked.bindings.set(createTopicBindingKey(-200, 22), {
+      serverId: "server-b",
+      scopeKey: "-200:22",
+      chatId: -200,
+      threadId: 22,
+      sessionId: "ses-collision",
+      projectId: "project-b",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(getSessionRouteTarget("ses-collision")).toBeNull();
   });
 });

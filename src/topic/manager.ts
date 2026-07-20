@@ -6,6 +6,7 @@ import {
   getCurrentProject,
   getScopedSessions,
   findTopicSessionBindingByScopeKey,
+  findTopicSessionBindingByServerAndSessionId,
   findTopicSessionBindingBySessionId,
   getTopicSessionBinding,
   getTopicSessionBindings,
@@ -84,19 +85,20 @@ function ensureTopicBindingsHydrated(): void {
 
     const bindingKey = createTopicBindingKey(scope.chatId, scope.threadId);
     const existingByTopic = getTopicSessionBinding(bindingKey);
-    const existingBySession = findTopicSessionBindingBySessionId(sessionInfo.id);
-    if (existingByTopic || existingBySession) {
-      continue;
-    }
-
     const project = getCurrentProject(scopeKey);
     if (!project) {
       continue;
     }
 
+    const serverId = sessionInfo.serverId ?? project.serverId ?? "default";
+    const existingBySession = findTopicSessionBindingByServerAndSessionId(serverId, sessionInfo.id);
+    if (existingByTopic || existingBySession) {
+      continue;
+    }
+
     const timestamp = nowTimestamp();
     const hydratedBinding: TopicSessionBinding = {
-      serverId: sessionInfo.serverId ?? project.serverId ?? "default",
+      serverId,
       scopeKey,
       chatId: scope.chatId,
       threadId: scope.threadId,
@@ -128,7 +130,10 @@ export function registerTopicSessionBinding(input: TopicBindingInput): TopicSess
     );
   }
 
-  const existingBySession = findTopicSessionBindingBySessionId(input.sessionId);
+  const existingBySession = findTopicSessionBindingByServerAndSessionId(
+    input.serverId,
+    input.sessionId,
+  );
   if (existingBySession) {
     const existingBySessionKey = createTopicBindingKey(
       existingBySession.chatId,
@@ -162,9 +167,19 @@ export function getTopicBindingByScopeKey(scopeKey: string): TopicSessionBinding
   return findTopicSessionBindingByScopeKey(scopeKey);
 }
 
-export function getTopicBindingBySessionId(sessionId: string): TopicSessionBinding | undefined {
+export function getTopicBindingBySessionId(
+  serverId: string,
+  sessionId: string,
+): TopicSessionBinding | undefined;
+export function getTopicBindingBySessionId(sessionId: string): TopicSessionBinding | undefined;
+export function getTopicBindingBySessionId(
+  serverIdOrSessionId: string,
+  sessionId?: string,
+): TopicSessionBinding | undefined {
   ensureTopicBindingsHydrated();
-  return findTopicSessionBindingBySessionId(sessionId);
+  return sessionId
+    ? findTopicSessionBindingByServerAndSessionId(serverIdOrSessionId, sessionId)
+    : findTopicSessionBindingBySessionId(serverIdOrSessionId);
 }
 
 export function getTopicBindingsByChat(chatId: number): TopicSessionBinding[] {
@@ -200,10 +215,14 @@ export function updateTopicBindingStatusBySessionId(
   updateTopicSessionBindingStatus(createTopicBindingKey(binding.chatId, binding.threadId), status);
 }
 
-export function updateTopicBindingNameBySessionId(sessionId: string, topicName: string): void {
+export function updateTopicBindingNameBySessionId(
+  serverId: string,
+  sessionId: string,
+  topicName: string,
+): void {
   ensureTopicBindingsHydrated();
 
-  const binding = findTopicSessionBindingBySessionId(sessionId);
+  const binding = findTopicSessionBindingByServerAndSessionId(serverId, sessionId);
   if (!binding) {
     return;
   }
@@ -223,15 +242,38 @@ export function removeTopicBinding(chatId: number, threadId: number): void {
   clearTopicSessionBinding(createTopicBindingKey(chatId, threadId));
 }
 
-export function getSessionRouteTarget(sessionId: string): SessionRouteTarget | null {
+export function getSessionRouteTarget(sessionId: string): SessionRouteTarget | null;
+export function getSessionRouteTarget(
+  serverId: string,
+  sessionId: string,
+): SessionRouteTarget | null;
+export function getSessionRouteTarget(
+  serverIdOrSessionId: string,
+  sessionId?: string,
+): SessionRouteTarget | null {
   ensureTopicBindingsHydrated();
-  const binding = findTopicSessionBindingBySessionId(sessionId);
+  const binding = sessionId
+    ? findTopicSessionBindingByServerAndSessionId(serverIdOrSessionId, sessionId)
+    : findTopicSessionBindingBySessionId(serverIdOrSessionId);
+  const resolvedSessionId = sessionId ?? serverIdOrSessionId;
+  return getSessionRouteTargetForBinding(binding, resolvedSessionId, Boolean(sessionId));
+}
+
+function getSessionRouteTargetForBinding(
+  binding: TopicSessionBinding | undefined,
+  sessionId: string,
+  isServerScoped = false,
+): SessionRouteTarget | null {
   if (binding) {
     return {
       scopeKey: binding.scopeKey,
       chatId: binding.chatId,
       threadId: binding.threadId,
     };
+  }
+
+  if (isServerScoped) {
+    return null;
   }
 
   const scopeKey = getScopeForSession(sessionId);

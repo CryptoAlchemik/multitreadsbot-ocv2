@@ -1461,8 +1461,20 @@ export function clearTopicSessionBinding(bindingKey: string): void {
 export function findTopicSessionBindingBySessionId(
   sessionId: string,
 ): TopicSessionBinding | undefined {
-  const binding = Object.values(currentIndexes.topicSessionBindings).find(
+  const bindings = Object.values(currentIndexes.topicSessionBindings).filter(
     (candidate) => candidate.sessionId === sessionId,
+  );
+  return bindings.length === 1 ? cloneTopicSessionBinding(bindings[0]) : undefined;
+}
+
+export function findTopicSessionBindingByServerAndSessionId(
+  serverId: string,
+  sessionId: string,
+): TopicSessionBinding | undefined {
+  const binding = Object.values(currentIndexes.topicSessionBindings).find(
+    (candidate) =>
+      normalizeServerId(candidate.serverId) === normalizeServerId(serverId) &&
+      candidate.sessionId === sessionId,
   );
   return binding ? cloneTopicSessionBinding(binding) : undefined;
 }

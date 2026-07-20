@@ -55,7 +55,7 @@ const NEW_COMMAND_TOPIC_SYNC = {
 } as const;
 
 interface NewCommandDeps {
-  ensureEventSubscription: (directory: string) => Promise<void>;
+  ensureEventSubscription: (serverId: string, directory: string) => Promise<void>;
 }
 
 function parseNewCommandPrompt(ctx: CommandContext<Context>): string {
@@ -82,6 +82,7 @@ async function pollSessionTitleAndSyncTopic(
       }>;
     };
   },
+  serverId: string,
   sessionId: string,
   directory: string,
 ): Promise<void> {
@@ -98,7 +99,7 @@ async function pollSessionTitleAndSyncTopic(
     }
 
     try {
-      const synced = await syncTopicTitleForSession(ctx.api, sessionId, data.title);
+      const synced = await syncTopicTitleForSession(ctx.api, serverId, sessionId, data.title);
       if (synced) {
         return;
       }
@@ -233,7 +234,7 @@ export function createNewCommand(deps: NewCommandDeps) {
         status: TOPIC_SESSION_STATUS.ACTIVE,
       });
 
-      await deps.ensureEventSubscription(currentProject.worktree);
+      await deps.ensureEventSubscription(serverId, currentProject.worktree);
 
       summaryAggregator.setSession(session.id);
       clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, topicScopeKey);
@@ -373,7 +374,8 @@ export function createNewCommand(deps: NewCommandDeps) {
 
         safeBackgroundTask({
           taskName: "new.session.topic_title_sync",
-          task: () => pollSessionTitleAndSyncTopic(ctx, client, session.id, currentProject.worktree),
+          task: () =>
+            pollSessionTitleAndSyncTopic(ctx, client, serverId, session.id, currentProject.worktree),
         });
       }
     } catch (error) {

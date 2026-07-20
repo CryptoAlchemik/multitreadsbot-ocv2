@@ -63,7 +63,7 @@ import { questionManager } from "../question/manager.js";
 import { interactionManager } from "../interaction/manager.js";
 import { clearAllInteractionState } from "../interaction/cleanup.js";
 import { keyboardManager } from "../keyboard/manager.js";
-import { subscribeToEvents } from "../opencode/events.js";
+import { subscribeToServerEvents } from "../opencode/events.js";
 import { summaryAggregator } from "../summary/aggregator.js";
 import {
   formatSummaryWithRawFallback,
@@ -129,7 +129,11 @@ const initializedCommandChats = new Set<number>();
 const renamedGeneralTopicChats = new Set<number>();
 const DM_ALLOWED_COMMAND_SET = new Set<string>(DM_ALLOWED_COMMANDS);
 const telegramRateLimiter = new TelegramRateLimiter();
-const eventCallbackByDirectory = new Map<string, (event: OpenCodeEvent) => void>();
+const eventCallbackByServerDirectory = new Map<string, (event: OpenCodeEvent) => void>();
+
+function createServerDirectoryKey(serverId: string, directory: string): string {
+  return `${serverId}:${directory}`;
+}
 
 async function ensureGeneralTopicName(ctx: Context): Promise<void> {
   if (!ctx.chat || ctx.chat.type === CHAT_TYPE.PRIVATE) {
@@ -182,8 +186,11 @@ function bindBotInstance(bot: Bot<Context>): void {
 
 function getTargetBySessionId(
   sessionId: string,
+  serverId?: string,
 ): { chatId: number; threadId: number | null; scopeKey: string } | null {
-  const target = getSessionRouteTarget(sessionId);
+  const target = serverId
+    ? getSessionRouteTarget(serverId, sessionId)
+    : getSessionRouteTarget(sessionId);
   if (!target) {
     return null;
   }
@@ -913,7 +920,7 @@ async function ensureCommandsInitialized(ctx: Context, next: NextFunction): Prom
   await next();
 }
 
-async function ensureEventSubscription(directory: string): Promise<void> {
+async function ensureEventSubscription(serverId: string, directory: string): Promise<void> {
   if (!directory) {
     logger.error("No directory found for event subscription");
     return;
@@ -1147,7 +1154,8 @@ async function ensureEventSubscription(directory: string): Promise<void> {
     pinnedMessageManager.addFileChange(change, target.scopeKey);
   });
 
-  let eventCallback = eventCallbackByDirectory.get(directory);
+  const subscriptionKey = createServerDirectoryKey(serverId, directory);
+  let eventCallback = eventCallbackByServerDirectory.get(subscriptionKey);
 
   if (!eventCallback) {
     eventCallback = (event: OpenCodeEvent): void => {
@@ -1172,6 +1180,7 @@ async function ensureEventSubscription(directory: string): Promise<void> {
           task: () =>
             syncTopicTitleForSession(
               activeBot.api,
+              serverId,
               sessionTitleUpdate.sessionId,
               sessionTitleUpdate.title,
             ),
@@ -1187,11 +1196,11 @@ async function ensureEventSubscription(directory: string): Promise<void> {
       summaryAggregator.processEvent(event);
     };
 
-    eventCallbackByDirectory.set(directory, eventCallback);
-    logger.info(`[Bot] Subscribing to OpenCode events for project: ${directory}`);
+    eventCallbackByServerDirectory.set(subscriptionKey, eventCallback);
+    logger.info(`[Bot] Subscribing to OpenCode events for project`, { serverId, directory });
   }
 
-  subscribeToEvents(directory, eventCallback).catch((err) => {
+  subscribeToServerEvents(serverId, directory, eventCallback).catch((err) => {
     logger.error("Failed to subscribe to events:", err);
   });
 }
@@ -1772,7 +1781,7 @@ export function cleanupBotRuntime(reason: string): void {
   summaryAggregator.clear();
   sessionOutputCoordinator.clearAll();
   void liveStream.clearAll(reason);
-  eventCallbackByDirectory.clear();
+  eventCallbackByServerDirectory.clear();
   initializedCommandChats.clear();
   renamedGeneralTopicChats.clear();
   botInstance = null;

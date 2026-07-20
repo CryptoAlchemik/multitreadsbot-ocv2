@@ -1,5 +1,5 @@
 import { Event } from "@opencode-ai/sdk/v2";
-import { opencodeClient } from "./client.js";
+import { getClientForServer } from "../server/client-scope.js";
 import { logger } from "../utils/logger.js";
 
 type EventCallback = (event: Event) => void | Promise<void>;
@@ -91,7 +91,8 @@ async function runWorkerLoop(worker: DirectoryStreamWorker): Promise<void> {
 
   while (!abortController.signal.aborted && worker.callbacks.size > 0) {
     try {
-      const result = await opencodeClient.event.subscribe(
+      const { client } = await getClientForServer(worker.serverId);
+      const result = await client.event.subscribe(
         { directory },
         { signal: abortController.signal },
       );
