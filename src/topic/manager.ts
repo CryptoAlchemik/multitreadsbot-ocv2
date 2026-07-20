@@ -21,6 +21,7 @@ const BINDING_KEY_SEPARATOR = ":";
 let hydratedFromScopedSessions = false;
 
 export interface TopicBindingInput {
+  serverId: string;
   scopeKey: string;
   chatId: number;
   threadId: number;
@@ -52,6 +53,7 @@ function buildBinding(
   const timestamp = nowTimestamp();
 
   return {
+    serverId: input.serverId,
     scopeKey: input.scopeKey,
     chatId: input.chatId,
     threadId: input.threadId,
@@ -94,6 +96,7 @@ function ensureTopicBindingsHydrated(): void {
 
     const timestamp = nowTimestamp();
     const hydratedBinding: TopicSessionBinding = {
+      serverId: sessionInfo.serverId ?? project.serverId ?? "default",
       scopeKey,
       chatId: scope.chatId,
       threadId: scope.threadId,

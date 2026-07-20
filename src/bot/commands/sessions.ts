@@ -1,6 +1,5 @@
 import { CommandContext, Context } from "grammy";
 import { InlineKeyboard } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
 import { resolveProjectAgent } from "../../agent/manager.js";
 import { setCurrentSession, SessionInfo } from "../../session/manager.js";
 import {
@@ -48,6 +47,7 @@ import { getTopicBindingBySessionId, registerTopicSessionBinding } from "../../t
 import { TOPIC_COLORS } from "../../topic/colors.js";
 import { formatTopicTitle } from "../../topic/title-format.js";
 import { buildTopicThreadLink } from "../utils/topic-link.js";
+import { getClientForScope } from "../../server/client-scope.js";
 import {
   loadLastAssistantMessage,
   loadLastVisibleTurn,
@@ -171,6 +171,14 @@ function clearInteractionWithScope(reason: string, scopeKey: string): void {
 }
 
 async function loadSessionPage(
+  client: {
+    session: {
+      list: (input: { directory: string; limit: number; roots: boolean }) => Promise<{
+        data?: SessionListItem[];
+        error?: unknown;
+      }>;
+    };
+  },
   directory: string,
   page: number,
   pageSize: number,
@@ -179,7 +187,7 @@ async function loadSessionPage(
   const startIndex = page * pageSize;
   const endExclusive = startIndex + pageSize;
 
-  const { data: sessions, error } = await opencodeClient.session.list({
+  const { data: sessions, error } = await client.session.list({
     directory,
     limit: endExclusive + SESSION_FETCH_EXTRA_COUNT,
     roots: true,
@@ -266,7 +274,8 @@ export async function sessionsCommand(ctx: CommandContext<Context>) {
 
     logger.debug(`[Sessions] Fetching sessions for directory: ${currentProject.worktree}`);
 
-    const firstPage = await loadSessionPage(currentProject.worktree, 0, pageSize, false);
+    const { client } = await getClientForScope(scopeKey);
+    const firstPage = await loadSessionPage(client, currentProject.worktree, 0, pageSize, false);
 
     logger.debug(`[Sessions] Found ${firstPage.sessions.length} sessions on page 1`);
     firstPage.sessions.forEach((session) => {
@@ -324,7 +333,9 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     if (pageRequest !== null) {
       try {
         const pageSize = config.bot.sessionsListLimit;
+        const { client } = await getClientForScope(scopeKey);
         const pageData = await loadSessionPage(
+          client,
           currentProject.worktree,
           pageRequest.page,
           pageSize,
@@ -357,7 +368,8 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       return true;
     }
 
-    const { data: session, error } = await opencodeClient.session.get({
+    const { client, serverId } = await getClientForScope(scopeKey);
+    const { data: session, error } = await client.session.get({
       sessionID: sessionId,
       directory: currentProject.worktree,
     });
@@ -403,6 +415,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       });
 
       const sessionInfo: SessionInfo = {
+        serverId,
         id: session.id,
         title: session.title,
         directory: currentProject.worktree,
@@ -414,6 +427,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       setCurrentModel(getStoredModel(scopeKey), topicScopeKey);
 
       registerTopicSessionBinding({
+        serverId,
         scopeKey: topicScopeKey,
         chatId: ctx.chat.id,
         threadId: topicThreadId,
@@ -493,6 +507,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     );
 
     const sessionInfo: SessionInfo = {
+      serverId,
       id: session.id,
       title: session.title,
       directory: currentProject.worktree,
