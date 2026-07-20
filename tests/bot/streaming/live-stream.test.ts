@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveStream } from "../../../src/bot/streaming/live-stream.js";
+import { sessionRouteKey, type SessionRoute } from "../../../src/session/route.js";
 
 describe("bot/streaming/live-stream", () => {
   afterEach(() => {
@@ -220,7 +221,7 @@ describe("bot/streaming/live-stream", () => {
           }
         >;
       }
-    ).states.get("s1");
+    ).states.get(sessionRouteKey({ serverId: "default", sessionId: "s1" }));
 
     expect(editText).toHaveBeenLastCalledWith("s1", 52, "✅ todo step 2", "raw", false);
     expect(internalState?.service.updates).toEqual(["✅ todo step 2"]);
@@ -247,7 +248,7 @@ describe("bot/streaming/live-stream", () => {
           }
         >;
       }
-    ).states.get("s1");
+    ).states.get(sessionRouteKey({ serverId: "default", sessionId: "s1" }));
 
     expect(sendText).toHaveBeenCalledWith("s1", "⏳ bash npm test", "raw", false);
     expect(editText).toHaveBeenLastCalledWith("s1", 53, "✅ bash npm test", "raw", false);
@@ -363,7 +364,7 @@ describe("bot/streaming/live-stream", () => {
           }
         >;
       }
-    ).states.get("s1");
+    ).states.get(sessionRouteKey({ serverId: "default", sessionId: "s1" }));
     expect(internalState?.messageId).toBeNull();
     expect(internalState?.entries).toEqual([]);
   });
@@ -395,5 +396,32 @@ describe("bot/streaming/live-stream", () => {
       true,
       longText,
     );
+  });
+
+  it("keeps same-id routes in separate stream state and delivery lanes", async () => {
+    vi.useFakeTimers();
+
+    const sendText = vi.fn().mockResolvedValueOnce(201).mockResolvedValueOnce(202);
+    const editText = vi.fn().mockResolvedValue(undefined);
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+    const routeA: SessionRoute = { serverId: "server-a", sessionId: "shared" };
+    const routeB: SessionRoute = { serverId: "server-b", sessionId: "shared" };
+
+    await stream.updateAssistant(routeA, "m-a", "A first");
+    await stream.updateAssistant(routeB, "m-b", "B first");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.updateAssistant(routeA, "m-a", "A edited");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(sendText).toHaveBeenNthCalledWith(1, routeA, "A first", "raw", false);
+    expect(sendText).toHaveBeenNthCalledWith(2, routeB, "B first", "raw", false);
+    expect(editText).toHaveBeenCalledWith(routeA, 201, "A edited", "raw", false);
+    expect(editText).not.toHaveBeenCalledWith(routeB, 202, expect.any(String), "raw", false);
+    expect(
+      (stream as unknown as { states: Map<string, unknown> }).states.has(sessionRouteKey(routeA)),
+    ).toBe(true);
+    expect(
+      (stream as unknown as { states: Map<string, unknown> }).states.has(sessionRouteKey(routeB)),
+    ).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionOutputCoordinator } from "../../src/bot/session-output-coordinator.js";
+import { sessionRouteKey, type SessionRoute } from "../../src/session/route.js";
 
 describe("bot/session-output-coordinator", () => {
   function createCoordinator(overrides?: {
@@ -309,5 +310,43 @@ describe("bot/session-output-coordinator", () => {
     expect(onFinalizeSession).toHaveBeenNthCalledWith(2, "s1", "New");
     expect(onFinalDeliveryCommitted).toHaveBeenCalledTimes(1);
     expect(onFinalDeliveryCommitted).toHaveBeenCalledWith("s1");
+  });
+
+  it("keeps same-id routes isolated through pending completion, flush, and cancellation", async () => {
+    const onFinalizeSession = vi.fn().mockResolvedValue(true);
+    const onFinalDeliveryCommitted = vi.fn().mockResolvedValue(undefined);
+    const coordinator = createCoordinator({ onFinalizeSession, onFinalDeliveryCommitted });
+    const routeA: SessionRoute = { serverId: "server-a", sessionId: "shared" };
+    const routeB: SessionRoute = { serverId: "server-b", sessionId: "shared" };
+
+    coordinator.dispatch({
+      kind: "assistant_complete",
+      sessionRoute: routeA,
+      sessionId: routeA.sessionId,
+      messageId: "m-a",
+      text: "A completion",
+    });
+    coordinator.dispatch({
+      kind: "assistant_complete",
+      sessionRoute: routeB,
+      sessionId: routeB.sessionId,
+      messageId: "m-b",
+      text: "B completion",
+    });
+    coordinator.dispatch({ kind: "session_idle", sessionRoute: routeA, sessionId: routeA.sessionId });
+    coordinator.dispatch({ kind: "session_idle", sessionRoute: routeB, sessionId: routeB.sessionId });
+
+    await coordinator.flushPendingFinalDelivery(routeA);
+    coordinator.cancelFinalDelivery(routeA);
+    await vi.runAllTimersAsync();
+
+    expect(onFinalizeSession).toHaveBeenNthCalledWith(1, routeA, "A completion");
+    expect(onFinalizeSession).toHaveBeenNthCalledWith(2, routeB, "B completion");
+    expect(onFinalDeliveryCommitted).toHaveBeenNthCalledWith(1, routeA);
+    expect(onFinalDeliveryCommitted).toHaveBeenNthCalledWith(2, routeB);
+    expect(
+      (coordinator as unknown as { pendingAssistantCompletions: Map<string, unknown> })
+        .pendingAssistantCompletions.has(sessionRouteKey(routeB)),
+    ).toBe(false);
   });
 });

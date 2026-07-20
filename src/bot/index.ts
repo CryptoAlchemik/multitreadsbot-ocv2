@@ -302,20 +302,25 @@ async function finalizeSessionDelivery(
 
 const sessionOutputCoordinator = new SessionOutputCoordinator({
   settleMs: FINAL_DELIVERY_SETTLE_MS,
-  onFinalizeSession: finalizeSessionDelivery,
-  onFinalDeliveryCommitted: async (sessionId) => {
+  onFinalizeSession: async (sessionRoute, pendingCompletionText) =>
+    await finalizeSessionDelivery(
+      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
+      pendingCompletionText,
+    ),
+  onFinalDeliveryCommitted: async (sessionRoute) => {
+    const sessionId = typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId;
     summaryAggregator.stopTypingIndicator(sessionId);
-    await liveStream.sealCurrentMessage(sessionId, true);
+    await liveStream.sealCurrentMessage(sessionRoute, true);
     await dispatchNextQueuedPrompt(sessionId);
   },
   handlers: {
-    onAssistantUpdate: async ({ sessionId, messageId, text }) => {
-      await liveStream.updateAssistant(sessionId, messageId, text);
+    onAssistantUpdate: async ({ sessionId, sessionRoute, messageId, text }) => {
+      await liveStream.updateAssistant(sessionRoute ?? sessionId, messageId, text);
     },
-    onAssistantComplete: async ({ sessionId, messageId, text }) => {
-      await liveStream.completeAssistant(sessionId, messageId, text);
+    onAssistantComplete: async ({ sessionId, sessionRoute, messageId, text }) => {
+      await liveStream.completeAssistant(sessionRoute ?? sessionId, messageId, text);
     },
-    onTool: async ({ sessionId, toolInfo }) => {
+    onTool: async ({ sessionId, sessionRoute, toolInfo }) => {
       if (!botInstance) {
         logger.error("Bot or chat ID not available for sending tool notification");
         return;
@@ -338,37 +343,37 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         const streamKey =
           toolInfo.tool === "todowrite" ? TODO_STREAM_PREFIX : getToolStreamKey(toolInfo.callId);
 
-        await liveStream.breakServiceBoundary(sessionId);
+        await liveStream.breakServiceBoundary(sessionRoute ?? sessionId);
 
         if (status === "running") {
-          liveStream.replaceServiceByPrefix(sessionId, streamKey, `⏳ ${message}`);
+          liveStream.replaceServiceByPrefix(sessionRoute ?? sessionId, streamKey, `⏳ ${message}`);
           return;
         }
 
         if (status === "error") {
-          liveStream.replaceServiceByPrefix(sessionId, streamKey, `❌ ${message}`);
+          liveStream.replaceServiceByPrefix(sessionRoute ?? sessionId, streamKey, `❌ ${message}`);
           return;
         }
 
-        liveStream.replaceServiceByPrefix(sessionId, streamKey, `✅ ${message}`);
+        liveStream.replaceServiceByPrefix(sessionRoute ?? sessionId, streamKey, `✅ ${message}`);
       } catch (err) {
         logger.error("Failed to send tool notification to Telegram:", err);
       }
     },
-    onSubagent: async ({ sessionId, subagents }) => {
+    onSubagent: async ({ sessionId, sessionRoute, subagents }) => {
       if (config.bot.hideToolCallMessages) {
         return;
       }
 
       try {
-        await liveStream.breakServiceBoundary(sessionId);
+        await liveStream.breakServiceBoundary(sessionRoute ?? sessionId);
         const renderedCards = renderSubagentCards(subagents);
-        liveStream.replaceServiceByPrefix(sessionId, SUBAGENT_STREAM_PREFIX, renderedCards);
+        liveStream.replaceServiceByPrefix(sessionRoute ?? sessionId, SUBAGENT_STREAM_PREFIX, renderedCards);
       } catch (err) {
         logger.error("Failed to render subagent activity for Telegram:", err);
       }
     },
-    onToolFile: async ({ sessionId, fileInfo }) => {
+    onToolFile: async ({ sessionId, sessionRoute, fileInfo }) => {
       if (!botInstance) {
         logger.error("Bot or chat ID not available for sending file");
         return;
@@ -384,7 +389,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         const toolMessage = formatToolInfo(fileInfo, projectWorktree);
         const caption = prepareDocumentCaption(toolMessage || fileInfo.fileData.caption);
 
-        await liveStream.sealCurrentMessage(sessionId, false, true);
+        await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, false, true);
         await sendSessionDocumentMessage(sessionId, {
           ...fileInfo.fileData,
           caption,
@@ -393,13 +398,13 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         logger.error("Failed to send file to Telegram:", err);
       }
     },
-    onQuestion: async ({ sessionId, questions, requestId }) => {
+    onQuestion: async ({ sessionId, sessionRoute, questions, requestId }) => {
       if (!botInstance) {
         logger.error("Bot or chat ID not available for showing questions");
         return;
       }
 
-      await liveStream.sealCurrentMessage(sessionId, true);
+      await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, true);
 
       const target = getTargetBySessionId(sessionId);
       if (!target) {
@@ -426,7 +431,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       questionManager.startQuestions(questions, requestId, target.scopeKey);
       await showCurrentQuestion(botInstance.api, target.chatId, target.scopeKey, target.threadId);
     },
-    onPermission: async ({ sessionId, request }) => {
+    onPermission: async ({ sessionId, sessionRoute, request }) => {
       if (!botInstance) {
         logger.error("Bot or chat ID not available for showing permission request");
         return;
@@ -437,7 +442,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         return;
       }
 
-      await liveStream.sealCurrentMessage(sessionId);
+      await liveStream.sealCurrentMessage(sessionRoute ?? sessionId);
 
       logger.info(
         `[Bot] Received permission request from agent: type=${request.permission}, requestID=${request.id}`,
@@ -450,7 +455,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         target.threadId,
       );
     },
-    onThinking: async ({ sessionId }) => {
+    onThinking: async ({ sessionId, sessionRoute }) => {
       if (config.bot.hideThinkingMessages || !botInstance) {
         return;
       }
@@ -461,9 +466,9 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       }
 
       logger.debug("[Bot] Agent started thinking");
-      liveStream.showThinking(sessionId, t("bot.thinking"));
+      liveStream.showThinking(sessionRoute ?? sessionId, t("bot.thinking"));
     },
-    onSessionError: async ({ sessionId, message }) => {
+    onSessionError: async ({ sessionId, sessionRoute, message }) => {
       if (!botInstance) {
         clearPromptResponseMode(sessionId);
         assistantRunState.clearRun(sessionId, "session_error_no_bot");
@@ -479,8 +484,8 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
 
       clearPromptResponseMode(sessionId);
       assistantRunState.clearRun(sessionId, "session_error");
-      await liveStream.flushSession(sessionId);
-      await liveStream.sealCurrentMessage(sessionId, true);
+      await liveStream.flushSession(sessionRoute ?? sessionId);
+      await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, true);
 
       const normalizedMessage = message.trim() || t("common.unknown_error");
       if (isOperationAbortedSessionError(normalizedMessage)) {
@@ -506,7 +511,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
           logger.error("[Bot] Failed to send session.error message:", err);
         });
     },
-    onSessionRetry: async ({ sessionId, retryInfo }) => {
+    onSessionRetry: async ({ sessionId, sessionRoute, retryInfo }) => {
       if (!botInstance) {
         return;
       }
@@ -518,7 +523,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
           : normalizedMessage;
 
       const retryMessage = t("bot.session_retry", { message: truncatedMessage });
-      liveStream.pushServiceUpdate(sessionId, retryMessage);
+      liveStream.pushServiceUpdate(sessionRoute ?? sessionId, retryMessage);
     },
   },
 });
@@ -833,13 +838,19 @@ async function sendSessionDocumentMessage(
 const liveStream = new LiveStream({
   throttleMs: config.bot.responseStreamThrottleMs,
   sendText: async (
-    sessionId: string,
+    sessionRoute,
     text: string,
     format: "raw" | "markdown_v2" = "raw",
     includeKeyboard: boolean = false,
-  ) => await sendSessionTextMessage(sessionId, text, format, includeKeyboard),
+  ) =>
+    await sendSessionTextMessage(
+      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
+      text,
+      format,
+      includeKeyboard,
+    ),
   editText: async (
-    sessionId: string,
+    sessionRoute,
     messageId: number,
     text: string,
     format: "raw" | "markdown_v2" = "raw",
@@ -847,19 +858,21 @@ const liveStream = new LiveStream({
     rawFallbackText?: string,
   ) =>
     await editSessionTextMessage(
-      sessionId,
+      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
       messageId,
       text,
       format,
       includeKeyboard,
       rawFallbackText,
     ),
-  editRenderedPart: async (sessionId, messageId, part, _includeKeyboard = false) => {
+  editRenderedPart: async (sessionRoute, messageId, part, _includeKeyboard = false) => {
     if (!botInstance) {
       return;
     }
 
-    const target = getTargetBySessionId(sessionId);
+    const target = getTargetBySessionId(
+      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
+    );
     if (!target) {
       return;
     }
@@ -871,7 +884,11 @@ const liveStream = new LiveStream({
       part,
     });
   },
-  deleteText: deleteSessionMessage,
+  deleteText: async (sessionRoute, messageId) =>
+    await deleteSessionMessage(
+      typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId,
+      messageId,
+    ),
 });
 
 async function ensureCommandsInitialized(ctx: Context, next: NextFunction): Promise<void> {
@@ -931,19 +948,21 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     void liveStream.clearAll("summary_aggregator_clear");
   });
 
-  summaryAggregator.setOnMessageUpdated((sessionId, messageId, messageText) => {
+  summaryAggregator.setOnMessageUpdated((sessionId, messageId, messageText, route) => {
     sessionOutputCoordinator.dispatch({
       kind: "assistant_update",
       sessionId,
+      ...(route ? { sessionRoute: route } : {}),
       messageId,
       text: messageText,
     });
   });
 
-  summaryAggregator.setOnComplete((sessionId, messageId, messageText) => {
+  summaryAggregator.setOnComplete((sessionId, messageId, messageText, route) => {
     sessionOutputCoordinator.dispatch({
       kind: "assistant_complete",
       sessionId,
+      ...(route ? { sessionRoute: route } : {}),
       messageId,
       text: messageText,
     });
@@ -953,6 +972,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     sessionOutputCoordinator.dispatch({
       kind: "tool",
       sessionId: toolInfo.sessionId,
+      ...(toolInfo.route ? { sessionRoute: toolInfo.route } : {}),
       toolInfo,
       visibleToUser:
         !config.bot.hideToolCallMessages &&
@@ -961,10 +981,11 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     });
   });
 
-  summaryAggregator.setOnSubagent((sessionId, subagents) => {
+  summaryAggregator.setOnSubagent((sessionId, subagents, route) => {
     sessionOutputCoordinator.dispatch({
       kind: "subagent",
       sessionId,
+      ...(route ? { sessionRoute: route } : {}),
       subagents,
       visibleToUser: !config.bot.hideToolCallMessages,
     });
@@ -974,14 +995,16 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     sessionOutputCoordinator.dispatch({
       kind: "tool_file",
       sessionId: fileInfo.sessionId,
+      ...(fileInfo.route ? { sessionRoute: fileInfo.route } : {}),
       fileInfo,
     });
   });
 
-  summaryAggregator.setOnQuestion((sessionId, questions, requestID) => {
+  summaryAggregator.setOnQuestion((sessionId, questions, requestID, route) => {
     sessionOutputCoordinator.dispatch({
       kind: "question",
       sessionId,
+      ...(route ? { sessionRoute: route } : {}),
       questions,
       requestId: requestID,
     });
@@ -1005,10 +1028,11 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     clearAllInteractionState(INTERACTION_CLEAR_REASON.QUESTION_ERROR, GLOBAL_SCOPE_KEY);
   });
 
-  summaryAggregator.setOnPermission((request) => {
+  summaryAggregator.setOnPermission((request, route) => {
     sessionOutputCoordinator.dispatch({
       kind: "permission",
       sessionId: request.sessionID,
+      ...(route ? { sessionRoute: route } : {}),
       request,
     });
   });
@@ -1039,10 +1063,11 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
       });
   });
 
-  summaryAggregator.setOnThinking(async (sessionId) => {
+  summaryAggregator.setOnThinking(async (sessionId, route) => {
     sessionOutputCoordinator.dispatch({
       kind: "thinking",
       sessionId,
+      ...(route ? { sessionRoute: route } : {}),
       visibleToUser: !config.bot.hideThinkingMessages,
     });
   });
@@ -1110,17 +1135,19 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     }
   });
 
-  summaryAggregator.setOnSessionIdle((sessionId) => {
+  summaryAggregator.setOnSessionIdle((sessionId, route) => {
     sessionOutputCoordinator.dispatch({
       kind: "session_idle",
       sessionId,
+      ...(route ? { sessionRoute: route } : {}),
     });
   });
 
-  summaryAggregator.setOnSessionError(async (sessionId, message) => {
+  summaryAggregator.setOnSessionError(async (sessionId, message, route) => {
     sessionOutputCoordinator.dispatch({
       kind: "session_error",
       sessionId,
+      ...(route ? { sessionRoute: route } : {}),
       message,
     });
   });
@@ -1129,6 +1156,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     sessionOutputCoordinator.dispatch({
       kind: "session_retry",
       sessionId: retryInfo.sessionId,
+      ...(retryInfo.route ? { sessionRoute: retryInfo.route } : {}),
       retryInfo,
     });
   });

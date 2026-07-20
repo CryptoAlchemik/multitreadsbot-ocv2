@@ -3,6 +3,11 @@ import { logger } from "../../utils/logger.js";
 import type { TelegramTextFormat } from "../utils/telegram-text.js";
 import type { TelegramRenderedPart } from "../../telegram/render/types.js";
 import { getTelegramRetryAfterMs } from "../utils/send-with-markdown-fallback.js";
+import {
+  defaultSessionRoute,
+  sessionRouteKey,
+  type SessionRoute,
+} from "../../session/route.js";
 
 const DEFAULT_THROTTLE_MS = 1000;
 const TELEGRAM_MESSAGE_LIMIT = 4096;
@@ -11,13 +16,13 @@ const MAX_REPLACEABLE_SERVICE_LENGTH = 3500;
 
 interface LiveStreamOptions {
   sendText: (
-    sessionId: string,
+    sessionRoute: SessionRoute | string,
     text: string,
     format?: TelegramTextFormat,
     includeKeyboard?: boolean,
   ) => Promise<number | null>;
   editText: (
-    sessionId: string,
+    sessionRoute: SessionRoute | string,
     messageId: number,
     text: string,
     format?: TelegramTextFormat,
@@ -25,12 +30,12 @@ interface LiveStreamOptions {
     rawFallbackText?: string,
   ) => Promise<void>;
   editRenderedPart?: (
-    sessionId: string,
+    sessionRoute: SessionRoute | string,
     messageId: number,
     part: TelegramRenderedPart,
     includeKeyboard?: boolean,
   ) => Promise<void>;
-  deleteText?: (sessionId: string, messageId: number) => Promise<void>;
+  deleteText?: (sessionRoute: SessionRoute | string, messageId: number) => Promise<void>;
   throttleMs?: number;
 }
 
@@ -216,6 +221,7 @@ export class LiveStream {
   private readonly deleteText;
   private readonly throttleMs: number;
   private readonly states = new Map<string, SessionState>();
+  private readonly routes = new Map<string, SessionRoute>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly sessionTasks = new Map<string, Promise<void>>();
 
@@ -228,33 +234,35 @@ export class LiveStream {
   }
 
   async updateAssistant(
-    sessionId: string,
+    sessionRoute: SessionRoute | string,
     assistantMessageId: string,
     text: string,
   ): Promise<void> {
     const normalizedText = text.trim();
-    if (!sessionId || !assistantMessageId || !normalizedText) {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    if (!normalizedRoute.sessionId || !assistantMessageId || !normalizedText) {
       return;
     }
 
-    await this.breakAssistantBoundary(sessionId, assistantMessageId);
+    await this.breakAssistantBoundary(normalizedRoute, assistantMessageId);
 
-    this.applyMutation(sessionId, (state) => {
+    this.applyMutation(normalizedRoute, (state) => {
       this.syncAssistantEntry(state, assistantMessageId, normalizedText);
     });
   }
 
   async completeAssistant(
-    sessionId: string,
+    sessionRoute: SessionRoute | string,
     assistantMessageId: string,
     text: string,
   ): Promise<void> {
     const normalizedText = text.trim();
-    if (!sessionId || !assistantMessageId || !normalizedText) {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    if (!normalizedRoute.sessionId || !assistantMessageId || !normalizedText) {
       return;
     }
 
-    this.applyMutation(sessionId, (state) => {
+    this.applyMutation(normalizedRoute, (state) => {
       this.syncAssistantEntry(state, assistantMessageId, normalizedText);
       if (state.assistant.messageId === assistantMessageId) {
         state.assistant.fullText = normalizedText;
@@ -262,24 +270,26 @@ export class LiveStream {
     });
   }
 
-  showThinking(sessionId: string, text: string): void {
-    if (!sessionId || !text.trim()) {
+  showThinking(sessionRoute: SessionRoute | string, text: string): void {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    if (!normalizedRoute.sessionId || !text.trim()) {
       return;
     }
 
-    this.applyMutation(sessionId, (state) => {
+    this.applyMutation(normalizedRoute, (state) => {
       state.service.thinkingText = text.trim();
       this.syncThinkingEntry(state);
     });
   }
 
-  pushServiceUpdate(sessionId: string, text: string): void {
+  pushServiceUpdate(sessionRoute: SessionRoute | string, text: string): void {
     const normalizedText = text.trim();
-    if (!sessionId || !normalizedText) {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    if (!normalizedRoute.sessionId || !normalizedText) {
       return;
     }
 
-    this.applyMutation(sessionId, (state) => {
+    this.applyMutation(normalizedRoute, (state) => {
       if (state.service.updates[state.service.updates.length - 1] !== normalizedText) {
         state.service.updates.push(normalizedText);
       }
@@ -288,13 +298,14 @@ export class LiveStream {
     });
   }
 
-  replaceServiceByPrefix(sessionId: string, prefix: string, text: string): void {
+  replaceServiceByPrefix(sessionRoute: SessionRoute | string, prefix: string, text: string): void {
     const normalizedPrefix = prefix.trim();
-    if (!sessionId || !normalizedPrefix) {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    if (!normalizedRoute.sessionId || !normalizedPrefix) {
       return;
     }
 
-    this.applyMutation(sessionId, (state) => {
+    this.applyMutation(normalizedRoute, (state) => {
       const existingEntry = state.entries.find(
         (entry) => entry.kind === "service" && entry.replaceKey === normalizedPrefix,
       );
@@ -334,31 +345,34 @@ export class LiveStream {
     });
   }
 
-  async clearThinkingOnlySession(sessionId: string): Promise<void> {
-    const state = this.states.get(sessionId);
+  async clearThinkingOnlySession(sessionRoute: SessionRoute | string): Promise<void> {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const state = this.states.get(sessionRouteKey(normalizedRoute));
     if (!state || !hasOnlyThinkingLine(state.service.thinkingText, state.service.updates)) {
       return;
     }
 
-    this.applyMutation(sessionId, (nextState) => {
+    this.applyMutation(normalizedRoute, (nextState) => {
       nextState.service.thinkingText = null;
       this.syncThinkingEntry(nextState);
     });
   }
 
   async sealCurrentMessage(
-    sessionId: string,
+    sessionRoute: SessionRoute | string,
     resetAssistantState: boolean = false,
     suppressAssistantReplay: boolean = false,
   ): Promise<void> {
-    const state = this.states.get(sessionId);
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const routeKey = sessionRouteKey(normalizedRoute);
+    const state = this.states.get(routeKey);
     if (!state) {
       return;
     }
 
-    this.clearTimer(sessionId);
-    await this.enqueueTask(sessionId, async () => {
-      await this.flushSessionState(sessionId);
+    this.clearTimer(normalizedRoute);
+    await this.enqueueTask(normalizedRoute, async () => {
+      await this.flushSessionState(normalizedRoute);
     });
 
     const visibleAssistantText = state.entries
@@ -391,8 +405,9 @@ export class LiveStream {
       suppressAssistantReplay && visibleAssistantText ? visibleAssistantText : null;
   }
 
-  async breakServiceBoundary(sessionId: string): Promise<void> {
-    const state = this.states.get(sessionId);
+  async breakServiceBoundary(sessionRoute: SessionRoute | string): Promise<void> {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const state = this.states.get(sessionRouteKey(normalizedRoute));
     if (!state) {
       return;
     }
@@ -403,11 +418,15 @@ export class LiveStream {
       return;
     }
 
-    await this.sealCurrentMessage(sessionId, false, true);
+    await this.sealCurrentMessage(normalizedRoute, false, true);
   }
 
-  async breakAssistantBoundary(sessionId: string, assistantMessageId: string): Promise<void> {
-    const state = this.states.get(sessionId);
+  async breakAssistantBoundary(
+    sessionRoute: SessionRoute | string,
+    assistantMessageId: string,
+  ): Promise<void> {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const state = this.states.get(sessionRouteKey(normalizedRoute));
     if (!state) {
       return;
     }
@@ -422,22 +441,23 @@ export class LiveStream {
       return;
     }
 
-    await this.sealCurrentMessage(sessionId, false, false);
+    await this.sealCurrentMessage(normalizedRoute, false, false);
   }
 
-  async flushSession(sessionId: string): Promise<void> {
-    if (!this.states.has(sessionId)) {
+  async flushSession(sessionRoute: SessionRoute | string): Promise<void> {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    if (!this.states.has(sessionRouteKey(normalizedRoute))) {
       return;
     }
 
-    this.clearTimer(sessionId);
-    await this.enqueueTask(sessionId, async () => {
-      await this.flushSessionState(sessionId);
+    this.clearTimer(normalizedRoute);
+    await this.enqueueTask(normalizedRoute, async () => {
+      await this.flushSessionState(normalizedRoute);
     });
   }
 
   async finalizeCurrentMessage(
-    sessionId: string,
+    sessionRoute: SessionRoute | string,
     options: {
       format: TelegramTextFormat;
       includeKeyboard: boolean;
@@ -445,16 +465,18 @@ export class LiveStream {
       renderedPart?: TelegramRenderedPart;
     },
   ): Promise<boolean> {
-    const state = this.states.get(sessionId);
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const routeKey = sessionRouteKey(normalizedRoute);
+    const state = this.states.get(routeKey);
     if (!state || state.messageId === null) {
       return false;
     }
 
-    this.clearTimer(sessionId);
-    return await this.enqueueTask(sessionId, async () => {
-      await this.flushSessionState(sessionId);
+    this.clearTimer(normalizedRoute);
+    return await this.enqueueTask(normalizedRoute, async () => {
+      await this.flushSessionState(normalizedRoute);
 
-      const latestState = this.states.get(sessionId);
+      const latestState = this.states.get(routeKey);
       if (!latestState || latestState.messageId === null) {
         return false;
       }
@@ -473,14 +495,14 @@ export class LiveStream {
 
       if (options.renderedPart && this.editRenderedPart) {
         await this.editRenderedPart(
-          sessionId,
+          this.callbackSessionRoute(normalizedRoute),
           latestState.messageId,
           options.renderedPart,
           options.includeKeyboard,
         );
       } else {
         await this.editText(
-          sessionId,
+          this.callbackSessionRoute(normalizedRoute),
           latestState.messageId,
           text,
           options.format,
@@ -504,21 +526,23 @@ export class LiveStream {
     });
   }
 
-  async cleanupAfterFinalDelivery(sessionId: string): Promise<void> {
-    const state = this.states.get(sessionId);
+  async cleanupAfterFinalDelivery(sessionRoute: SessionRoute | string): Promise<void> {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const routeKey = sessionRouteKey(normalizedRoute);
+    const state = this.states.get(routeKey);
     if (!state) {
       return;
     }
 
-    this.clearTimer(sessionId);
-    await this.enqueueTask(sessionId, async () => {
-      await this.flushSessionState(sessionId);
+    this.clearTimer(normalizedRoute);
+    await this.enqueueTask(normalizedRoute, async () => {
+      await this.flushSessionState(normalizedRoute);
 
-      const latestState = this.states.get(sessionId);
+      const latestState = this.states.get(routeKey);
       if (!latestState || latestState.messageId === null) {
         if (latestState && this.deleteText) {
           for (const archivedMessageId of latestState.assistant.archivedMessageIds) {
-            await this.deleteText(sessionId, archivedMessageId);
+            await this.deleteText(this.callbackSessionRoute(normalizedRoute), archivedMessageId);
           }
           latestState.assistant.archivedMessageIds = [];
         }
@@ -527,7 +551,7 @@ export class LiveStream {
 
       if (this.deleteText) {
         for (const archivedMessageId of latestState.assistant.archivedMessageIds) {
-          await this.deleteText(sessionId, archivedMessageId);
+          await this.deleteText(this.callbackSessionRoute(normalizedRoute), archivedMessageId);
         }
       }
       latestState.assistant.archivedMessageIds = [];
@@ -542,7 +566,7 @@ export class LiveStream {
 
       if (!remainingText) {
         if (this.deleteText) {
-          await this.deleteText(sessionId, latestState.messageId);
+          await this.deleteText(this.callbackSessionRoute(normalizedRoute), latestState.messageId);
         }
         latestState.messageId = null;
         latestState.lastSentText = "";
@@ -551,7 +575,13 @@ export class LiveStream {
       }
 
       if (latestState.lastSentText !== remainingText) {
-        await this.editText(sessionId, latestState.messageId, remainingText, "raw", false);
+        await this.editText(
+          this.callbackSessionRoute(normalizedRoute),
+          latestState.messageId,
+          remainingText,
+          "raw",
+          false,
+        );
         latestState.lastSentText = remainingText;
       }
 
@@ -566,25 +596,32 @@ export class LiveStream {
     });
   }
 
-  async clearSession(sessionId: string, reason: string): Promise<void> {
-    if (!this.states.has(sessionId)) {
+  async clearSession(sessionRoute: SessionRoute | string, reason: string): Promise<void> {
+    const normalizedRoute = this.normalizeRoute(sessionRoute);
+    const routeKey = sessionRouteKey(normalizedRoute);
+    if (!this.states.has(routeKey)) {
       return;
     }
 
-    logger.debug(`[LiveStream] Clearing session state: session=${sessionId}, reason=${reason}`);
-    this.clearTimer(sessionId);
-    await this.enqueueTask(sessionId, async () => undefined);
-    this.states.delete(sessionId);
+    logger.debug(`[LiveStream] Clearing session state: session=${normalizedRoute.sessionId}, reason=${reason}`);
+    this.clearTimer(normalizedRoute);
+    await this.enqueueTask(normalizedRoute, async () => undefined);
+    this.states.delete(routeKey);
+    this.routes.delete(routeKey);
   }
 
   async clearAll(reason: string): Promise<void> {
-    for (const sessionId of Array.from(this.states.keys())) {
-      await this.clearSession(sessionId, reason);
+    for (const routeKey of Array.from(this.states.keys())) {
+      const route = this.routes.get(routeKey);
+      if (route) {
+        await this.clearSession(route, reason);
+      }
     }
   }
 
-  private getOrCreateState(sessionId: string): SessionState {
-    const existing = this.states.get(sessionId);
+  private getOrCreateState(sessionRoute: SessionRoute): SessionState {
+    const routeKey = sessionRouteKey(sessionRoute);
+    const existing = this.states.get(routeKey);
     if (existing) {
       return existing;
     }
@@ -605,7 +642,8 @@ export class LiveStream {
         updates: [],
       },
     };
-    this.states.set(sessionId, state);
+    this.states.set(routeKey, state);
+    this.routes.set(routeKey, sessionRoute);
     return state;
   }
 
@@ -703,59 +741,63 @@ export class LiveStream {
     state.entries.push(nextEntry);
   }
 
-  private applyMutation(sessionId: string, mutate: (state: SessionState) => void): void {
-    const state = this.getOrCreateState(sessionId);
+  private applyMutation(sessionRoute: SessionRoute, mutate: (state: SessionState) => void): void {
+    const state = this.getOrCreateState(sessionRoute);
     mutate(state);
-    this.scheduleFlush(sessionId);
+    this.scheduleFlush(sessionRoute);
   }
 
-  private clearTimer(sessionId: string): void {
-    const timer = this.timers.get(sessionId);
+  private clearTimer(sessionRoute: SessionRoute): void {
+    const routeKey = sessionRouteKey(sessionRoute);
+    const timer = this.timers.get(routeKey);
     if (!timer) {
       return;
     }
 
     clearTimeout(timer);
-    this.timers.delete(sessionId);
+    this.timers.delete(routeKey);
   }
 
-  private scheduleFlush(sessionId: string): void {
-    if (this.timers.has(sessionId)) {
+  private scheduleFlush(sessionRoute: SessionRoute): void {
+    const routeKey = sessionRouteKey(sessionRoute);
+    if (this.timers.has(routeKey)) {
       return;
     }
 
     const timer = setTimeout(() => {
-      this.timers.delete(sessionId);
-      void this.enqueueTask(sessionId, () => this.flushSessionState(sessionId));
+      this.timers.delete(routeKey);
+      void this.enqueueTask(sessionRoute, () => this.flushSessionState(sessionRoute));
     }, this.throttleMs);
 
-    this.timers.set(sessionId, timer);
+    this.timers.set(routeKey, timer);
   }
 
-  private scheduleRetryFlush(sessionId: string, retryAfterMs: number): void {
-    this.clearTimer(sessionId);
+  private scheduleRetryFlush(sessionRoute: SessionRoute, retryAfterMs: number): void {
+    const routeKey = sessionRouteKey(sessionRoute);
+    this.clearTimer(sessionRoute);
 
     const timer = setTimeout(() => {
-      this.timers.delete(sessionId);
-      void this.enqueueTask(sessionId, () => this.flushSessionState(sessionId));
+      this.timers.delete(routeKey);
+      void this.enqueueTask(sessionRoute, () => this.flushSessionState(sessionRoute));
     }, retryAfterMs);
 
-    this.timers.set(sessionId, timer);
+    this.timers.set(routeKey, timer);
   }
 
-  private enqueueTask<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-    const previousTask = this.sessionTasks.get(sessionId) ?? Promise.resolve();
+  private enqueueTask<T>(sessionRoute: SessionRoute, task: () => Promise<T>): Promise<T> {
+    const routeKey = sessionRouteKey(sessionRoute);
+    const previousTask = this.sessionTasks.get(routeKey) ?? Promise.resolve();
     const nextTask = previousTask
       .catch(() => undefined)
       .then(task)
       .finally(() => {
-        if (this.sessionTasks.get(sessionId) === nextTask) {
-          this.sessionTasks.delete(sessionId);
+        if (this.sessionTasks.get(routeKey) === nextTask) {
+          this.sessionTasks.delete(routeKey);
         }
       });
 
     this.sessionTasks.set(
-      sessionId,
+      routeKey,
       nextTask.then(() => undefined),
     );
     return nextTask;
@@ -783,8 +825,9 @@ export class LiveStream {
     );
   }
 
-  private async flushSessionState(sessionId: string): Promise<void> {
-    const state = this.states.get(sessionId);
+  private async flushSessionState(sessionRoute: SessionRoute): Promise<void> {
+    const routeKey = sessionRouteKey(sessionRoute);
+    const state = this.states.get(routeKey);
     if (!state) {
       return;
     }
@@ -798,7 +841,7 @@ export class LiveStream {
       if (text.length <= TELEGRAM_MESSAGE_LIMIT) {
         if (state.messageId === null) {
           try {
-            const messageId = await this.sendText(sessionId, text, "raw", false);
+            const messageId = await this.sendText(this.callbackSessionRoute(sessionRoute), text, "raw", false);
             if (messageId === null) {
               return;
             }
@@ -812,14 +855,14 @@ export class LiveStream {
               logger.info(
                 `[LiveStream] Telegram rate limit; retrying stream send in ${retryAfterMs}ms`,
                 {
-                  sessionId,
+                  sessionRoute,
                 },
               );
-              this.scheduleRetryFlush(sessionId, retryAfterMs + 100);
+              this.scheduleRetryFlush(sessionRoute, retryAfterMs + 100);
               return;
             }
 
-            logger.warn("[LiveStream] Failed to send stream message", { sessionId, error });
+            logger.warn("[LiveStream] Failed to send stream message", { sessionRoute, error });
             return;
           }
         }
@@ -829,7 +872,7 @@ export class LiveStream {
         }
 
         try {
-          await this.editText(sessionId, state.messageId, text, "raw", false);
+          await this.editText(this.callbackSessionRoute(sessionRoute), state.messageId, text, "raw", false);
           state.lastSentText = text;
         } catch (error) {
           const retryAfterMs = getTelegramRetryAfterMs(error);
@@ -837,14 +880,14 @@ export class LiveStream {
             logger.info(
               `[LiveStream] Telegram rate limit; retrying stream edit in ${retryAfterMs}ms`,
               {
-                sessionId,
+                  sessionRoute,
               },
             );
-            this.scheduleRetryFlush(sessionId, retryAfterMs + 100);
+              this.scheduleRetryFlush(sessionRoute, retryAfterMs + 100);
             return;
           }
 
-          logger.warn("[LiveStream] Failed to edit stream message", { sessionId, error });
+          logger.warn("[LiveStream] Failed to edit stream message", { sessionRoute, error });
         }
         return;
       }
@@ -857,14 +900,14 @@ export class LiveStream {
 
       try {
         if (state.messageId === null) {
-          const messageId = await this.sendText(sessionId, prefixText, "raw", false);
+          const messageId = await this.sendText(this.callbackSessionRoute(sessionRoute), prefixText, "raw", false);
           if (messageId === null) {
             return;
           }
 
           state.messageId = messageId;
         } else if (state.lastSentText !== prefixText) {
-          await this.editText(sessionId, state.messageId, prefixText, "raw", false);
+          await this.editText(this.callbackSessionRoute(sessionRoute), state.messageId, prefixText, "raw", false);
         }
       } catch (error) {
         const retryAfterMs = getTelegramRetryAfterMs(error);
@@ -872,14 +915,14 @@ export class LiveStream {
           logger.info(
             `[LiveStream] Telegram rate limit; retrying rolled stream sync in ${retryAfterMs}ms`,
             {
-              sessionId,
+                sessionRoute,
             },
           );
-          this.scheduleRetryFlush(sessionId, retryAfterMs + 100);
+            this.scheduleRetryFlush(sessionRoute, retryAfterMs + 100);
           return;
         }
 
-        logger.warn("[LiveStream] Failed to sync rolled stream message", { sessionId, error });
+        logger.warn("[LiveStream] Failed to sync rolled stream message", { sessionRoute, error });
         return;
       }
 
@@ -896,5 +939,13 @@ export class LiveStream {
       state.lastSentText = "";
       state.entries = remainingEntries;
     }
+  }
+
+  private normalizeRoute(sessionRoute: SessionRoute | string): SessionRoute {
+    return typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+  }
+
+  private callbackSessionRoute(sessionRoute: SessionRoute): SessionRoute | string {
+    return sessionRoute.serverId === "default" ? sessionRoute.sessionId : sessionRoute;
   }
 }
