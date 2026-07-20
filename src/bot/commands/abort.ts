@@ -27,7 +27,7 @@ function stopLocalStreaming(scopeKey: string, sessionId?: string, serverId: stri
   }
 
   summaryAggregator.clearSession({ serverId, sessionId });
-  updateTopicBindingStatusBySessionId(sessionId, TOPIC_SESSION_STATUS.ABANDONED);
+  updateTopicBindingStatusBySessionId(serverId, sessionId, TOPIC_SESSION_STATUS.ABANDONED);
 }
 
 async function pollSessionStatus(

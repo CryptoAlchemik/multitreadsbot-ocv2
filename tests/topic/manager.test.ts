@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => {
-  const bindings = new Map<string, any>();
+  const bindings = new Map<string, Record<string, unknown>>();
 
   const findBySessionId = (sessionId: string) => {
     const matches = Array.from(bindings.values()).filter(
@@ -50,7 +50,12 @@ vi.mock("../../src/settings/manager.js", () => ({
   setTopicSessionBinding: vi.fn((bindingKey: string, binding: unknown) => {
     mocked.bindings.set(bindingKey, binding);
   }),
-  updateTopicSessionBindingStatus: vi.fn(),
+  updateTopicSessionBindingStatus: vi.fn((bindingKey: string, status: string) => {
+    const binding = mocked.bindings.get(bindingKey);
+    if (binding) {
+      mocked.bindings.set(bindingKey, { ...binding, status });
+    }
+  }),
 }));
 
 vi.mock("../../src/session/manager.js", () => ({
@@ -70,6 +75,7 @@ import {
   createTopicBindingKey,
   getSessionRouteTarget,
   registerTopicSessionBinding,
+  updateTopicBindingStatusBySessionId,
 } from "../../src/topic/manager.js";
 
 describe("topic/manager", () => {
@@ -188,5 +194,34 @@ describe("topic/manager", () => {
     });
 
     expect(getSessionRouteTarget("ses-collision")).toBeNull();
+  });
+
+  it("updates only the requested server binding when session IDs collide", () => {
+    // Given two topic bindings with the same session ID on different servers.
+    registerTopicSessionBinding({
+      serverId: "server-a",
+      scopeKey: "-100:11",
+      chatId: -100,
+      threadId: 11,
+      sessionId: "ses-collision",
+      projectId: "project-a",
+      status: "active",
+    });
+    registerTopicSessionBinding({
+      serverId: "server-b",
+      scopeKey: "-200:22",
+      chatId: -200,
+      threadId: 22,
+      sessionId: "ses-collision",
+      projectId: "project-b",
+      status: "active",
+    });
+
+    // When the abort path marks server-b's session abandoned.
+    updateTopicBindingStatusBySessionId("server-b", "ses-collision", "abandoned");
+
+    // Then server-a remains active while only server-b changes status.
+    expect(mocked.bindings.get(createTopicBindingKey(-100, 11))?.status).toBe("active");
+    expect(mocked.bindings.get(createTopicBindingKey(-200, 22))?.status).toBe("abandoned");
   });
 });
