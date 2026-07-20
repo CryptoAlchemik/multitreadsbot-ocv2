@@ -52,6 +52,7 @@ import {
   loadLastAssistantMessage,
   loadLastVisibleTurn,
   truncateText,
+  type SessionHistoryClient,
   type SessionHistoryItem,
 } from "../../session/history.js";
 
@@ -421,7 +422,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         directory: currentProject.worktree,
       };
 
-      setCurrentProject(currentProject, topicScopeKey);
+      setCurrentProject({ ...currentProject, serverId }, topicScopeKey);
       setCurrentSession(sessionInfo, topicScopeKey);
       setCurrentAgent(await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey), topicScopeKey);
       setCurrentModel(getStoredModel(scopeKey), topicScopeKey);
@@ -607,6 +608,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
             session.title,
             session.id,
             currentProject.worktree,
+            client,
           ),
       });
     }
@@ -665,9 +667,10 @@ async function sendSessionPreview(
   sessionTitle: string,
   sessionId: string,
   directory: string,
+  client: SessionHistoryClient,
 ): Promise<void> {
-  const assistantItem = await loadLastAssistantMessage(sessionId, directory);
-  const fallbackItem = assistantItem ?? (await loadLastVisibleTurn(sessionId, directory));
+  const assistantItem = await loadLastAssistantMessage(sessionId, directory, client);
+  const fallbackItem = assistantItem ?? (await loadLastVisibleTurn(sessionId, directory, client));
   const finalText = formatSessionResume(fallbackItem, Boolean(assistantItem));
 
   if (messageId) {
