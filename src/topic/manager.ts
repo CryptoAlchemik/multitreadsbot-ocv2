@@ -203,11 +203,12 @@ export function updateTopicBindingStatus(
 }
 
 export function updateTopicBindingStatusBySessionId(
+  serverId: string,
   sessionId: string,
   status: TopicSessionStatus,
 ): void {
   ensureTopicBindingsHydrated();
-  const binding = findTopicSessionBindingBySessionId(sessionId);
+  const binding = findTopicSessionBindingByServerAndSessionId(serverId, sessionId);
   if (!binding) {
     return;
   }
