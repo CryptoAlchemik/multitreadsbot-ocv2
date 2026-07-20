@@ -6,6 +6,12 @@ import type { PermissionRequest } from "../permission/types.js";
 import type { FileChange } from "../pinned/types.js";
 import { logger } from "../utils/logger.js";
 import { getSessionById } from "../session/manager.js";
+import {
+  defaultSessionRoute,
+  sessionMessageKey,
+  sessionRouteKey,
+  type SessionRoute,
+} from "../session/route.js";
 
 export interface SummaryInfo {
   sessionId: string;
@@ -14,10 +20,16 @@ export interface SummaryInfo {
   lastUpdated: number;
 }
 
-type MessageCompleteCallback = (sessionId: string, messageId: string, messageText: string) => void;
-type MessageUpdatedCallback = (sessionId: string, messageId: string, messageText: string) => void;
+type MessageCompleteCallback = (
+  sessionId: string,
+  messageId: string,
+  messageText: string,
+  route?: SessionRoute,
+) => void;
+type MessageUpdatedCallback = MessageCompleteCallback;
 
 export interface ToolInfo {
+  route?: SessionRoute;
   sessionId: string;
   messageId: string;
   callId: string;
@@ -38,13 +50,18 @@ type ToolCallback = (toolInfo: ToolInfo) => void;
 
 type ToolFileCallback = (fileInfo: ToolFileInfo) => void;
 
-type QuestionCallback = (sessionId: string, questions: Question[], requestID: string) => void;
+type QuestionCallback = (
+  sessionId: string,
+  questions: Question[],
+  requestID: string,
+  route?: SessionRoute,
+) => void;
 
-type QuestionErrorCallback = () => void;
+type QuestionErrorCallback = (route?: SessionRoute) => void;
 
-type ThinkingCallback = (sessionId: string) => void;
+type ThinkingCallback = (sessionId: string, route?: SessionRoute) => void;
 
-type TypingIndicatorCallback = (sessionId: string) => void;
+type TypingIndicatorCallback = (sessionId: string, route?: SessionRoute) => void;
 
 export interface TokensInfo {
   input: number;
@@ -55,14 +72,15 @@ export interface TokensInfo {
   cost: number;
 }
 
-type TokensCallback = (sessionId: string, tokens: TokensInfo) => void;
+type TokensCallback = (sessionId: string, tokens: TokensInfo, route?: SessionRoute) => void;
 
-type SessionCompactedCallback = (sessionId: string, directory: string) => void;
-type SessionIdleCallback = (sessionId: string) => void;
+type SessionCompactedCallback = (sessionId: string, directory: string, route?: SessionRoute) => void;
+type SessionIdleCallback = (sessionId: string, route?: SessionRoute) => void;
 
-type SessionErrorCallback = (sessionId: string, message: string) => void;
+type SessionErrorCallback = (sessionId: string, message: string, route?: SessionRoute) => void;
 
 export interface SessionRetryInfo {
+  route?: SessionRoute;
   sessionId: string;
   attempt?: number;
   message: string;
@@ -91,13 +109,13 @@ export interface SubagentInfo {
   updatedAt: number;
 }
 
-type SubagentCallback = (sessionId: string, subagents: SubagentInfo[]) => void;
+type SubagentCallback = (sessionId: string, subagents: SubagentInfo[], route?: SessionRoute) => void;
 
-type PermissionCallback = (request: PermissionRequest) => void;
+type PermissionCallback = (request: PermissionRequest, route?: SessionRoute) => void;
 
-type SessionDiffCallback = (sessionId: string, diffs: FileChange[]) => void;
+type SessionDiffCallback = (sessionId: string, diffs: FileChange[], route?: SessionRoute) => void;
 
-type FileChangeCallback = (change: FileChange, sessionId: string) => void;
+type FileChangeCallback = (change: FileChange, sessionId: string, route?: SessionRoute) => void;
 
 type ClearedCallback = () => void;
 
@@ -237,9 +255,10 @@ class SummaryAggregator {
   private static readonly COMPLETION_DEBOUNCE_MS = 100;
 
   private trackedSessionIds: Set<string> = new Set();
+  private routesByKey: Map<string, SessionRoute> = new Map();
   private currentMessageParts: Map<string, string[]> = new Map();
   private pendingParts: Map<string, string[]> = new Map();
-  private messages: Map<string, { role: string; sessionId: string }> = new Map();
+  private messages: Map<string, { role: string; route: SessionRoute; messageId: string }> = new Map();
   private messageCount = 0;
   private lastUpdated = 0;
   private onCompleteCallback: MessageCompleteCallback | null = null;
@@ -276,25 +295,35 @@ class SummaryAggregator {
   private pendingChildSessionIdsByParent: Map<string, string[]> = new Map();
   private fallbackSubagentCardIdsByParent: Map<string, string[]> = new Map();
 
+  private currentRoute: SessionRoute = defaultSessionRoute("");
+
+  private normalizeRoute(route: SessionRoute | string): SessionRoute {
+    return typeof route === "string" ? defaultSessionRoute(route) : route;
+  }
+
+  private routeForSessionId(sessionId: string): SessionRoute {
+    return { serverId: this.currentRoute.serverId, sessionId };
+  }
+
+  private isDefaultRoute(route: SessionRoute): boolean {
+    return route.serverId === "default";
+  }
+
+  private getSessionKey(sessionId: string): string {
+    return sessionRouteKey(this.routeForSessionId(sessionId));
+  }
+
   private getMessageKey(sessionId: string, messageId: string): string {
-    return `${sessionId}:${messageId}`;
+    return sessionMessageKey(this.routeForSessionId(sessionId), messageId);
   }
 
   private isTrackedSession(sessionId: string): boolean {
-    return this.trackedSessionIds.has(sessionId);
-  }
-
-  private getParentSessionId(sessionId: string): string | null {
-    if (this.trackedSessionIds.has(sessionId)) {
-      return sessionId;
-    }
-
-    return this.trackedSessionParents.get(sessionId) ?? null;
+    return this.trackedSessionIds.has(this.getSessionKey(sessionId));
   }
 
   private isTrackedChildSession(sessionId: string): boolean {
-    const parentSessionId = this.trackedSessionParents.get(sessionId);
-    return typeof parentSessionId === "string" && parentSessionId.length > 0;
+    const parentSessionKey = this.trackedSessionParents.get(this.getSessionKey(sessionId));
+    return typeof parentSessionKey === "string" && parentSessionKey.length > 0;
   }
 
   private getQueue(map: Map<string, string[]>, parentSessionId: string): string[] {
@@ -416,7 +445,7 @@ class SummaryAggregator {
 
   private hasActiveMessageForSession(sessionId: string): boolean {
     for (const value of this.messages.values()) {
-      if (value.sessionId === sessionId && value.role === "assistant") {
+      if (value.route.serverId === this.currentRoute.serverId && value.route.sessionId === sessionId && value.role === "assistant") {
         return true;
       }
     }
@@ -430,17 +459,25 @@ class SummaryAggregator {
       return;
     }
 
-    for (const sessionId of this.activeTypingSessions) {
+    for (const sessionKey of this.activeTypingSessions) {
+      const route = this.routesByKey.get(sessionKey);
+      if (!route) {
+        continue;
+      }
       try {
-        callback(sessionId);
+        if (this.isDefaultRoute(route)) {
+          callback(route.sessionId);
+        } else {
+          callback(route.sessionId, route);
+        }
       } catch (error) {
-        logger.error("[Aggregator] Typing callback failed", { sessionId }, error);
+        logger.error("[Aggregator] Typing callback failed", { sessionId: route.sessionId }, error);
       }
     }
   }
 
   private startTypingIndicator(sessionId: string): void {
-    this.activeTypingSessions.add(sessionId);
+    this.activeTypingSessions.add(this.getSessionKey(sessionId));
 
     if (this.typingTimer) {
       return;
@@ -452,9 +489,10 @@ class SummaryAggregator {
     }, 4000);
   }
 
-  stopTypingIndicator(sessionId?: string): void {
-    if (sessionId) {
-      this.activeTypingSessions.delete(sessionId);
+  stopTypingIndicator(route?: SessionRoute | string): void {
+    if (route) {
+      const normalizedRoute = this.normalizeRoute(route);
+      this.activeTypingSessions.delete(sessionRouteKey(normalizedRoute));
     } else {
       this.activeTypingSessions.clear();
     }
@@ -467,7 +505,11 @@ class SummaryAggregator {
     this.typingTimer = null;
   }
 
-  processEvent(event: Event): void {
+  processEvent(event: Event, context?: { readonly serverId: string }): void {
+    this.currentRoute = {
+      serverId: context?.serverId ?? "default",
+      sessionId: extractEventSessionId(event) ?? "",
+    };
     try {
       // Log all question-related events for debugging
       if (event.type.startsWith("question.")) {
@@ -546,18 +588,24 @@ class SummaryAggregator {
     }
   }
 
-  setSession(sessionId: string): void {
-    this.trackedSessionIds.add(sessionId);
-    this.trackedSessionParents.set(sessionId, null);
+  setSession(route: SessionRoute | string): void {
+    const normalizedRoute = this.normalizeRoute(route);
+    const routeKey = sessionRouteKey(normalizedRoute);
+    this.routesByKey.set(routeKey, normalizedRoute);
+    this.trackedSessionIds.add(routeKey);
+    this.trackedSessionParents.set(routeKey, null);
   }
 
-  clearSession(sessionId: string): void {
-    this.trackedSessionIds.delete(sessionId);
-    this.trackedSessionParents.delete(sessionId);
-    this.stopTypingIndicator(sessionId);
+  clearSession(route: SessionRoute | string): void {
+    const normalizedRoute = this.normalizeRoute(route);
+    const sessionId = normalizedRoute.sessionId;
+    const routeKey = sessionRouteKey(normalizedRoute);
+    this.trackedSessionIds.delete(routeKey);
+    this.trackedSessionParents.delete(routeKey);
+    this.stopTypingIndicator(normalizedRoute);
 
     for (const [messageKey, message] of this.messages.entries()) {
-      if (message.sessionId !== sessionId) {
+      if (message.route.serverId !== normalizedRoute.serverId || message.route.sessionId !== sessionId) {
         continue;
       }
 
@@ -574,18 +622,19 @@ class SummaryAggregator {
     for (const [trackedSessionId, parentSessionId] of Array.from(
       this.trackedSessionParents.entries(),
     )) {
-      if (parentSessionId === sessionId) {
+      if (parentSessionId === routeKey) {
         this.trackedSessionParents.delete(trackedSessionId);
         this.subagentCardIdBySessionId.delete(trackedSessionId);
       }
     }
 
-    this.clearSubagentsForParent(sessionId);
+    this.clearSubagentsForParent(routeKey);
   }
 
   clear(): void {
     this.stopTypingIndicator();
     this.trackedSessionIds.clear();
+    this.routesByKey.clear();
     this.trackedSessionParents.clear();
     this.currentMessageParts.clear();
     this.pendingParts.clear();
@@ -623,7 +672,9 @@ class SummaryAggregator {
     for (const cardId of cardIds) {
       const subagent = this.subagentStates.get(cardId);
       if (subagent?.sessionId) {
-        this.subagentCardIdBySessionId.delete(subagent.sessionId);
+        this.subagentCardIdBySessionId.delete(
+          sessionRouteKey({ serverId: this.routesByKey.get(parentSessionId)?.serverId ?? "default", sessionId: subagent.sessionId }),
+        );
       }
       this.subagentStates.delete(cardId);
     }
@@ -635,7 +686,8 @@ class SummaryAggregator {
   }
 
   private emitSubagentState(parentSessionId: string): void {
-    if (!this.onSubagentCallback || !this.trackedSessionIds.has(parentSessionId)) {
+    const parentRoute = this.routesByKey.get(parentSessionId);
+    if (!this.onSubagentCallback || !parentRoute || !this.trackedSessionIds.has(parentSessionId)) {
       return;
     }
 
@@ -662,15 +714,19 @@ class SummaryAggregator {
         updatedAt: state.updatedAt,
       }));
 
-    this.onSubagentCallback(parentSessionId, subagents);
+    if (this.isDefaultRoute(parentRoute)) {
+      this.onSubagentCallback(parentRoute.sessionId, subagents);
+    } else {
+      this.onSubagentCallback(parentRoute.sessionId, subagents, parentRoute);
+    }
   }
 
   private createSubagentState(parentSessionId: string, sessionId: string | null): SubagentState {
     const cardId = `subagent-${parentSessionId}-${Date.now()}-${this.subagentStates.size}`;
     const state: SubagentState = {
       cardId,
-      sessionId,
-      parentSessionId,
+      sessionId: sessionId ? this.routesByKey.get(sessionId)?.sessionId ?? null : null,
+      parentSessionId: this.routesByKey.get(parentSessionId)?.sessionId ?? "",
       agent: "",
       description: "",
       prompt: "",
@@ -757,10 +813,14 @@ class SummaryAggregator {
       return;
     }
 
-    state.sessionId = sessionId;
+    state.sessionId = this.routesByKey.get(sessionId)?.sessionId ?? null;
     state.updatedAt = Date.now();
     this.subagentCardIdBySessionId.set(sessionId, cardId);
-    this.removeFromQueue(this.pendingSubagentCardIdsByParent, state.parentSessionId, cardId);
+    this.removeFromQueue(
+      this.pendingSubagentCardIdsByParent,
+      this.getSessionKey(state.parentSessionId),
+      cardId,
+    );
   }
 
   private findNextSubagentForTaskTool(parentSessionId: string): SubagentState | null {
@@ -779,7 +839,8 @@ class SummaryAggregator {
     parentSessionId: string,
     input?: { [key: string]: unknown },
   ): void {
-    const subagent = this.findNextSubagentForTaskTool(parentSessionId);
+    const parentSessionKey = this.getSessionKey(parentSessionId);
+    const subagent = this.findNextSubagentForTaskTool(parentSessionKey);
     if (!subagent || !input) {
       return;
     }
@@ -794,19 +855,20 @@ class SummaryAggregator {
     }
 
     this.enrichSubagentFromTaskTool(subagent, { agent, description, prompt, command });
-    this.emitSubagentState(parentSessionId);
+    this.emitSubagentState(parentSessionKey);
   }
 
   private getOrCreateSubagentForSession(sessionId: string): SubagentState {
-    const existingCardId = this.subagentCardIdBySessionId.get(sessionId);
+    const sessionKey = this.getSessionKey(sessionId);
+    const existingCardId = this.subagentCardIdBySessionId.get(sessionKey);
     if (existingCardId) {
       return this.subagentStates.get(existingCardId)!;
     }
 
-    const parentSessionId = this.getParentSessionId(sessionId) ?? sessionId;
-    this.removeFromQueue(this.pendingChildSessionIdsByParent, parentSessionId, sessionId);
-    const state = this.createSubagentState(parentSessionId, sessionId);
-    this.getQueue(this.fallbackSubagentCardIdsByParent, parentSessionId).push(state.cardId);
+    const parentSessionKey = this.trackedSessionParents.get(sessionKey) ?? sessionKey;
+    this.removeFromQueue(this.pendingChildSessionIdsByParent, parentSessionKey, sessionKey);
+    const state = this.createSubagentState(parentSessionKey, sessionKey);
+    this.getQueue(this.fallbackSubagentCardIdsByParent, parentSessionKey).push(state.cardId);
     return state;
   }
 
@@ -818,43 +880,47 @@ class SummaryAggregator {
     prompt: string,
     command?: string,
   ): void {
-    const fallbackCardId = this.dequeue(this.fallbackSubagentCardIdsByParent, parentSessionId);
+    const parentSessionKey = this.getSessionKey(parentSessionId);
+    const fallbackCardId = this.dequeue(this.fallbackSubagentCardIdsByParent, parentSessionKey);
     if (fallbackCardId) {
       const fallbackState = this.subagentStates.get(fallbackCardId);
       if (fallbackState) {
         this.enrichSubagentFromSubtask(fallbackState, { agent, description, prompt, command });
-        this.emitSubagentState(parentSessionId);
+        this.emitSubagentState(parentSessionKey);
         return;
       }
     }
 
-    const state = this.createSubagentState(parentSessionId, null);
+    const state = this.createSubagentState(parentSessionKey, null);
     this.enrichSubagentFromSubtask(state, { agent, description, prompt, command });
 
     const pendingChildSessionId = this.dequeue(
       this.pendingChildSessionIdsByParent,
-      parentSessionId,
+      parentSessionKey,
     );
     if (pendingChildSessionId) {
       this.attachSessionToSubagent(state.cardId, pendingChildSessionId);
     } else {
-      this.getQueue(this.pendingSubagentCardIdsByParent, parentSessionId).push(state.cardId);
+      this.getQueue(this.pendingSubagentCardIdsByParent, parentSessionKey).push(state.cardId);
     }
 
-    this.emitSubagentState(parentSessionId);
+    this.emitSubagentState(parentSessionKey);
   }
 
   private trackChildSession(sessionId: string, parentSessionId: string): void {
-    this.trackedSessionParents.set(sessionId, parentSessionId);
+    const sessionKey = this.getSessionKey(sessionId);
+    const parentSessionKey = this.getSessionKey(parentSessionId);
+    this.routesByKey.set(sessionKey, this.routeForSessionId(sessionId));
+    this.trackedSessionParents.set(sessionKey, parentSessionKey);
 
-    const pendingCardId = this.dequeue(this.pendingSubagentCardIdsByParent, parentSessionId);
+    const pendingCardId = this.dequeue(this.pendingSubagentCardIdsByParent, parentSessionKey);
     if (pendingCardId) {
-      this.attachSessionToSubagent(pendingCardId, sessionId);
-      this.emitSubagentState(parentSessionId);
+      this.attachSessionToSubagent(pendingCardId, sessionKey);
+      this.emitSubagentState(parentSessionKey);
       return;
     }
 
-    this.getQueue(this.pendingChildSessionIdsByParent, parentSessionId).push(sessionId);
+    this.getQueue(this.pendingChildSessionIdsByParent, parentSessionKey).push(sessionKey);
   }
 
   private handleSessionCreatedOrUpdated(
@@ -864,17 +930,17 @@ class SummaryAggregator {
   ): void {
     const info = (event.properties as { info?: { id?: string; parentID?: string; title?: string } })
       .info;
-    if (!info?.id || !info.parentID || !this.trackedSessionIds.has(info.parentID)) {
+    if (!info?.id || !info.parentID || !this.trackedSessionIds.has(this.getSessionKey(info.parentID))) {
       return;
     }
 
-    if (!this.trackedSessionParents.has(info.id)) {
+    if (!this.trackedSessionParents.has(this.getSessionKey(info.id))) {
       this.trackChildSession(info.id, info.parentID);
     }
 
     const subagent = this.getOrCreateSubagentForSession(info.id);
     this.enrichSubagentFromSessionTitle(subagent, info.title);
-    this.emitSubagentState(info.parentID);
+    this.emitSubagentState(this.getSessionKey(info.parentID));
   }
 
   private updateSubagentFromAssistantMessage(info: {
@@ -896,7 +962,7 @@ class SummaryAggregator {
     subagent.status = "running";
     subagent.terminalMessage = undefined;
     subagent.updatedAt = Date.now();
-    this.emitSubagentState(subagent.parentSessionId);
+    this.emitSubagentState(this.getSessionKey(subagent.parentSessionId));
   }
 
   private updateSubagentToolState(
@@ -918,7 +984,7 @@ class SummaryAggregator {
     subagent.currentToolInput = input ? { ...input } : undefined;
     subagent.currentToolTitle = title;
     subagent.updatedAt = Date.now();
-    this.emitSubagentState(subagent.parentSessionId);
+    this.emitSubagentState(this.getSessionKey(subagent.parentSessionId));
   }
 
   private updateSubagentStepStart(sessionId: string, snapshot?: string): void {
@@ -929,7 +995,7 @@ class SummaryAggregator {
     subagent.currentToolInput = undefined;
     subagent.currentToolTitle = snapshot?.trim() || subagent.currentToolTitle;
     subagent.updatedAt = Date.now();
-    this.emitSubagentState(subagent.parentSessionId);
+    this.emitSubagentState(this.getSessionKey(subagent.parentSessionId));
   }
 
   private updateSubagentStepFinish(sessionId: string, snapshot?: string): void {
@@ -940,7 +1006,7 @@ class SummaryAggregator {
       subagent.currentToolTitle = snapshot.trim();
     }
     subagent.updatedAt = Date.now();
-    this.emitSubagentState(subagent.parentSessionId);
+    this.emitSubagentState(this.getSessionKey(subagent.parentSessionId));
   }
 
   private setSubagentTerminalStatus(
@@ -948,7 +1014,7 @@ class SummaryAggregator {
     status: Extract<SubagentStatus, "completed" | "error">,
     terminalMessage?: string,
   ): void {
-    const cardId = this.subagentCardIdBySessionId.get(sessionId);
+    const cardId = this.subagentCardIdBySessionId.get(this.getSessionKey(sessionId));
     if (!cardId) {
       return;
     }
@@ -964,7 +1030,7 @@ class SummaryAggregator {
     subagent.currentToolTitle = undefined;
     subagent.terminalMessage = terminalMessage?.trim() || undefined;
     subagent.updatedAt = Date.now();
-    this.emitSubagentState(subagent.parentSessionId);
+    this.emitSubagentState(this.getSessionKey(subagent.parentSessionId));
   }
 
   private handleMessageUpdated(
@@ -995,7 +1061,11 @@ class SummaryAggregator {
     const messageID = info.id;
     const messageKey = this.getMessageKey(info.sessionID, messageID);
 
-    this.messages.set(messageKey, { role: info.role, sessionId: info.sessionID });
+    this.messages.set(messageKey, {
+      role: info.role,
+      route: this.routeForSessionId(info.sessionID),
+      messageId: messageID,
+    });
 
     if (info.role === "assistant") {
       if (!this.currentMessageParts.has(messageKey)) {
@@ -1043,7 +1113,12 @@ class SummaryAggregator {
             `[Aggregator] Tokens: input=${tokens.input}, output=${tokens.output}, reasoning=${tokens.reasoning}, cost=${tokens.cost}`,
           );
           // Call synchronously so keyboardManager is updated before onComplete sends the reply
-          this.onTokensCallback(info.sessionID, tokens);
+            const route = this.routeForSessionId(info.sessionID);
+            if (this.isDefaultRoute(route)) {
+              this.onTokensCallback(info.sessionID, tokens);
+            } else {
+              this.onTokensCallback(info.sessionID, tokens, route);
+            }
         }
 
         this.scheduleMessageCompletion(messageKey, info.sessionID);
@@ -1107,7 +1182,12 @@ class SummaryAggregator {
         this.thinkingFiredForMessages.add(messageKey);
         const callback = this.onThinkingCallback;
         const sessionID = part.sessionID;
-        callback(sessionID);
+        const route = this.routeForSessionId(sessionID);
+        if (this.isDefaultRoute(route)) {
+          callback(sessionID);
+        } else {
+          callback(sessionID, route);
+        }
       }
     } else if (part.type === "text" && "text" in part && part.text) {
       const partHash = this.hashString(part.text);
@@ -1169,7 +1249,7 @@ class SummaryAggregator {
             `[Aggregator] Question tool failed with error, clearing active poll. callID=${part.callID}`,
           );
           if (this.onQuestionErrorCallback) {
-            this.onQuestionErrorCallback();
+            this.onQuestionErrorCallback(this.routeForSessionId(part.sessionID));
           }
           return;
         }
@@ -1183,12 +1263,17 @@ class SummaryAggregator {
         status === "running" || status === "completed" || status === "error";
 
       if (shouldEmitToolUpdate) {
-        const processedStateKey = `${part.callID}:${status}`;
+          const processedStateKey = JSON.stringify([
+            sessionMessageKey(this.routeForSessionId(part.sessionID), part.messageID),
+            part.callID,
+            status,
+          ]);
 
         if (!this.processedToolStates.has(processedStateKey)) {
           this.processedToolStates.add(processedStateKey);
 
           const toolData: ToolInfo = {
+            route: this.routeForSessionId(part.sessionID),
             sessionId: part.sessionID,
             messageId: messageID,
             callId: part.callID,
@@ -1212,7 +1297,11 @@ class SummaryAggregator {
           JSON.stringify(state, null, 2),
         );
 
-        const completedKey = `completed-file-${part.callID}`;
+          const completedKey = JSON.stringify([
+            "completed-file",
+            sessionMessageKey(this.routeForSessionId(part.sessionID), part.messageID),
+            part.callID,
+          ]);
 
         if (!this.processedToolStates.has(completedKey)) {
           this.processedToolStates.add(completedKey);
@@ -1225,6 +1314,7 @@ class SummaryAggregator {
           );
 
           const toolData: ToolInfo = {
+            route: this.routeForSessionId(part.sessionID),
             sessionId: part.sessionID,
             messageId: messageID,
             callId: part.callID,
@@ -1248,7 +1338,15 @@ class SummaryAggregator {
           }
 
           if (preparedFileContext.fileChange && this.onFileChangeCallback) {
-            this.onFileChangeCallback(preparedFileContext.fileChange, toolData.sessionId);
+            if (this.isDefaultRoute(toolData.route ?? defaultSessionRoute(toolData.sessionId))) {
+              this.onFileChangeCallback(preparedFileContext.fileChange, toolData.sessionId);
+            } else {
+              this.onFileChangeCallback(
+                preparedFileContext.fileChange,
+                toolData.sessionId,
+                toolData.route,
+              );
+            }
           }
         }
       }
@@ -1415,12 +1513,14 @@ class SummaryAggregator {
       `[Aggregator] Session retry: session=${sessionID}, attempt=${status.attempt ?? "n/a"}, message=${message}`,
     );
 
+    const route = this.routeForSessionId(sessionID);
     callback({
-      sessionId: sessionID,
-      attempt: status.attempt,
-      message,
-      next: status.next,
-    });
+        sessionId: sessionID,
+        attempt: status.attempt,
+        message,
+        next: status.next,
+        ...(this.isDefaultRoute(route) ? {} : { route }),
+      });
   }
 
   private handleSessionIdle(
@@ -1446,7 +1546,12 @@ class SummaryAggregator {
 
     if (this.onSessionIdleCallback) {
       const callback = this.onSessionIdleCallback;
-      callback(sessionID);
+      const route = this.routeForSessionId(sessionID);
+      if (this.isDefaultRoute(route)) {
+        callback(sessionID);
+      } else {
+        callback(sessionID, route);
+      }
     }
   }
 
@@ -1469,7 +1574,12 @@ class SummaryAggregator {
       invokeCallback(async () => {
         const session = getSessionById(sessionID);
         if (session?.directory) {
-          await this.onSessionCompactedCallback!(sessionID, session.directory);
+          const route = this.routeForSessionId(sessionID);
+          if (this.isDefaultRoute(route)) {
+            await this.onSessionCompactedCallback!(sessionID, session.directory);
+          } else {
+            await this.onSessionCompactedCallback!(sessionID, session.directory, route);
+          }
         }
       }, "[Aggregator] Error in session compacted callback:");
     }
@@ -1508,7 +1618,12 @@ class SummaryAggregator {
 
     if (this.onSessionErrorCallback) {
       const callback = this.onSessionErrorCallback;
-      callback(sessionID, message);
+      const route = this.routeForSessionId(sessionID);
+      if (this.isDefaultRoute(route)) {
+        callback(sessionID, message);
+      } else {
+        callback(sessionID, message, route);
+      }
     }
   }
 
@@ -1529,7 +1644,14 @@ class SummaryAggregator {
     if (this.onQuestionCallback) {
       const callback = this.onQuestionCallback;
       invokeCallback(
-        async () => await callback(sessionID, questions as Question[], id),
+        async () => {
+          const route = this.routeForSessionId(sessionID);
+          if (this.isDefaultRoute(route)) {
+            await callback(sessionID, questions as Question[], id);
+          } else {
+            await callback(sessionID, questions as Question[], id, route);
+          }
+        },
         "[Aggregator] Error in question callback:",
       );
     }
@@ -1555,7 +1677,12 @@ class SummaryAggregator {
       }));
 
       const callback = this.onSessionDiffCallback;
-      callback(properties.sessionID, diffs);
+      const route = this.routeForSessionId(properties.sessionID);
+      if (this.isDefaultRoute(route)) {
+        callback(properties.sessionID, diffs);
+      } else {
+        callback(properties.sessionID, diffs, route);
+      }
     }
   }
 
@@ -1580,7 +1707,14 @@ class SummaryAggregator {
     if (this.onPermissionCallback) {
       const callback = this.onPermissionCallback;
       invokeCallback(
-        async () => await callback(request as PermissionRequest),
+        async () => {
+          const route = this.routeForSessionId(request.sessionID);
+          if (this.isDefaultRoute(route)) {
+            await callback(request as PermissionRequest);
+          } else {
+            await callback(request as PermissionRequest, route);
+          }
+        },
         "[Aggregator] Error in permission callback:",
       );
     }
@@ -1616,8 +1750,15 @@ class SummaryAggregator {
       return;
     }
 
-    const messageId = messageKey.slice(sessionId.length + 1);
-    this.onMessageUpdatedCallback(sessionId, messageId, messageText);
+    const message = this.messages.get(messageKey);
+    if (!message) {
+      return;
+    }
+    if (this.isDefaultRoute(message.route)) {
+      this.onMessageUpdatedCallback(sessionId, message.messageId, messageText);
+    } else {
+      this.onMessageUpdatedCallback(sessionId, message.messageId, messageText, message.route);
+    }
   }
 
   private scheduleMessageCompletion(messageKey: string, sessionId: string): void {
@@ -1633,7 +1774,11 @@ class SummaryAggregator {
 
   private flushPendingCompletionsForSession(sessionId: string): void {
     for (const [messageKey, message] of this.messages.entries()) {
-      if (message.sessionId !== sessionId || !this.completionTimers.has(messageKey)) {
+      if (
+        message.route.serverId !== this.currentRoute.serverId ||
+        message.route.sessionId !== sessionId ||
+        !this.completionTimers.has(messageKey)
+      ) {
         continue;
       }
 
@@ -1651,8 +1796,14 @@ class SummaryAggregator {
     );
 
     if (this.onCompleteCallback && messageText.length > 0) {
-      const messageId = messageKey.slice(sessionId.length + 1);
-      this.onCompleteCallback(sessionId, messageId, messageText);
+      const message = this.messages.get(messageKey);
+      if (message) {
+        if (this.isDefaultRoute(message.route)) {
+          this.onCompleteCallback(sessionId, message.messageId, messageText);
+        } else {
+          this.onCompleteCallback(sessionId, message.messageId, messageText, message.route);
+        }
+      }
     }
 
     this.currentMessageParts.delete(messageKey);

@@ -411,13 +411,14 @@ async function ensureSessionForProject(
   }
 
   const sessionInfo: SessionInfo = {
+    serverId: getCurrentProject(scopeKey)?.serverId ?? "default",
     id: session.id,
     title: session.title,
     directory: projectDirectory,
   };
 
   setCurrentSession(sessionInfo, scopeKey);
-  summaryAggregator.setSession(sessionInfo.id);
+  summaryAggregator.setSession({ serverId: sessionInfo.serverId ?? "default", sessionId: sessionInfo.id });
   await ingestSessionInfoForCache(session);
   await ctx.reply(
     t("bot.session_created", { title: session.title }),
@@ -455,7 +456,7 @@ async function executeCommand(
   }
 
   await deps.ensureEventSubscription(session.serverId ?? "default", session.directory);
-  summaryAggregator.setSession(session.id);
+  summaryAggregator.setSession({ serverId: session.serverId ?? "default", sessionId: session.id });
 
   const sessionIsBusy = await isSessionBusy(session.id, session.directory);
   if (sessionIsBusy) {

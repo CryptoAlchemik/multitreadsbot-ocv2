@@ -1,4 +1,5 @@
 import { t } from "../i18n/index.js";
+import { defaultSessionRoute } from "../session/route.js";
 import type { SubagentInfo, ToolInfo } from "./aggregator.js";
 import { formatCompactToolInfo } from "./formatter.js";
 
@@ -16,6 +17,7 @@ function formatToolStep(subagent: SubagentInfo): string {
   }
 
   const toolInfo: ToolInfo = {
+    route: defaultSessionRoute(subagent.sessionId ?? subagent.parentSessionId),
     sessionId: subagent.sessionId ?? subagent.parentSessionId,
     messageId: subagent.cardId,
     callId: subagent.cardId,

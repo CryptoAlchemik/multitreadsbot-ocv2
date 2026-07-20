@@ -439,7 +439,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         status: TOPIC_SESSION_STATUS.ACTIVE,
       });
 
-      summaryAggregator.setSession(session.id);
+      summaryAggregator.setSession({ serverId, sessionId: session.id });
       clearInteractionWithScope(INTERACTION_CLEAR_REASON.SESSION_SWITCHED, scopeKey);
       clearInteractionWithScope(INTERACTION_CLEAR_REASON.SESSION_SWITCHED, topicScopeKey);
 
@@ -514,7 +514,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       directory: currentProject.worktree,
     };
     setCurrentSession(sessionInfo, scopeKey);
-    summaryAggregator.setSession(session.id);
+    summaryAggregator.setSession({ serverId, sessionId: session.id });
     clearInteractionWithScope(INTERACTION_CLEAR_REASON.SESSION_SWITCHED, scopeKey);
 
     await ctx.answerCallbackQuery();

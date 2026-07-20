@@ -19,14 +19,14 @@ export interface AbortCurrentOperationOptions {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function stopLocalStreaming(scopeKey: string, sessionId?: string): void {
+function stopLocalStreaming(scopeKey: string, sessionId?: string, serverId: string = "default"): void {
   clearAllInteractionState(INTERACTION_CLEAR_REASON.STOP_COMMAND, scopeKey);
 
   if (!sessionId) {
     return;
   }
 
-  summaryAggregator.clearSession(sessionId);
+  summaryAggregator.clearSession({ serverId, sessionId });
   updateTopicBindingStatusBySessionId(sessionId, TOPIC_SESSION_STATUS.ABANDONED);
 }
 
@@ -95,7 +95,7 @@ export async function abortCurrentOperation(
     return;
   }
 
-  stopLocalStreaming(scopeKey, currentSession.id);
+  stopLocalStreaming(scopeKey, currentSession.id, currentSession.serverId ?? "default");
   const { client } = await getClientForServer(currentSession.serverId ?? "default");
 
   const waitingMessage =
