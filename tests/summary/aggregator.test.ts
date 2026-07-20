@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Event } from "@opencode-ai/sdk/v2";
+import { defaultSessionRoute } from "../../src/session/route.js";
 import { summaryAggregator } from "../../src/summary/aggregator.js";
 
 const mocked = vi.hoisted(() => ({
@@ -206,6 +207,154 @@ describe("summary/aggregator", () => {
     expect(onTool.mock.calls[1][0]).toEqual(
       expect.objectContaining({ state: expect.objectContaining({ status: "error" }) }),
     );
+  });
+
+  it("keeps same-server-session message updates and completions isolated by server route", async () => {
+    vi.useFakeTimers();
+    const onMessageUpdated = vi.fn();
+    const onComplete = vi.fn();
+    summaryAggregator.setOnMessageUpdated(onMessageUpdated);
+    summaryAggregator.setOnComplete(onComplete);
+    const serverARoute = { serverId: "server-a", sessionId: "shared-session" };
+    const serverBRoute = { serverId: "server-b", sessionId: "shared-session" };
+    summaryAggregator.setSession(serverARoute);
+    summaryAggregator.setSession(serverBRoute);
+
+    const processForRoute = (event: Event, serverId: string): void => {
+      summaryAggregator.processEvent(event, { serverId });
+    };
+
+    for (const [serverId, text] of [
+      ["server-a", "Text from server A"],
+      ["server-b", "Text from server B"],
+    ] as const) {
+      processForRoute(
+        {
+          type: "message.updated",
+          properties: {
+            info: {
+              id: "shared-message",
+              sessionID: "shared-session",
+              role: "assistant",
+              time: { created: Date.now() },
+            },
+          },
+        } as unknown as Event,
+        serverId,
+      );
+      processForRoute(
+        {
+          type: "message.part.updated",
+          properties: {
+            part: {
+              id: `text-part-${serverId}`,
+              sessionID: "shared-session",
+              messageID: "shared-message",
+              type: "text",
+              text,
+              time: { start: Date.now() },
+            },
+          },
+        } as unknown as Event,
+        serverId,
+      );
+      processForRoute(
+        {
+          type: "message.updated",
+          properties: {
+            info: {
+              id: "shared-message",
+              sessionID: "shared-session",
+              role: "assistant",
+              time: { created: Date.now(), completed: Date.now() },
+            },
+          },
+        } as unknown as Event,
+        serverId,
+      );
+    }
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(onMessageUpdated).toHaveBeenCalledWith(
+      "shared-session",
+      "shared-message",
+      "Text from server A",
+      serverARoute,
+    );
+    expect(onMessageUpdated).toHaveBeenCalledWith(
+      "shared-session",
+      "shared-message",
+      "Text from server B",
+      serverBRoute,
+    );
+    expect(onComplete).toHaveBeenCalledWith(
+      "shared-session",
+      "shared-message",
+      "Text from server A",
+      serverARoute,
+    );
+    expect(onComplete).toHaveBeenCalledWith(
+      "shared-session",
+      "shared-message",
+      "Text from server B",
+      serverBRoute,
+    );
+
+    vi.useRealTimers();
+  });
+
+  it("emits duplicate tool call IDs once per server route", () => {
+    const onTool = vi.fn();
+    summaryAggregator.setOnTool(onTool);
+    summaryAggregator.setSession({ serverId: "server-a", sessionId: "shared-session" });
+    summaryAggregator.setSession({ serverId: "server-b", sessionId: "shared-session" });
+
+    for (const serverId of ["server-a", "server-b"]) {
+      summaryAggregator.processEvent(
+        {
+          type: "message.updated",
+          properties: {
+            info: {
+              id: "shared-message",
+              sessionID: "shared-session",
+              role: "assistant",
+              time: { created: Date.now() },
+            },
+          },
+        } as unknown as Event,
+        { serverId },
+      );
+      summaryAggregator.processEvent(
+        {
+          type: "message.part.updated",
+          properties: {
+            part: {
+              id: `tool-part-${serverId}`,
+              sessionID: "shared-session",
+              messageID: "shared-message",
+              type: "tool",
+              callID: "shared-call",
+              tool: "bash",
+              state: { status: "completed", input: { command: "pwd" }, metadata: {} },
+            },
+          },
+        } as unknown as Event,
+        { serverId },
+      );
+    }
+
+    expect(onTool).toHaveBeenCalledTimes(2);
+    expect(onTool).toHaveBeenCalledWith(
+      expect.objectContaining({ route: { serverId: "server-a", sessionId: "shared-session" } }),
+    );
+    expect(onTool).toHaveBeenCalledWith(
+      expect.objectContaining({ route: { serverId: "server-b", sessionId: "shared-session" } }),
+    );
+    expect(defaultSessionRoute("shared-session")).toEqual({
+      serverId: "default",
+      sessionId: "shared-session",
+    });
   });
 
   it("tracks subagent lifecycle for child sessions", () => {

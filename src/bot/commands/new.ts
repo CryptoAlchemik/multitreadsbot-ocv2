@@ -236,7 +236,7 @@ export function createNewCommand(deps: NewCommandDeps) {
 
       await deps.ensureEventSubscription(serverId, currentProject.worktree);
 
-      summaryAggregator.setSession(session.id);
+      summaryAggregator.setSession({ serverId, sessionId: session.id });
       clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, topicScopeKey);
       await ingestSessionInfoForCache(session);
 

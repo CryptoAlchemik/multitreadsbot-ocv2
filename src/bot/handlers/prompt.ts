@@ -577,7 +577,7 @@ export async function processUserPrompt(
 
   await ensureEventSubscription(currentSession.serverId ?? "default", currentSession.directory);
 
-  summaryAggregator.setSession(currentSession.id);
+  summaryAggregator.setSession({ serverId: currentSession.serverId ?? "default", sessionId: currentSession.id });
 
   const sessionIsBusy = await isSessionBusy(currentSession.id, currentSession.directory);
   if (sessionIsBusy) {

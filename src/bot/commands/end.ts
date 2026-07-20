@@ -45,9 +45,13 @@ function isTelegramRightsError(error: unknown): boolean {
   return formatErrorMessage(error).toLowerCase().includes(TELEGRAM_DELETE_RIGHTS_MARKER);
 }
 
-async function clearTopicLocalState(scopeKey: string, sessionId: string): Promise<void> {
+async function clearTopicLocalState(
+  scopeKey: string,
+  sessionId: string,
+  serverId: string = "default",
+): Promise<void> {
   clearAllInteractionState(END_COMMAND_CLEAR_REASON, scopeKey);
-  summaryAggregator.clearSession(sessionId);
+  summaryAggregator.clearSession({ serverId, sessionId });
 
   try {
     await pinnedMessageManager.clear(scopeKey);
@@ -150,7 +154,7 @@ export async function endCommand(ctx: CommandContext<Context>): Promise<void> {
     await ctx.api.sendMessage(scope.chatId, t(messageKey), getThreadSendOptions(GENERAL_TOPIC_THREAD_ID));
   }
 
-  await clearTopicLocalState(scope.key, session.id);
+  await clearTopicLocalState(scope.key, session.id, session.serverId ?? "default");
   removeTopicBinding(scope.chatId, scope.threadId);
   logger.info("[End] Session topic ended", {
     sessionId: session.id,

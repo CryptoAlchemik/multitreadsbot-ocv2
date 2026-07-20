@@ -1193,7 +1193,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
         });
       }
 
-      summaryAggregator.processEvent(event);
+      summaryAggregator.processEvent(event, { serverId });
     };
 
     eventCallbackByServerDirectory.set(subscriptionKey, eventCallback);
