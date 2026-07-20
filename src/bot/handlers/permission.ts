@@ -12,6 +12,7 @@ import type { I18nKey } from "../../i18n/en.js";
 import { t } from "../../i18n/index.js";
 import { sendBotText } from "../utils/telegram-text.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+import type { SessionRoute } from "../../session/route.js";
 
 const PERMISSION_CALLBACK = {
   PREFIX: "permission:",
@@ -54,6 +55,7 @@ interface ParsedPermissionCallback {
 interface ResolvedPermissionRequest {
   messageId: number | null;
   request: PermissionRequest;
+  sessionRoute: SessionRoute | null;
 }
 
 // Permission type display names
@@ -177,6 +179,7 @@ function resolvePermissionRequest(
     return {
       messageId,
       request: requestByMessageId,
+      sessionRoute: permissionManager.getSessionRoute(messageId, scopeKey),
     };
   }
 
@@ -192,6 +195,7 @@ function resolvePermissionRequest(
   return {
     messageId: matchByID.messageId,
     request: matchByID.request,
+    sessionRoute: permissionManager.getSessionRoute(matchByID.messageId, scopeKey),
   };
 }
 
@@ -249,7 +253,7 @@ async function handlePermissionReply(
   resolvedRequest: ResolvedPermissionRequest,
   scopeKey: string,
 ): Promise<void> {
-  const { request, messageId: callbackMessageId } = resolvedRequest;
+  const { request, messageId: callbackMessageId, sessionRoute } = resolvedRequest;
   const requestID = request.id;
   const currentProject = getCurrentProject(scopeKey);
   const currentSession = getCurrentSession(scopeKey);
@@ -260,11 +264,12 @@ async function handlePermissionReply(
     (currentSession?.id === request.sessionID ? currentSession.directory : null) ??
     cachedSession?.directory ??
     currentProject?.worktree;
-  const serverId =
+  const inferredServerId =
     (currentSession?.id === request.sessionID ? currentSession.serverId : undefined) ??
     cachedSession?.serverId ??
     currentProject?.serverId ??
     "default";
+  const serverId = sessionRoute?.serverId ?? inferredServerId;
 
   if (!directory || !chatId) {
     permissionManager.clear(scopeKey);
@@ -337,6 +342,7 @@ export async function showPermissionRequest(
   request: PermissionRequest,
   scopeKey: string,
   threadId: number | null,
+  sessionRoute: SessionRoute | null = null,
 ): Promise<void> {
   logger.debug(`[PermissionHandler] Showing permission request: ${request.permission}`);
 
@@ -402,7 +408,7 @@ export async function showPermissionRequest(
     }
 
     logger.debug(`[PermissionHandler] Message sent, messageId=${message.message_id}`);
-    permissionManager.startPermission(request, message.message_id, scopeKey);
+    permissionManager.startPermission(request, message.message_id, scopeKey, sessionRoute);
 
     syncPermissionInteractionState(scopeKey, {
       requestID: request.id,

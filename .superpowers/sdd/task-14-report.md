@@ -46,3 +46,18 @@ The initial focused run ended with `6 failed | 52 passed`; each failure was due 
 
 - `package-lock.json` was already modified before this work and remains intentionally unstaged, unedited, and uncommitted.
 - The retained legacy APIs above should receive a dedicated follow-up if their callers need multi-server routing; this task did not expand their public contracts beyond Task 14's bounded migration.
+
+## Review-fix addendum
+
+Addressed the Task 14 review findings in a follow-up commit:
+
+- Question state now stores the `SessionRoute` delivered by the aggregator through `bot/index.ts`. The answer handler selects that route's `serverId` before considering current session/project fallback state.
+- Permission pending records now retain the event `SessionRoute` delivered through `bot/index.ts` and `showPermissionRequest`. The reply handler selects the stored route server before any inferred fallback.
+- Model catalog valid-key, full-catalog, TTL, and in-flight state are now isolated in a `Map` keyed by resolved `serverId`. Catalog consumers reuse that per-server entry; reconciliation resolves validation independently for each scope.
+- Model search now forwards the current scope to prevent default-scope catalog reuse from the model UI.
+
+### Review-fix RED/GREEN evidence
+
+RED: Added tests with a `server-origin` route while current manager state remained default/fallback. Both question and permission reply tests failed by observing `getClientForServer("default")` instead of `"server-origin"`. A two-server model test failed because the second server reused the first server's cached valid model keys and removed its own model.
+
+GREEN: After route persistence and server-keyed cache changes, the ownership and cache tests pass. The verification run passed 80 tests across the required six Task 14 suites plus model and question manager coverage, followed by a successful `npm run build` and `git diff --check`.

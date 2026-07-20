@@ -25,4 +25,6 @@ export interface QuestionState {
   messageIds: number[];
   isActive: boolean;
   requestID: string | null;
+  sessionRoute: SessionRoute | null;
 }
+import type { SessionRoute } from "../session/route.js";

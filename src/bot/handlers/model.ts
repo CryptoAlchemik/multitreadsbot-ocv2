@@ -306,7 +306,7 @@ export async function handleModelSearchTextInput(ctx: Context): Promise<boolean>
   logger.debug(`[ModelHandler] Model search query: "${text}"`);
 
   try {
-    const results = await searchModels(text);
+    const results = await searchModels(text, scopeKey);
 
     const keyboard = new InlineKeyboard();
 

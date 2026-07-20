@@ -8,6 +8,7 @@ import {
   handlePermissionCallback,
 } from "../../../src/bot/handlers/permission.js";
 import { t } from "../../../src/i18n/index.js";
+import type { SessionRoute } from "../../../src/session/route.js";
 
 const mocked = vi.hoisted(() => ({
   permissionReplyMock: vi.fn(),
@@ -18,6 +19,11 @@ const mocked = vi.hoisted(() => ({
   currentSession: null as { id: string; title: string; directory: string } | null,
   getClientForServerMock: vi.fn(),
 }));
+
+const ORIGINATING_ROUTE: SessionRoute = {
+  serverId: "server-origin",
+  sessionId: "session-origin",
+};
 
 vi.mock("../../../src/opencode/client.js", () => ({
   opencodeClient: {
@@ -314,6 +320,27 @@ describe("bot/handlers/permission", () => {
 
     expect(permissionManager.isActive()).toBe(false);
     expect(interactionManager.getSnapshot()).toBeNull();
+  });
+
+  it("replies through the permission route server when current state points elsewhere", async () => {
+    const botApi = createBotApi(605);
+    await showPermissionRequest(
+      botApi,
+      777,
+      createPermissionRequest("perm-origin", { sessionID: "session-origin" }),
+      "global",
+      null,
+      ORIGINATING_ROUTE,
+    );
+
+    await handlePermissionCallback(createPermissionCallbackContext("permission:once", 605));
+    await flushMicrotasks();
+
+    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("server-origin");
+    expect(mocked.getClientForServerMock).not.toHaveBeenCalledWith("default");
+    expect(mocked.permissionReplyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ requestID: "perm-origin", reply: "once" }),
+    );
   });
 
   it("keeps permission request active when reply submission fails", async () => {

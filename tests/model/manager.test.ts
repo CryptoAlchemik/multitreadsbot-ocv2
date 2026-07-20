@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { configMock, providersMock } = vi.hoisted(() => ({
+const { configMock, providersMock, getClientForScopeMock } = vi.hoisted(() => ({
   configMock: {
     opencode: {
       model: {
@@ -13,6 +13,7 @@ const { configMock, providersMock } = vi.hoisted(() => ({
     },
   },
   providersMock: vi.fn(),
+  getClientForScopeMock: vi.fn(),
 }));
 
 vi.mock("../../src/config.js", () => ({
@@ -25,6 +26,10 @@ vi.mock("../../src/opencode/client.js", () => ({
       providers: providersMock,
     },
   },
+}));
+
+vi.mock("../../src/server/client-scope.js", () => ({
+  getClientForScope: getClientForScopeMock,
 }));
 
 vi.mock("../../src/utils/logger.js", () => ({
@@ -61,6 +66,11 @@ describe("model/manager", () => {
         ],
       },
       error: null,
+    });
+    getClientForScopeMock.mockReset();
+    getClientForScopeMock.mockResolvedValue({
+      serverId: "default",
+      client: { config: { providers: providersMock } },
     });
     __resetModelCatalogCacheForTests();
   });
@@ -293,6 +303,40 @@ describe("model/manager", () => {
       expect(result.favorites).not.toContainEqual({ providerID: "missing", modelID: "gone" });
       expect(result.recent).toContainEqual({ providerID: "google", modelID: "gemini-pro" });
       expect(result.recent).not.toContainEqual({ providerID: "missing", modelID: "also-gone" });
+    });
+
+    it("isolates catalog validation by originating server", async () => {
+      await setupMockModelFile({
+        favorite: [
+          { providerID: "server-one", modelID: "only-one" },
+          { providerID: "server-two", modelID: "only-two" },
+        ],
+        recent: [],
+      });
+      getClientForScopeMock.mockImplementation(async (scopeKey: string) => ({
+        serverId: scopeKey === "scope-one" ? "server-one" : "server-two",
+        client: {
+          config: {
+            providers: vi.fn().mockResolvedValue({
+              data: {
+                providers:
+                  scopeKey === "scope-one"
+                    ? [{ id: "server-one", models: { "only-one": {} } }]
+                    : [{ id: "server-two", models: { "only-two": {} } }],
+              },
+              error: null,
+            }),
+          },
+        },
+      }));
+
+      const firstServer = await getModelSelectionLists("scope-one");
+      const secondServer = await getModelSelectionLists("scope-two");
+
+      expect(firstServer.favorites).toContainEqual({ providerID: "server-one", modelID: "only-one" });
+      expect(firstServer.favorites).not.toContainEqual({ providerID: "server-two", modelID: "only-two" });
+      expect(secondServer.favorites).toContainEqual({ providerID: "server-two", modelID: "only-two" });
+      expect(secondServer.favorites).not.toContainEqual({ providerID: "server-one", modelID: "only-one" });
     });
   });
 

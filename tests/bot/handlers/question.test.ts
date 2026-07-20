@@ -8,6 +8,7 @@ import {
   showCurrentQuestion,
 } from "../../../src/bot/handlers/question.js";
 import type { Question } from "../../../src/question/types.js";
+import type { SessionRoute } from "../../../src/session/route.js";
 import { t } from "../../../src/i18n/index.js";
 
 const mocked = vi.hoisted(() => ({
@@ -84,6 +85,11 @@ const MULTIPLE_QUESTION: Question = {
     { label: "One", description: "1" },
     { label: "Two", description: "2" },
   ],
+};
+
+const ORIGINATING_ROUTE: SessionRoute = {
+  serverId: "server-origin",
+  sessionId: "session-origin",
 };
 
 function createApi(sendMessageIds: number[]): Context["api"] {
@@ -296,5 +302,22 @@ describe("bot/handlers/question", () => {
     );
     expect(questionManager.isActive(topicScope)).toBe(false);
     expect(mocked.getClientForServerMock).toHaveBeenCalledWith("default");
+  });
+
+  it("replies through the question route server when current state points elsewhere", async () => {
+    const api = createApi([600, 601]);
+    const topicScope = "123:888";
+
+    questionManager.startQuestions([QUESTION_ONE], "req-origin", topicScope, ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, topicScope, 888);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 600, api, 888));
+    await Promise.resolve();
+
+    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("server-origin");
+    expect(mocked.getClientForServerMock).not.toHaveBeenCalledWith("default");
+    expect(mocked.questionReplyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ requestID: "req-origin" }),
+    );
   });
 });
