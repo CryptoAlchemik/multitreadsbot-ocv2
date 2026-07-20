@@ -425,7 +425,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       logger.info(
         `[Bot] Received ${questions.length} questions from agent, requestID=${requestId}`,
       );
-      questionManager.startQuestions(questions, requestId, target.scopeKey);
+      questionManager.startQuestions(questions, requestId, target.scopeKey, sessionRoute ?? null);
       await showCurrentQuestion(botInstance.api, target.chatId, target.scopeKey, target.threadId);
     },
     onPermission: async ({ sessionId, sessionRoute, request }) => {
@@ -450,6 +450,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         request,
         target.scopeKey,
         target.threadId,
+        sessionRoute ?? null,
       );
     },
     onThinking: async ({ sessionId, sessionRoute }) => {

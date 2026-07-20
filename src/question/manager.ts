@@ -1,5 +1,6 @@
 import { Question, QuestionState, QuestionAnswer } from "./types.js";
 import { logger } from "../utils/logger.js";
+import type { SessionRoute } from "../session/route.js";
 
 class QuestionManager {
   private stateByScope: Map<string, QuestionState> = new Map();
@@ -15,6 +16,7 @@ class QuestionManager {
       messageIds: [],
       isActive: false,
       requestID: null,
+      sessionRoute: null,
     };
   }
 
@@ -29,7 +31,12 @@ class QuestionManager {
     return next;
   }
 
-  startQuestions(questions: Question[], requestID: string, scopeKey: string = "global"): void {
+  startQuestions(
+    questions: Question[],
+    requestID: string,
+    scopeKey: string = "global",
+    sessionRoute: SessionRoute | null = null,
+  ): void {
     const state = this.getState(scopeKey);
 
     logger.debug(
@@ -55,11 +62,16 @@ class QuestionManager {
       messageIds: [],
       isActive: true,
       requestID,
+      sessionRoute,
     });
   }
 
   getRequestID(scopeKey: string = "global"): string | null {
     return this.getState(scopeKey).requestID;
+  }
+
+  getSessionRoute(scopeKey: string = "global"): SessionRoute | null {
+    return this.getState(scopeKey).sessionRoute;
   }
 
   getCurrentQuestion(scopeKey: string = "global"): Question | null {

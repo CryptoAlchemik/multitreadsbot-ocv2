@@ -23,5 +23,11 @@ export type PermissionReply = "once" | "always" | "reject";
  * State for active permission requests
  */
 export interface PermissionState {
-  requestsByMessageId: Map<number, PermissionRequest>; // Telegram message ID -> request
+  requestsByMessageId: Map<number, PendingPermissionRequest>; // Telegram message ID -> request
 }
+
+export interface PendingPermissionRequest {
+  request: PermissionRequest;
+  sessionRoute: SessionRoute | null;
+}
+import type { SessionRoute } from "../session/route.js";

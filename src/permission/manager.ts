@@ -1,5 +1,6 @@
-import { PermissionRequest, PermissionState } from "./types.js";
+import { PendingPermissionRequest, PermissionRequest, PermissionState } from "./types.js";
 import { logger } from "../utils/logger.js";
+import type { SessionRoute } from "../session/route.js";
 
 class PermissionManager {
   private stateByScope: Map<string, PermissionState> = new Map();
@@ -43,6 +44,7 @@ class PermissionManager {
     request: PermissionRequest,
     messageId: number,
     scopeKey: string = "global",
+    sessionRoute: SessionRoute | null = null,
   ): void {
     const state = this.getState(scopeKey);
 
@@ -54,7 +56,7 @@ class PermissionManager {
       logger.warn(`[PermissionManager] Message ID already tracked, replacing: ${messageId}`);
     }
 
-    state.requestsByMessageId.set(messageId, request);
+    state.requestsByMessageId.set(messageId, { request, sessionRoute });
 
     logger.info(
       `[PermissionManager] New permission request: type=${request.permission}, patterns=${request.patterns.join(", ")}, pending=${state.requestsByMessageId.size}`,
@@ -66,7 +68,15 @@ class PermissionManager {
       return null;
     }
 
-    return this.getState(scopeKey).requestsByMessageId.get(messageId) ?? null;
+    return this.getState(scopeKey).requestsByMessageId.get(messageId)?.request ?? null;
+  }
+
+  getSessionRoute(messageId: number | null, scopeKey: string = "global"): SessionRoute | null {
+    if (messageId === null) {
+      return null;
+    }
+
+    return this.getState(scopeKey).requestsByMessageId.get(messageId)?.sessionRoute ?? null;
   }
 
   getRequestByID(
@@ -74,9 +84,9 @@ class PermissionManager {
     scopeKey: string = "global",
   ): { messageId: number; request: PermissionRequest } | null {
     const entries = Array.from(this.getState(scopeKey).requestsByMessageId.entries());
-    for (const [messageId, request] of entries) {
-      if (request.id === requestID) {
-        return { messageId, request };
+    for (const [messageId, pendingRequest] of entries) {
+      if (pendingRequest.request.id === requestID) {
+        return { messageId, request: pendingRequest.request };
       }
     }
 
@@ -92,9 +102,9 @@ class PermissionManager {
     scopeKey: string = "global",
   ): { messageId: number; request: PermissionRequest } | null {
     const entries = Array.from(this.getState(scopeKey).requestsByMessageId.entries());
-    for (const [messageId, activeRequest] of entries) {
-      if (this.isEquivalentRequest(activeRequest, request)) {
-        return { messageId, request: activeRequest };
+    for (const [messageId, pendingRequest] of entries) {
+      if (this.isEquivalentRequest(pendingRequest.request, request)) {
+        return { messageId, request: pendingRequest.request };
       }
     }
 

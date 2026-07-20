@@ -297,7 +297,11 @@ async function sendAllAnswersToAgent(
   const requestID = questionManager.getRequestID(scopeKey);
   const totalQuestions = questionManager.getTotalQuestions(scopeKey);
   const directory = currentSession?.directory ?? currentProject?.worktree;
-  const serverId = currentSession?.serverId ?? currentProject?.serverId ?? "default";
+  const serverId =
+    questionManager.getSessionRoute(scopeKey)?.serverId ??
+    currentSession?.serverId ??
+    currentProject?.serverId ??
+    "default";
 
   if (!directory) {
     await bot.sendMessage(chatId, t("question.no_active_project"), getThreadSendOptions(threadId));

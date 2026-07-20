@@ -18,10 +18,30 @@ interface ProviderCatalogEntry {
 const MODEL_CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
 const SEARCH_RESULTS_LIMIT = 10;
 
-let cachedValidModelKeys: Set<string> | null = null;
-let cachedAllModels: FavoriteModel[] | null = null;
-let modelCatalogCacheExpiresAt = 0;
-let modelCatalogFetchInFlight: Promise<Set<string> | null> | null = null;
+interface ModelCatalogCacheEntry {
+  validModelKeys: Set<string> | null;
+  allModels: FavoriteModel[] | null;
+  expiresAt: number;
+  fetchInFlight: Promise<Set<string> | null> | null;
+}
+
+const modelCatalogCacheByServerId = new Map<string, ModelCatalogCacheEntry>();
+
+function getModelCatalogCacheEntry(serverId: string): ModelCatalogCacheEntry {
+  const existing = modelCatalogCacheByServerId.get(serverId);
+  if (existing) {
+    return existing;
+  }
+
+  const entry: ModelCatalogCacheEntry = {
+    validModelKeys: null,
+    allModels: null,
+    expiresAt: 0,
+    fetchInFlight: null,
+  };
+  modelCatalogCacheByServerId.set(serverId, entry);
+  return entry;
+}
 
 function getModelKey(providerID: string, modelID: string): string {
   return `${providerID}/${modelID}`;
@@ -63,30 +83,31 @@ function filterModelsByCatalog(
 }
 
 async function getValidModelKeys(scopeKey: string = "global"): Promise<Set<string> | null> {
-  if (cachedValidModelKeys && Date.now() < modelCatalogCacheExpiresAt) {
+  const { client, serverId } = await getClientForScope(scopeKey);
+  const cacheEntry = getModelCatalogCacheEntry(serverId);
+  if (cacheEntry.validModelKeys && Date.now() < cacheEntry.expiresAt) {
     logger.debug(
-      `[ModelManager] Model catalog cache hit: models=${cachedValidModelKeys.size}, ttlMs=${modelCatalogCacheExpiresAt - Date.now()}`,
+      `[ModelManager] Model catalog cache hit: serverId=${serverId}, models=${cacheEntry.validModelKeys.size}, ttlMs=${cacheEntry.expiresAt - Date.now()}`,
     );
-    return cachedValidModelKeys;
+    return cacheEntry.validModelKeys;
   }
 
-  if (modelCatalogFetchInFlight) {
+  if (cacheEntry.fetchInFlight) {
     logger.debug("[ModelManager] Awaiting in-flight model catalog refresh");
-    return modelCatalogFetchInFlight;
+    return cacheEntry.fetchInFlight;
   }
 
-  modelCatalogFetchInFlight = (async () => {
+  cacheEntry.fetchInFlight = (async () => {
     try {
       logger.debug("[ModelManager] Refreshing model catalog from OpenCode API");
-      const { client } = await getClientForScope(scopeKey);
       const response = await client.config.providers();
 
       if (response.error || !response.data) {
         logger.warn("[ModelManager] Failed to refresh model catalog:", response.error);
 
-        if (cachedValidModelKeys) {
+        if (cacheEntry.validModelKeys) {
           logger.warn("[ModelManager] Using stale model catalog cache after refresh failure");
-          return cachedValidModelKeys;
+          return cacheEntry.validModelKeys;
         }
 
         return null;
@@ -102,58 +123,42 @@ async function getValidModelKeys(scopeKey: string = "global"): Promise<Set<strin
         }
       }
 
-      cachedValidModelKeys = validModelKeys;
-      cachedAllModels = allModels;
-      modelCatalogCacheExpiresAt = Date.now() + MODEL_CATALOG_CACHE_TTL_MS;
+      cacheEntry.validModelKeys = validModelKeys;
+      cacheEntry.allModels = allModels;
+      cacheEntry.expiresAt = Date.now() + MODEL_CATALOG_CACHE_TTL_MS;
 
       logger.debug(
         `[ModelManager] Model catalog refreshed: providers=${response.data.providers.length}, models=${validModelKeys.size}`,
       );
 
-      return cachedValidModelKeys;
+      return cacheEntry.validModelKeys;
     } catch (err) {
       logger.warn("[ModelManager] Error refreshing model catalog:", err);
 
-      if (cachedValidModelKeys) {
+      if (cacheEntry.validModelKeys) {
         logger.warn("[ModelManager] Using stale model catalog cache after refresh exception");
-        return cachedValidModelKeys;
+        return cacheEntry.validModelKeys;
       }
 
       return null;
     } finally {
-      modelCatalogFetchInFlight = null;
+      cacheEntry.fetchInFlight = null;
     }
   })();
 
-  return modelCatalogFetchInFlight;
+  return cacheEntry.fetchInFlight;
 }
 
 async function getCatalogModels(scopeKey: string): Promise<FavoriteModel[]> {
   try {
-    const { client } = await getClientForScope(scopeKey);
-    const response = await client.config.providers();
-
-    if (response.error || !response.data) {
-      logger.warn("[ModelManager] Failed to load provider catalog for model menu:", response.error);
+    const validModelKeys = await getValidModelKeys(scopeKey);
+    const { serverId } = await getClientForScope(scopeKey);
+    const allModels = getModelCatalogCacheEntry(serverId).allModels;
+    if (!validModelKeys || !allModels) {
+      logger.warn("[ModelManager] Failed to load provider catalog for model menu");
       return [];
     }
-
-    const catalogModels: FavoriteModel[] = [];
-
-    for (const provider of response.data.providers as ProviderCatalogEntry[]) {
-      for (const modelID of Object.keys(provider.models)) {
-        if (!provider.id || !modelID) {
-          continue;
-        }
-
-        catalogModels.push({
-          providerID: provider.id,
-          modelID,
-        });
-      }
-    }
-
-    return dedupeModels(catalogModels).sort((left, right) => {
+    return dedupeModels(allModels).sort((left, right) => {
       const leftKey = getModelKey(left.providerID, left.modelID);
       const rightKey = getModelKey(right.providerID, right.modelID);
       return leftKey.localeCompare(rightKey);
@@ -314,13 +319,6 @@ export async function reconcileStoredModelSelection(): Promise<void> {
     return;
   }
 
-  const validModelKeys = await getValidModelKeys();
-
-  if (!validModelKeys) {
-    logger.warn("[ModelManager] Skipping stored model validation: model catalog unavailable");
-    return;
-  }
-
   const envDefaultModel = getEnvDefaultModel();
   if (!envDefaultModel) {
     logger.warn(
@@ -336,6 +334,11 @@ export async function reconcileStoredModelSelection(): Promise<void> {
   };
 
   for (const [scopeKey, model] of scopedEntries) {
+    const validModelKeys = await getValidModelKeys(scopeKey);
+    if (!validModelKeys) {
+      logger.warn(`[ModelManager] Skipping stored model validation: catalog unavailable for ${scopeKey}`);
+      continue;
+    }
     const currentModelKey = getModelKey(model.providerID, model.modelID);
 
     if (validModelKeys.has(currentModelKey)) {
@@ -350,10 +353,7 @@ export async function reconcileStoredModelSelection(): Promise<void> {
 }
 
 export function __resetModelCatalogCacheForTests(): void {
-  cachedValidModelKeys = null;
-  cachedAllModels = null;
-  modelCatalogCacheExpiresAt = 0;
-  modelCatalogFetchInFlight = null;
+  modelCatalogCacheByServerId.clear();
 }
 
 /**
@@ -372,7 +372,7 @@ export async function getFavoriteModels(): Promise<FavoriteModel[]> {
  * @param query Search query string
  * @returns Matching models, empty array if catalog unavailable or no matches
  */
-export async function searchModels(query: string): Promise<FavoriteModel[]> {
+export async function searchModels(query: string, scopeKey: string = "global"): Promise<FavoriteModel[]> {
   const normalizedQuery = query.trim().toLowerCase();
 
   if (!normalizedQuery) {
@@ -380,14 +380,16 @@ export async function searchModels(query: string): Promise<FavoriteModel[]> {
   }
 
   // Ensure catalog is loaded (uses cache if fresh)
-  const validKeys = await getValidModelKeys();
+  const validKeys = await getValidModelKeys(scopeKey);
+  const { serverId } = await getClientForScope(scopeKey);
+  const allModels = getModelCatalogCacheEntry(serverId).allModels;
 
-  if (!validKeys || !cachedAllModels) {
+  if (!validKeys || !allModels) {
     logger.warn("[ModelManager] Model catalog unavailable, skipping search");
     return [];
   }
 
-  const results = cachedAllModels
+  const results = allModels
     .filter((model) => {
       const key = getModelKey(model.providerID, model.modelID).toLowerCase();
       return key.includes(normalizedQuery);
