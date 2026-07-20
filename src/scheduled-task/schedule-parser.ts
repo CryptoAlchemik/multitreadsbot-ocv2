@@ -1,4 +1,4 @@
-import { opencodeClient } from "../opencode/client.js";
+import { getClientForServer } from "../server/client-scope.js";
 import { logger } from "../utils/logger.js";
 import type { ParsedTaskSchedule } from "./types.js";
 
@@ -153,6 +153,7 @@ function buildSchedulePrompt(scheduleText: string, timezone: string): string {
 export async function parseTaskSchedule(
   scheduleText: string,
   directory: string,
+  serverId: string,
 ): Promise<ParsedTaskSchedule> {
   const trimmedScheduleText = scheduleText.trim();
   if (!trimmedScheduleText) {
@@ -166,9 +167,10 @@ export async function parseTaskSchedule(
 
   const timezone = getLocalTimezone();
   let sessionId: string | null = null;
+  const { client } = await getClientForServer(serverId);
 
   try {
-    const { data: session, error: createError } = await opencodeClient.session.create({
+    const { data: session, error: createError } = await client.session.create({
       directory: trimmedDirectory,
       title: SCHEDULE_PARSE_SESSION_TITLE,
     });
@@ -179,7 +181,7 @@ export async function parseTaskSchedule(
 
     sessionId = session.id;
 
-    const { data: response, error: promptError } = await opencodeClient.session.prompt({
+    const { data: response, error: promptError } = await client.session.prompt({
       sessionID: session.id,
       directory: session.directory,
       system:
@@ -200,7 +202,7 @@ export async function parseTaskSchedule(
   } finally {
     if (sessionId) {
       try {
-        await opencodeClient.session.delete({ sessionID: sessionId });
+        await client.session.delete({ sessionID: sessionId });
       } catch (error) {
         logger.warn(
           `[ScheduledTaskScheduleParser] Failed to delete temporary session: sessionId=${sessionId}`,

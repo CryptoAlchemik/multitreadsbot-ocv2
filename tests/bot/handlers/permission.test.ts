@@ -16,6 +16,7 @@ const mocked = vi.hoisted(() => ({
     worktree: "D:/repo",
   } as { id: string; worktree: string } | undefined,
   currentSession: null as { id: string; title: string; directory: string } | null,
+  getClientForServerMock: vi.fn(),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -24,6 +25,10 @@ vi.mock("../../../src/opencode/client.js", () => ({
       reply: mocked.permissionReplyMock,
     },
   },
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForServer: mocked.getClientForServerMock,
 }));
 
 vi.mock("../../../src/settings/manager.js", () => ({
@@ -136,6 +141,11 @@ describe("bot/handlers/permission", () => {
 
     mocked.permissionReplyMock.mockReset();
     mocked.permissionReplyMock.mockResolvedValue({ error: null });
+    mocked.getClientForServerMock.mockReset();
+    mocked.getClientForServerMock.mockResolvedValue({
+      serverId: "server-alt",
+      client: { permission: { reply: mocked.permissionReplyMock } },
+    });
 
     mocked.currentProject = {
       id: "project-1",
@@ -300,6 +310,7 @@ describe("bot/handlers/permission", () => {
       directory: "D:/repo",
       reply: "always",
     });
+    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("default");
 
     expect(permissionManager.isActive()).toBe(false);
     expect(interactionManager.getSnapshot()).toBeNull();

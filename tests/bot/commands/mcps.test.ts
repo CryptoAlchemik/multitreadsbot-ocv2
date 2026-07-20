@@ -12,6 +12,7 @@ const mocked = vi.hoisted(() => ({
   mcpStatusMock: vi.fn(),
   mcpConnectMock: vi.fn(),
   mcpDisconnectMock: vi.fn(),
+  getClientForScopeMock: vi.fn(),
 }));
 
 vi.mock("../../../src/settings/manager.js", () => ({
@@ -26,6 +27,10 @@ vi.mock("../../../src/opencode/client.js", () => ({
       disconnect: mocked.mcpDisconnectMock,
     },
   },
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: mocked.getClientForScopeMock,
 }));
 
 vi.mock("../../../src/utils/logger.js", () => ({
@@ -91,6 +96,17 @@ describe("bot/commands/mcps", () => {
     mocked.mcpStatusMock.mockReset();
     mocked.mcpConnectMock.mockReset();
     mocked.mcpDisconnectMock.mockReset();
+    mocked.getClientForScopeMock.mockReset();
+    mocked.getClientForScopeMock.mockResolvedValue({
+      serverId: "server-alt",
+      client: {
+        mcp: {
+          status: mocked.mcpStatusMock,
+          connect: mocked.mcpConnectMock,
+          disconnect: mocked.mcpDisconnectMock,
+        },
+      },
+    });
   });
 
   it("shows empty message when no project is selected", async () => {
@@ -124,6 +140,7 @@ describe("bot/commands/mcps", () => {
     await mcpsCommand(ctx as never);
 
     expect(mocked.mcpStatusMock).toHaveBeenCalledWith({ directory: "D:/Projects/Repo" });
+    expect(mocked.getClientForScopeMock).toHaveBeenCalledWith(SCOPE_KEY);
     expect(ctx.reply).toHaveBeenCalledTimes(1);
 
     const [, options] = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0] as [

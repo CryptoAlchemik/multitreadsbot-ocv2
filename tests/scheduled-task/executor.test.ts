@@ -15,6 +15,7 @@ const mocked = vi.hoisted(() => ({
   cleanupIgnoresMock: vi.fn(),
   registerIgnoreMock: vi.fn(),
   loggerWarnMock: vi.fn(),
+  getClientForServerMock: vi.fn(),
 }));
 
 vi.mock("../../src/opencode/client.js", () => ({
@@ -36,6 +37,10 @@ vi.mock("../../src/opencode/client.js", () => ({
       reply: mocked.permissionReplyMock,
     },
   },
+}));
+
+vi.mock("../../src/server/client-scope.js", () => ({
+  getClientForServer: mocked.getClientForServerMock,
 }));
 
 vi.mock("../../src/config.js", () => ({
@@ -63,6 +68,7 @@ vi.mock("../../src/scheduled-task/session-ignore.js", () => ({
 function createTask(partial: Partial<ScheduledTask> = {}): ScheduledTask {
   return {
     id: "task-1",
+    serverId: "server-alt",
     kind: "once",
     projectId: "project-1",
     projectWorktree: "/repo/app",
@@ -171,6 +177,22 @@ describe("scheduled-task/executor", () => {
     mocked.cleanupIgnoresMock.mockReset();
     mocked.registerIgnoreMock.mockReset();
     mocked.loggerWarnMock.mockReset();
+    mocked.getClientForServerMock.mockReset();
+    mocked.getClientForServerMock.mockResolvedValue({
+      serverId: "server-alt",
+      client: {
+        session: {
+          create: mocked.createMock,
+          promptAsync: mocked.promptAsyncMock,
+          messages: mocked.messagesMock,
+          status: mocked.statusMock,
+          abort: mocked.abortMock,
+          delete: mocked.deleteMock,
+        },
+        question: { list: mocked.questionListMock, reject: mocked.questionRejectMock },
+        permission: { list: mocked.permissionListMock, reply: mocked.permissionReplyMock },
+      },
+    });
     mocked.questionListMock.mockResolvedValue({ data: [], error: null });
     mocked.questionRejectMock.mockResolvedValue({ data: true, error: null });
     mocked.permissionListMock.mockResolvedValue({ data: [], error: null });
@@ -226,6 +248,7 @@ describe("scheduled-task/executor", () => {
     expect(mocked.cleanupIgnoresMock).toHaveBeenCalledTimes(1);
     expect(mocked.registerIgnoreMock).toHaveBeenCalledWith("session-1");
     expect(mocked.deleteMock).toHaveBeenCalledWith({ sessionID: "session-1" });
+    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("server-alt");
   });
 
   it("re-reads messages after idle before returning the assistant result", async () => {

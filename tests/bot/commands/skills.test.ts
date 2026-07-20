@@ -17,6 +17,7 @@ const mocked = vi.hoisted(() => ({
   } as { id: string; worktree: string } | null,
   commandListMock: vi.fn(),
   processUserPromptMock: vi.fn(),
+  getClientForScopeMock: vi.fn(),
 }));
 
 vi.mock("../../../src/settings/manager.js", () => ({
@@ -29,6 +30,10 @@ vi.mock("../../../src/opencode/client.js", () => ({
       list: mocked.commandListMock,
     },
   },
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: mocked.getClientForScopeMock,
 }));
 
 vi.mock("../../../src/bot/handlers/prompt.js", () => ({
@@ -62,6 +67,11 @@ describe("bot/commands/skills", () => {
     mocked.commandListMock.mockReset();
     mocked.processUserPromptMock.mockReset();
     mocked.processUserPromptMock.mockResolvedValue(true);
+    mocked.getClientForScopeMock.mockReset();
+    mocked.getClientForScopeMock.mockResolvedValue({
+      serverId: "server-alt",
+      client: { command: { list: mocked.commandListMock } },
+    });
   });
 
   it("shows skills list and starts custom interaction", async () => {
@@ -78,6 +88,7 @@ describe("bot/commands/skills", () => {
     await skillsCommand(ctx as never);
 
     expect(mocked.commandListMock).toHaveBeenCalledWith({ directory: "D:/Projects/Repo" });
+    expect(mocked.getClientForScopeMock).toHaveBeenCalled();
     expect(ctx.reply).toHaveBeenCalledTimes(1);
 
     const state = interactionManager.getSnapshot();

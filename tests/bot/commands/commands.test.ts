@@ -31,6 +31,7 @@ const mocked = vi.hoisted(() => ({
   clearSummaryMock: vi.fn(),
   ensureEventSubscriptionMock: vi.fn(),
   safeBackgroundTaskMock: vi.fn(),
+  getClientForScopeMock: vi.fn(),
 }));
 
 vi.mock("../../../src/settings/manager.js", () => ({
@@ -65,6 +66,11 @@ vi.mock("../../../src/opencode/client.js", () => ({
       command: mocked.sessionCommandMock,
     },
   },
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: mocked.getClientForScopeMock,
+  getClientForServer: mocked.getClientForScopeMock,
 }));
 
 vi.mock("../../../src/config.js", () => ({
@@ -235,6 +241,18 @@ describe("bot/commands/commands", () => {
     mocked.clearSummaryMock.mockReset();
     mocked.ensureEventSubscriptionMock.mockReset();
     mocked.safeBackgroundTaskMock.mockReset();
+    mocked.getClientForScopeMock.mockReset();
+    mocked.getClientForScopeMock.mockResolvedValue({
+      serverId: "server-alt",
+      client: {
+        command: { list: mocked.commandListMock },
+        session: {
+          status: mocked.sessionStatusMock,
+          create: mocked.sessionCreateMock,
+          command: mocked.sessionCommandMock,
+        },
+      },
+    });
 
     mocked.sessionStatusMock.mockResolvedValue({
       data: {
@@ -260,6 +278,7 @@ describe("bot/commands/commands", () => {
     await commandsCommand(ctx as never);
 
     expect(mocked.commandListMock).toHaveBeenCalledWith({ directory: "D:/Projects/Repo" });
+    expect(mocked.getClientForScopeMock).toHaveBeenCalled();
     expect(ctx.reply).toHaveBeenCalledTimes(1);
 
     const [, options] = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0] as [

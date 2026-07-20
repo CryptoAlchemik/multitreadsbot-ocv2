@@ -1,6 +1,6 @@
 import { Context, InlineKeyboard } from "grammy";
 import { permissionManager } from "../../permission/manager.js";
-import { opencodeClient } from "../../opencode/client.js";
+import { getClientForServer } from "../../server/client-scope.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import { getCurrentSession, getSessionById } from "../../session/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
@@ -260,6 +260,11 @@ async function handlePermissionReply(
     (currentSession?.id === request.sessionID ? currentSession.directory : null) ??
     cachedSession?.directory ??
     currentProject?.worktree;
+  const serverId =
+    (currentSession?.id === request.sessionID ? currentSession.serverId : undefined) ??
+    cachedSession?.serverId ??
+    currentProject?.serverId ??
+    "default";
 
   if (!directory || !chatId) {
     permissionManager.clear(scopeKey);
@@ -289,7 +294,8 @@ async function handlePermissionReply(
 
   logger.info(`[PermissionHandler] Sending permission reply: ${reply}, requestID=${requestID}`);
 
-  const { error } = await opencodeClient.permission.reply({
+  const { client } = await getClientForServer(serverId);
+  const { error } = await client.permission.reply({
     requestID,
     directory,
     reply,

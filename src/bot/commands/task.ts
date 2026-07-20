@@ -131,6 +131,7 @@ export async function taskCommand(ctx: CommandContext<Context>): Promise<void> {
   taskCreationManager.start(
     currentProject.id,
     currentProject.worktree,
+    currentProject.serverId ?? "default",
     scopeKey,
     storedAgent,
     createScheduledTaskModel(storedModel),
@@ -186,7 +187,11 @@ export async function handleTaskTextAnswer(ctx: Context): Promise<boolean> {
     taskCreationManager.markScheduleParsing(scopeKey);
 
     try {
-      const parsedSchedule = await parseTaskSchedule(text, creationState.projectWorktree);
+      const parsedSchedule = await parseTaskSchedule(
+        text,
+        creationState.projectWorktree,
+        creationState.serverId,
+      );
       const previewMessage = await ctx.reply(
         t("task.schedule_preview", {
           summary: parsedSchedule.summary,
@@ -246,6 +251,7 @@ export async function handleTaskTextAnswer(ctx: Context): Promise<boolean> {
       creationState.parsedSchedule.kind === "cron"
         ? {
             id: randomUUID(),
+            serverId: creationState.serverId,
             kind: "cron",
             projectId: creationState.projectId,
             projectWorktree: creationState.projectWorktree,
@@ -267,6 +273,7 @@ export async function handleTaskTextAnswer(ctx: Context): Promise<boolean> {
           }
         : {
             id: randomUUID(),
+            serverId: creationState.serverId,
             kind: "once",
             projectId: creationState.projectId,
             projectWorktree: creationState.projectWorktree,

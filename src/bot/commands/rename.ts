@@ -1,5 +1,5 @@
 import { CommandContext, Context, InlineKeyboard } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
+import { getClientForServer } from "../../server/client-scope.js";
 import { getCurrentSession, setCurrentSession } from "../../session/manager.js";
 import { renameManager } from "../../rename/manager.js";
 import { interactionManager } from "../../interaction/manager.js";
@@ -33,7 +33,8 @@ export async function renameCommand(ctx: CommandContext<Context>): Promise<void>
 
     let displayedTitle = currentSession.title;
     try {
-      const { data: latestSession, error: latestSessionError } = await opencodeClient.session.get({
+      const { client } = await getClientForServer(currentSession.serverId ?? "default");
+      const { data: latestSession, error: latestSessionError } = await client.session.get({
         sessionID: currentSession.id,
         directory: currentSession.directory,
       });
@@ -42,6 +43,7 @@ export async function renameCommand(ctx: CommandContext<Context>): Promise<void>
         displayedTitle = latestSession.title;
         setCurrentSession(
           {
+            serverId: currentSession.serverId ?? "default",
             id: currentSession.id,
             title: latestSession.title,
             directory: currentSession.directory,
@@ -173,7 +175,9 @@ export async function handleRenameTextAnswer(ctx: Context): Promise<boolean> {
   logger.info(`[RenameHandler] Renaming session ${sessionInfo.sessionId} to: ${newTitle}`);
 
   try {
-    const { data: updatedSession, error } = await opencodeClient.session.update({
+    const currentSession = getCurrentSession(scopeKey);
+    const { client } = await getClientForServer(currentSession?.serverId ?? "default");
+    const { data: updatedSession, error } = await client.session.update({
       sessionID: sessionInfo.sessionId,
       directory: sessionInfo.directory,
       title: newTitle,
@@ -184,6 +188,7 @@ export async function handleRenameTextAnswer(ctx: Context): Promise<boolean> {
     }
 
     const nextSession = {
+      serverId: currentSession?.serverId ?? "default",
       id: sessionInfo.sessionId,
       title: newTitle,
       directory: sessionInfo.directory,

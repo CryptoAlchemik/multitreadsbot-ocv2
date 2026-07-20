@@ -1,4 +1,4 @@
-import { opencodeClient } from "../opencode/client.js";
+import { getClientForScope, getClientForServer } from "../server/client-scope.js";
 import { getCurrentProject, getCurrentAgent, setCurrentAgent } from "../settings/manager.js";
 import { getCurrentSession } from "../session/manager.js";
 import { logger } from "../utils/logger.js";
@@ -18,7 +18,8 @@ function pickFallbackAgent(agents: AgentInfo[]): string {
 export async function getAvailableAgents(scopeKey: string = "global"): Promise<AgentInfo[]> {
   try {
     const project = getCurrentProject(scopeKey);
-    const { data: agents, error } = await opencodeClient.app.agents(
+    const { client } = await getClientForScope(scopeKey);
+    const { data: agents, error } = await client.app.agents(
       project ? { directory: project.worktree } : undefined,
     );
 
@@ -54,7 +55,8 @@ export async function fetchCurrentAgent(scopeKey: string = "global"): Promise<st
   }
 
   try {
-    const { data: messages, error } = await opencodeClient.session.messages({
+    const { client } = await getClientForServer(session.serverId ?? project.serverId ?? "default");
+    const { data: messages, error } = await client.session.messages({
       sessionID: session.id,
       directory: project.worktree,
       limit: 1,

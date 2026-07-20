@@ -1,7 +1,6 @@
 import { access } from "node:fs/promises";
 import { Bot, Context } from "grammy";
 import type { FilePartInput, TextPartInput } from "@opencode-ai/sdk/v2";
-import { opencodeClient } from "../../opencode/client.js";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
 import { clearSession, getCurrentSession, setCurrentSession } from "../../session/manager.js";
 import { ingestSessionInfoForCache } from "../../session/cache-manager.js";
@@ -32,7 +31,7 @@ import { getTopicBindingByScopeKey } from "../../topic/manager.js";
 import { getScheduledTaskTopicByChatAndThread } from "../../scheduled-task/store.js";
 import { assistantRunState } from "../assistant-run-state.js";
 import { defaultSessionRoute, sessionRouteKey, type SessionRoute } from "../../session/route.js";
-import { getClientForScope } from "../../server/client-scope.js";
+import { getClientForScope, getClientForServer } from "../../server/client-scope.js";
 
 /** Module-level references for async callbacks that don't have ctx. */
 let botInstance: Bot<Context> | null = null;
@@ -270,7 +269,10 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
 
   safeBackgroundTask({
     taskName: "session.promptAsync",
-    task: () => opencodeClient.session.promptAsync(request.promptOptions),
+    task: async () => {
+      const { client } = await getClientForServer(request.sessionRoute.serverId);
+      return client.session.promptAsync(request.promptOptions);
+    },
     onSuccess: ({ error }) => {
       if (error) {
         const details = formatErrorDetails(error, 6000);
@@ -373,6 +375,7 @@ export async function dispatchNextQueuedPrompt(sessionRoute: SessionRoute | stri
     const sessionBusy = await isSessionBusy(
       normalizedRoute.sessionId,
       nextRequest.promptOptions.directory,
+      normalizedRoute.serverId,
     );
     if (sessionBusy) {
       enqueuePromptRequest(nextRequest);
@@ -396,9 +399,10 @@ export function __resetQueuedPromptsForTests(): void {
   activePromptResponseModes.clear();
 }
 
-async function isSessionBusy(sessionId: string, directory: string): Promise<boolean> {
+async function isSessionBusy(sessionId: string, directory: string, serverId: string): Promise<boolean> {
   try {
-    const { data, error } = await opencodeClient.session.status({ directory });
+    const { client } = await getClientForServer(serverId);
+    const { data, error } = await client.session.status({ directory });
 
     if (error || !data) {
       logger.warn("[Bot] Failed to check session status before prompt:", error);
@@ -600,7 +604,11 @@ export async function processUserPrompt(
 
   summaryAggregator.setSession({ serverId: currentSession.serverId ?? "default", sessionId: currentSession.id });
 
-  const sessionIsBusy = await isSessionBusy(currentSession.id, currentSession.directory);
+  const sessionIsBusy = await isSessionBusy(
+    currentSession.id,
+    currentSession.directory,
+    currentSession.serverId ?? "default",
+  );
   if (sessionIsBusy) {
     const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
     const storedModel = getStoredModel(scopeKey);

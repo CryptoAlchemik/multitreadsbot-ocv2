@@ -18,6 +18,7 @@ class TaskCreationManager {
   start(
     projectId: string,
     projectWorktree: string,
+    serverId: string,
     createdFromScopeKey: string,
     agent: string | null,
     model: ScheduledTaskModel,
@@ -27,6 +28,7 @@ class TaskCreationManager {
       stage: "awaiting_schedule",
       projectId,
       projectWorktree,
+      serverId,
       createdFromScopeKey,
       agent,
       model: cloneScheduledTaskModel(model),
