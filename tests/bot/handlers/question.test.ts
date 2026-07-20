@@ -10,6 +10,11 @@ import {
 import type { Question } from "../../../src/question/types.js";
 import { t } from "../../../src/i18n/index.js";
 
+const mocked = vi.hoisted(() => ({
+  questionReplyMock: vi.fn(() => Promise.resolve({ error: null })),
+  getClientForServerMock: vi.fn(),
+}));
+
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: vi.fn(() => ({ worktree: "/tmp/project" })),
 }));
@@ -21,9 +26,13 @@ vi.mock("../../../src/session/manager.js", () => ({
 vi.mock("../../../src/opencode/client.js", () => ({
   opencodeClient: {
     question: {
-      reply: vi.fn(() => Promise.resolve({ error: null })),
+      reply: mocked.questionReplyMock,
     },
   },
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForServer: mocked.getClientForServerMock,
 }));
 
 vi.mock("../../../src/summary/aggregator.js", () => ({
@@ -128,6 +137,13 @@ describe("bot/handlers/question", () => {
   beforeEach(() => {
     questionManager.clear();
     interactionManager.clear("test_setup");
+    mocked.questionReplyMock.mockReset();
+    mocked.questionReplyMock.mockResolvedValue({ error: null });
+    mocked.getClientForServerMock.mockReset();
+    mocked.getClientForServerMock.mockResolvedValue({
+      serverId: "server-alt",
+      client: { question: { reply: mocked.questionReplyMock } },
+    });
   });
 
   it("starts question interaction in callback mode when showing question", async () => {
@@ -279,5 +295,6 @@ describe("bot/handlers/question", () => {
       { message_thread_id: 777 },
     );
     expect(questionManager.isActive(topicScope)).toBe(false);
+    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("default");
   });
 });

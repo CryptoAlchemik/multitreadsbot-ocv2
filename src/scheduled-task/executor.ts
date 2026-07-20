@@ -1,12 +1,14 @@
 import { config } from "../config.js";
 import { t } from "../i18n/index.js";
-import { opencodeClient } from "../opencode/client.js";
+import { getClientForServer } from "../server/client-scope.js";
 import { logger } from "../utils/logger.js";
 import {
   cleanupScheduledTaskSessionIgnores,
   registerScheduledTaskSessionIgnore,
 } from "./session-ignore.js";
 import type { ScheduledTask, ScheduledTaskExecutionResult } from "./types.js";
+
+type ScheduledTaskClient = Awaited<ReturnType<typeof getClientForServer>>["client"];
 
 export const SCHEDULED_TASK_AGENT = "build";
 const SCHEDULED_TASK_SESSION_TITLE = "Scheduled task run";
@@ -279,12 +281,13 @@ function logEmptyAssistantResponseDiagnostics(
 }
 
 async function loadPendingInteractiveRequest(
+  client: ScheduledTaskClient,
   sessionId: string,
   directory: string,
 ): Promise<PendingInteractiveRequest | null> {
   const [questionsResult, permissionsResult] = await Promise.all([
-    opencodeClient.question.list({ directory }),
-    opencodeClient.permission.list({ directory }),
+    client.question.list({ directory }),
+    client.permission.list({ directory }),
   ]);
 
   if (questionsResult.error) {
@@ -315,12 +318,13 @@ async function loadPendingInteractiveRequest(
 }
 
 async function rejectInteractiveRequest(
+  client: ScheduledTaskClient,
   request: PendingInteractiveRequest,
   directory: string,
 ): Promise<void> {
   try {
     if (request.kind === "question") {
-      const { error } = await opencodeClient.question.reject({
+      const { error } = await client.question.reject({
         requestID: request.request.id,
         directory,
       });
@@ -335,7 +339,7 @@ async function rejectInteractiveRequest(
       return;
     }
 
-    const { error } = await opencodeClient.permission.reply({
+    const { error } = await client.permission.reply({
       requestID: request.request.id,
       directory,
       reply: "reject",
@@ -356,9 +360,13 @@ async function rejectInteractiveRequest(
   }
 }
 
-async function abortScheduledTaskSession(sessionId: string, directory: string): Promise<void> {
+async function abortScheduledTaskSession(
+  client: ScheduledTaskClient,
+  sessionId: string,
+  directory: string,
+): Promise<void> {
   try {
-    const { error } = await opencodeClient.session.abort({ sessionID: sessionId, directory });
+    const { error } = await client.session.abort({ sessionID: sessionId, directory });
     if (error) {
       logger.warn(
         `[ScheduledTaskExecutor] Failed to abort interactive scheduled task session: sessionId=${sessionId}`,
@@ -374,11 +382,12 @@ async function abortScheduledTaskSession(sessionId: string, directory: string): 
 }
 
 async function failIfInteractiveRequest(
+  client: ScheduledTaskClient,
   taskId: string,
   sessionId: string,
   directory: string,
 ): Promise<void> {
-  const interactiveRequest = await loadPendingInteractiveRequest(sessionId, directory);
+  const interactiveRequest = await loadPendingInteractiveRequest(client, sessionId, directory);
   if (!interactiveRequest) {
     return;
   }
@@ -397,16 +406,17 @@ async function failIfInteractiveRequest(
         }),
   });
 
-  await rejectInteractiveRequest(interactiveRequest, directory);
-  await abortScheduledTaskSession(sessionId, directory);
+  await rejectInteractiveRequest(client, interactiveRequest, directory);
+  await abortScheduledTaskSession(client, sessionId, directory);
   throw new ScheduledTaskInteractiveRequestError(interactiveRequest.kind);
 }
 
 async function loadAssistantResult(
+  client: ScheduledTaskClient,
   sessionId: string,
   directory: string,
 ): Promise<ReturnType<typeof extractAssistantResult>> {
-  const { data: messages, error: messagesError } = await opencodeClient.session.messages({
+  const { data: messages, error: messagesError } = await client.session.messages({
     sessionID: sessionId,
     directory,
   });
@@ -419,6 +429,7 @@ async function loadAssistantResult(
 }
 
 async function waitForScheduledTaskResult(
+  client: ScheduledTaskClient,
   taskId: string,
   sessionId: string,
   directory: string,
@@ -433,9 +444,9 @@ async function waitForScheduledTaskResult(
       throw new Error(createExecutionTimeoutMessage());
     }
 
-    await failIfInteractiveRequest(taskId, sessionId, directory);
+    await failIfInteractiveRequest(client, taskId, sessionId, directory);
 
-    const assistantResult = await loadAssistantResult(sessionId, directory);
+    const assistantResult = await loadAssistantResult(client, sessionId, directory);
 
     if (assistantResult.errorMessage) {
       throw new Error(assistantResult.errorMessage);
@@ -464,7 +475,7 @@ async function waitForScheduledTaskResult(
 
     completedEmptyResultReadCount = 0;
 
-    const { data: statuses, error: statusError } = await opencodeClient.session.status({
+    const { data: statuses, error: statusError } = await client.session.status({
       directory,
     });
     if (statusError || !statuses) {
@@ -473,7 +484,7 @@ async function waitForScheduledTaskResult(
 
     const sessionStatus = statuses[sessionId];
     if (!sessionStatus || sessionStatus.type === "idle") {
-      const confirmedAssistantResult = await loadAssistantResult(sessionId, directory);
+      const confirmedAssistantResult = await loadAssistantResult(client, sessionId, directory);
 
       if (confirmedAssistantResult.errorMessage) {
         throw new Error(confirmedAssistantResult.errorMessage);
@@ -518,11 +529,12 @@ export async function executeScheduledTask(
   const startedAt = new Date().toISOString();
   let sessionId: string | null = null;
   let deleteTemporarySession = true;
+  const { client } = await getClientForServer(task.serverId ?? "default");
 
   try {
     await cleanupScheduledTaskSessionIgnores();
 
-    const { data: session, error: createError } = await opencodeClient.session.create({
+    const { data: session, error: createError } = await client.session.create({
       directory: task.projectWorktree,
       title: SCHEDULED_TASK_SESSION_TITLE,
     });
@@ -559,13 +571,13 @@ export async function executeScheduledTask(
       promptOptions.variant = task.model.variant;
     }
 
-    const { error: promptError } = await opencodeClient.session.promptAsync(promptOptions);
+    const { error: promptError } = await client.session.promptAsync(promptOptions);
 
     if (promptError) {
       throw promptError || new Error("Scheduled task prompt execution failed");
     }
 
-    const resultText = await waitForScheduledTaskResult(task.id, session.id, session.directory);
+    const resultText = await waitForScheduledTaskResult(client, task.id, session.id, session.directory);
 
     return {
       taskId: task.id,
@@ -599,7 +611,7 @@ export async function executeScheduledTask(
   } finally {
     if (sessionId && deleteTemporarySession) {
       try {
-        await opencodeClient.session.delete({ sessionID: sessionId });
+        await client.session.delete({ sessionID: sessionId });
       } catch (error) {
         logger.warn(
           `[ScheduledTaskExecutor] Failed to delete temporary session: sessionId=${sessionId}`,

@@ -1,5 +1,5 @@
 import { CommandContext, Context, InlineKeyboard } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
+import { getClientForScope } from "../../server/client-scope.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import { interactionManager } from "../../interaction/manager.js";
 import type { InteractionState } from "../../interaction/types.js";
@@ -276,8 +276,9 @@ function parseSelectIndex(data: string): number | null {
   return index;
 }
 
-async function getMcpServerList(projectDirectory: string): Promise<McpServerItem[]> {
-  const { data, error } = await opencodeClient.mcp.status({
+async function getMcpServerList(scopeKey: string, projectDirectory: string): Promise<McpServerItem[]> {
+  const { client } = await getClientForScope(scopeKey);
+  const { data, error } = await client.mcp.status({
     directory: normalizeDirectoryForApi(projectDirectory),
   });
 
@@ -294,6 +295,7 @@ async function getMcpServerList(projectDirectory: string): Promise<McpServerItem
 }
 
 async function toggleMcpServer(
+  scopeKey: string,
   projectDirectory: string,
   serverName: string,
   enable: boolean,
@@ -303,13 +305,14 @@ async function toggleMcpServer(
     directory: normalizeDirectoryForApi(projectDirectory),
   };
 
+  const { client } = await getClientForScope(scopeKey);
   if (enable) {
-    const { error } = await opencodeClient.mcp.connect(params);
+    const { error } = await client.mcp.connect(params);
     if (error) {
       throw error;
     }
   } else {
-    const { error } = await opencodeClient.mcp.disconnect(params);
+    const { error } = await client.mcp.disconnect(params);
     if (error) {
       throw error;
     }
@@ -328,7 +331,7 @@ export async function mcpsCommand(ctx: CommandContext<Context>): Promise<void> {
       return;
     }
 
-    const servers = await getMcpServerList(currentProject.worktree);
+    const servers = await getMcpServerList(scopeKey, currentProject.worktree);
     if (servers.length === 0) {
       await ctx.reply(t("mcps.empty"), threadOptions);
       return;
@@ -389,7 +392,7 @@ export async function handleMcpsCallback(ctx: Context): Promise<boolean> {
         return true;
       }
 
-      const servers = await getMcpServerList(metadata.projectDirectory);
+      const servers = await getMcpServerList(scopeKey, metadata.projectDirectory);
       const keyboard = buildMcpsListKeyboard(servers);
       await ctx.editMessageText(t("mcps.select"), { reply_markup: keyboard });
       await ctx.answerCallbackQuery();
@@ -427,9 +430,9 @@ export async function handleMcpsCallback(ctx: Context): Promise<boolean> {
       const enable = server.status.status !== "connected";
       await ctx.answerCallbackQuery({ text: enable ? t("mcps.enabling") : t("mcps.disabling") });
 
-      await toggleMcpServer(metadata.projectDirectory, serverName, enable);
+      await toggleMcpServer(scopeKey, metadata.projectDirectory, serverName, enable);
 
-      const updatedServers = await getMcpServerList(metadata.projectDirectory);
+      const updatedServers = await getMcpServerList(scopeKey, metadata.projectDirectory);
       const updatedServer = updatedServers.find((s) => s.name === serverName);
       if (!updatedServer) {
         await ctx.editMessageText(t("mcps.select"), {

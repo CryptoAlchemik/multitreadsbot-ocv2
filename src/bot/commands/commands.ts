@@ -1,5 +1,5 @@
 import { CommandContext, Context, InlineKeyboard } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
+import { getClientForScope, getClientForServer } from "../../server/client-scope.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import {
   clearSession,
@@ -322,8 +322,9 @@ function clearCommandsInteraction(reason: string, scopeKey: string): void {
   }
 }
 
-async function getCommandList(projectDirectory: string): Promise<CommandItem[]> {
-  const { data, error } = await opencodeClient.command.list({
+async function getCommandList(scopeKey: string, projectDirectory: string): Promise<CommandItem[]> {
+  const { client } = await getClientForScope(scopeKey);
+  const { data, error } = await client.command.list({
     directory: normalizeDirectoryForCommandApi(projectDirectory),
   });
 
@@ -357,9 +358,10 @@ function parseSelectIndex(data: string): number | null {
   return index;
 }
 
-async function isSessionBusy(sessionId: string, directory: string): Promise<boolean> {
+async function isSessionBusy(sessionId: string, directory: string, serverId: string): Promise<boolean> {
   try {
-    const { data, error } = await opencodeClient.session.status({ directory });
+    const { client } = await getClientForServer(serverId);
+    const { data, error } = await client.session.status({ directory });
 
     if (error || !data) {
       logger.warn("[Commands] Failed to check session status before command:", error);
@@ -401,7 +403,8 @@ async function ensureSessionForProject(
 
   await ctx.reply(t("bot.creating_session"), getThreadSendOptions(threadId));
 
-  const { data: session, error } = await opencodeClient.session.create({
+  const { client, serverId } = await getClientForScope(scopeKey);
+  const { data: session, error } = await client.session.create({
     directory: projectDirectory,
   });
 
@@ -411,7 +414,7 @@ async function ensureSessionForProject(
   }
 
   const sessionInfo: SessionInfo = {
-    serverId: getCurrentProject(scopeKey)?.serverId ?? "default",
+    serverId,
     id: session.id,
     title: session.title,
     directory: projectDirectory,
@@ -458,7 +461,8 @@ async function executeCommand(
   await deps.ensureEventSubscription(session.serverId ?? "default", session.directory);
   summaryAggregator.setSession({ serverId: session.serverId ?? "default", sessionId: session.id });
 
-  const sessionIsBusy = await isSessionBusy(session.id, session.directory);
+  const sessionServerId = session.serverId ?? "default";
+  const sessionIsBusy = await isSessionBusy(session.id, session.directory, sessionServerId);
   if (sessionIsBusy) {
     await ctx.reply(t("bot.session_busy"), getThreadSendOptions(threadId));
     return;
@@ -474,8 +478,9 @@ async function executeCommand(
 
   safeBackgroundTask({
     taskName: "session.command",
-    task: () =>
-      opencodeClient.session.command({
+    task: async () => {
+      const { client } = await getClientForServer(sessionServerId);
+      return client.session.command({
         sessionID: session.id,
         directory: session.directory,
         command: params.commandName,
@@ -483,7 +488,8 @@ async function executeCommand(
         agent: currentAgent,
         model,
         variant: storedModel.variant,
-      }),
+      });
+    },
     onSuccess: ({ error }) => {
       if (error) {
         logger.error("[Commands] OpenCode API returned an error for session.command", {
@@ -525,7 +531,7 @@ export async function commandsCommand(ctx: CommandContext<Context>): Promise<voi
       return;
     }
 
-    const commands = await getCommandList(currentProject.worktree);
+    const commands = await getCommandList(scopeKey, currentProject.worktree);
     if (commands.length === 0) {
       await ctx.reply(t("commands.empty"));
       return;

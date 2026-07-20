@@ -1,5 +1,5 @@
 import { CommandContext, Context, InlineKeyboard } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
+import { getClientForScope } from "../../server/client-scope.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import { interactionManager } from "../../interaction/manager.js";
 import type { InteractionState } from "../../interaction/types.js";
@@ -263,8 +263,9 @@ function clearSkillsInteraction(reason: string, scopeKey: string): void {
   }
 }
 
-async function getSkillList(projectDirectory: string): Promise<SkillItem[]> {
-  const { data, error } = await opencodeClient.command.list({
+async function getSkillList(scopeKey: string, projectDirectory: string): Promise<SkillItem[]> {
+  const { client } = await getClientForScope(scopeKey);
+  const { data, error } = await client.command.list({
     directory: normalizeDirectoryForCommandApi(projectDirectory),
   });
 
@@ -330,7 +331,7 @@ export async function skillsCommand(ctx: CommandContext<Context>): Promise<void>
       return;
     }
 
-    const skills = await getSkillList(currentProject.worktree);
+    const skills = await getSkillList(scopeKey, currentProject.worktree);
     if (skills.length === 0) {
       await ctx.reply(t("skills.empty"));
       return;

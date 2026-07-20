@@ -1,5 +1,5 @@
 import type { CommandContext, Context } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
+import { getClientForServer } from "../../server/client-scope.js";
 import { clearAllInteractionState } from "../../interaction/cleanup.js";
 import { clearSession, getCurrentSession } from "../../session/manager.js";
 import {
@@ -110,7 +110,8 @@ export async function endCommand(ctx: CommandContext<Context>): Promise<void> {
 
   await ctx.reply(t("end.in_progress"), getThreadSendOptions(scope.threadId));
 
-  const { data, error } = await opencodeClient.session.update({
+  const { client } = await getClientForServer(session.serverId ?? "default");
+  const { data, error } = await client.session.update({
     sessionID: session.id,
     directory: session.directory,
     time: { archived: Date.now() },

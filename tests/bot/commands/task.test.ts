@@ -86,6 +86,7 @@ describe("bot/commands/task", () => {
     mocked.loggerErrorMock.mockReset();
 
     mocked.getCurrentProjectMock.mockReturnValue({
+      serverId: "server-alt",
       id: "project-1",
       worktree: "/repo/app",
       name: "App",
@@ -131,6 +132,7 @@ describe("bot/commands/task", () => {
     );
     expect(mocked.addScheduledTaskMock).toHaveBeenCalledWith(
       expect.objectContaining({
+        serverId: "server-alt",
         kind: "cron",
         projectId: "project-1",
         createdFromScopeKey: "-100123:77",
@@ -138,6 +140,11 @@ describe("bot/commands/task", () => {
         delivery: { chatId: -100123, threadId: 555 },
         model: { providerID: "openai", modelID: "gpt-5", variant: "fast" },
       }),
+    );
+    expect(mocked.parseTaskScheduleMock).toHaveBeenCalledWith(
+      "every weekday at 09:00",
+      "/repo/app",
+      "server-alt",
     );
   });
 

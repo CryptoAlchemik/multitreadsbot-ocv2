@@ -1,6 +1,6 @@
 import path from "node:path";
 import { config } from "../config.js";
-import { opencodeClient } from "../opencode/client.js";
+import { getClientForScope } from "../server/client-scope.js";
 import { getCurrentModel, getScopedModels, setCurrentModel } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
 import type { FavoriteModel, ModelInfo, ModelSelectionLists } from "./types.js";
@@ -62,7 +62,7 @@ function filterModelsByCatalog(
   return models.filter((model) => validModelKeys.has(getModelKey(model.providerID, model.modelID)));
 }
 
-async function getValidModelKeys(): Promise<Set<string> | null> {
+async function getValidModelKeys(scopeKey: string = "global"): Promise<Set<string> | null> {
   if (cachedValidModelKeys && Date.now() < modelCatalogCacheExpiresAt) {
     logger.debug(
       `[ModelManager] Model catalog cache hit: models=${cachedValidModelKeys.size}, ttlMs=${modelCatalogCacheExpiresAt - Date.now()}`,
@@ -78,7 +78,8 @@ async function getValidModelKeys(): Promise<Set<string> | null> {
   modelCatalogFetchInFlight = (async () => {
     try {
       logger.debug("[ModelManager] Refreshing model catalog from OpenCode API");
-      const response = await opencodeClient.config.providers();
+      const { client } = await getClientForScope(scopeKey);
+      const response = await client.config.providers();
 
       if (response.error || !response.data) {
         logger.warn("[ModelManager] Failed to refresh model catalog:", response.error);
@@ -127,9 +128,10 @@ async function getValidModelKeys(): Promise<Set<string> | null> {
   return modelCatalogFetchInFlight;
 }
 
-async function getCatalogModels(): Promise<FavoriteModel[]> {
+async function getCatalogModels(scopeKey: string): Promise<FavoriteModel[]> {
   try {
-    const response = await opencodeClient.config.providers();
+    const { client } = await getClientForScope(scopeKey);
+    const response = await client.config.providers();
 
     if (response.error || !response.data) {
       logger.warn("[ModelManager] Failed to load provider catalog for model menu:", response.error);
@@ -215,9 +217,9 @@ function getOpenCodeModelStatePath(): string {
  * Get favorite and recent models from OpenCode local state file.
  * Config model is always treated as favorite.
  */
-export async function getModelSelectionLists(): Promise<ModelSelectionLists> {
+export async function getModelSelectionLists(scopeKey: string = "global"): Promise<ModelSelectionLists> {
   const envDefaultModel = getEnvDefaultModel();
-  const catalogModels = await getCatalogModels();
+  const catalogModels = await getCatalogModels(scopeKey);
 
   try {
     const fs = await import("fs/promises");
@@ -229,7 +231,7 @@ export async function getModelSelectionLists(): Promise<ModelSelectionLists> {
     const rawFavorites = normalizeFavoriteModels(state);
     const rawRecent = normalizeRecentModels(state);
     const shouldValidateWithCatalog = rawFavorites.length > 0 || rawRecent.length > 0;
-    const validModelKeys = shouldValidateWithCatalog ? await getValidModelKeys() : null;
+  const validModelKeys = shouldValidateWithCatalog ? await getValidModelKeys(scopeKey) : null;
 
     const validatedFavorites = filterModelsByCatalog(rawFavorites, validModelKeys);
     const validatedRecent = filterModelsByCatalog(rawRecent, validModelKeys);

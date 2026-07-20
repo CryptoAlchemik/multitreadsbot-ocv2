@@ -226,7 +226,7 @@ export async function showModelSelectionMenu(ctx: Context): Promise<void> {
   try {
     const scopeKey = getScopeKeyFromContext(ctx);
     const currentModel = fetchCurrentModel(scopeKey);
-    const modelLists = await getModelSelectionLists();
+    const modelLists = await getModelSelectionLists(scopeKey);
     const keyboard = await buildModelSelectionMenu(currentModel, modelLists);
 
     const text = buildModelSelectionMenuText(modelLists);

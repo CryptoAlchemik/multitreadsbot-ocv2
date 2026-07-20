@@ -27,6 +27,7 @@ describe("settings scheduled task persistence", () => {
     await setScheduledTasks([
       {
         id: "task-1",
+        serverId: "server-alt",
         kind: "cron",
         projectId: "project-1",
         projectWorktree: "/repo/app",
@@ -54,6 +55,7 @@ describe("settings scheduled task persistence", () => {
     expect(getScheduledTasks()).toEqual([
       expect.objectContaining({
         id: "task-1",
+        serverId: "server-alt",
         createdFromScopeKey: "-100123:77",
         delivery: { chatId: -100123, threadId: 555 },
         agent: "review",

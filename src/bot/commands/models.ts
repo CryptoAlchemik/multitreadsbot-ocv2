@@ -1,11 +1,13 @@
 import { CommandContext, Context } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
+import { getClientForScope } from "../../server/client-scope.js";
+import { getScopeKeyFromContext } from "../scope.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
 
 export async function modelsCommand(ctx: CommandContext<Context>) {
   try {
-    const { data: providersData, error } = await opencodeClient.config.providers();
+    const { client } = await getClientForScope(getScopeKeyFromContext(ctx));
+    const { data: providersData, error } = await client.config.providers();
 
     if (error || !providersData) {
       await ctx.reply(t("legacy.models.fetch_error"));

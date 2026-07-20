@@ -490,6 +490,7 @@ function sanitizeScheduledTask(value: unknown): ScheduledTask | undefined {
   }
 
   const id = typeof value.id === "string" ? value.id : "";
+  const serverId = normalizeServerId(value.serverId);
   const kind = value.kind;
   const projectId = typeof value.projectId === "string" ? value.projectId : "";
   const projectWorktree = typeof value.projectWorktree === "string" ? value.projectWorktree : "";
@@ -546,6 +547,7 @@ function sanitizeScheduledTask(value: unknown): ScheduledTask | undefined {
 
     return {
       id,
+      serverId,
       kind,
       projectId,
       projectWorktree,
@@ -575,6 +577,7 @@ function sanitizeScheduledTask(value: unknown): ScheduledTask | undefined {
 
     return {
       id,
+      serverId,
       kind,
       projectId,
       projectWorktree,

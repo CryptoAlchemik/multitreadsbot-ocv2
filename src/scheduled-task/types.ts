@@ -27,6 +27,7 @@ export interface ScheduledTaskModel {
 
 export interface ScheduledTaskBase {
   id: string;
+  serverId: string;
   projectId: string;
   projectWorktree: string;
   createdFromScopeKey: string;
@@ -79,6 +80,7 @@ export type ParsedTaskSchedule = ParsedCronSchedule | ParsedOnceSchedule;
 
 export interface TaskCreationState {
   stage: "awaiting_schedule" | "parsing_schedule" | "awaiting_prompt";
+  serverId: string;
   projectId: string;
   projectWorktree: string;
   createdFromScopeKey: string;

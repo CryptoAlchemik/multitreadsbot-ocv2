@@ -1,6 +1,6 @@
 import { Context, InlineKeyboard } from "grammy";
 import { questionManager } from "../../question/manager.js";
-import { opencodeClient } from "../../opencode/client.js";
+import { getClientForServer } from "../../server/client-scope.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import { getCurrentSession } from "../../session/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
@@ -297,6 +297,7 @@ async function sendAllAnswersToAgent(
   const requestID = questionManager.getRequestID(scopeKey);
   const totalQuestions = questionManager.getTotalQuestions(scopeKey);
   const directory = currentSession?.directory ?? currentProject?.worktree;
+  const serverId = currentSession?.serverId ?? currentProject?.serverId ?? "default";
 
   if (!directory) {
     await bot.sendMessage(chatId, t("question.no_active_project"), getThreadSendOptions(threadId));
@@ -319,12 +320,14 @@ async function sendAllAnswersToAgent(
 
   safeBackgroundTask({
     taskName: "question.reply",
-    task: () =>
-      opencodeClient.question.reply({
+    task: async () => {
+      const { client } = await getClientForServer(serverId);
+      return client.question.reply({
         requestID,
         directory,
         answers: allAnswers,
-      }),
+      });
+    },
     onSuccess: ({ error }) => {
       if (error) {
         logger.error("[QuestionHandler] Failed to send answers via question.reply:", error);
