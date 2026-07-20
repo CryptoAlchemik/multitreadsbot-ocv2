@@ -1,5 +1,4 @@
 import { CommandContext, Context } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
 import { setCurrentSession, SessionInfo } from "../../session/manager.js";
 import { ingestSessionInfoForCache } from "../../session/cache-manager.js";
@@ -48,6 +47,7 @@ import {
   clearPromptResponseMode,
   getDefaultPromptResponseMode,
 } from "../handlers/prompt.js";
+import { getClientForScope } from "../../server/client-scope.js";
 
 const NEW_COMMAND_TOPIC_SYNC = {
   TITLE_POLL_ATTEMPTS: 8,
@@ -74,13 +74,21 @@ function wait(ms: number): Promise<void> {
 
 async function pollSessionTitleAndSyncTopic(
   ctx: CommandContext<Context>,
+  client: {
+    session: {
+      get: (input: { sessionID: string; directory: string }) => Promise<{
+        data?: { title?: string };
+        error?: unknown;
+      }>;
+    };
+  },
   sessionId: string,
   directory: string,
 ): Promise<void> {
   for (let attempt = 0; attempt < NEW_COMMAND_TOPIC_SYNC.TITLE_POLL_ATTEMPTS; attempt++) {
     await wait(NEW_COMMAND_TOPIC_SYNC.TITLE_POLL_DELAY_MS);
 
-    const { data, error } = await opencodeClient.session.get({
+    const { data, error } = await client.session.get({
       sessionID: sessionId,
       directory,
     });
@@ -158,7 +166,8 @@ export function createNewCommand(deps: NewCommandDeps) {
         project: currentProject.worktree,
       });
 
-      const { data: session, error } = await opencodeClient.session.create({
+      const { client, serverId } = await getClientForScope(scopeKey);
+      const { data: session, error } = await client.session.create({
         directory: currentProject.worktree,
       });
 
@@ -201,17 +210,19 @@ export function createNewCommand(deps: NewCommandDeps) {
       });
 
       const sessionInfo: SessionInfo = {
+        serverId,
         id: session.id,
         title: session.title,
         directory: currentProject.worktree,
       };
 
-      setCurrentProject(currentProject, topicScopeKey);
+      setCurrentProject({ ...currentProject, serverId }, topicScopeKey);
       setCurrentSession(sessionInfo, topicScopeKey);
       setCurrentAgent(await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey), topicScopeKey);
       setCurrentModel(getStoredModel(scopeKey), topicScopeKey);
 
       registerTopicSessionBinding({
+        serverId,
         scopeKey: topicScopeKey,
         chatId: ctx.chat!.id,
         threadId: topicThreadId,
@@ -312,7 +323,7 @@ export function createNewCommand(deps: NewCommandDeps) {
           taskName: "new.session.promptAsync",
           task: () => {
             activatePromptResponseMode(session.id, getDefaultPromptResponseMode());
-            return opencodeClient.session.promptAsync(promptOptions);
+            return client.session.promptAsync(promptOptions);
           },
           onSuccess: async ({ error: promptError }) => {
             if (!promptError) {
@@ -362,7 +373,7 @@ export function createNewCommand(deps: NewCommandDeps) {
 
         safeBackgroundTask({
           taskName: "new.session.topic_title_sync",
-          task: () => pollSessionTitleAndSyncTopic(ctx, session.id, currentProject.worktree),
+          task: () => pollSessionTitleAndSyncTopic(ctx, client, session.id, currentProject.worktree),
         });
       }
     } catch (error) {
