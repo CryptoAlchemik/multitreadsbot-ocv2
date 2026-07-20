@@ -1,4 +1,5 @@
 import { logger } from "../utils/logger.js";
+import { defaultSessionRoute, sessionRouteKey, type SessionRoute } from "../session/route.js";
 
 export interface AssistantRunStartInfo {
   startedAt: number;
@@ -14,13 +15,14 @@ export interface AssistantRunInfo extends AssistantRunStartInfo {
 class AssistantRunState {
   private readonly runs = new Map<string, AssistantRunInfo>();
 
-  startRun(sessionId: string, info: AssistantRunStartInfo): void {
-    if (!sessionId) {
+  startRun(route: SessionRoute | string, info: AssistantRunStartInfo): void {
+    const normalizedRoute = this.normalizeRoute(route);
+    if (!normalizedRoute.sessionId) {
       return;
     }
 
-    this.runs.set(sessionId, {
-      sessionId,
+    this.runs.set(sessionRouteKey(normalizedRoute), {
+      sessionId: normalizedRoute.sessionId,
       startedAt: info.startedAt,
       configuredAgent: info.configuredAgent,
       configuredProviderID: info.configuredProviderID,
@@ -28,35 +30,38 @@ class AssistantRunState {
     });
 
     logger.debug("[AssistantRunState] Started run", {
-      sessionId,
+      sessionRoute: normalizedRoute,
       agent: info.configuredAgent,
       providerID: info.configuredProviderID,
       modelID: info.configuredModelID,
     });
   }
 
-  getRun(sessionId: string): AssistantRunInfo | null {
-    const run = this.runs.get(sessionId);
+  getRun(route: SessionRoute | string): AssistantRunInfo | null {
+    const run = this.runs.get(sessionRouteKey(this.normalizeRoute(route)));
     return run ? { ...run } : null;
   }
 
-  finishRun(sessionId: string, reason: string): AssistantRunInfo | null {
-    const run = this.runs.get(sessionId) ?? null;
+  finishRun(route: SessionRoute | string, reason: string): AssistantRunInfo | null {
+    const normalizedRoute = this.normalizeRoute(route);
+    const key = sessionRouteKey(normalizedRoute);
+    const run = this.runs.get(key) ?? null;
     if (!run) {
       return null;
     }
 
-    this.runs.delete(sessionId);
-    logger.debug("[AssistantRunState] Finished run", { sessionId, reason });
+    this.runs.delete(key);
+    logger.debug("[AssistantRunState] Finished run", { sessionRoute: normalizedRoute, reason });
     return { ...run };
   }
 
-  clearRun(sessionId: string, reason: string): void {
-    if (!this.runs.delete(sessionId)) {
+  clearRun(route: SessionRoute | string, reason: string): void {
+    const normalizedRoute = this.normalizeRoute(route);
+    if (!this.runs.delete(sessionRouteKey(normalizedRoute))) {
       return;
     }
 
-    logger.debug("[AssistantRunState] Cleared run", { sessionId, reason });
+    logger.debug("[AssistantRunState] Cleared run", { sessionRoute: normalizedRoute, reason });
   }
 
   clearAll(reason: string): void {
@@ -70,6 +75,10 @@ class AssistantRunState {
 
   __resetForTests(): void {
     this.runs.clear();
+  }
+
+  private normalizeRoute(route: SessionRoute | string): SessionRoute {
+    return typeof route === "string" ? defaultSessionRoute(route) : route;
   }
 }
 

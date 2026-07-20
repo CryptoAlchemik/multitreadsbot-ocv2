@@ -50,6 +50,22 @@ describe("bot/session-output-coordinator", () => {
     expect(calls).toEqual(["first:start", "first:end", "second"]);
   });
 
+  it("keeps same-session server routes in independent delivery lanes", async () => {
+    // Given two servers whose emitted session IDs collide.
+    const calls: string[] = [];
+    const coordinator = createCoordinator();
+    const serverA: SessionRoute = { serverId: "server-a", sessionId: "shared" };
+    const serverB: SessionRoute = { serverId: "server-b", sessionId: "shared" };
+
+    // When both routes enqueue visible delivery work.
+    coordinator.enqueue(serverA, async () => calls.push("server-a tool"));
+    coordinator.enqueue(serverB, async () => calls.push("server-b final"));
+    await vi.runAllTimersAsync();
+
+    // Then both routes retain an independently deliverable action.
+    expect(calls).toEqual(["server-a tool", "server-b final"]);
+  });
+
   it("delays finalization until the session has been quiet for settleMs", async () => {
     const onFinalizeSession = vi.fn().mockResolvedValue(true);
     const coordinator = createCoordinator({ onFinalizeSession });

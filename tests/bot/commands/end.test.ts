@@ -221,7 +221,10 @@ describe("bot/commands/end", () => {
       "end_command_completed",
       "-100123:777",
     );
-    expect(mocked.clearSummarySessionMock).toHaveBeenCalledWith("ses_123");
+    expect(mocked.clearSummarySessionMock).toHaveBeenCalledWith({
+      serverId: "default",
+      sessionId: "ses_123",
+    });
     expect(mocked.pinnedClearMock).toHaveBeenCalledWith("-100123:777");
     expect(mocked.keyboardClearMock).toHaveBeenCalledWith("-100123:777");
     expect(mocked.clearSessionMock).toHaveBeenCalledWith("-100123:777");
@@ -295,7 +298,10 @@ describe("bot/commands/end", () => {
       "end_command_completed",
       "-100123:777",
     );
-    expect(mocked.clearSummarySessionMock).toHaveBeenCalledWith("ses_123");
+    expect(mocked.clearSummarySessionMock).toHaveBeenCalledWith({
+      serverId: "default",
+      sessionId: "ses_123",
+    });
     expect(mocked.pinnedClearMock).toHaveBeenCalledWith("-100123:777");
     expect(mocked.keyboardClearMock).toHaveBeenCalledWith("-100123:777");
     expect(mocked.clearSessionMock).toHaveBeenCalledWith("-100123:777");
