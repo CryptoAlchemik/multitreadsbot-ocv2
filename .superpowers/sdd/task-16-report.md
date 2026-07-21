@@ -12,12 +12,12 @@ We implemented comprehensive documentation and configured examples for the multi
   * Outlined how routing operates in group topic context with `/servers` switching and locked topic session inheritance.
 * **`docs/STACK_CONFIG.md`:**
   * Documented the `stack-services.json` schema to govern status checks and control metrics.
-  * Explained how `checkStackServices()` aggregates docker container statuses and pid/markers.
+  * Documented both status resolution paths: (1) Local TypeScript-based `checkStackServices()` (reads `stack-services.json`, yields no `pid`), and (2) Remote shell status via `opencode-stack.sh status --json` over SSH (hardcoded list, returns `pid` on shell services, does not read `stack-services.json`).
   * Covered SSH alias setup (`~/.ssh/config`) mapping to the remote stack helper executions.
 
 ### 2. Main Documentation & Product Checklist Updates
 * **`README.md`:**
-  * Updated command references to include the newly available commands: `/servers` and `/opencode_restart`.
+  * Updated command references to include the newly available commands: `/servers` (list and select) and `/opencode_restart`.
   * Corrected legacy assertions claiming "local-only/no exposed ports".
   * Linked the entrypoint configuration section to `docs/MULTI_SERVER.md` and `docs/STACK_CONFIG.md`.
 * **`PRODUCT.md`:**
@@ -38,7 +38,7 @@ We implemented comprehensive documentation and configured examples for the multi
 * Scanned documentation files for security boundaries using pattern searches. Verified:
   * No SSH private keys or passwords are hardcoded in sample JSON configurations.
   * Public endpoints explicitly instruct the use of TLS and Basic Authentication.
-  * Clarified that remote stacks should disable their `telegram-bot` service in their respective `stack-services.json` config to avoid Telegram API 409 conflict errors.
+  * Clarified that remote Telegram polling must be disabled directly in the remote supervisor/deployment configurations, and noted that local `stack-services.json` `enabled: false` is optional bookkeeping for the local status checker only.
   * Expressly noted that SSH tunnel mode is waitlist-only/future fallback and not operable in the MVP.
 * The build compiled successfully via `npm run build`.
 * `git diff --check c4792f7..HEAD` reported no trailing whitespaces or formatting issues on the modified files.

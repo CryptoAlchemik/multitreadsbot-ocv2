@@ -137,7 +137,7 @@ If that works, your group workspace is ready.
 | Command           | Description                                             |
 | ----------------- | ------------------------------------------------------- |
 | `/status`         | Server health, current project, session, and model info |
-| `/servers`        | List, check health, and select active OpenCode server   |
+| `/servers`        | List and select active OpenCode server                  |
 | `/new`            | Create a new session topic                              |
 | `/end`            | Archive the current session and delete its topic         |
 | `/abort`          | Abort the current task                                  |
