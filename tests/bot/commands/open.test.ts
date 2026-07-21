@@ -24,6 +24,7 @@ const mocked = vi.hoisted(() => ({
   }),
   switchToProjectMock: vi.fn().mockResolvedValue({ keyboard: [[{ text: "mock" }]] }),
   getProjectLockStateMock: vi.fn(() => ({ locked: false })),
+  getClientForScopeMock: vi.fn(),
 }));
 
 vi.mock("../../../src/bot/utils/file-tree.js", () => ({
@@ -56,6 +57,10 @@ vi.mock("../../../src/project/manager.js", () => ({
   getProjectByWorktree: mocked.getProjectByWorktreeMock,
 }));
 
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: mocked.getClientForScopeMock,
+}));
+
 vi.mock("../../../src/bot/utils/switch-project.js", () => ({
   switchToProject: mocked.switchToProjectMock,
 }));
@@ -83,10 +88,10 @@ function createCommandContext(): Context {
 
 function createCallbackContext(data: string, messageId: number = 42): Context {
   return {
-    chat: { id: 123 },
+    chat: { id: 123, type: "supergroup" },
     callbackQuery: {
       data,
-      message: { message_id: messageId },
+      message: { message_id: messageId, message_thread_id: 7 },
     } as Context["callbackQuery"],
     answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
     editMessageText: vi.fn().mockResolvedValue(undefined),
@@ -127,6 +132,10 @@ describe("bot/commands/open", () => {
       id: "proj-1",
       worktree: "/home/user/my-project",
       name: "my-project",
+    });
+    mocked.getClientForScopeMock.mockReset().mockResolvedValue({
+      client: { project: { list: vi.fn() } },
+      serverId: "staging",
     });
     mocked.switchToProjectMock.mockReset().mockResolvedValue({ keyboard: [[{ text: "mock" }]] });
     mocked.getProjectLockStateMock.mockReset().mockReturnValue({ locked: false });
@@ -236,13 +245,28 @@ describe("bot/commands/open", () => {
     expect(ctx.deleteMessage).toHaveBeenCalled();
   });
 
+  it("uses the callback scope client when selecting a directory", async () => {
+    const ctx = createCallbackContext("open:sel:/home/user/my-project");
+    const alternateClient = { project: { list: vi.fn() } };
+    mocked.getClientForScopeMock.mockResolvedValue({ client: alternateClient, serverId: "staging" });
+
+    await expect(handleOpenCallback(ctx)).resolves.toBe(true);
+
+    expect(mocked.getClientForScopeMock).toHaveBeenCalledWith("123:7");
+    expect(mocked.getProjectByWorktreeMock).toHaveBeenCalledWith(
+      "/home/user/my-project",
+      alternateClient,
+      "staging",
+    );
+  });
+
   it("shows an error when selecting a directory fails", async () => {
     mocked.getProjectByWorktreeMock.mockRejectedValue(new Error("not found"));
     const ctx = createCallbackContext("open:sel:/home/user/bad-dir");
 
     await expect(handleOpenCallback(ctx)).resolves.toBe(true);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: t("callback.processing_error") });
-    expect(ctx.reply).toHaveBeenCalledWith(t("open.select_error"), {});
+    expect(ctx.reply).toHaveBeenCalledWith(t("open.select_error"), { message_thread_id: 7 });
   });
 
   it("invalidates indexed paths after reset", async () => {

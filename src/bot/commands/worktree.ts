@@ -15,6 +15,7 @@ import {
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { switchToProject } from "../utils/switch-project.js";
 import { buildProjectButtonLabel, calculateProjectsPaginationRange } from "./projects.js";
+import { getClientForScope } from "../../server/client-scope.js";
 
 const MAX_INLINE_BUTTON_LABEL_LENGTH = 64;
 const WORKTREE_CALLBACK_PREFIX = "worktree:";
@@ -233,7 +234,8 @@ export async function handleWorktreeCallback(ctx: Context): Promise<boolean> {
     logger.info(`[Bot] Worktree selected: ${selectedWorktree.path}`);
 
     await upsertSessionDirectory(selectedWorktree.path, Date.now());
-    const projectInfo = await getProjectByWorktree(selectedWorktree.path);
+    const { client, serverId } = await getClientForScope(scopeKey);
+    const projectInfo = await getProjectByWorktree(selectedWorktree.path, client, serverId);
     const selectedProjectInfo = { ...projectInfo, name: selectedWorktree.path };
     const replyKeyboard = await switchToProject(ctx, selectedProjectInfo, "worktree_switched");
 

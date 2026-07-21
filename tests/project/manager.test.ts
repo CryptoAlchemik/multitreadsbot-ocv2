@@ -21,7 +21,12 @@ vi.mock("../../src/session/cache-manager.js", () => ({
   __resetSessionDirectoryCacheForTests: vi.fn(),
 }));
 
-import { createProjectInfoFromWorktree, getProjectByWorktree, getProjects } from "../../src/project/manager.js";
+import {
+  createProjectInfoFromWorktree,
+  getProjectById,
+  getProjectByWorktree,
+  getProjects,
+} from "../../src/project/manager.js";
 
 describe("project/manager", () => {
   let tempRoot = "";
@@ -56,9 +61,9 @@ describe("project/manager", () => {
     const projects = await getProjects();
 
     expect(projects).toEqual([
-      { id: "p1", worktree: "D:/repo-a", name: "Repo A" },
-      { id: "p2", worktree: "D:/repo-b", name: "D:/repo-b" },
-      { id: "dir_1", worktree: "D:/repo-c", name: "D:/repo-c" },
+      { id: "p1", worktree: "D:/repo-a", name: "Repo A", serverId: "default" },
+      { id: "p2", worktree: "D:/repo-b", name: "D:/repo-b", serverId: "default" },
+      { id: "dir_1", worktree: "D:/repo-c", name: "D:/repo-c", serverId: "default" },
     ]);
   });
 
@@ -97,8 +102,8 @@ describe("project/manager", () => {
     const projects = await getProjects();
 
     expect(projects).toEqual([
-      { id: "main", worktree: mainWorktree, name: "Main" },
-      { id: "feature", worktree: linkedWorktree, name: "Feature" },
+      { id: "main", worktree: mainWorktree, name: "Main", serverId: "default" },
+      { id: "feature", worktree: linkedWorktree, name: "Feature", serverId: "default" },
     ]);
   });
 
@@ -112,5 +117,47 @@ describe("project/manager", () => {
     await expect(getProjectByWorktree("/var/opt/new-repo")).resolves.toEqual(
       createProjectInfoFromWorktree("/var/opt/new-repo"),
     );
+  });
+
+  it("looks up a project by id with the provided non-default client", async () => {
+    const alternateProjectList = vi.fn().mockResolvedValue({
+      data: [{ id: "alternate-project", worktree: "/alternate/repo", name: "Alternate" }],
+      error: null,
+    });
+
+    const alternateClient = {
+      project: { list: alternateProjectList },
+    } satisfies Pick<typeof import("../../src/opencode/client.js").opencodeClient, "project">;
+
+    await expect(getProjectById("alternate-project", alternateClient, "staging")).resolves.toEqual({
+      id: "alternate-project",
+      worktree: "/alternate/repo",
+      name: "Alternate",
+      serverId: "staging",
+    });
+
+    expect(alternateProjectList).toHaveBeenCalledOnce();
+    expect(projectListMock).not.toHaveBeenCalled();
+  });
+
+  it("looks up a worktree with the provided non-default client", async () => {
+    const alternateProjectList = vi.fn().mockResolvedValue({
+      data: [{ id: "alternate-project", worktree: "/alternate/repo", name: "Alternate" }],
+      error: null,
+    });
+
+    const alternateClient = {
+      project: { list: alternateProjectList },
+    } satisfies Pick<typeof import("../../src/opencode/client.js").opencodeClient, "project">;
+
+    await expect(getProjectByWorktree("/alternate/repo", alternateClient, "staging")).resolves.toEqual({
+      id: "alternate-project",
+      worktree: "/alternate/repo",
+      name: "Alternate",
+      serverId: "staging",
+    });
+
+    expect(alternateProjectList).toHaveBeenCalledOnce();
+    expect(projectListMock).not.toHaveBeenCalled();
   });
 });

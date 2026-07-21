@@ -111,8 +111,20 @@ export async function getProjects(
   return visibleProjects.map(({ id, worktree, name }) => ({ id, worktree, name, serverId }));
 }
 
-export async function getProjectById(id: string, serverId = "default"): Promise<ProjectInfo> {
-  const projects = await getProjects(opencodeClient, serverId);
+export async function getProjectById(id: string, serverId?: string): Promise<ProjectInfo>;
+export async function getProjectById(
+  id: string,
+  client: Pick<typeof opencodeClient, "project">,
+  serverId?: string,
+): Promise<ProjectInfo>;
+export async function getProjectById(
+  id: string,
+  clientOrServerId: Pick<typeof opencodeClient, "project"> | string = opencodeClient,
+  serverId = "default",
+): Promise<ProjectInfo> {
+  const client = typeof clientOrServerId === "string" ? opencodeClient : clientOrServerId;
+  const resolvedServerId = typeof clientOrServerId === "string" ? clientOrServerId : serverId;
+  const projects = await getProjects(client, resolvedServerId);
   const project = projects.find((p) => p.id === id);
   if (!project) {
     throw new Error(`Project with id ${id} not found`);
@@ -120,17 +132,26 @@ export async function getProjectById(id: string, serverId = "default"): Promise<
   return project;
 }
 
+export async function getProjectByWorktree(worktree: string, serverId?: string): Promise<ProjectInfo>;
 export async function getProjectByWorktree(
   worktree: string,
+  client: Pick<typeof opencodeClient, "project">,
+  serverId?: string,
+): Promise<ProjectInfo>;
+export async function getProjectByWorktree(
+  worktree: string,
+  clientOrServerId: Pick<typeof opencodeClient, "project"> | string = opencodeClient,
   serverId = "default",
 ): Promise<ProjectInfo> {
-  const projects = await getProjects(opencodeClient, serverId);
+  const client = typeof clientOrServerId === "string" ? opencodeClient : clientOrServerId;
+  const resolvedServerId = typeof clientOrServerId === "string" ? clientOrServerId : serverId;
+  const projects = await getProjects(client, resolvedServerId);
   const project = projects.find((p) => p.worktree === worktree);
   if (!project) {
     logger.info(
       `[ProjectManager] Worktree not found in OpenCode projects, creating virtual project for: ${worktree}`,
     );
-    return createProjectInfoFromWorktree(worktree, serverId);
+    return createProjectInfoFromWorktree(worktree, resolvedServerId);
   }
   return project;
 }
