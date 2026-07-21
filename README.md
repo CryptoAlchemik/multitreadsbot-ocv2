@@ -12,7 +12,7 @@ This project is a fork of the original single-chat bot: [grinev/opencode-telegra
 - Use the upstream project if you want the simpler single-chat workflow.
 - Use this fork if you want one **General** control topic plus dedicated forum topics for parallel OpenCode sessions.
 
-No open ports, no exposed web UI. The bot talks only to your local OpenCode server and the Telegram Bot API.
+No inbound ports are required on the host running the bot. The bot communicates with OpenCode servers (local or remote authenticated public APIs) and the Telegram Bot API.
 
 You can run many session topics in parallel inside one group, and many groups in parallel across different projects.
 
@@ -270,7 +270,7 @@ To add favorites, open the OpenCode TUI and press `Cmd+F` / `Ctrl+F` on a model.
 
 Only the Telegram user whose ID matches `TELEGRAM_ALLOWED_USER_ID` can use the bot.
 
-Since the bot runs locally and connects to your local OpenCode server, there is no exposed public service beyond Telegram itself.
+Since the bot runs on a local/controlled host, no public inbound ports are exposed on the bot itself. When connecting to remote OpenCode servers, communications are secured via TLS and Basic Authentication.
 
 ## Development
 

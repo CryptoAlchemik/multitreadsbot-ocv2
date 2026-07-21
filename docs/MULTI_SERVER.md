@@ -84,7 +84,7 @@ Here is the exact schema supported by the server registry:
 | `servers[].management.mode` | string | Required. Supported modes: `stack`, `external`, `systemd`, `command`, `tunnel`. |
 | `servers[].management.sshAlias` | string | Optional. SSH alias from `~/.ssh/config` for remote stack control. |
 | `servers[].management.stackScript` | string | Required for `stack` mode. Absolute path to `opencode-stack.sh` on target host. |
-| `servers[].management.statusFormat` | string | Optional. Formatter options for management output: `json` or `text`. |
+| `servers[].management.statusFormat` | string | Optional. A configuration field defined in the registry schema but not actively used for output selection or formatting changes in the current MVP (ServerManagementManager run actions append `--json` directly for status checks). |
 | `servers[].policy` | object | Optional. Stage policy settings. |
 | `servers[].policy.requiresConfirmation` | boolean | Optional. Forces confirmation menus before actions. |
 | `servers[].policy.protectedActions` | array | Optional. List of actions needing confirmation: `prompt`, `start`, `stop`, `restart`, `commands`, `scheduledTask`. |
@@ -103,7 +103,7 @@ For security, observe these strict constraints:
 
 ---
 
-## concrete Dev, Staging, and Prod Examples
+## Concrete Dev, Staging, and Prod Examples
 
 ### Development Server (Local Stack)
 A development server running on the same host as the bot.
