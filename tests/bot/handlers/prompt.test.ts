@@ -6,6 +6,10 @@ import {
   dispatchNextQueuedPrompt,
   processUserPrompt,
 } from "../../../src/bot/handlers/prompt.js";
+import {
+  __resetServerConfirmationsForTests,
+  handleServerConfirmationCallback,
+} from "../../../src/bot/handlers/server-confirmation.js";
 import { t } from "../../../src/i18n/index.js";
 
 const mocked = vi.hoisted(() => ({
@@ -13,6 +17,7 @@ const mocked = vi.hoisted(() => ({
   isTtsEnabledMock: vi.fn(),
   getScheduledTaskTopicByChatAndThreadMock: vi.fn(),
   getCurrentSessionMock: vi.fn(),
+  getServerMock: vi.fn(),
   getStoredAgentMock: vi.fn(),
   getStoredModelMock: vi.fn(),
   getTopicBindingByScopeKeyMock: vi.fn(),
@@ -21,6 +26,7 @@ const mocked = vi.hoisted(() => ({
   sessionPromptAsyncMock: vi.fn(),
   scopedSessionCreateMock: vi.fn(),
   getClientForScopeMock: vi.fn(),
+  getClientForServerMock: vi.fn(),
   setCurrentSessionMock: vi.fn(),
   setSessionMock: vi.fn(),
   getScopeFromContextMock: vi.fn(),
@@ -129,6 +135,7 @@ vi.mock("../../../src/bot/scope.js", () => ({
     GROUP_TOPIC: "group-topic",
   },
   getScopeFromContext: mocked.getScopeFromContextMock,
+  getScopeKeyFromContext: (ctx: Context) => mocked.getScopeFromContextMock(ctx)?.key ?? "global",
   getThreadSendOptions: vi.fn((threadId: number | null) =>
     threadId === null ? {} : { message_thread_id: threadId },
   ),
@@ -136,6 +143,11 @@ vi.mock("../../../src/bot/scope.js", () => ({
 
 vi.mock("../../../src/server/client-scope.js", () => ({
   getClientForScope: mocked.getClientForScopeMock,
+  getClientForServer: mocked.getClientForServerMock,
+}));
+
+vi.mock("../../../src/server/registry.js", () => ({
+  loadServerRegistry: vi.fn(async () => ({ getServer: mocked.getServerMock })),
 }));
 
 function defaultScope(ctx: Context) {
@@ -175,21 +187,24 @@ function createContext(): Context {
       id: -100123,
       type: "supergroup",
     },
+    from: { id: 42, is_bot: false, first_name: "Tester" },
     message: {
       text: "Test",
       message_thread_id: 555,
     },
-    reply: vi.fn().mockResolvedValue(undefined),
+    reply: vi.fn().mockResolvedValue({ message_id: 123 }),
   } as unknown as Context;
 }
 
 describe("bot/handlers/prompt", () => {
   beforeEach(() => {
     __resetQueuedPromptsForTests();
+    __resetServerConfirmationsForTests();
     mocked.getCurrentProjectMock.mockReset();
     mocked.isTtsEnabledMock.mockReset();
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockReset();
     mocked.getCurrentSessionMock.mockReset();
+    mocked.getServerMock.mockReset();
     mocked.getStoredAgentMock.mockReset();
     mocked.getStoredModelMock.mockReset();
     mocked.getTopicBindingByScopeKeyMock.mockReset();
@@ -198,6 +213,7 @@ describe("bot/handlers/prompt", () => {
     mocked.sessionPromptAsyncMock.mockReset();
     mocked.scopedSessionCreateMock.mockReset();
     mocked.getClientForScopeMock.mockReset();
+    mocked.getClientForServerMock.mockReset();
     mocked.setCurrentSessionMock.mockReset();
     mocked.setSessionMock.mockReset();
     mocked.getScopeFromContextMock.mockReset();
@@ -208,6 +224,13 @@ describe("bot/handlers/prompt", () => {
       id: "session-1",
       title: "Session",
       directory: "/repo/app",
+    });
+    mocked.getServerMock.mockReturnValue({
+      id: "staging",
+      name: "Staging",
+      enabled: true,
+      api: { url: "https://staging.example.com" },
+      management: { mode: "external" },
     });
     mocked.getStoredAgentMock.mockReturnValue("builder");
     mocked.getStoredModelMock.mockReturnValue({
@@ -227,6 +250,15 @@ describe("bot/handlers/prompt", () => {
       client: {
         session: {
           create: mocked.scopedSessionCreateMock,
+        },
+      },
+    });
+    mocked.getClientForServerMock.mockResolvedValue({
+      serverId: "staging",
+      client: {
+        session: {
+          status: mocked.sessionStatusMock,
+          promptAsync: mocked.sessionPromptAsyncMock,
         },
       },
     });
@@ -344,6 +376,122 @@ describe("bot/handlers/prompt", () => {
 
     expect(consumePromptResponseMode("session-1")).toBe("text_and_tts");
     expect(mocked.isTtsEnabledMock).toHaveBeenCalledWith();
+  });
+
+  it("defers a production prompt until the user confirms it", async () => {
+    // Given an active session pinned to production.
+    mocked.getCurrentSessionMock.mockReturnValue({
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "prod",
+    });
+    mocked.getServerMock.mockReturnValue({
+      id: "prod",
+      name: "Production",
+      stage: "prod",
+      enabled: true,
+      api: { url: "https://prod.example.com" },
+      management: { mode: "external" },
+    });
+    mocked.getClientForServerMock.mockResolvedValue({
+      serverId: "prod",
+      client: {
+        session: {
+          status: mocked.sessionStatusMock,
+          promptAsync: mocked.sessionPromptAsyncMock,
+        },
+      },
+    });
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const ctx = createContext();
+
+    // When the user submits a prompt.
+    await processUserPrompt(ctx, "Test", {
+      bot: {} as Bot<Context>,
+      ensureEventSubscription: vi.fn(),
+    });
+
+    // Then the prompt is not submitted until confirmation.
+    expect(mocked.sessionPromptAsyncMock).not.toHaveBeenCalled();
+    expect(ctx.reply).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+  });
+
+  it("submits a confirmed production prompt once on its pinned server", async () => {
+    // Given a prompt awaiting confirmation for a production session.
+    mocked.getCurrentSessionMock.mockReturnValue({
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "prod",
+    });
+    mocked.getServerMock.mockReturnValue({
+      id: "prod",
+      name: "Production",
+      stage: "prod",
+      enabled: true,
+      api: { url: "https://prod.example.com" },
+      management: { mode: "external" },
+    });
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const ctx = createContext();
+    await processUserPrompt(ctx, "Test", {
+      bot: {} as Bot<Context>,
+      ensureEventSubscription: vi.fn(),
+    });
+    const callbackContext = {
+      ...ctx,
+      callbackQuery: { data: "server-confirm:confirm", message: { message_id: 123 } },
+      answerCallbackQuery: vi.fn().mockResolvedValue(true),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+    } as unknown as Context;
+
+    // When the confirmation callback is received twice.
+    await handleServerConfirmationCallback(callbackContext);
+    await handleServerConfirmationCallback(callbackContext);
+
+    // Then the original prompt submits once through the production route.
+    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("prod");
+    expect(mocked.sessionPromptAsyncMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not submit a production prompt when confirmation is cancelled", async () => {
+    // Given a production prompt awaiting confirmation.
+    mocked.getCurrentSessionMock.mockReturnValue({
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "prod",
+    });
+    mocked.getServerMock.mockReturnValue({
+      id: "prod",
+      name: "Production",
+      stage: "prod",
+      enabled: true,
+      api: { url: "https://prod.example.com" },
+      management: { mode: "external" },
+    });
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const ctx = createContext();
+    await processUserPrompt(ctx, "Test", {
+      bot: {} as Bot<Context>,
+      ensureEventSubscription: vi.fn(),
+    });
+    const callbackContext = {
+      ...ctx,
+      callbackQuery: { data: "server-confirm:cancel", message: { message_id: 123 } },
+      answerCallbackQuery: vi.fn().mockResolvedValue(true),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+    } as unknown as Context;
+
+    // When the confirmation is cancelled.
+    await handleServerConfirmationCallback(callbackContext);
+
+    // Then the prompt remains unsubmitted.
+    expect(mocked.sessionPromptAsyncMock).not.toHaveBeenCalled();
   });
 
   it("creates a new session through the selected server and retains its route", async () => {

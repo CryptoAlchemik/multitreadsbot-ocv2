@@ -32,6 +32,9 @@ import { getScheduledTaskTopicByChatAndThread } from "../../scheduled-task/store
 import { assistantRunState } from "../assistant-run-state.js";
 import { defaultSessionRoute, sessionRouteKey, type SessionRoute } from "../../session/route.js";
 import { getClientForScope, getClientForServer } from "../../server/client-scope.js";
+import { requiresServerConfirmation } from "../../server/policy.js";
+import { loadServerRegistry } from "../../server/registry.js";
+import { requestServerConfirmation } from "./server-confirmation.js";
 
 /** Module-level references for async callbacks that don't have ctx. */
 let botInstance: Bot<Context> | null = null;
@@ -50,6 +53,8 @@ export type PromptResponseMode = "text_only" | "text_and_tts";
 
 type ProcessPromptOptions = {
   responseMode?: PromptResponseMode;
+  confirmedSessionRoute?: SessionRoute;
+  confirmedProject?: { readonly id: string; readonly worktree: string };
 };
 
 type PromptErrorLogContext = {
@@ -482,6 +487,14 @@ export async function processUserPrompt(
   }
 
   if (
+    options.confirmedProject &&
+    (currentProject.id !== options.confirmedProject.id ||
+      currentProject.worktree !== options.confirmedProject.worktree)
+  ) {
+    return false;
+  }
+
+  if (
     scope?.context === SCOPE_CONTEXT.GROUP_TOPIC &&
     currentProject.id.includes(":") &&
     !(await projectDirectoryExists(currentProject.worktree))
@@ -600,14 +613,42 @@ export async function processUserPrompt(
     }
   }
 
-  await ensureEventSubscription(currentSession.serverId ?? "default", currentSession.directory);
+  const sessionRoute = {
+    serverId: currentSession.serverId ?? "default",
+    sessionId: currentSession.id,
+  };
+  const confirmedRoute = options.confirmedSessionRoute;
+  if (
+    confirmedRoute &&
+    (confirmedRoute.serverId !== sessionRoute.serverId || confirmedRoute.sessionId !== sessionRoute.sessionId)
+  ) {
+    return false;
+  }
 
-  summaryAggregator.setSession({ serverId: currentSession.serverId ?? "default", sessionId: currentSession.id });
+  const server = (await loadServerRegistry()).getServer(sessionRoute.serverId);
+  if (!confirmedRoute && requiresServerConfirmation(server, "prompt")) {
+    await requestServerConfirmation(ctx, {
+      server,
+      action: "prompt",
+      onConfirm: async () => {
+        await processUserPrompt(ctx, text, deps, fileParts, {
+          responseMode,
+          confirmedSessionRoute: sessionRoute,
+          confirmedProject: { id: currentProject.id, worktree: currentProject.worktree },
+        });
+      },
+    });
+    return true;
+  }
+
+  await ensureEventSubscription(sessionRoute.serverId, currentSession.directory);
+
+  summaryAggregator.setSession(sessionRoute);
 
   const sessionIsBusy = await isSessionBusy(
     currentSession.id,
     currentSession.directory,
-    currentSession.serverId ?? "default",
+    sessionRoute.serverId,
   );
   if (sessionIsBusy) {
     const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
@@ -619,10 +660,6 @@ export async function processUserPrompt(
       text,
       fileParts,
     );
-    const sessionRoute = {
-      serverId: currentSession.serverId ?? "default",
-      sessionId: currentSession.id,
-    };
     const position = enqueuePromptRequest({
       sessionRoute,
       sessionId: currentSession.id,
@@ -646,16 +683,14 @@ export async function processUserPrompt(
     const storedModel = getStoredModel(scopeKey);
     if (prepareSessionForPrompt) {
       await prepareSessionForPrompt({
-        serverId: currentSession.serverId ?? "default",
-        sessionId: currentSession.id,
+        ...sessionRoute,
       });
     }
 
     const request = buildPromptRequest(currentSession, currentAgent, storedModel, text, fileParts);
     submitPromptRequest(bot, {
       sessionRoute: {
-        serverId: currentSession.serverId ?? "default",
-        sessionId: currentSession.id,
+        ...sessionRoute,
       },
       sessionId: currentSession.id,
       chatId: ctx.chat!.id,
