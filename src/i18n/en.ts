@@ -18,6 +18,7 @@ export const en = {
   "cmd.description.cleanup": "Close stale topic threads",
   "cmd.description.opencode_start": "Start OpenCode server",
   "cmd.description.opencode_stop": "Stop OpenCode server",
+  "cmd.description.opencode_restart": "Restart OpenCode server",
   "cmd.description.help": "Help",
   "cmd.description.open": "Add a project by browsing directories",
   "cmd.description.ls": "List directory contents",
@@ -55,6 +56,19 @@ export const en = {
   "inline.button.cancel": "❌ Cancel",
   "inline.inactive_callback": "This menu is inactive",
   "inline.cancelled_callback": "Cancelled",
+
+  "server_confirmation.prompt": "⚠️ Confirm {action} on server {server}?",
+  "server_confirmation.button.confirm": "✅ Confirm",
+  "server_confirmation.button.cancel": "❌ Cancel",
+  "server_confirmation.action.prompt": "prompt execution",
+  "server_confirmation.action.start": "server start",
+  "server_confirmation.action.stop": "server stop",
+  "server_confirmation.action.restart": "server restart",
+  "server_confirmation.action.commands": "command execution",
+  "server_confirmation.action.scheduledTask": "scheduled task execution",
+  "server_confirmation.inactive_callback": "This confirmation is inactive",
+  "server_confirmation.cancelled_callback": "Cancelled",
+  "server_confirmation.confirmed_callback": "Confirmed",
 
   "common.unknown": "unknown",
   "common.unknown_error": "unknown error",
@@ -386,6 +400,10 @@ export const en = {
   "opencode_stop.stack_success": "✅ OpenCode stack stop command completed\n\nServer: {server}",
   "opencode_stop.error":
     "🔴 An error occurred while stopping server.\n\nCheck application logs for details.",
+  "opencode_restart.restarting": "🔄 Restarting OpenCode Server...",
+  "opencode_restart.success": "✅ OpenCode stack restart command completed\n\nServer: {server}",
+  "opencode_restart.error":
+    "🔴 An error occurred while restarting server.\n\nCheck application logs for details.",
 
   "agent.changed_callback": "Agent changed: {name}",
   "agent.changed_message": "✅ Agent changed to: {name}",
