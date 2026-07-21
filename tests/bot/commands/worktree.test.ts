@@ -13,6 +13,7 @@ const mocked = vi.hoisted(() => ({
   getCurrentProjectMock: vi.fn(),
   getGitWorktreeContextMock: vi.fn(),
   getProjectByWorktreeMock: vi.fn(),
+  getClientForScopeMock: vi.fn(),
   getScopeFromContextMock: vi.fn(),
   getScopeKeyFromContextMock: vi.fn(() => "chat-123:7"),
   getThreadSendOptionsMock: vi.fn(() => ({ message_thread_id: 7 })),
@@ -42,6 +43,10 @@ vi.mock("../../../src/session/cache-manager.js", () => ({
 
 vi.mock("../../../src/project/manager.js", () => ({
   getProjectByWorktree: mocked.getProjectByWorktreeMock,
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: mocked.getClientForScopeMock,
 }));
 
 vi.mock("../../../src/bot/utils/switch-project.js", () => ({
@@ -100,6 +105,10 @@ describe("bot/commands/worktree", () => {
       id: "project-2",
       name: "/repo-feature",
       worktree: "/repo-feature",
+    });
+    mocked.getClientForScopeMock.mockReset().mockResolvedValue({
+      client: { project: { list: vi.fn() } },
+      serverId: "staging",
     });
     mocked.getScopeFromContextMock.mockReset().mockReturnValue({
       chatId: 123,
@@ -180,7 +189,12 @@ describe("bot/commands/worktree", () => {
       "/repo-feature",
       expect.any(Number),
     );
-    expect(mocked.getProjectByWorktreeMock).toHaveBeenCalledWith("/repo-feature");
+    expect(mocked.getProjectByWorktreeMock).toHaveBeenCalledWith(
+      "/repo-feature",
+      expect.anything(),
+      "staging",
+    );
+    expect(mocked.getClientForScopeMock).toHaveBeenCalledWith("chat-123:7");
     expect(mocked.switchToProjectMock).toHaveBeenCalledWith(
       ctx,
       expect.objectContaining({ worktree: "/repo-feature" }),

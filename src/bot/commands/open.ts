@@ -24,6 +24,7 @@ import { t } from "../../i18n/index.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { BOT_I18N_KEY } from "../constants.js";
 import { getProjectLockState } from "./projects.js";
+import { getClientForScope } from "../../server/client-scope.js";
 
 const CALLBACK_PREFIX = "open:";
 const CALLBACK_NAV_PREFIX = "open:nav:";
@@ -264,7 +265,8 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
     logger.info(`[Bot] Adding project directory: ${directory}`);
 
     await upsertSessionDirectory(directory, Date.now());
-    const projectInfo = await getProjectByWorktree(directory);
+    const { client, serverId } = await getClientForScope(getScopeKeyFromContext(ctx));
+    const projectInfo = await getProjectByWorktree(directory, client, serverId);
     const replyKeyboard = await switchToProject(
       ctx,
       { ...projectInfo, name: displayPath },
