@@ -27,6 +27,7 @@ import { abortCommand } from "./commands/abort.js";
 import { endCommand } from "./commands/end.js";
 import { opencodeStartCommand } from "./commands/opencode-start.js";
 import { opencodeStopCommand } from "./commands/opencode-stop.js";
+import { opencodeRestartCommand } from "./commands/opencode-restart.js";
 import { renameCommand, handleRenameCancel, handleRenameTextAnswer } from "./commands/rename.js";
 import {
   commandsCommand,
@@ -59,6 +60,7 @@ import {
 import { handleVariantSelect, showVariantSelectionMenu } from "./handlers/variant.js";
 import { handleContextButtonPress, handleCompactConfirm } from "./handlers/context.js";
 import { handleInlineMenuCancel } from "./handlers/inline-menu.js";
+import { handleServerConfirmationCallback } from "./handlers/server-confirmation.js";
 import { questionManager } from "../question/manager.js";
 import { interactionManager } from "../interaction/manager.js";
 import { clearAllInteractionState } from "../interaction/cleanup.js";
@@ -1398,6 +1400,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.TTS, ttsCommand);
   bot.command(BOT_COMMAND.OPENCODE_START, opencodeStartCommand);
   bot.command(BOT_COMMAND.OPENCODE_STOP, opencodeStopCommand);
+  bot.command(BOT_COMMAND.OPENCODE_RESTART, opencodeRestartCommand);
   bot.command(BOT_COMMAND.PROJECTS, projectsCommand);
   bot.command(BOT_COMMAND.WORKTREE, worktreeCommand);
   bot.command(BOT_COMMAND.OPEN, openCommand);
@@ -1427,6 +1430,7 @@ export function createBot(): Bot<Context> {
 
     try {
       const handledInlineCancel = await handleInlineMenuCancel(ctx);
+      const handledServerConfirmation = await handleServerConfirmationCallback(ctx);
       const handledSession = await handleSessionSelect(ctx);
       const handledProject = await handleProjectSelect(ctx);
       const handledWorktree = await handleWorktreeCallback(ctx);
@@ -1457,6 +1461,7 @@ export function createBot(): Bot<Context> {
 
       if (
         !handledInlineCancel &&
+        !handledServerConfirmation &&
         !handledSession &&
         !handledProject &&
         !handledWorktree &&
