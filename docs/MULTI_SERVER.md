@@ -70,12 +70,12 @@ Here is the exact schema supported by the server registry:
 
 | Field | Type | Description |
 |---|---|---|
-| `defaultServerId` | string | Optional. The server selected by default. Defaults to the first item in the list. |
+| `defaultServerId` | string | Optional. The server selected by default. Defaults to the first item in the list. **Warning:** This ID should reference an enabled server, as registry validation currently only checks for the existence of the ID; if omitted, the first configured server becomes the default even if it has `enabled: false`. |
 | `servers` | array | Required. A list of server configuration blocks. |
 | `servers[].id` | string | Required. Unique identifier for the server. |
 | `servers[].name` | string | Required. Human-friendly name displayed in Telegram UI. |
 | `servers[].stage` | string | Optional. Environment stage: `dev`, `staging`, `prod`, or `custom`. |
-| `servers[].enabled` | boolean | Required. If false, the server is ignored and hidden. |
+| `servers[].enabled` | boolean | Required. If false, the server is excluded from the `/servers` selectable list (but remains accessible if referenced directly by stored settings). |
 | `servers[].api` | object | Required. API connection configuration. |
 | `servers[].api.url` | string | Required. Public TLS-secured URL to the OpenCode API. |
 | `servers[].api.username` | string | Optional. Basic Auth username (defaults to `opencode`). |
@@ -156,7 +156,7 @@ A staging environment hosted on a remote virtual machine.
 ```
 
 ### Production Server (High Security Remote Stack)
-A high-security production server. Confirms all prompts and commands, protecting against unintended changes.
+A high-security production server. Confirms prompts, stop, and restart commands.
 
 ```json
 {
@@ -177,7 +177,7 @@ A high-security production server. Confirms all prompts and commands, protecting
   },
   "policy": {
     "requiresConfirmation": true,
-    "protectedActions": ["prompt", "start", "stop", "restart", "commands", "scheduledTask"]
+    "protectedActions": ["prompt", "stop", "restart"]
   }
 }
 ```
@@ -186,11 +186,11 @@ A high-security production server. Confirms all prompts and commands, protecting
 
 ## User Interaction and Scoped Routing
 
-1. **Selection (`/servers`):** Run the `/servers` command in the **General** topic (or DM) to list, check health, or switch the active server.
+1. **Selection (`/servers`):** Run the `/servers` command in the **General** topic (or DM) to list and select the active server.
 2. **General Scope Inheritance:** When you switch the active server in General, all subsequent topics (created with `/new`) inherit that server connection.
 3. **Session Locked Topics:** Once a topic is created, it is bound to the server configured at its creation. You cannot change a topic's target server after creation.
 4. **Scoped Routing:** Projects, sessions, tasks, and event subscriptions are scoped to the server. If two servers have a project at `/srv/repos/app`, the bot routes commands and listens to SSE signals independently based on the thread's inherited server id.
-5. **Confirmation Policy:** Production environments require user confirmation before executing prompts, stop, restart, or scheduled tasks. An inline button is sent to the developer for approval before the action executes on the remote server.
+5. **Confirmation Policy:** Production environments require user confirmation before executing prompts, stop, or restart actions. Note that while the configuration schema allows specifying other values under `protectedActions` (such as `start`, `commands`, `scheduledTask`), confirmation UI enforcement is currently only implemented and active for `prompt`, `stop`, and `restart` actions in this MVP. An inline button is sent to the developer for approval before the action executes.
 
 ## Troubleshooting
 

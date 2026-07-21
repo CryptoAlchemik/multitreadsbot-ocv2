@@ -1,14 +1,19 @@
 # Stack Services Configuration Guide
 
-This guide details how to configure stack services using `stack-services.json` and set up remote SSH aliases.
+This guide details how to configure stack services for status checking, how stack status outputs are resolved on local vs. remote servers, and how to set up remote SSH aliases.
 
 ## Overview
 
-The Telegram bot uses a local or remote supervisor to monitor applications. The services monitored under the `/status` command are defined in the `stack-services.json` configuration file rather than being hardcoded. The configuration is used by `checkStackServices()` for in-memory status and health aggregation. Application lifecycle start, stop, and restart commands are executed through the per-server `management` configuration pointing to the host's `opencode-stack.sh` shell script.
+The Telegram bot supports checking the status of running stack processes in two distinct ways:
 
-## Runtime Config Location
+* **Local / Default Server Status:** The bot runs local TypeScript logic via `checkStackServices()` (declared in `src/service/stack-status.ts`). This local checker reads the local `stack-services.json` file for dynamic configuration, runs process/container inspections, and returns service statuses containing `id`, `name`, `enabled`, `running`, `healthy`, and optional `disabledReason` (does **not** include `pid` values).
+* **Remote / Non-Default Server Status:** The bot executes the shell command `opencode-stack.sh status --json` on the remote host (optionally over SSH via standard aliases). The remote shell helper contains a hardcoded list of services and outputs raw execution details, including `pid` parameters for active shell processes. The remote shell helper does **not** read `stack-services.json`.
 
-The stack services configuration file is named `stack-services.json`. The bot searches for this file based on its runtime mode:
+Editing the local `stack-services.json` only influences the local status checking logic and has no effect on the hardcoded shell output of `opencode-stack.sh` on remote servers.
+
+## Runtime Config Location (Local Only)
+
+The local stack services configuration file is named `stack-services.json`. The bot searches for this file based on its runtime mode:
 
 * **Sources mode:** Located in the repository root folder (`./stack-services.json`).
 * **Installed mode:** Located in the platform's standard application directory:
@@ -17,13 +22,13 @@ The stack services configuration file is named `stack-services.json`. The bot se
   * **Linux:** `~/.config/opencode-telegram-group-topics-bot/stack-services.json`
 * **Custom mode:** Overridden by setting the `OPENCODE_TELEGRAM_HOME` environment variable, placing the configuration at `${OPENCODE_TELEGRAM_HOME}/stack-services.json`.
 
-If the `stack-services.json` file is missing, the bot automatically falls back to default settings.
+If the `stack-services.json` file is missing, the local checker automatically falls back to default settings.
 
 ---
 
-## Configuration Schema (`stack-services.json`)
+## Local Configuration Schema (`stack-services.json`)
 
-Here is the exact schema supported by the configuration loader:
+Here is the exact schema supported by the local configuration loader:
 
 ```json
 {
@@ -73,7 +78,7 @@ Here is the exact schema supported by the configuration loader:
 }
 ```
 
-### Configuration Fields
+### Local Configuration Fields
 
 | Field | Type | Description |
 |---|---|---|
@@ -95,9 +100,35 @@ Here is the exact schema supported by the configuration loader:
 
 ---
 
-## Process Status Shape (JSON)
+## Process Status Shape
 
-When running `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh status --json` or parsing remote statuses, the output is formatted as:
+Depending on how the server status is resolved, the JSON payloads differ:
+
+### 1. Normalized Local TypeScript Checker Shape (no `pid`)
+This is returned by the TypeScript engine when checking the local/default server:
+
+```json
+[
+  {
+    "id": "opencode-server",
+    "name": "opencode-server",
+    "enabled": true,
+    "running": true,
+    "healthy": true
+  },
+  {
+    "id": "cli-tg-bot",
+    "name": "cli-tg-bot",
+    "enabled": false,
+    "running": false,
+    "healthy": null,
+    "disabledReason": "external supervisor owns it"
+  }
+]
+```
+
+### 2. Raw Shell-Helper Shape (with `pid`)
+This is returned by running `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh status --json` locally or executing it on a remote server over SSH:
 
 ```json
 {
@@ -109,15 +140,16 @@ When running `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh stat
       "name": "opencode-server",
       "enabled": true,
       "running": true,
-      "healthy": true
+      "healthy": true,
+      "pid": 12345
     },
     {
-      "id": "cli-tg-bot",
-      "name": "cli-tg-bot",
-      "enabled": false,
-      "running": false,
+      "id": "telegram-bot",
+      "name": "telegram-bot",
+      "enabled": true,
+      "running": true,
       "healthy": null,
-      "disabledReason": "external supervisor owns it"
+      "pid": 12347
     }
   ]
 }
@@ -166,6 +198,7 @@ ssh staging-vm echo success
    * **Lifecycle Commands (Start / Stop / Status):** Over SSH execution of the stack helper.
 
 2. **Disable Remote Bots:**
-    Setting a service entry to `"enabled": false` in `stack-services.json` only disables status and health checking in `checkStackServices()`; it does not stop the actual Telegram bot process on the target host. To avoid Telegram `getUpdates` 409 conflict errors, remote polling must be disabled in the remote supervisor/deployment, and the local `stack-services.json` entry should also reflect that status with `"enabled": false`.
+   To prevent Telegram `getUpdates` 409 conflict errors, remote Telegram polling must be disabled directly in the remote supervisor/deployment configurations (e.g. stopping or disabling the bot service unit on the remote VM). Configuring `enabled: false` on a service in the local `stack-services.json` config is optional bookkeeping for the local status checker only and has no effect on the remote process.
+
 3. **Tunnel Mode is Inoperable:**
    The `tunnel` mode configuration type exists in code but is currently waitlist-only and not operational. Do not use it for live deployments. Use public authenticated TLS endpoints instead.
