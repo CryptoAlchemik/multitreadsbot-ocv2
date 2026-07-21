@@ -5,7 +5,7 @@
 We implemented comprehensive documentation and configured examples for the multi-server and stack manager supervisor interfaces introduced in Tasks 12-15.
 
 ### 1. Created Guides
-* **`docs/MULTI_SERVER.md`:** 
+* **`docs/MULTI_SERVER.md`:**
   * Detailed setup instructions for `servers.json`.
   * Covered runtime search paths (Sources mode, Installed mode per OS, custom `OPENCODE_TELEGRAM_HOME` override).
   * Provided concrete JSON configurations for `dev` (local), `staging` (remote stack with SSH alias), and `prod` (requires confirmation policy gates).
@@ -25,7 +25,7 @@ We implemented comprehensive documentation and configured examples for the multi
     * `Multi-server OpenCode registry support with legacy config fallback`
     * `Config-driven process status validation and stack supervisor metrics`
     * `Scoped routing for multi-server projects, sessions, and events`
-    * `Staging/Prod stage policies and confirmation confirmation gates`
+    * `Staging/Prod stage policies and confirmation gates`
   * Kept the future/unimplemented `Future SSH tunnel mode configuration waitlist` unchecked.
 
 ### 3. Environment Example Configuration
@@ -41,4 +41,4 @@ We implemented comprehensive documentation and configured examples for the multi
   * Clarified that remote stacks should disable their `telegram-bot` service in their respective `stack-services.json` config to avoid Telegram API 409 conflict errors.
   * Expressly noted that SSH tunnel mode is waitlist-only/future fallback and not operable in the MVP.
 * The build compiled successfully via `npm run build`.
-* `git diff --check` reported no trailing whitespaces or formatting issues on the modified files.
+* `git diff --check c4792f7..HEAD` reported no trailing whitespaces or formatting issues on the modified files.

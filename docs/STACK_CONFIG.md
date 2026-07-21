@@ -4,7 +4,7 @@ This guide details how to configure stack services using `stack-services.json` a
 
 ## Overview
 
-The Telegram bot uses a local or remote supervisor (`opencode-stack.sh`) to start, stop, and restart applications. The services monitored under the `/status` command are defined in the `stack-services.json` configuration file rather than being hardcoded.
+The Telegram bot uses a local or remote supervisor to monitor applications. The services monitored under the `/status` command are defined in the `stack-services.json` configuration file rather than being hardcoded. The configuration is used by `checkStackServices()` for in-memory status and health aggregation. Application lifecycle start, stop, and restart commands are executed through the per-server `management` configuration pointing to the host's `opencode-stack.sh` shell script.
 
 ## Runtime Config Location
 
@@ -109,8 +109,7 @@ When running `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh stat
       "name": "opencode-server",
       "enabled": true,
       "running": true,
-      "healthy": true,
-      "pid": 12345
+      "healthy": true
     },
     {
       "id": "cli-tg-bot",
@@ -167,7 +166,6 @@ ssh staging-vm echo success
    * **Lifecycle Commands (Start / Stop / Status):** Over SSH execution of the stack helper.
 
 2. **Disable Remote Bots:**
-   Remote data-plane stacks must disable their local `telegram-bot` service in their local `stack-services.json` to prevent `getUpdates` 409 conflict errors with the central bot.
-   
+    Setting a service entry to `"enabled": false` in `stack-services.json` only disables status and health checking in `checkStackServices()`; it does not stop the actual Telegram bot process on the target host. To avoid Telegram `getUpdates` 409 conflict errors, remote polling must be disabled in the remote supervisor/deployment, and the local `stack-services.json` entry should also reflect that status with `"enabled": false`.
 3. **Tunnel Mode is Inoperable:**
    The `tunnel` mode configuration type exists in code but is currently waitlist-only and not operational. Do not use it for live deployments. Use public authenticated TLS endpoints instead.

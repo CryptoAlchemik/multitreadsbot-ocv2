@@ -178,7 +178,7 @@ Open tasks for upcoming iterations:
 - [x] Multi-server OpenCode registry support with legacy config fallback
 - [x] Config-driven process status validation and stack supervisor metrics
 - [x] Scoped routing for multi-server projects, sessions, and events
-- [x] Staging/Prod stage policies and confirmation confirmation gates
+- [x] Staging/Prod stage policies and confirmation gates
 - [ ] Future SSH tunnel mode configuration waitlist
 
 ## Possible Improvements
