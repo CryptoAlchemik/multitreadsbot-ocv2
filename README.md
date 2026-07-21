@@ -137,6 +137,7 @@ If that works, your group workspace is ready.
 | Command           | Description                                             |
 | ----------------- | ------------------------------------------------------- |
 | `/status`         | Server health, current project, session, and model info |
+| `/servers`        | List, check health, and select active OpenCode server   |
 | `/new`            | Create a new session topic                              |
 | `/end`            | Archive the current session and delete its topic         |
 | `/abort`          | Abort the current task                                  |
@@ -149,6 +150,8 @@ If that works, your group workspace is ready.
 | `/tasklist`       | List and delete scheduled tasks for the current project |
 | `/opencode_start` | Start the OpenCode server remotely                      |
 | `/opencode_stop`  | Stop the OpenCode server remotely                       |
+| `/opencode_restart`| Restart the OpenCode server remotely                    |
+| `/remote_se`      | Configure a remote session for a third-party chat       |
 | `/help`           | Show available commands                                 |
 
 Any normal text message in a session topic is treated as a prompt when no blocking interaction is active.
@@ -167,6 +170,11 @@ Use `/end` from inside a dedicated session topic when the work in that lane is f
 If you want the simpler path, use the upstream project.
 
 ## Configuration
+
+The bot supports multi-server and supervisor stack configurations.
+
+* For details on managing multiple environments, see [Multi-Server Setup Guide](docs/MULTI_SERVER.md).
+* For details on monitoring process supervisor configurations, see [Stack Services Setup Guide](docs/STACK_CONFIG.md).
 
 ### Config Location
 

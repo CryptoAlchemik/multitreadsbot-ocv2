@@ -1,0 +1,199 @@
+# Multi-Server Configuration Guide
+
+This guide explains how to configure and run the OpenCode Telegram Bot against multiple OpenCode servers.
+
+## Overview
+
+The bot supports connecting to multiple OpenCode servers in parallel. A single central bot instance can coordinate tasks across different environments (such as dev, staging, and production).
+
+```
+                      +-------------------+
+                      |   Telegram Bot    |
+                      +---------+---------+
+                                |
+      +-------------------------+-------------------------+
+      | (TLS + Basic Auth)      | (TLS + Basic Auth)      | (TLS + Basic Auth)
+      v                         v                         v
++-----+-------+           +-----+-------+           +-----+-------+
+| Dev Server  |           | Staging Srv |           | Prod Server |
++-------------+           +-------------+           +-------------+
+```
+
+## Runtime Config Location
+
+The multi-server setup is configured using a file named `servers.json`. The bot searches for this file based on its runtime mode:
+
+* **Sources mode:** Looked up in the repository root folder (`./servers.json`).
+* **Installed mode:** Looked up in the platform's standard application directory:
+  * **macOS:** `~/Library/Application Support/opencode-telegram-group-topics-bot/servers.json`
+  * **Windows:** `%APPDATA%\opencode-telegram-group-topics-bot\servers.json`
+  * **Linux:** `~/.config/opencode-telegram-group-topics-bot/servers.json`
+* **Custom mode:** Overridden by setting the `OPENCODE_TELEGRAM_HOME` environment variable, placing the configuration at `${OPENCODE_TELEGRAM_HOME}/servers.json`.
+
+If the `servers.json` file is missing, the bot automatically falls back to single-server mode using the legacy environment variables from the `.env` file (e.g. `OPENCODE_API_URL`, `OPENCODE_SERVER_USERNAME`, `OPENCODE_SERVER_PASSWORD`).
+
+---
+
+## Configuration Schema (`servers.json`)
+
+Here is the exact schema supported by the server registry:
+
+```json
+{
+  "defaultServerId": "staging",
+  "servers": [
+    {
+      "id": "dev-server",
+      "name": "Development Server",
+      "stage": "dev",
+      "enabled": true,
+      "api": {
+        "url": "https://dev.opencode.example.com",
+        "username": "opencode",
+        "passwordEnv": "OPENCODE_DEV_PASSWORD"
+      },
+      "management": {
+        "mode": "stack",
+        "sshAlias": "dev-host",
+        "stackScript": "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh",
+        "statusFormat": "json"
+      },
+      "policy": {
+        "requiresConfirmation": false
+      }
+    }
+  ]
+}
+```
+
+### Configuration Fields
+
+| Field | Type | Description |
+|---|---|---|
+| `defaultServerId` | string | Optional. The server selected by default. Defaults to the first item in the list. |
+| `servers` | array | Required. A list of server configuration blocks. |
+| `servers[].id` | string | Required. Unique identifier for the server. |
+| `servers[].name` | string | Required. Human-friendly name displayed in Telegram UI. |
+| `servers[].stage` | string | Optional. Environment stage: `dev`, `staging`, `prod`, or `custom`. |
+| `servers[].enabled` | boolean | Required. If false, the server is ignored and hidden. |
+| `servers[].api` | object | Required. API connection configuration. |
+| `servers[].api.url` | string | Required. Public TLS-secured URL to the OpenCode API. |
+| `servers[].api.username` | string | Optional. Basic Auth username (defaults to `opencode`). |
+| `servers[].api.passwordEnv` | string | Optional. Environment variable name holding the API password. |
+| `servers[].management` | object | Required. How the stack lifecycle is managed. |
+| `servers[].management.mode` | string | Required. Supported modes: `stack`, `external`, `systemd`, `command`, `tunnel`. |
+| `servers[].management.sshAlias` | string | Optional. SSH alias from `~/.ssh/config` for remote stack control. |
+| `servers[].management.stackScript` | string | Required for `stack` mode. Absolute path to `opencode-stack.sh` on target host. |
+| `servers[].management.statusFormat` | string | Optional. Formatter options for management output: `json` or `text`. |
+| `servers[].policy` | object | Optional. Stage policy settings. |
+| `servers[].policy.requiresConfirmation` | boolean | Optional. Forces confirmation menus before actions. |
+| `servers[].policy.protectedActions` | array | Optional. List of actions needing confirmation: `prompt`, `start`, `stop`, `restart`, `commands`, `scheduledTask`. |
+
+---
+
+## Security Constraints
+
+For security, observe these strict constraints:
+
+1. **No SSH Private Keys in Configuration:** Never embed private keys, passwords, or credentials inside `servers.json`. Remote hosts are managed via standard SSH configurations. Define hosts and key pairs in `~/.ssh/config`.
+2. **No Passwords or Tokens in JSON:** Use the `passwordEnv` field to specify which environment variable holds the password. Define the actual password in the bot's local `.env` file.
+3. **Public APIs Require TLS and Authentication:** Any remote OpenCode instance must be served over HTTPS (TLS) with Basic Authentication enabled.
+4. **Disable Remote Bot Polling:** When managing remote stacks, disable the `telegram-bot` service on the remote node to avoid `getUpdates` 409 conflicts. The central control-plane bot will poll Telegram and communicate with the remote instance over its public HTTPS API.
+5. **Tunnel Mode is Future/Waitlist Only:** The `tunnel` management mode is defined in type definitions but not supported in the current MVP. Avoid configuring it in production.
+
+---
+
+## concrete Dev, Staging, and Prod Examples
+
+### Development Server (Local Stack)
+A development server running on the same host as the bot.
+
+```json
+{
+  "id": "dev",
+  "name": "Local Dev",
+  "stage": "dev",
+  "enabled": true,
+  "api": {
+    "url": "http://127.0.0.1:4096"
+  },
+  "management": {
+    "mode": "stack",
+    "stackScript": "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh",
+    "statusFormat": "json"
+  },
+  "policy": {
+    "requiresConfirmation": false
+  }
+}
+```
+
+### Staging Server (Remote SSH Stack)
+A staging environment hosted on a remote virtual machine.
+
+```json
+{
+  "id": "staging",
+  "name": "Staging Env",
+  "stage": "staging",
+  "enabled": true,
+  "api": {
+    "url": "https://staging-api.example.com",
+    "username": "opencode-operator",
+    "passwordEnv": "OPENCODE_STAGING_PASSWORD"
+  },
+  "management": {
+    "mode": "stack",
+    "sshAlias": "staging-vm",
+    "stackScript": "/opt/opencode/opencode-stack.sh",
+    "statusFormat": "json"
+  },
+  "policy": {
+    "requiresConfirmation": true,
+    "protectedActions": ["stop", "restart"]
+  }
+}
+```
+
+### Production Server (High Security Remote Stack)
+A high-security production server. Confirms all prompts and commands, protecting against unintended changes.
+
+```json
+{
+  "id": "prod",
+  "name": "Production Stack",
+  "stage": "prod",
+  "enabled": true,
+  "api": {
+    "url": "https://prod-api.example.com",
+    "username": "prod-operator",
+    "passwordEnv": "OPENCODE_PROD_PASSWORD"
+  },
+  "management": {
+    "mode": "stack",
+    "sshAlias": "prod-bastion",
+    "stackScript": "/opt/opencode/opencode-stack.sh",
+    "statusFormat": "json"
+  },
+  "policy": {
+    "requiresConfirmation": true,
+    "protectedActions": ["prompt", "start", "stop", "restart", "commands", "scheduledTask"]
+  }
+}
+```
+
+---
+
+## User Interaction and Scoped Routing
+
+1. **Selection (`/servers`):** Run the `/servers` command in the **General** topic (or DM) to list, check health, or switch the active server.
+2. **General Scope Inheritance:** When you switch the active server in General, all subsequent topics (created with `/new`) inherit that server connection.
+3. **Session Locked Topics:** Once a topic is created, it is bound to the server configured at its creation. You cannot change a topic's target server after creation.
+4. **Scoped Routing:** Projects, sessions, tasks, and event subscriptions are scoped to the server. If two servers have a project at `/srv/repos/app`, the bot routes commands and listens to SSE signals independently based on the thread's inherited server id.
+5. **Confirmation Policy:** Production environments require user confirmation before executing prompts, stop, restart, or scheduled tasks. An inline button is sent to the developer for approval before the action executes on the remote server.
+
+## Troubleshooting
+
+* **getUpdates 409 Conflict:** Ensure the `telegram-bot` service is disabled on the remote OpenCode instance. Only one bot instance may poll Telegram at a time.
+* **Basic Auth Fails:** Double check that the variable named in `passwordEnv` is set in the bot's local `.env` file (e.g. `OPENCODE_STAGING_PASSWORD=mysecret`).
+* **SSH Host Key Verification Failed:** Verify that the bot's host machine user can connect to the SSH alias without password prompts. Run `ssh <sshAlias> echo success` to verify.
