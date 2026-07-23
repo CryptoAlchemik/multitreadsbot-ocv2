@@ -3,7 +3,57 @@ set -euo pipefail
 
 APP_NAME="opencode-stack"
 
-export OPENCODE_SERVER_PASSWORD="${OPENCODE_SERVER_PASSWORD:-REDACTED}"
+CONFIGURABLE_VARIABLES=(
+  OPENCODE_STACK_ENV_FILE
+  OPENCODE_STACK_MARKER
+  OPENCODE_SERVER_PASSWORD
+  OPENCHAMBER_UI_PASSWORD
+  OPENCODE_DIR
+  OPENCODE_BIN
+  OPENCODE_CMD
+  OPENCHAMBER_NODE
+  OPENCHAMBER_CLI
+  OPENCHAMBER_PORT
+  OPENCHAMBER_CMD
+  BOT_DIR
+  BOT_CMD
+  CLI_PROXY_DIR
+  CLI_PROXY_CONTAINER
+  CLI_PROXY_COMPOSE_FILE
+  CLI_PROXY_HEALTH_URL
+  CLI_TG_DIR
+  CLI_TG_CMD
+  CLI_TG_ENABLED
+  LOG_DIR
+  STATE_DIR
+  RESTART_LIMIT
+  RESTART_WINDOW
+)
+declare -A CALLER_VARIABLE_SET=()
+declare -A CALLER_VARIABLE_VALUE=()
+
+for variable_name in "${CONFIGURABLE_VARIABLES[@]}"; do
+  if [[ -v $variable_name ]]; then
+    CALLER_VARIABLE_SET["$variable_name"]=1
+    CALLER_VARIABLE_VALUE["$variable_name"]="${!variable_name}"
+  fi
+done
+
+OPENCODE_STACK_ENV_FILE="${OPENCODE_STACK_ENV_FILE:-/etc/default/${APP_NAME}}"
+STACK_ENV_FILE="$OPENCODE_STACK_ENV_FILE"
+if [[ -r "$STACK_ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$STACK_ENV_FILE"
+fi
+
+for variable_name in "${CONFIGURABLE_VARIABLES[@]}"; do
+  if [[ -n "${CALLER_VARIABLE_SET[$variable_name]:-}" ]]; then
+    printf -v "$variable_name" '%s' "${CALLER_VARIABLE_VALUE[$variable_name]}"
+  fi
+done
+OPENCODE_STACK_ENV_FILE="$STACK_ENV_FILE"
+
+export OPENCODE_SERVER_PASSWORD="${OPENCODE_SERVER_PASSWORD:-}"
 export OPENCHAMBER_UI_PASSWORD="${OPENCHAMBER_UI_PASSWORD:-$OPENCODE_SERVER_PASSWORD}"
 
 OPENCODE_DIR="${OPENCODE_DIR:-/var/opt/opencode}"
@@ -20,15 +70,15 @@ OPENCHAMBER_CLI="${OPENCHAMBER_CLI:-/root/.nvm/versions/node/v24.15.0/lib/node_m
 OPENCHAMBER_PORT="${OPENCHAMBER_PORT:-3010}"
 OPENCHAMBER_CMD="${OPENCHAMBER_CMD:-env OPENCODE_BINARY=$OPENCODE_BIN OPENCODE_HOST=http://127.0.0.1:4416 OPENCODE_SKIP_START=true $OPENCHAMBER_NODE $OPENCHAMBER_CLI serve --foreground --host 0.0.0.0 --port $OPENCHAMBER_PORT}"
 
-BOT_DIR="/var/opt/opencode-telegram-group-topics-bot"
+BOT_DIR="${BOT_DIR:-/var/opt/opencode-telegram-group-topics-bot}"
 BOT_CMD="${BOT_CMD:-env NODE_OPTIONS=--dns-result-order=ipv4first npm start}"
 
-CLI_PROXY_DIR="/var/opt/CLIProxyAPI"
+CLI_PROXY_DIR="${CLI_PROXY_DIR:-/var/opt/CLIProxyAPI}"
 CLI_PROXY_CONTAINER="${CLI_PROXY_CONTAINER:-cli-proxy-api}"
 CLI_PROXY_COMPOSE_FILE="${CLI_PROXY_COMPOSE_FILE:-$CLI_PROXY_DIR/docker-compose.yml}"
 CLI_PROXY_HEALTH_URL="${CLI_PROXY_HEALTH_URL:-http://127.0.0.1:8317/healthz}"
 
-CLI_TG_DIR="/var/opt/cli-tg-bot"
+CLI_TG_DIR="${CLI_TG_DIR:-/var/opt/cli-tg-bot}"
 CLI_TG_CMD="${CLI_TG_CMD:-python3 -u tg_bot.py}"
 CLI_TG_ENABLED="${CLI_TG_ENABLED:-0}"
 
@@ -37,8 +87,8 @@ CLI_TG_ENABLED="${CLI_TG_ENABLED:-0}"
 # OC_TG_SINGLE_DIR="/var/opt/oc-tg-single/opencode-telegram-bot"
 # OC_TG_SINGLE_CMD="${OC_TG_SINGLE_CMD:-/root/.nvm/versions/node/v24.15.0/bin/node dist/cli.js start}"
 
-LOG_DIR="/var/log/${APP_NAME}"
-STATE_DIR="/run/${APP_NAME}"
+LOG_DIR="${LOG_DIR:-/var/log/${APP_NAME}}"
+STATE_DIR="${STATE_DIR:-/run/${APP_NAME}}"
 
 SUPERVISOR_MARKER="${APP_NAME}.supervisor"
 SERVER_MARKER="${APP_NAME}.opencode-server"
@@ -51,6 +101,14 @@ LEGACY_BOT_OCSINGLE_MARKER="${APP_NAME}.telegram-bot-ocsingle"
 RESTART_LIMIT="${RESTART_LIMIT:-5}"
 RESTART_WINDOW="${RESTART_WINDOW:-60}"
 
+for variable_name in "${CONFIGURABLE_VARIABLES[@]}"; do
+  if [[ -n "${CALLER_VARIABLE_SET[$variable_name]:-}" ]]; then
+    printf -v "$variable_name" '%s' "${CALLER_VARIABLE_VALUE[$variable_name]}"
+  fi
+done
+OPENCODE_STACK_ENV_FILE="$STACK_ENV_FILE"
+unset CALLER_VARIABLE_SET CALLER_VARIABLE_VALUE CONFIGURABLE_VARIABLES STACK_ENV_FILE variable_name
+
 SCRIPT_PATH="$(readlink -f "$0")"
 
 usage() {
@@ -58,6 +116,7 @@ usage() {
 Usage: $0 [start|stop|restart|status|supervisor|install-systemd]
 
 Environment:
+  OPENCODE_STACK_ENV_FILE    default: /etc/default/opencode-stack
   OPENCODE_SERVER_PASSWORD   required for start/supervisor
   OPENCODE_CMD               default: opencode serve --pure --port 4416 --hostname 0.0.0.0
   OPENCHAMBER_CMD            default: openchamber serve --foreground --host 0.0.0.0 --port 3010
@@ -512,7 +571,7 @@ json_escape() {
 }
 
 status_shell_service_json() {
-  local id="$1" name="$2" enabled="$3" marker="$4" health_url="${5:-}" disabled_reason="${6:-}"
+  local id="$1" name="$2" enabled="$3" marker="$4" health_url="${5:-}" disabled_reason="${6:-}" health_auth="${7:-false}"
   local pid running="false" healthy="null"
 
   if [[ "$enabled" != "true" ]]; then
@@ -527,7 +586,9 @@ status_shell_service_json() {
   fi
 
   if [[ -n "$health_url" && "$running" == "true" ]]; then
-    if http_ok "$health_url"; then
+    if [[ "$health_auth" == "true" ]] && http_ok_auth "$health_url"; then
+      healthy="true"
+    elif [[ "$health_auth" != "true" ]] && http_ok "$health_url"; then
       healthy="true"
     else
       healthy="false"
@@ -560,7 +621,7 @@ status_all_json() {
   printf ','
   status_docker_json
   printf ','
-  status_shell_service_json "opencode-server" "opencode-server" true "$SERVER_MARKER" "http://127.0.0.1:4416/healthz"
+  status_shell_service_json "opencode-server" "opencode-server" true "$SERVER_MARKER" "http://127.0.0.1:4416/healthz" "" true
   printf ','
   status_shell_service_json "openchamber" "openchamber" true "$OPENCHAMBER_MARKER" "http://127.0.0.1:${OPENCHAMBER_PORT}/health"
   printf ','
