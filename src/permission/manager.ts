@@ -1,4 +1,4 @@
-import { PendingPermissionRequest, PermissionRequest, PermissionState } from "./types.js";
+import { PermissionRequest, PermissionState } from "./types.js";
 import { logger } from "../utils/logger.js";
 import type { SessionRoute } from "../session/route.js";
 
