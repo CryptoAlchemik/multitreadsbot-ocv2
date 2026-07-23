@@ -104,6 +104,7 @@ describe("bot/commands/abort", () => {
     taskCreationManager.start(
       "project-1",
       "/repo/app",
+      "default",
       "global",
       "build",
       {

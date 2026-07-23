@@ -53,6 +53,7 @@ describe("bot/commands/help", () => {
       "status",
       "opencode_start",
       "opencode_stop",
+      "opencode_restart",
       "help",
     ]);
   });

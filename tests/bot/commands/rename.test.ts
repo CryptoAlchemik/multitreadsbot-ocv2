@@ -155,6 +155,7 @@ describe("bot/commands/rename", () => {
         id: "session-1",
         title: "New title",
         directory: "D:/repo",
+        serverId: "default",
       },
       "global",
     );

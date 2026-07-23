@@ -286,6 +286,7 @@ describe("bot/commands/end", () => {
     ctx.api.deleteForumTopic = vi.fn().mockReturnValue(new Promise(() => {}));
 
     const commandPromise = endCommand(ctx as never);
+    await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(10_000);
     await commandPromise;
 
