@@ -11,6 +11,24 @@ The Telegram bot supports checking the status of running stack processes in two 
 
 Editing the local `stack-services.json` only influences the local status checking logic and has no effect on the hardcoded shell output of `opencode-stack.sh` on remote servers.
 
+## Shell Helper Environment (`opencode-stack.sh`)
+
+On every invocation, including direct `status --json` calls, `opencode-stack.sh` sources the readable file selected by `OPENCODE_STACK_ENV_FILE`. The default path is `/etc/default/opencode-stack`.
+
+Configuration precedence is:
+
+1. Values supplied in the caller's environment.
+2. Values sourced from `OPENCODE_STACK_ENV_FILE`.
+3. Defaults derived by `opencode-stack.sh`.
+
+Caller values are preserved for all configurable stack variables. In particular, `LOG_DIR` and `STATE_DIR` can be overridden by either the caller or the stack env file. `OPENCODE_SERVER_PASSWORD` has no built-in literal and defaults to empty; set it in the caller environment or the protected stack env file when authentication is required. Status output never includes the credential, but the shell helper uses it for the OpenCode health check.
+
+Example using a custom file:
+
+```bash
+OPENCODE_STACK_ENV_FILE=/path/to/stack.env ./opencode-stack.sh status --json
+```
+
 ## Runtime Config Location (Local Only)
 
 The local stack services configuration file is named `stack-services.json`. The bot searches for this file based on its runtime mode:
