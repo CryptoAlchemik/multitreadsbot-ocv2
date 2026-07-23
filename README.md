@@ -176,6 +176,12 @@ The bot supports multi-server and supervisor stack configurations.
 * For details on managing multiple environments, see [Multi-Server Setup Guide](docs/MULTI_SERVER.md).
 * For details on monitoring process supervisor configurations, see [Stack Services Setup Guide](docs/STACK_CONFIG.md).
 
+### `opencode-stack.sh` Environment
+
+The stack helper sources `/etc/default/opencode-stack` when that file is readable. Set `OPENCODE_STACK_ENV_FILE` before invoking the helper to use a different file. Values supplied directly by the caller take precedence over values from the file, and file values take precedence over the helper's derived defaults. This applies to all configurable stack variables, including `LOG_DIR` and `STATE_DIR`.
+
+`OPENCODE_SERVER_PASSWORD` has no built-in password. It defaults to empty and must be set by the caller or stack env file for `start` and `supervisor`. Direct `status` calls also load the stack env file so authenticated OpenCode health checks can use the configured credential without displaying it.
+
 ### Config Location
 
 - Source mode stores config in the repository root.
