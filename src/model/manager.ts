@@ -10,11 +10,6 @@ interface OpenCodeModelState {
   recent?: Array<{ providerID?: string; modelID?: string }>;
 }
 
-interface ProviderCatalogEntry {
-  id: string;
-  models: Record<string, unknown>;
-}
-
 const MODEL_CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
 const SEARCH_RESULTS_LIMIT = 10;
 
