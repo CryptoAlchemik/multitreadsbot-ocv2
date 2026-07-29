@@ -2,6 +2,7 @@ import { access } from "node:fs/promises";
 import { Bot, Context } from "grammy";
 import type { FilePartInput, TextPartInput } from "@opencode-ai/sdk/v2";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
+import { resetLastCommandCursors } from "../commands/last-cursors.js";
 import { clearSession, getCurrentSession, setCurrentSession } from "../../session/manager.js";
 import { ingestSessionInfoForCache } from "../../session/cache-manager.js";
 import { getCurrentProject } from "../../settings/manager.js";
@@ -653,6 +654,7 @@ export async function processUserPrompt(
   if (sessionIsBusy) {
     const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
     const storedModel = getStoredModel(scopeKey);
+    resetLastCommandCursors(scopeKey, currentSession.id);
     const queuedRequest = buildPromptRequest(
       currentSession,
       currentAgent,
@@ -688,6 +690,7 @@ export async function processUserPrompt(
     }
 
     const request = buildPromptRequest(currentSession, currentAgent, storedModel, text, fileParts);
+    resetLastCommandCursors(scopeKey, currentSession.id);
     submitPromptRequest(bot, {
       sessionRoute: {
         ...sessionRoute,

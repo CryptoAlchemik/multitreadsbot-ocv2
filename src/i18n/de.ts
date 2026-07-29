@@ -9,6 +9,7 @@ export const de: I18nDictionary = {
   "cmd.description.stop": "Aktuelle Aktion stoppen",
   "cmd.description.sessions": "Sitzungen auflisten",
   "cmd.description.last": "Neueste Sitzungsnachricht anzeigen",
+  "cmd.description.last_u": "Neueste Benutzernachrichten anzeigen",
   "cmd.description.tts": "Audioantworten umschalten",
   "cmd.description.projects": "Projekte auflisten",
   "cmd.description.worktree": "Git-Worktrees wechseln",
@@ -28,6 +29,11 @@ export const de: I18nDictionary = {
   "cmd.description.servers": "Select OpenCode server",
   "cmd.description.service": "Stack-Dienst steuern",
   "cmd.description.remote_se": "Remote-Sitzung konfigurieren",
+
+  "last.assistant_fragment_title": "LLM-Antwortfragment zur Anfrage:",
+  "last.user_fragment_title": "Benutzernachrichtenfragment:",
+  "last.request_label": "Anfrage:",
+  "last.request_unknown": "unbekannt",
 
   "callback.unknown_command": "Unbekannter Befehl",
   "callback.processing_error": "Verarbeitungsfehler",

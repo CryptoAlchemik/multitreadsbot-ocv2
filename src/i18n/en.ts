@@ -6,6 +6,7 @@ export const en = {
   "cmd.description.stop": "Stop current action",
   "cmd.description.sessions": "List sessions",
   "cmd.description.last": "Show latest session message",
+  "cmd.description.last_u": "Show latest user messages",
   "cmd.description.tts": "Toggle audio replies",
   "cmd.description.projects": "List projects",
   "cmd.description.worktree": "Switch git worktrees",
@@ -26,6 +27,11 @@ export const en = {
   "cmd.description.servers": "Select OpenCode server",
   "cmd.description.service": "Start, stop, or restart a stack service",
   "cmd.description.remote_se": "Configure a remote session for a third-party chat",
+
+  "last.assistant_fragment_title": "LLM answer fragment for request:",
+  "last.user_fragment_title": "User message fragment:",
+  "last.request_label": "Request:",
+  "last.request_unknown": "unknown",
 
   "callback.unknown_command": "Unknown command",
   "callback.processing_error": "Processing error",
