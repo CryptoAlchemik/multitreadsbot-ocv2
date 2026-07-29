@@ -7,6 +7,7 @@ export const BOT_COMMAND = {
   ABORT: "abort",
   SESSIONS: "sessions",
   LAST: "last",
+  LAST_USER: "last_u",
   TTS: "tts",
   PROJECTS: "projects",
   WORKTREE: "worktree",

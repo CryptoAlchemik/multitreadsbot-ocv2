@@ -9,6 +9,7 @@ export const zh: I18nDictionary = {
   "cmd.description.stop": "停止当前操作",
   "cmd.description.sessions": "列出会话",
   "cmd.description.last": "显示会话的最新消息",
+  "cmd.description.last_u": "显示最新用户消息",
   "cmd.description.tts": "切换语音回复",
   "cmd.description.projects": "列出项目",
   "cmd.description.worktree": "切换 git worktree",
@@ -28,6 +29,11 @@ export const zh: I18nDictionary = {
   "cmd.description.servers": "Select OpenCode server",
   "cmd.description.service": "管理堆栈服务",
   "cmd.description.remote_se": "配置远程会话",
+
+  "last.assistant_fragment_title": "请求对应的 LLM 回复片段：",
+  "last.user_fragment_title": "用户消息片段：",
+  "last.request_label": "请求：",
+  "last.request_unknown": "未知",
 
   "callback.unknown_command": "未知命令",
   "callback.processing_error": "处理错误",

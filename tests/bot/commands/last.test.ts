@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "grammy";
-import { lastCommand } from "../../../src/bot/commands/last.js";
+import { lastCommand, lastUserCommand } from "../../../src/bot/commands/last.js";
+import { resetLastCommandCursors } from "../../../src/bot/commands/last-cursors.js";
 import { t } from "../../../src/i18n/index.js";
 import { questionManager } from "../../../src/question/manager.js";
 
@@ -34,6 +35,7 @@ vi.mock("../../../src/bot/handlers/question.js", () => ({
 describe("bot/commands/last", () => {
   beforeEach(() => {
     questionManager.clear();
+    resetLastCommandCursors();
     mocked.getCurrentProjectMock.mockReset();
     mocked.getCurrentSessionMock.mockReset();
     mocked.sessionMessagesMock.mockReset();
@@ -56,7 +58,21 @@ describe("bot/commands/last", () => {
     });
   });
 
-  it("shows the latest visible turn in the current thread", async () => {
+  it("shows one tail window of the latest assistant reply with the related user request", async () => {
+    const latestReply = `${"A".repeat(2600)}${"B".repeat(2600)}`;
+    mocked.sessionMessagesMock.mockResolvedValueOnce({
+      data: [
+        {
+          info: { role: "user", time: { created: 1 } },
+          parts: [{ type: "text", text: "Build the feature" }],
+        },
+        {
+          info: { role: "assistant", time: { created: 2 } },
+          parts: [{ type: "text", text: latestReply }],
+        },
+      ],
+      error: null,
+    });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
       chat: { id: -100, type: "supergroup" },
@@ -70,22 +86,33 @@ describe("bot/commands/last", () => {
       sessionID: "session-1",
       directory: "/repo",
     });
-    expect(replyMock).toHaveBeenCalledWith(
-      `${t("last.title")}\n\n${t("sessions.preview.agent")} Latest agent reply`,
-      { message_thread_id: 22 },
-    );
+    const [[message, options]] = replyMock.mock.calls;
+    expect(options).toEqual({ message_thread_id: 22 });
+    expect(message).toContain(t("last.assistant_fragment_title"));
+    expect(message).toContain("Build the feature");
+    expect(message).toContain("B".repeat(1200));
+    expect(message.length).toBeLessThanOrEqual(4096);
   });
 
-  it("prefers the most recent assistant reply over a newer user-only turn", async () => {
-    mocked.sessionMessagesMock.mockResolvedValueOnce({
+  it("moves assistant windows upward before switching to the previous assistant reply", async () => {
+    const latestReply = `${"A".repeat(2600)}${"B".repeat(2600)}`;
+    mocked.sessionMessagesMock.mockResolvedValue({
       data: [
         {
-          info: { role: "user", time: { created: 3 } },
-          parts: [{ type: "text", text: "My latest message" }],
+          info: { role: "user", time: { created: 1 } },
+          parts: [{ type: "text", text: "Older request" }],
         },
         {
           info: { role: "assistant", time: { created: 2 } },
-          parts: [{ type: "text", text: "Latest completed agent reply" }],
+          parts: [{ type: "text", text: "Older assistant reply" }],
+        },
+        {
+          info: { role: "user", time: { created: 3 } },
+          parts: [{ type: "text", text: "Latest request" }],
+        },
+        {
+          info: { role: "assistant", time: { created: 4 } },
+          parts: [{ type: "text", text: latestReply }],
         },
       ],
       error: null,
@@ -98,27 +125,26 @@ describe("bot/commands/last", () => {
     } as unknown as Context;
 
     await lastCommand(ctx as never);
+    await lastCommand(ctx as never);
+    await lastCommand(ctx as never);
 
-    expect(replyMock).toHaveBeenCalledWith(
-      `${t("last.title")}\n\n${t("sessions.preview.agent")} Latest completed agent reply`,
-      { message_thread_id: 22 },
-    );
+    expect(replyMock.mock.calls[0]?.[0]).toContain("B".repeat(1200));
+    expect(replyMock.mock.calls[1]?.[0]).toContain("A".repeat(800));
+    expect(replyMock.mock.calls[2]?.[0]).toContain("Older assistant reply");
+    expect(replyMock.mock.calls[2]?.[0]).toContain("Older request");
   });
 
-  it("selects the newest assistant reply even when history is returned oldest-first", async () => {
-    mocked.sessionMessagesMock.mockResolvedValueOnce({
+  it("scrolls user message windows from start to end", async () => {
+    const latestUserMessage = `${"X".repeat(3800)}${"Y".repeat(1000)}`;
+    mocked.sessionMessagesMock.mockResolvedValue({
       data: [
         {
-          info: { role: "assistant", time: { created: 1 } },
-          parts: [{ type: "text", text: "Older agent reply" }],
+          info: { role: "user", time: { created: 1 } },
+          parts: [{ type: "text", text: "Older user message" }],
         },
         {
           info: { role: "user", time: { created: 2 } },
-          parts: [{ type: "text", text: "My follow-up" }],
-        },
-        {
-          info: { role: "assistant", time: { created: 3 } },
-          parts: [{ type: "text", text: "Actual latest final reply" }],
+          parts: [{ type: "text", text: latestUserMessage }],
         },
       ],
       error: null,
@@ -126,16 +152,18 @@ describe("bot/commands/last", () => {
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
       chat: { id: -100, type: "supergroup" },
-      message: { text: "/last", message_thread_id: 22 },
+      message: { text: "/last_u", message_thread_id: 22 },
       reply: replyMock,
     } as unknown as Context;
 
-    await lastCommand(ctx as never);
+    await lastUserCommand(ctx as never);
+    await lastUserCommand(ctx as never);
+    await lastUserCommand(ctx as never);
 
-    expect(replyMock).toHaveBeenCalledWith(
-      `${t("last.title")}\n\n${t("sessions.preview.agent")} Actual latest final reply`,
-      { message_thread_id: 22 },
-    );
+    expect(replyMock.mock.calls[0]?.[0]).toContain("X".repeat(1200));
+    expect(replyMock.mock.calls[0]?.[0]).not.toContain("Y".repeat(800));
+    expect(replyMock.mock.calls[1]?.[0]).toContain("Y".repeat(500));
+    expect(replyMock.mock.calls[2]?.[0]).toContain("Older user message");
   });
 
   it("returns an empty state when there are no visible messages", async () => {

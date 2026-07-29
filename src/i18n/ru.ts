@@ -8,6 +8,7 @@ export const ru: I18nDictionary = {
   "cmd.description.stop": "Прервать текущее действие",
   "cmd.description.sessions": "Список сессий",
   "cmd.description.last": "Показать последнее сообщение сессии",
+  "cmd.description.last_u": "Показать последние сообщения пользователя",
   "cmd.description.tts": "Переключить аудиоответы",
   "cmd.description.projects": "Список проектов",
   "cmd.description.worktree": "Переключить git worktree",
@@ -27,6 +28,11 @@ export const ru: I18nDictionary = {
   "cmd.description.servers": "Select OpenCode server",
   "cmd.description.service": "Управлять сервисом стека",
   "cmd.description.remote_se": "Настроить удаленную сессию",
+
+  "last.assistant_fragment_title": "Фрагмент ответа LLM на запрос:",
+  "last.user_fragment_title": "Фрагмент сообщения пользователя:",
+  "last.request_label": "Запрос:",
+  "last.request_unknown": "неизвестен",
 
   "callback.unknown_command": "Неизвестная команда",
   "callback.processing_error": "Ошибка обработки",
