@@ -69,6 +69,11 @@ describe("settings migration", () => {
               projectId: "proj-topic",
               projectWorktree: "/repo/topic",
               topicName: "Topic Session",
+              isRemote: true,
+              allowedUserIds: [12345],
+              originChatId: -9009,
+              originThreadId: 1,
+              approvalMode: "admin",
               status: "active",
               createdAt: 100,
               updatedAt: 200,
@@ -92,6 +97,14 @@ describe("settings migration", () => {
     expect(getCurrentModel("-1001:22")?.modelID).toBe("gpt-5");
     expect(getScopedPinnedMessageId("chat:-1001")).toBe(77);
     expect(getTopicSessionBinding("-1001:22")?.sessionId).toBe("ses-topic");
+    expect(getTopicSessionBinding("-1001:22")).toMatchObject({
+      serverId: "default",
+      isRemote: true,
+      allowedUserIds: [12345],
+      originChatId: -9009,
+      originThreadId: 1,
+      approvalMode: "admin",
+    });
 
     const migrated = JSON.parse(await readFile(settingsPath, "utf-8")) as {
       settingsVersion: number;

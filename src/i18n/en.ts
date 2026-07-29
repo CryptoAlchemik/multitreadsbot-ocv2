@@ -24,6 +24,8 @@ export const en = {
   "cmd.description.ls": "List directory contents",
   "cmd.description.mcps": "MCP servers",
   "cmd.description.servers": "Select OpenCode server",
+  "cmd.description.service": "Start, stop, or restart a stack service",
+  "cmd.description.remote_se": "Configure a remote session for a third-party chat",
 
   "callback.unknown_command": "Unknown command",
   "callback.processing_error": "Processing error",
@@ -66,6 +68,7 @@ export const en = {
   "server_confirmation.action.restart": "server restart",
   "server_confirmation.action.commands": "command execution",
   "server_confirmation.action.scheduledTask": "scheduled task execution",
+  "server_confirmation.action.service": "stack service control",
   "server_confirmation.inactive_callback": "This confirmation is inactive",
   "server_confirmation.cancelled_callback": "Cancelled",
   "server_confirmation.confirmed_callback": "Confirmed",
@@ -166,6 +169,15 @@ export const en = {
   "status.server_unavailable":
     "🔴 OpenCode Server is unavailable\n\nUse /opencode_start to start the server.",
 
+  "service.usage":
+    "Usage: /service <start|stop|restart> <service>\n\nServices: opencode-server, openchamber, agentmemory, opencode-rewind, telegram-bot, cli-proxy-api, cli-tg-bot",
+  "service.running": "🔄 Running {action} for service `{service}`...",
+  "service.success": "✅ Service `{service}`: {result}",
+  "service.error": "🔴 Failed to run {action} for service `{service}`\n\nError: {error}",
+  "service.result.started": "started",
+  "service.result.stopped": "stopped",
+  "service.result.restarted": "restarted",
+
   "tts.enabled": "🔊 Audio replies enabled globally.",
   "tts.not_configured":
     "⚠️ Audio replies are unavailable. Set `TTS_API_URL` and `TTS_API_KEY` first.",
@@ -252,6 +264,30 @@ export const en = {
   "open.open_error": "🔴 Failed to open directory browser.",
   "open.selected": "✅ Project added: {project}\n\n📋 Use /sessions or /new to start working.",
   "open.select_error": "🔴 Failed to add project.",
+  "remote_se.only_in_general":
+    "⚠️ Remote session setup is only available in the General topic of the main chat.",
+  "remote_se.prompt_chat_id":
+    "Step 1/3: Send the numeric ID of the third-party chat or forward a message from it.",
+  "remote_se.invalid_chat_id": "❌ Invalid chat ID. Please send a valid number.",
+  "remote_se.bot_not_in_chat": "❌ The bot cannot access the specified chat.",
+  "remote_se.not_forum": "❌ The target chat must be a forum-enabled supergroup.",
+  "remote_se.not_admin": "❌ The bot must be the chat creator or an administrator.",
+  "remote_se.missing_manage_topics":
+    "❌ The bot administrator account needs the Manage Topics permission.",
+  "remote_se.button.retry": "🔄 Retry",
+  "remote_se.prompt_users":
+    "Step 2/3: Send the allowed Telegram user IDs separated by commas.",
+  "remote_se.invalid_users": "❌ No valid user IDs were provided.",
+  "remote_se.mode_admin": "🛡️ Admin approvals in the origin General topic",
+  "remote_se.mode_local": "👥 Local approvals in the remote session topic",
+  "remote_se.prompt_mode": "Step 3/3: Choose the permission approval mode.",
+  "remote_se.creating": "🔄 Creating the remote session and forum topic...",
+  "remote_se.welcome_message": "👋 Remote session for project {project} is ready.",
+  "remote_se.success": "✅ Remote session created in chat {chatId}, topic {topicId}.",
+  "remote_se.menu_title": "Remote sessions:",
+  "remote_se.button.create": "🆕 Create remote session",
+  "remote_se.button.edit": "Edit chat {chatId}, topic {threadId}",
+  "remote_se.users_updated": "✅ Allowed users updated.",
   "open.create_folder": "🆕 Create folder",
   "open.folder_created": "✅ Folder created",
   "open.folder_create_error": "🔴 Failed to create folder.",

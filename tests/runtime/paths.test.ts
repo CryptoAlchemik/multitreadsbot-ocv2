@@ -47,17 +47,15 @@ describe("runtime/paths", () => {
     expect(runtimePaths.runDirPath).toBe(path.join(path.resolve(customHome), "run"));
   });
 
-  it("exposes multi-server config paths under the runtime app home", () => {
+  it("exposes the server registry path without a competing stack-services JSON path", () => {
     const customHome = "/tmp/opencode-telegram-test-home";
     setRuntimeMode("installed");
     vi.stubEnv("OPENCODE_TELEGRAM_HOME", customHome);
 
     const runtimePaths = getRuntimePaths();
 
-    expect(runtimePaths).toMatchObject({
-      serversFilePath: "/tmp/opencode-telegram-test-home/servers.json",
-      stackServicesFilePath: "/tmp/opencode-telegram-test-home/stack-services.json",
-    });
+    expect(runtimePaths.serversFilePath).toBe("/tmp/opencode-telegram-test-home/servers.json");
+    expect(runtimePaths).not.toHaveProperty("stackServicesFilePath");
   });
 
   it("resolves windows installed home via APPDATA", () => {

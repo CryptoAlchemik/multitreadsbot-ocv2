@@ -1,0 +1,47 @@
+import { logger } from "../../utils/logger.js";
+
+type RemoteSeTelegramApi = {
+  readonly getChat: (chatId: number) => Promise<{
+    readonly type: string;
+    readonly is_forum?: boolean;
+  }>;
+  readonly getChatMember: (chatId: number, userId: number) => Promise<{
+    readonly status: string;
+    readonly can_manage_topics?: boolean;
+  }>;
+  readonly getMe: () => Promise<{ readonly id: number }>;
+};
+
+export type RemoteSePermissionsValidationResult =
+  | { readonly kind: "valid" }
+  | { readonly kind: "inaccessible" }
+  | { readonly kind: "not_forum" }
+  | { readonly kind: "not_admin" }
+  | { readonly kind: "missing_manage_topics" };
+
+export async function validateRemoteSePermissions(
+  api: RemoteSeTelegramApi,
+  targetChatId: number,
+): Promise<RemoteSePermissionsValidationResult> {
+  try {
+    const chat = await api.getChat(targetChatId);
+    if (chat.type !== "supergroup" || !chat.is_forum) {
+      return { kind: "not_forum" };
+    }
+    const bot = await api.getMe();
+    const membership = await api.getChatMember(targetChatId, bot.id);
+    if (membership.status === "creator") {
+      return { kind: "valid" };
+    }
+    if (membership.status !== "administrator") {
+      return { kind: "not_admin" };
+    }
+    return membership.can_manage_topics ? { kind: "valid" } : { kind: "missing_manage_topics" };
+  } catch (error) {
+    logger.warn("[RemoteSePermissions] Target chat validation was inaccessible", {
+      targetChatId,
+      error,
+    });
+    return { kind: "inaccessible" };
+  }
+}

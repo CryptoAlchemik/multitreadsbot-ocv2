@@ -2,9 +2,12 @@
 set -euo pipefail
 
 APP_NAME="opencode-stack"
+SCRIPT_PATH="$(readlink -f "$0")"
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd -P)"
 
 CONFIGURABLE_VARIABLES=(
   OPENCODE_STACK_ENV_FILE
+  OPENCODE_STACK_SERVICES_CONFIG
   OPENCODE_STACK_MARKER
   OPENCODE_SERVER_PASSWORD
   OPENCHAMBER_UI_PASSWORD
@@ -28,6 +31,17 @@ CONFIGURABLE_VARIABLES=(
   STATE_DIR
   RESTART_LIMIT
   RESTART_WINDOW
+  OPENCODE_ENABLED
+  OPENCHAMBER_ENABLED
+  AGENTMEMORY_ENABLED
+  AGENTMEMORY_SYSTEMD_SERVICE
+  TELEGRAM_BOT_ENABLED
+  CLI_PROXY_ENABLED
+  REWIND_ENABLED
+  REWIND_DIR
+  REWIND_PORT
+  REWIND_MARKER
+  REWIND_CMD
 )
 declare -A CALLER_VARIABLE_SET=()
 declare -A CALLER_VARIABLE_VALUE=()
@@ -52,6 +66,13 @@ for variable_name in "${CONFIGURABLE_VARIABLES[@]}"; do
   fi
 done
 OPENCODE_STACK_ENV_FILE="$STACK_ENV_FILE"
+
+OPENCODE_STACK_SERVICES_CONFIG="${OPENCODE_STACK_SERVICES_CONFIG:-$SCRIPT_DIR/opencode-stack.services.conf}"
+STACK_SERVICES_CONFIG="$OPENCODE_STACK_SERVICES_CONFIG"
+if [[ -r "$STACK_SERVICES_CONFIG" ]]; then
+  # shellcheck disable=SC1090
+  source "$STACK_SERVICES_CONFIG"
+fi
 
 export OPENCODE_SERVER_PASSWORD="${OPENCODE_SERVER_PASSWORD:-}"
 export OPENCHAMBER_UI_PASSWORD="${OPENCHAMBER_UI_PASSWORD:-$OPENCODE_SERVER_PASSWORD}"
@@ -82,6 +103,18 @@ CLI_TG_DIR="${CLI_TG_DIR:-/var/opt/cli-tg-bot}"
 CLI_TG_CMD="${CLI_TG_CMD:-python3 -u tg_bot.py}"
 CLI_TG_ENABLED="${CLI_TG_ENABLED:-0}"
 
+OPENCODE_ENABLED="${OPENCODE_ENABLED:-1}"
+OPENCHAMBER_ENABLED="${OPENCHAMBER_ENABLED:-1}"
+AGENTMEMORY_ENABLED="${AGENTMEMORY_ENABLED:-0}"
+AGENTMEMORY_SYSTEMD_SERVICE="${AGENTMEMORY_SYSTEMD_SERVICE:-agentmemory.service}"
+TELEGRAM_BOT_ENABLED="${TELEGRAM_BOT_ENABLED:-1}"
+CLI_PROXY_ENABLED="${CLI_PROXY_ENABLED:-1}"
+REWIND_ENABLED="${REWIND_ENABLED:-0}"
+REWIND_DIR="${REWIND_DIR:-/root/.config/opencode}"
+REWIND_PORT="${REWIND_PORT:-3838}"
+REWIND_MARKER="${REWIND_MARKER:-${APP_NAME}.opencode-rewind}"
+REWIND_CMD="${REWIND_CMD:-npx opencode-rewind serve --host 127.0.0.1 --port $REWIND_PORT}"
+
 # Deprecated single-bot entrypoint. Its features were moved into the group-topics bot.
 # Keep this note for history, but do not start it from the stack anymore.
 # OC_TG_SINGLE_DIR="/var/opt/oc-tg-single/opencode-telegram-bot"
@@ -96,6 +129,7 @@ BOT_MARKER="${APP_NAME}.telegram-bot"
 CLI_PROXY_MARKER="${APP_NAME}.cli-proxy-api"
 CLI_TG_MARKER="${APP_NAME}.cli-tg-bot"
 OPENCHAMBER_MARKER="${APP_NAME}.openchamber"
+REWIND_MARKER="${REWIND_MARKER:-${APP_NAME}.opencode-rewind}"
 LEGACY_BOT_OCSINGLE_MARKER="${APP_NAME}.telegram-bot-ocsingle"
 
 RESTART_LIMIT="${RESTART_LIMIT:-5}"
@@ -107,16 +141,17 @@ for variable_name in "${CONFIGURABLE_VARIABLES[@]}"; do
   fi
 done
 OPENCODE_STACK_ENV_FILE="$STACK_ENV_FILE"
-unset CALLER_VARIABLE_SET CALLER_VARIABLE_VALUE CONFIGURABLE_VARIABLES STACK_ENV_FILE variable_name
-
-SCRIPT_PATH="$(readlink -f "$0")"
+OPENCODE_STACK_SERVICES_CONFIG="$STACK_SERVICES_CONFIG"
+unset CALLER_VARIABLE_SET CALLER_VARIABLE_VALUE CONFIGURABLE_VARIABLES STACK_ENV_FILE STACK_SERVICES_CONFIG variable_name
 
 usage() {
   cat <<EOF
 Usage: $0 [start|stop|restart|status|supervisor|install-systemd]
+       $0 [start-service|stop-service|restart-service|reboot-service] <service>
 
 Environment:
   OPENCODE_STACK_ENV_FILE    default: /etc/default/opencode-stack
+  OPENCODE_STACK_SERVICES_CONFIG default: $SCRIPT_DIR/opencode-stack.services.conf
   OPENCODE_SERVER_PASSWORD   required for start/supervisor
   OPENCODE_CMD               default: opencode serve --pure --port 4416 --hostname 0.0.0.0
   OPENCHAMBER_CMD            default: openchamber serve --foreground --host 0.0.0.0 --port 3010
@@ -153,6 +188,22 @@ require_password() {
 pid_file() {
   local marker="$1"
   printf '%s/%s.pid\n' "$STATE_DIR" "$marker"
+}
+
+service_pause_file() {
+  printf '%s/%s.paused\n' "$STATE_DIR" "$1"
+}
+
+pause_service() {
+  touch "$(service_pause_file "$1")"
+}
+
+resume_service() {
+  rm -f "$(service_pause_file "$1")"
+}
+
+service_paused() {
+  [[ -f "$(service_pause_file "$1")" ]]
 }
 
 pid_marker() {
@@ -341,6 +392,7 @@ start_shell_service() {
     cd "$dir"
     exec env \
       OPENCODE_STACK_MARKER="$marker" \
+      OPENCODE_STACK_SERVICES_CONFIG="$OPENCODE_STACK_SERVICES_CONFIG" \
       OPENCODE_SERVER_PASSWORD="${OPENCODE_SERVER_PASSWORD:-}" \
       OPENCHAMBER_UI_PASSWORD="${OPENCHAMBER_UI_PASSWORD:-}" \
       bash -lc "exec $cmd"
@@ -485,12 +537,97 @@ ensure_cli_tg_bot() {
     "$LOG_DIR/cli-tg-bot.log"
 }
 
+ensure_rewind() {
+  require_cmd ss
+  if is_running "$REWIND_MARKER" && port_listening "$REWIND_PORT"; then
+    return 0
+  fi
+  start_shell_service "opencode-rewind" "$REWIND_MARKER" "$REWIND_DIR" "$REWIND_CMD" "$LOG_DIR/opencode-rewind.log"
+  wait_for_port "$REWIND_PORT" "opencode-rewind" 120 1 "$LOG_DIR/opencode-rewind.log"
+}
+
+systemd_service_active() {
+  systemctl is-active --quiet "$1"
+}
+
+ensure_agentmemory() {
+  require_cmd systemctl
+  if systemd_service_active "$AGENTMEMORY_SYSTEMD_SERVICE"; then
+    return 0
+  fi
+  systemctl restart "$AGENTMEMORY_SYSTEMD_SERVICE" >>"$LOG_DIR/agentmemory.log" 2>&1
+}
+
+normalize_service_name() {
+  case "${1:-}" in
+    opencode|opencode-server|server) echo "opencode-server" ;;
+    openchamber|chamber) echo "openchamber" ;;
+    agentmemory|memory|agent-memory) echo "agentmemory" ;;
+    rewind|opencode-rewind) echo "opencode-rewind" ;;
+    bot|telegram-bot|group-topics-bot) echo "telegram-bot" ;;
+    cli-proxy|cli-proxy-api|proxy) echo "cli-proxy-api" ;;
+    cli-tg|cli-tg-bot) echo "cli-tg-bot" ;;
+    *) return 1 ;;
+  esac
+}
+
+ensure_service_enabled() {
+  case "$1" in
+    opencode-server) [[ "$OPENCODE_ENABLED" == "1" ]] ;;
+    openchamber) [[ "$OPENCHAMBER_ENABLED" == "1" ]] ;;
+    agentmemory) [[ "$AGENTMEMORY_ENABLED" == "1" ]] ;;
+    opencode-rewind) [[ "$REWIND_ENABLED" == "1" ]] ;;
+    telegram-bot) [[ "$TELEGRAM_BOT_ENABLED" == "1" ]] ;;
+    cli-proxy-api) [[ "$CLI_PROXY_ENABLED" == "1" ]] ;;
+    cli-tg-bot) [[ "$CLI_TG_ENABLED" == "1" ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+start_named_service() {
+  local service
+  service="$(normalize_service_name "$1")" || return 2
+  ensure_service_enabled "$service" || return 1
+  resume_service "$service"
+  case "$service" in
+    opencode-server) ensure_opencode_server ;;
+    openchamber) ensure_openchamber ;;
+    agentmemory) ensure_agentmemory ;;
+    opencode-rewind) ensure_rewind ;;
+    telegram-bot) ensure_group_topics_bot ;;
+    cli-proxy-api) ensure_cli_proxy_api ;;
+    cli-tg-bot) ensure_cli_tg_bot ;;
+  esac
+}
+
+stop_named_service() {
+  local service
+  service="$(normalize_service_name "$1")" || return 2
+  pause_service "$service"
+  case "$service" in
+    opencode-server) stop_marker "$SERVER_MARKER" ;;
+    openchamber) stop_marker "$OPENCHAMBER_MARKER" ;;
+    agentmemory) systemctl stop "$AGENTMEMORY_SYSTEMD_SERVICE" ;;
+    opencode-rewind) stop_marker "$REWIND_MARKER" ;;
+    telegram-bot) stop_marker "$BOT_MARKER" ;;
+    cli-proxy-api) docker_container_exists "$CLI_PROXY_CONTAINER" && docker stop "$CLI_PROXY_CONTAINER" >/dev/null 2>&1 || true ;;
+    cli-tg-bot) stop_marker "$CLI_TG_MARKER" ;;
+  esac
+}
+
+restart_named_service() {
+  stop_named_service "$1"
+  start_named_service "$1"
+}
+
 stop_all() {
   log INFO "stopping services"
 
   local stop_pids=()
 
   stop_marker "$CLI_TG_MARKER" &
+  stop_pids+=("$!")
+  stop_marker "$REWIND_MARKER" &
   stop_pids+=("$!")
   stop_marker "$OPENCHAMBER_MARKER" &
   stop_pids+=("$!")
@@ -548,10 +685,15 @@ status_docker() {
 
 status_all() {
   status_marker "supervisor" "$SUPERVISOR_MARKER"
-  status_docker
-  status_marker "opencode server" "$SERVER_MARKER"
-  status_marker "openchamber" "$OPENCHAMBER_MARKER"
-  status_marker "telegram bot (group-topics)" "$BOT_MARKER"
+  [[ "$CLI_PROXY_ENABLED" != "1" ]] || status_docker
+  [[ "$OPENCODE_ENABLED" != "1" ]] || status_marker "opencode server" "$SERVER_MARKER"
+  [[ "$OPENCHAMBER_ENABLED" != "1" ]] || status_marker "openchamber" "$OPENCHAMBER_MARKER"
+  if [[ "$AGENTMEMORY_ENABLED" == "1" ]]; then
+    echo "agentmemory:"
+    echo "  systemd: $(systemd_service_active "$AGENTMEMORY_SYSTEMD_SERVICE" && echo active || echo inactive)"
+  fi
+  [[ "$REWIND_ENABLED" != "1" ]] || status_marker "opencode-rewind" "$REWIND_MARKER"
+  [[ "$TELEGRAM_BOT_ENABLED" != "1" ]] || status_marker "telegram bot (group-topics)" "$BOT_MARKER"
   if [[ "$CLI_TG_ENABLED" == "1" ]]; then
     status_marker "telegram bot (cli-tg-bot)" "$CLI_TG_MARKER"
   else
@@ -614,23 +756,25 @@ status_docker_json() {
     "$running" "$healthy"
 }
 
+status_systemd_json() {
+  local running="false"
+  systemd_service_active "$AGENTMEMORY_SYSTEMD_SERVICE" && running="true"
+  printf '{"id":"agentmemory","name":"agentmemory","enabled":true,"running":%s,"healthy":null}' "$running"
+}
+
 status_all_json() {
   printf '{"appName":"%s","stateDir":"%s","services":[' \
     "$(json_escape "$APP_NAME")" "$(json_escape "$STATE_DIR")"
   status_shell_service_json "supervisor" "supervisor" true "$SUPERVISOR_MARKER"
-  printf ','
-  status_docker_json
-  printf ','
-  status_shell_service_json "opencode-server" "opencode-server" true "$SERVER_MARKER" "http://127.0.0.1:4416/healthz" "" true
-  printf ','
-  status_shell_service_json "openchamber" "openchamber" true "$OPENCHAMBER_MARKER" "http://127.0.0.1:${OPENCHAMBER_PORT}/health"
-  printf ','
-  status_shell_service_json "telegram-bot" "telegram-bot" true "$BOT_MARKER"
-  printf ','
+  [[ "$CLI_PROXY_ENABLED" != "1" ]] || { printf ','; status_docker_json; }
+  [[ "$OPENCODE_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "opencode-server" "opencode-server" true "$SERVER_MARKER" "http://127.0.0.1:4416/healthz" "" true; }
+  [[ "$OPENCHAMBER_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "openchamber" "openchamber" true "$OPENCHAMBER_MARKER" "http://127.0.0.1:${OPENCHAMBER_PORT}/health"; }
+  [[ "$AGENTMEMORY_ENABLED" != "1" ]] || { printf ','; status_systemd_json; }
+  [[ "$REWIND_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "opencode-rewind" "opencode-rewind" true "$REWIND_MARKER"; }
+  [[ "$TELEGRAM_BOT_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "telegram-bot" "telegram-bot" true "$BOT_MARKER"; }
   if [[ "$CLI_TG_ENABLED" == "1" ]]; then
+    printf ','
     status_shell_service_json "cli-tg-bot" "cli-tg-bot" true "$CLI_TG_MARKER"
-  else
-    status_shell_service_json "cli-tg-bot" "cli-tg-bot" false "$CLI_TG_MARKER" "" "external supervisor owns it"
   fi
   printf ']}'
   printf '\n'
@@ -658,6 +802,7 @@ start_detached() {
     CLI_PROXY_HEALTH_URL="$CLI_PROXY_HEALTH_URL" \
     CLI_TG_CMD="$CLI_TG_CMD" \
     CLI_TG_ENABLED="$CLI_TG_ENABLED" \
+    OPENCODE_STACK_SERVICES_CONFIG="$OPENCODE_STACK_SERVICES_CONFIG" \
     OPENCODE_STACK_MARKER="$SUPERVISOR_MARKER" \
     "$SCRIPT_PATH" supervisor \
     >>"$LOG_DIR/supervisor.log" 2>&1 < /dev/null &
@@ -694,6 +839,7 @@ restart_detached() {
     CLI_PROXY_HEALTH_URL="$CLI_PROXY_HEALTH_URL" \
     CLI_TG_CMD="$CLI_TG_CMD" \
     CLI_TG_ENABLED="$CLI_TG_ENABLED" \
+    OPENCODE_STACK_SERVICES_CONFIG="$OPENCODE_STACK_SERVICES_CONFIG" \
     "$SCRIPT_PATH" restart-worker \
     >>"$LOG_DIR/restart.log" 2>&1 < /dev/null &
 
@@ -720,7 +866,7 @@ supervisor() {
   log INFO "supervisor started"
 
   while true; do
-    if ! docker_container_running "$CLI_PROXY_CONTAINER" || ! http_ok "$CLI_PROXY_HEALTH_URL"; then
+    if [[ "$CLI_PROXY_ENABLED" == "1" ]] && ! service_paused "cli-proxy-api" && { ! docker_container_running "$CLI_PROXY_CONTAINER" || ! http_ok "$CLI_PROXY_HEALTH_URL"; }; then
       if can_restart proxy_restarts; then
         ensure_cli_proxy_api || log ERROR "cli-proxy-api restart failed"
       else
@@ -728,7 +874,7 @@ supervisor() {
       fi
     fi
 
-    if ! is_running "$SERVER_MARKER" || ! port_listening 4416; then
+    if [[ "$OPENCODE_ENABLED" == "1" ]] && ! service_paused "opencode-server" && { ! is_running "$SERVER_MARKER" || ! port_listening 4416; }; then
       if can_restart server_restarts; then
         ensure_opencode_server || log ERROR "opencode server restart failed"
       else
@@ -736,7 +882,7 @@ supervisor() {
       fi
     fi
 
-    if ! is_running "$OPENCHAMBER_MARKER" || ! port_listening "$OPENCHAMBER_PORT"; then
+    if [[ "$OPENCHAMBER_ENABLED" == "1" ]] && ! service_paused "openchamber" && { ! is_running "$OPENCHAMBER_MARKER" || ! port_listening "$OPENCHAMBER_PORT"; }; then
       if can_restart openchamber_restarts; then
         ensure_openchamber || log ERROR "openchamber restart failed"
       else
@@ -744,7 +890,15 @@ supervisor() {
       fi
     fi
 
-    if ! is_running "$BOT_MARKER"; then
+    if [[ "$AGENTMEMORY_ENABLED" == "1" ]] && ! service_paused "agentmemory" && ! systemd_service_active "$AGENTMEMORY_SYSTEMD_SERVICE"; then
+      ensure_agentmemory || log ERROR "agentmemory restart failed"
+    fi
+
+    if [[ "$REWIND_ENABLED" == "1" ]] && ! service_paused "opencode-rewind" && { ! is_running "$REWIND_MARKER" || ! port_listening "$REWIND_PORT"; }; then
+      ensure_rewind || log ERROR "opencode-rewind restart failed"
+    fi
+
+    if [[ "$TELEGRAM_BOT_ENABLED" == "1" ]] && ! service_paused "telegram-bot" && ! is_running "$BOT_MARKER"; then
       if can_restart bot_restarts; then
         ensure_group_topics_bot || log ERROR "telegram bot restart failed"
       else
@@ -752,7 +906,7 @@ supervisor() {
       fi
     fi
 
-    if [[ "$CLI_TG_ENABLED" == "1" ]] && ! is_running "$CLI_TG_MARKER"; then
+    if [[ "$CLI_TG_ENABLED" == "1" ]] && ! service_paused "cli-tg-bot" && ! is_running "$CLI_TG_MARKER"; then
       if can_restart cli_tg_restarts; then
         ensure_cli_tg_bot || log ERROR "telegram bot (cli-tg-bot) restart failed"
       else
@@ -811,6 +965,9 @@ case "$cmd" in
   start) start_detached ;;
   stop) stop_all ;;
   restart) restart_detached ;;
+  start-service|start-svc) ensure_dirs; start_named_service "${2:-}" ;;
+  stop-service|stop-svc) ensure_dirs; stop_named_service "${2:-}" ;;
+  restart-service|restart-svc|reboot-service) ensure_dirs; restart_named_service "${2:-}" ;;
   restart-worker) restart_worker ;;
   status)
     if [[ "${2:-}" == "--json" ]]; then

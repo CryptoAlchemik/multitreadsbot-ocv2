@@ -1,6 +1,7 @@
-import type { I18nDictionary } from "./en.js";
+import { en, type I18nDictionary } from "./en.js";
 
 export const de: I18nDictionary = {
+  ...en,
   "cmd.description.status": "Server- und Sitzungsstatus",
   "cmd.description.new": "Neue Sitzung erstellen",
   "cmd.description.end": "Aktuelle Themen-Sitzung beenden und archivieren",
@@ -25,6 +26,8 @@ export const de: I18nDictionary = {
   "cmd.description.ls": "Verzeichnisinhalt auflisten",
   "cmd.description.mcps": "MCP servers",
   "cmd.description.servers": "Select OpenCode server",
+  "cmd.description.service": "Stack-Dienst steuern",
+  "cmd.description.remote_se": "Remote-Sitzung konfigurieren",
 
   "callback.unknown_command": "Unbekannter Befehl",
   "callback.processing_error": "Verarbeitungsfehler",
@@ -67,6 +70,7 @@ export const de: I18nDictionary = {
   "server_confirmation.action.restart": "Serverneustart",
   "server_confirmation.action.commands": "Befehlsausführung",
   "server_confirmation.action.scheduledTask": "Ausführung geplanter Aufgabe",
+  "server_confirmation.action.service": "Steuerung eines Stack-Dienstes",
   "server_confirmation.inactive_callback": "Diese Bestätigung ist inaktiv",
   "server_confirmation.cancelled_callback": "Abgebrochen",
   "server_confirmation.confirmed_callback": "Bestätigt",

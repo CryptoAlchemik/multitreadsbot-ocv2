@@ -1,60 +1,84 @@
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 describe("service/stack-config", () => {
   let tempDir = "";
 
   afterEach(async () => {
+    delete process.env.OPENCODE_STACK_SERVICES_CONFIG;
+    vi.resetModules();
     if (tempDir) {
       await fs.rm(tempDir, { recursive: true, force: true });
       tempDir = "";
     }
   });
 
-  it("loads stack services from a config file", async () => {
+  it("loads enabled stack services from the shell services config", async () => {
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "stack-config-"));
-    const filePath = path.join(tempDir, "stack-services.json");
+    const filePath = path.join(tempDir, "opencode-stack.services.conf");
     await fs.writeFile(
       filePath,
-      JSON.stringify({
-        appName: "opencode-stack",
-        stateDir: "/run/opencode-stack",
-        services: [
-          {
-            id: "opencode-server",
-            name: "OpenCode Server",
-            enabled: true,
-            type: "shell",
-            marker: "opencode-stack.opencode-server",
-            health: { type: "http", url: "http://127.0.0.1:4416/healthz" },
-          },
-        ],
-      }),
+      [
+        'OPENCODE_ENABLED="1"',
+        'OPENCODE_VERSION_CMD="opencode --version"',
+        'OPENCHAMBER_ENABLED="0"',
+        'AGENTMEMORY_ENABLED="1"',
+        'AGENTMEMORY_SYSTEMD_SERVICE="agentmemory.service"',
+        'REWIND_ENABLED="1"',
+        'REWIND_MARKER="opencode-stack.opencode-rewind"',
+        'REWIND_VERSION_CMD="node rewind-version.js"',
+        'TELEGRAM_BOT_ENABLED="0"',
+        'CLI_PROXY_ENABLED="0"',
+        'CLI_TG_ENABLED="0"',
+      ].join("\n"),
     );
 
     const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
     const config = await loadStackServicesConfig({ filePath });
 
-    expect(config.services).toHaveLength(1);
-    expect(config.services[0]).toMatchObject({ id: "opencode-server", enabled: true });
-  });
-
-  it("returns default services when the config file is absent", async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "stack-config-"));
-    const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
-    const config = await loadStackServicesConfig({ filePath: path.join(tempDir, "missing.json") });
-
-    expect(config.services.map((service) => service.id)).toContain("opencode-server");
-    expect(config.services.map((service) => service.id)).toContain("telegram-bot");
-    expect(config.services.map((service) => service.id)).toContain("cli-proxy-api");
+    expect(config.services.map((service) => service.id)).toEqual([
+      "opencode-server",
+      "agentmemory",
+      "opencode-rewind",
+    ]);
     expect(config.services).toContainEqual(
       expect.objectContaining({
-        id: "cli-tg-bot",
-        enabled: false,
-        disabledReason: "external supervisor owns it",
+        id: "agentmemory",
+        type: "systemd",
+        systemdService: "agentmemory.service",
       }),
     );
+    expect(config.services).toContainEqual(
+      expect.objectContaining({
+        id: "opencode-rewind",
+        marker: "opencode-stack.opencode-rewind",
+        versionCommand: "node rewind-version.js",
+      }),
+    );
+  });
+
+  it("uses the environment override or colocated services config path", async () => {
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "stack-config-"));
+    const filePath = path.join(tempDir, "custom.services.conf");
+    await fs.writeFile(
+      filePath,
+      [
+        'OPENCODE_ENABLED="0"',
+        'OPENCHAMBER_ENABLED="0"',
+        'TELEGRAM_BOT_ENABLED="0"',
+        'CLI_PROXY_ENABLED="0"',
+        'CLI_TG_ENABLED="0"',
+        'REWIND_ENABLED="1"',
+      ].join("\n"),
+    );
+    process.env.OPENCODE_STACK_SERVICES_CONFIG = filePath;
+    vi.resetModules();
+
+    const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
+    const config = await loadStackServicesConfig();
+
+    expect(config.services.map((service) => service.id)).toEqual(["opencode-rewind"]);
   });
 });

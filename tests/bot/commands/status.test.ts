@@ -289,4 +289,28 @@ describe("bot/commands/status", () => {
     expect(message).toContain("Staging");
     expect(message).toContain("2.0.0");
   });
+
+  it("uses local services config for a non-default local stack server", async () => {
+    const localServer = {
+      id: "local-dev",
+      name: "Local Dev",
+      enabled: true,
+      api: { url: "http://127.0.0.1:4416" },
+      management: { mode: "stack", stackScript: "/opt/stack.sh" },
+    };
+    mocked.getCurrentServerIdMock.mockReturnValue("local-dev");
+    mocked.loadServerRegistryMock.mockResolvedValue({ getServer: vi.fn(() => localServer) });
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -100, type: "supergroup" },
+      message: { text: "/status" },
+      api: {},
+      reply: replyMock,
+    } as unknown as Context;
+
+    await statusCommand(ctx as never);
+
+    expect(mocked.checkStackServicesMock).toHaveBeenCalledTimes(1);
+    expect(mocked.managementRunMock).not.toHaveBeenCalled();
+  });
 });

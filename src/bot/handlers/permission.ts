@@ -1,7 +1,7 @@
 import { Context, InlineKeyboard } from "grammy";
 import { permissionManager } from "../../permission/manager.js";
 import { getClientForServer } from "../../server/client-scope.js";
-import { getCurrentProject } from "../../settings/manager.js";
+import { getCurrentProject, getTopicSessionBinding } from "../../settings/manager.js";
 import { getCurrentSession, getSessionById } from "../../session/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
 import { interactionManager } from "../../interaction/manager.js";
@@ -370,6 +370,16 @@ export async function showPermissionRequest(
     return;
   }
 
+  const binding = getTopicSessionBinding(`${chatId}:${threadId ?? 1}`);
+  const adminRoute =
+    binding?.isRemote &&
+    binding.approvalMode === "admin" &&
+    typeof binding.originChatId === "number"
+      ? { chatId: binding.originChatId, threadId: binding.originThreadId ?? null }
+      : null;
+  const targetChatId = adminRoute?.chatId ?? chatId;
+  const targetThreadId = adminRoute?.threadId ?? threadId;
+  const targetScopeKey = adminRoute ? `chat:${adminRoute.chatId}` : scopeKey;
   const text = formatPermissionText(request);
   const keyboard = buildPermissionKeyboard(request.id);
 
@@ -380,11 +390,11 @@ export async function showPermissionRequest(
       try {
         message = await sendBotText({
           api: bot,
-          chatId,
+          chatId: targetChatId,
           text,
           options: {
             reply_markup: keyboard,
-            ...getThreadSendOptions(threadId),
+            ...getThreadSendOptions(targetThreadId),
           },
         });
         break;
@@ -408,9 +418,9 @@ export async function showPermissionRequest(
     }
 
     logger.debug(`[PermissionHandler] Message sent, messageId=${message.message_id}`);
-    permissionManager.startPermission(request, message.message_id, scopeKey, sessionRoute);
+    permissionManager.startPermission(request, message.message_id, targetScopeKey, sessionRoute);
 
-    syncPermissionInteractionState(scopeKey, {
+    syncPermissionInteractionState(targetScopeKey, {
       requestID: request.id,
       messageId: message.message_id,
     });

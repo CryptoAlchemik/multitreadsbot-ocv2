@@ -45,6 +45,28 @@ describe("server/management", () => {
     );
   });
 
+  it("runs a named service command through the remote server stack script", async () => {
+    const execFile = vi.fn().mockResolvedValue({ stdout: "ok", stderr: "" });
+    const { ServerManagementManager } = await import("../../src/server/management.js");
+    const manager = new ServerManagementManager({ execFile });
+    const server: ServerConfig = {
+      id: "staging",
+      name: "Staging",
+      enabled: true,
+      api: { url: "https://staging.example.com" },
+      management: { mode: "stack", sshAlias: "staging-box", stackScript: "/opt/stack.sh" },
+    };
+
+    const result = await manager.runService(server, "restart", "agentmemory");
+
+    expect(result).toEqual({ success: true, stdout: "ok", stderr: "" });
+    expect(execFile).toHaveBeenCalledWith(
+      "ssh",
+      ["staging-box", "/opt/stack.sh", "restart-service", "agentmemory"],
+      expect.objectContaining({ timeout: 30000 }),
+    );
+  });
+
   it("rejects external-managed lifecycle commands", async () => {
     const execFile = vi.fn();
     const { ServerManagementManager } = await import("../../src/server/management.js");

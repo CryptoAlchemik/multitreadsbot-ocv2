@@ -1,6 +1,11 @@
 import type { ServerConfig } from "./types.js";
 
-const DEFAULT_PROTECTED_ACTIONS: readonly ProtectedServerAction[] = ["prompt", "stop", "restart"];
+const DEFAULT_PROTECTED_ACTIONS: readonly ProtectedServerAction[] = [
+  "prompt",
+  "stop",
+  "restart",
+  "service",
+];
 
 export type ProtectedServerAction =
   | "prompt"
@@ -8,7 +13,8 @@ export type ProtectedServerAction =
   | "stop"
   | "restart"
   | "commands"
-  | "scheduledTask";
+  | "scheduledTask"
+  | "service";
 
 export function requiresServerConfirmation(
   server: ServerConfig,

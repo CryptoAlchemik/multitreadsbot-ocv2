@@ -28,6 +28,8 @@ import { endCommand } from "./commands/end.js";
 import { opencodeStartCommand } from "./commands/opencode-start.js";
 import { opencodeStopCommand } from "./commands/opencode-stop.js";
 import { opencodeRestartCommand } from "./commands/opencode-restart.js";
+import { serviceCommand } from "./commands/service.js";
+import { handleRemoteSeCallback, handleRemoteSeInput, remoteSeCommand } from "./commands/remote_se.js";
 import { renameCommand, handleRenameCancel, handleRenameTextAnswer } from "./commands/rename.js";
 import {
   commandsCommand,
@@ -113,7 +115,7 @@ import type { Event as OpenCodeEvent, FilePartInput } from "@opencode-ai/sdk/v2"
 import { getSessionRouteTarget, listAllTopicBindings } from "../topic/manager.js";
 import { BOT_COMMAND, DM_ALLOWED_COMMANDS } from "./commands/constants.js";
 import { INTERACTION_CLEAR_REASON } from "../interaction/constants.js";
-import { BOT_I18N_KEY, CHAT_TYPE, GENERAL_TOPIC, TELEGRAM_CHAT_FIELD } from "./constants.js";
+import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
 import { TELEGRAM_CHAT_ACTION } from "./telegram-constants.js";
 import { syncTopicTitleForSession } from "../topic/title-sync.js";
 import { sendTtsResponseForSession } from "./utils/send-tts-response.js";
@@ -139,29 +141,7 @@ function createServerDirectoryKey(serverId: string, directory: string): string {
 }
 
 async function ensureGeneralTopicName(ctx: Context): Promise<void> {
-  if (!ctx.chat || ctx.chat.type === CHAT_TYPE.PRIVATE) {
-    return;
-  }
-
-  if (renamedGeneralTopicChats.has(ctx.chat.id)) {
-    return;
-  }
-
-  const isForumEnabled = Reflect.get(ctx.chat, TELEGRAM_CHAT_FIELD.IS_FORUM) === true;
-  if (!isForumEnabled) {
-    return;
-  }
-
-  try {
-    await ctx.api.editGeneralForumTopic(ctx.chat.id, GENERAL_TOPIC.NAME);
-    renamedGeneralTopicChats.add(ctx.chat.id);
-    logger.info(`[Bot] Renamed General topic in chat ${ctx.chat.id} to "${GENERAL_TOPIC.NAME}"`);
-  } catch (error) {
-    logger.debug("[Bot] Failed to rename General topic", {
-      chatId: ctx.chat.id,
-      error,
-    });
-  }
+  void ctx;
 }
 
 function rememberScopeTarget(ctx: Context): void {
@@ -540,8 +520,24 @@ function isGroupGeneralControlScope(ctx: Context): boolean {
     ctx.chat?.type === CHAT_TYPE.SUPERGROUP &&
     Reflect.get(ctx.chat, TELEGRAM_CHAT_FIELD.IS_FORUM) === true;
 
-  return Boolean(isForumEnabled && scope?.context === SCOPE_CONTEXT.GROUP_GENERAL && ctx.chat);
+  return Boolean(
+    isForumEnabled &&
+      scope?.context === SCOPE_CONTEXT.GROUP_GENERAL &&
+      ctx.chat &&
+      getCurrentProject(scope.key),
+  );
 }
+
+function isUnconfiguredGroupScope(ctx: Context): boolean {
+  const scope = getScopeFromContext(ctx);
+  return Boolean(ctx.chat?.type !== CHAT_TYPE.PRIVATE && scope && !getCurrentProject(scope.key));
+}
+
+export const __testing = {
+  ensureGeneralTopicName,
+  isGroupGeneralControlScope,
+  isUnconfiguredGroupScope,
+};
 
 async function replyGeneralControlPromptRestriction(ctx: Context): Promise<void> {
   await ctx.reply(
@@ -1401,6 +1397,8 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.OPENCODE_START, opencodeStartCommand);
   bot.command(BOT_COMMAND.OPENCODE_STOP, opencodeStopCommand);
   bot.command(BOT_COMMAND.OPENCODE_RESTART, opencodeRestartCommand);
+  bot.command(BOT_COMMAND.SERVICE, serviceCommand);
+  bot.command(BOT_COMMAND.REMOTE_SE, remoteSeCommand);
   bot.command(BOT_COMMAND.PROJECTS, projectsCommand);
   bot.command(BOT_COMMAND.WORKTREE, worktreeCommand);
   bot.command(BOT_COMMAND.OPEN, openCommand);
@@ -1454,6 +1452,7 @@ export function createBot(): Bot<Context> {
       const handledLs = await handleLsCallback(ctx);
       const handledMcps = await handleMcpsCallback(ctx);
       const handledServers = await handleServersCallback(ctx);
+      const handledRemoteSe = await handleRemoteSeCallback(ctx, { ensureEventSubscription });
 
       logger.debug(
         `[Bot] Callback handled: inlineCancel=${handledInlineCancel}, session=${handledSession}, project=${handledProject}, worktree=${handledWorktree}, open=${handledOpen}, taskList=${handledTaskList}, question=${handledQuestion}, permission=${handledPermission}, agent=${handledAgent}, model=${handledModel}, modelSearch=${handledModelSearch}, modelSearchResults=${handledModelSearchResults}, variant=${handledVariant}, compactConfirm=${handledCompactConfirm}, rename=${handledRenameCancel}, commands=${handledCommands}, skills=${handledSkills}, ls=${handledLs}, mcps=${handledMcps}, servers=${handledServers}`,
@@ -1480,7 +1479,8 @@ export function createBot(): Bot<Context> {
         !handledSkills &&
           !handledLs &&
           !handledMcps &&
-          !handledServers
+          !handledServers &&
+          !handledRemoteSe
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
@@ -1612,6 +1612,7 @@ export function createBot(): Bot<Context> {
     rememberScopeTarget(ctx);
 
     const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
+
     if (questionManager.isActive(scopeKey)) {
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
@@ -1620,6 +1621,10 @@ export function createBot(): Bot<Context> {
           return true;
         },
       });
+      return;
+    }
+
+    if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
 
@@ -1637,6 +1642,11 @@ export function createBot(): Bot<Context> {
     rememberScopeTarget(ctx);
 
     const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
+
+    const handledRemoteSe = await handleRemoteSeInput(ctx);
+    if (handledRemoteSe) {
+      return;
+    }
     if (questionManager.isActive(scopeKey)) {
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
@@ -1789,6 +1799,10 @@ export function createBot(): Bot<Context> {
 
     const handledSkillArgs = await handleSkillTextArguments(ctx, promptDeps);
     if (handledSkillArgs) {
+      return;
+    }
+
+    if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
 
