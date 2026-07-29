@@ -5,6 +5,7 @@ import type { ServerConfig } from "./types.js";
 const execFileAsync = promisify(execFile);
 
 export type ServerStackAction = "start" | "stop" | "restart" | "status";
+export type ServerServiceAction = "start" | "stop" | "restart";
 
 export interface ServerManagementResult {
   success: boolean;
@@ -59,6 +60,31 @@ export class ServerManagementManager {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return { success: false, error: message };
+    }
+  }
+
+  async runService(
+    server: ServerConfig,
+    action: ServerServiceAction,
+    serviceName: string,
+  ): Promise<ServerManagementResult> {
+    if (server.management.mode !== "stack") {
+      return { success: false, error: `Server ${server.id} is not stack-managed` };
+    }
+    const stackAction = `${action}-service`;
+    try {
+      const result = server.management.sshAlias
+        ? await this.execFile(
+            "ssh",
+            [server.management.sshAlias, server.management.stackScript, stackAction, serviceName],
+            { timeout: this.timeoutMs },
+          )
+        : await this.execFile(server.management.stackScript, [stackAction, serviceName], {
+            timeout: this.timeoutMs,
+          });
+      return { success: true, stdout: result.stdout, stderr: result.stderr };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
 }

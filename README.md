@@ -33,6 +33,7 @@ Fork sync notes: [`FORK_SYNC.md`](./FORK_SYNC.md)
 - Optional TTS replies can be toggled globally with `/tts` and persist across restarts.
 - Subagent child-session work is summarized back into the parent topic as live status cards.
 - Multiple topics can run at the same time, and multiple groups can be active at the same time.
+- Each control or session scope keeps its selected OpenCode server, so one bot can route work across local and remote stacks.
 - DMs are for light control/status usage, not the main multi-session workflow.
 
 ## Quick Start
@@ -134,25 +135,26 @@ If that works, your group workspace is ready.
 
 ## Commands
 
-| Command           | Description                                             |
-| ----------------- | ------------------------------------------------------- |
-| `/status`         | Server health, current project, session, and model info |
-| `/servers`        | List and select active OpenCode server                  |
-| `/new`            | Create a new session topic                              |
-| `/end`            | Archive the current session and delete its topic         |
-| `/abort`          | Abort the current task                                  |
-| `/sessions`       | Browse and switch between recent sessions               |
-| `/projects`       | Switch between OpenCode projects                        |
-| `/tts`            | Toggle audio replies globally                           |
-| `/rename`         | Rename the current session                              |
-| `/commands`       | Browse and run custom commands                          |
-| `/task`           | Create a scheduled task for the current project         |
-| `/tasklist`       | List and delete scheduled tasks for the current project |
-| `/opencode_start` | Start the OpenCode server remotely                      |
-| `/opencode_stop`  | Stop the OpenCode server remotely                       |
-| `/opencode_restart`| Restart the OpenCode server remotely                    |
-| `/remote_se`      | Configure a remote session for a third-party chat       |
-| `/help`           | Show available commands                                 |
+| Command                             | Description                                                     |
+| ----------------------------------- | --------------------------------------------------------------- |
+| `/status`                           | Server health, stack services, project, session, and model info |
+| `/servers`                          | List and select the active OpenCode server                      |
+| `/new`                              | Create a new session topic                                      |
+| `/end`                              | Archive the current session and delete its topic                |
+| `/abort`                            | Abort the current task                                          |
+| `/sessions`                         | Browse and switch between recent sessions                       |
+| `/projects`                         | Switch between OpenCode projects                                |
+| `/tts`                              | Toggle audio replies globally                                   |
+| `/rename`                           | Rename the current session                                      |
+| `/commands`                         | Browse and run custom commands                                  |
+| `/task`                             | Create a scheduled task for the current project                 |
+| `/tasklist`                         | List and delete scheduled tasks for the current project         |
+| `/opencode_start`                   | Start the selected server's stack                               |
+| `/opencode_stop`                    | Stop the selected server's stack                                |
+| `/opencode_restart`                 | Restart the selected server's stack                             |
+| `/service start\|stop\|restart NAME` | Control one named service on the selected stack                 |
+| `/remote_se`                        | Create a scoped session topic in another forum supergroup       |
+| `/help`                             | Show available commands                                         |
 
 Any normal text message in a session topic is treated as a prompt when no blocking interaction is active.
 
@@ -171,16 +173,21 @@ If you want the simpler path, use the upstream project.
 
 ## Configuration
 
-The bot supports multi-server and supervisor stack configurations.
+The bot supports multi-server routing and configurable local/remote stack management. Configuration has two deliberately separate owners:
 
-* For details on managing multiple environments, see [Multi-Server Setup Guide](docs/MULTI_SERVER.md).
-* For details on monitoring process supervisor configurations, see [Stack Services Setup Guide](docs/STACK_CONFIG.md).
+- `servers.json` owns the OpenCode server registry: API endpoints, credentials-by-environment-variable, SSH routing, stack-script paths, and confirmation policy.
+- `opencode-stack.services.conf` owns the services composed into each local stack and the commands used to run or inspect them.
+
+- For details on managing multiple environments, see [Multi-Server Setup Guide](docs/MULTI_SERVER.md).
+- For details on stack composition, status, and named-service control, see [Stack Services Setup Guide](docs/STACK_CONFIG.md).
 
 ### `opencode-stack.sh` Environment
 
 The stack helper sources `/etc/default/opencode-stack` when that file is readable. Set `OPENCODE_STACK_ENV_FILE` before invoking the helper to use a different file. Values supplied directly by the caller take precedence over values from the file, and file values take precedence over the helper's derived defaults. This applies to all configurable stack variables, including `LOG_DIR` and `STATE_DIR`.
 
 `OPENCODE_SERVER_PASSWORD` has no built-in password. It defaults to empty and must be set by the caller or stack env file for `start` and `supervisor`. Direct `status` calls also load the stack env file so authenticated OpenCode health checks can use the configured credential without displaying it.
+
+The helper then loads the colocated `opencode-stack.services.conf`. Set `OPENCODE_STACK_SERVICES_CONFIG` to use a different services file. Enable or disable services there with variables such as `OPENCODE_ENABLED`, `OPENCHAMBER_ENABLED`, `AGENTMEMORY_ENABLED`, `TELEGRAM_BOT_ENABLED`, `CLI_PROXY_ENABLED`, `REWIND_ENABLED`, and `CLI_TG_ENABLED`. `/status` and `opencode-stack.sh status --json` report only the services enabled by that inventory (the shell JSON also includes the supervisor).
 
 ### Config Location
 
@@ -270,11 +277,11 @@ To add favorites, open the OpenCode TUI and press `Cmd+F` / `Ctrl+F` on a model.
 - Interactive permission and question handling
 - Voice/audio transcription support
 - File attachments for images, PDFs, and text files
-- Strict single-user access control
+- Central administrator access plus explicit per-remote-session user allowlists
 
 ## Security
 
-Only the Telegram user whose ID matches `TELEGRAM_ALLOWED_USER_ID` can use the bot.
+The Telegram user whose ID matches `TELEGRAM_ALLOWED_USER_ID` is the central administrator. A `/remote_se` binding can additionally grant explicitly listed Telegram user IDs access to that remote topic. Those users are limited to their allowlisted remote session lane, plus `/new` and `/status` in that remote forum's General topic.
 
 Since the bot runs on a local/controlled host, no public inbound ports are exposed on the bot itself. When connecting to remote OpenCode servers, communications are secured via TLS and Basic Authentication.
 

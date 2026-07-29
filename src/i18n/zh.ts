@@ -1,6 +1,7 @@
-import type { I18nDictionary } from "./en.js";
+import { en, type I18nDictionary } from "./en.js";
 
 export const zh: I18nDictionary = {
+  ...en,
   "cmd.description.status": "服务器和会话状态",
   "cmd.description.new": "创建新会话",
   "cmd.description.end": "结束并归档当前话题会话",
@@ -25,6 +26,8 @@ export const zh: I18nDictionary = {
   "cmd.description.ls": "列出目录内容",
   "cmd.description.mcps": "MCP servers",
   "cmd.description.servers": "Select OpenCode server",
+  "cmd.description.service": "管理堆栈服务",
+  "cmd.description.remote_se": "配置远程会话",
 
   "callback.unknown_command": "未知命令",
   "callback.processing_error": "处理错误",
@@ -60,6 +63,7 @@ export const zh: I18nDictionary = {
   "server_confirmation.action.restart": "重启服务器",
   "server_confirmation.action.commands": "执行命令",
   "server_confirmation.action.scheduledTask": "执行定时任务",
+  "server_confirmation.action.service": "管理堆栈服务",
   "server_confirmation.inactive_callback": "此确认已失效",
   "server_confirmation.cancelled_callback": "已取消",
   "server_confirmation.confirmed_callback": "已确认",

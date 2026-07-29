@@ -6,6 +6,11 @@ This guide explains how to configure and run the OpenCode Telegram Bot against m
 
 The bot supports connecting to multiple OpenCode servers in parallel. A single central bot instance can coordinate tasks across different environments (such as dev, staging, and production).
 
+Keep the two configuration responsibilities separate:
+
+* `servers.json` is the registry and routing source. It owns API addresses, authentication environment-variable names, management mode, SSH aliases, target stack-script paths, and confirmation policy.
+* `opencode-stack.services.conf` lives beside each target host's `opencode-stack.sh` and owns that host's enabled local services and service commands. It is not part of the server registry.
+
 ```
                       +-------------------+
                       |   Telegram Bot    |
@@ -83,11 +88,11 @@ Here is the exact schema supported by the server registry:
 | `servers[].management` | object | Required. How the stack lifecycle is managed. |
 | `servers[].management.mode` | string | Required. Supported modes: `stack`, `external`, `systemd`, `command`, `tunnel`. |
 | `servers[].management.sshAlias` | string | Optional. SSH alias from `~/.ssh/config` for remote stack control. |
-| `servers[].management.stackScript` | string | Required for `stack` mode. Absolute path to `opencode-stack.sh` on target host. |
+| `servers[].management.stackScript` | string | Required for `stack` mode. Path to `opencode-stack.sh` on the target host. Every whole-stack and named-service action uses this configured path. |
 | `servers[].management.statusFormat` | string | Optional. A configuration field defined in the registry schema but not actively used for output selection or formatting changes in the current MVP (ServerManagementManager run actions append `--json` directly for status checks). |
 | `servers[].policy` | object | Optional. Stage policy settings. |
 | `servers[].policy.requiresConfirmation` | boolean | Optional. Forces confirmation menus before actions. |
-| `servers[].policy.protectedActions` | array | Optional. List of actions needing confirmation: `prompt`, `start`, `stop`, `restart`, `commands`, `scheduledTask`. |
+| `servers[].policy.protectedActions` | array | Optional. List of actions needing confirmation: `prompt`, `start`, `stop`, `restart`, `commands`, `scheduledTask`, `service`. The currently registered confirmation flows are described below. |
 
 ---
 
@@ -98,7 +103,7 @@ For security, observe these strict constraints:
 1. **No SSH Private Keys in Configuration:** Never embed private keys, passwords, or credentials inside `servers.json`. Remote hosts are managed via standard SSH configurations. Define hosts and key pairs in `~/.ssh/config`.
 2. **No Passwords or Tokens in JSON:** Use the `passwordEnv` field to specify which environment variable holds the password. Define the actual password in the bot's local `.env` file.
 3. **Public APIs Require TLS and Authentication:** Any remote OpenCode instance must be served over HTTPS (TLS) with Basic Authentication enabled.
-4. **Disable Remote Bot Polling:** When managing remote stacks, disable the `telegram-bot` service on the remote node to avoid `getUpdates` 409 conflicts. The central control-plane bot will poll Telegram and communicate with the remote instance over its public HTTPS API.
+4. **Disable Remote Bot Polling:** When managing remote stacks, set `TELEGRAM_BOT_ENABLED="0"` in that host's `opencode-stack.services.conf` to avoid `getUpdates` 409 conflicts. The central control-plane bot will poll Telegram and communicate with the remote instance over its public HTTPS API.
 5. **Tunnel Mode is Future/Waitlist Only:** The `tunnel` management mode is defined in type definitions but not supported in the current MVP. Avoid configuring it in production.
 
 ---
@@ -150,13 +155,13 @@ A staging environment hosted on a remote virtual machine.
   },
   "policy": {
     "requiresConfirmation": true,
-    "protectedActions": ["stop", "restart"]
+    "protectedActions": ["stop", "restart", "service"]
   }
 }
 ```
 
 ### Production Server (High Security Remote Stack)
-A high-security production server. Confirms prompts, stop, and restart commands.
+A high-security production server. Confirms prompts, stack stop/restart, and named-service commands.
 
 ```json
 {
@@ -177,7 +182,7 @@ A high-security production server. Confirms prompts, stop, and restart commands.
   },
   "policy": {
     "requiresConfirmation": true,
-    "protectedActions": ["prompt", "stop", "restart"]
+    "protectedActions": ["prompt", "stop", "restart", "service"]
   }
 }
 ```
@@ -190,10 +195,40 @@ A high-security production server. Confirms prompts, stop, and restart commands.
 2. **General Scope Inheritance:** When you switch the active server in General, all subsequent topics (created with `/new`) inherit that server connection.
 3. **Session Locked Topics:** Once a topic is created, it is bound to the server configured at its creation. You cannot change a topic's target server after creation.
 4. **Scoped Routing:** Projects, sessions, tasks, and event subscriptions are scoped to the server. If two servers have a project at `/srv/repos/app`, the bot routes commands and listens to SSE signals independently based on the thread's inherited server id.
-5. **Confirmation Policy:** Production environments require user confirmation before executing prompts, stop, or restart actions. Note that while the configuration schema allows specifying other values under `protectedActions` (such as `start`, `commands`, `scheduledTask`), confirmation UI enforcement is currently only implemented and active for `prompt`, `stop`, and `restart` actions in this MVP. An inline button is sent to the developer for approval before the action executes.
+5. **Confirmation Policy:** Production environments use `prompt`, `stop`, `restart`, and `service` as the default protected actions. Inline confirmation is currently registered for those four actions. Although the schema accepts `start`, `commands`, and `scheduledTask`, those actions do not currently have confirmation call sites.
+
+## Stack Status and Named-Service Control
+
+For a stack-managed server without `management.sshAlias`, `/status` reads the local `opencode-stack.services.conf` and checks the enabled shell, Docker, and systemd services directly. For a server with `sshAlias`, `/status` executes:
+
+```text
+ssh <sshAlias> <stackScript> status --json
+```
+
+Whole-stack lifecycle commands and `/service` use the same selected server and configured `stackScript`. Examples:
+
+```text
+/service restart opencode-server
+/service stop openchamber
+/service start agentmemory
+```
+
+The accepted actions are `start`, `stop`, and `restart`. Service aliases are normalized by the target stack helper; canonical names include `opencode-server`, `openchamber`, `agentmemory`, `opencode-rewind`, `telegram-bot`, `cli-proxy-api`, and `cli-tg-bot`. Starting a service that is disabled in the target host's services file fails instead of silently changing stack composition.
+
+## Remote Session Topics (`/remote_se`)
+
+Run `/remote_se` from the origin forum's **General** topic after selecting a project and server. The wizard:
+
+1. Accepts a target chat ID or a forwarded message from the target chat.
+2. Verifies that the target is a forum-enabled supergroup and that the bot is its creator or an administrator with **Manage Topics**.
+3. Records an explicit allowlist of Telegram user IDs.
+4. Chooses whether OpenCode permission requests are approved in the origin General topic (`admin`) or in the remote session topic (`local`).
+5. Creates the OpenCode session on the server selected in the origin scope, creates the target forum topic, and persists the server/project/session route in that topic binding.
+
+Allowlisted remote users can interact only in their bound remote session topic. They may also run `/new` and `/status` in that remote forum's General topic. The central `TELEGRAM_ALLOWED_USER_ID` remains the administrator for all scopes.
 
 ## Troubleshooting
 
-* **getUpdates 409 Conflict:** Ensure the `telegram-bot` service is disabled on the remote OpenCode instance. Only one bot instance may poll Telegram at a time.
+* **getUpdates 409 Conflict:** Set `TELEGRAM_BOT_ENABLED="0"` in the remote host's `opencode-stack.services.conf`. Only one bot instance may poll Telegram at a time.
 * **Basic Auth Fails:** Double check that the variable named in `passwordEnv` is set in the bot's local `.env` file (e.g. `OPENCODE_STAGING_PASSWORD=mysecret`).
 * **SSH Host Key Verification Failed:** Verify that the bot's host machine user can connect to the SSH alias without password prompts. Run `ssh <sshAlias> echo success` to verify.

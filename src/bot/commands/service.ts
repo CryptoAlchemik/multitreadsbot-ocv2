@@ -1,0 +1,88 @@
+import type { CommandContext, Context } from "grammy";
+import { t } from "../../i18n/index.js";
+import { serverManagementManager, type ServerServiceAction } from "../../server/management.js";
+import { requiresServerConfirmation } from "../../server/policy.js";
+import { loadServerRegistry } from "../../server/registry.js";
+import { getCurrentServerId } from "../../server/scope.js";
+import { logger } from "../../utils/logger.js";
+import { requestServerConfirmation } from "../handlers/server-confirmation.js";
+import { getScopeKeyFromContext } from "../scope.js";
+import { editBotText } from "../utils/telegram-text.js";
+
+type ServiceRequest = {
+  readonly action: ServerServiceAction;
+  readonly serviceName: string;
+};
+
+function parseServiceRequest(text: string): ServiceRequest | null {
+  const [action, serviceName] = text.trim().split(/\s+/).slice(1);
+  if ((action !== "start" && action !== "stop" && action !== "restart") || !serviceName) {
+    return null;
+  }
+  return { action, serviceName };
+}
+
+async function runServiceRequest(
+  ctx: CommandContext<Context>,
+  serverId: string,
+  request: ServiceRequest,
+): Promise<void> {
+  const server = (await loadServerRegistry()).getServer(serverId);
+  const statusMessage = await ctx.reply(
+    t("service.running", { action: request.action, service: request.serviceName }),
+  );
+  const result = await serverManagementManager.runService(
+    server,
+    request.action,
+    request.serviceName,
+  );
+  const resultKey =
+    request.action === "start"
+      ? "service.result.started"
+      : request.action === "stop"
+        ? "service.result.stopped"
+        : "service.result.restarted";
+  await editBotText({
+    api: ctx.api,
+    chatId: ctx.chat.id,
+    messageId: statusMessage.message_id,
+    text: result.success
+      ? t("service.success", {
+          service: request.serviceName,
+          result: t(resultKey),
+        })
+      : t("service.error", {
+          action: request.action,
+          service: request.serviceName,
+          error: result.error ?? t("common.unknown_error"),
+        }),
+  });
+}
+
+export async function serviceCommand(ctx: CommandContext<Context>): Promise<void> {
+  const request = parseServiceRequest(ctx.message?.text ?? "");
+  if (!request) {
+    await ctx.reply(t("service.usage"));
+    return;
+  }
+  try {
+    const serverId = getCurrentServerId(getScopeKeyFromContext(ctx));
+    const server = (await loadServerRegistry()).getServer(serverId);
+    if (requiresServerConfirmation(server, "service")) {
+      await requestServerConfirmation(ctx, {
+        server,
+        action: "service",
+        onConfirm: () => runServiceRequest(ctx, server.id, request),
+      });
+      return;
+    }
+    await runServiceRequest(ctx, server.id, request);
+  } catch (error) {
+    logger.error("[Bot] Error in /service command:", error);
+    await ctx.reply(t("service.error", {
+      action: request.action,
+      service: request.serviceName,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+  }
+}

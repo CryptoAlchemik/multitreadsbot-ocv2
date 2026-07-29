@@ -18,6 +18,14 @@ const mocked = vi.hoisted(() => ({
   } as { id: string; worktree: string } | undefined,
   currentSession: null as { id: string; title: string; directory: string } | null,
   getClientForServerMock: vi.fn(),
+  topicBinding: undefined as
+    | {
+        isRemote: true;
+        approvalMode: "admin";
+        originChatId: number;
+        originThreadId: number | null;
+      }
+    | undefined,
 }));
 
 const ORIGINATING_ROUTE: SessionRoute = {
@@ -39,6 +47,7 @@ vi.mock("../../../src/server/client-scope.js", () => ({
 
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: vi.fn(() => mocked.currentProject),
+  getTopicSessionBinding: vi.fn(() => mocked.topicBinding),
 }));
 
 vi.mock("../../../src/session/manager.js", () => ({
@@ -158,6 +167,7 @@ describe("bot/handlers/permission", () => {
       worktree: "D:/repo",
     };
     mocked.currentSession = null;
+    mocked.topicBinding = undefined;
   });
 
   it("starts permission interaction and stores message id", async () => {
@@ -513,5 +523,34 @@ describe("bot/handlers/permission", () => {
     expect(text).toContain("• D:/data/my_project");
     expect(options).not.toHaveProperty("parse_mode");
     expect(permissionManager.getRequestID(800)).toBe("perm-external");
+  });
+
+  it("routes remote admin approvals to the origin General scope", async () => {
+    const botApi = createBotApi(910);
+    mocked.topicBinding = {
+      isRemote: true,
+      approvalMode: "admin",
+      originChatId: -100999,
+      originThreadId: 1,
+    };
+
+    await showPermissionRequest(
+      botApi,
+      -100123,
+      createPermissionRequest("perm-remote"),
+      "-100123:2",
+      2,
+      ORIGINATING_ROUTE,
+    );
+
+    const sendMessageMock = botApi.sendMessage as unknown as ReturnType<typeof vi.fn>;
+    expect(sendMessageMock).toHaveBeenNthCalledWith(
+      1,
+      -100999,
+      expect.any(String),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+    expect(permissionManager.isActive("chat:-100999")).toBe(true);
+    expect(permissionManager.isActive("-100123:2")).toBe(false);
   });
 });

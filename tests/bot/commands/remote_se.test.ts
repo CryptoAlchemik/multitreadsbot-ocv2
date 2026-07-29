@@ -1,0 +1,205 @@
+import type { Context } from "grammy";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { interactionManager } from "../../../src/interaction/manager.js";
+
+const mocked = vi.hoisted(() => ({
+  getCurrentProject: vi.fn(),
+  getTopicSessionBindings: vi.fn(),
+  getTopicBinding: vi.fn(),
+  setTopicSessionBinding: vi.fn(),
+  setCurrentProject: vi.fn(),
+  setCurrentSession: vi.fn(),
+  setCurrentAgent: vi.fn(),
+  setCurrentModel: vi.fn(),
+  registerTopicSessionBinding: vi.fn(),
+  getClientForScope: vi.fn(),
+  sessionCreate: vi.fn(),
+  summarySetSession: vi.fn(),
+  getChat: vi.fn(),
+  getMe: vi.fn(),
+  getChatMember: vi.fn(),
+  createForumTopic: vi.fn(),
+  sendMessage: vi.fn(),
+  editMessageText: vi.fn(),
+  answerCallbackQuery: vi.fn(),
+  ensureEventSubscription: vi.fn(),
+}));
+
+vi.mock("../../../src/settings/manager.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/settings/manager.js")>();
+  return {
+    ...actual,
+    getCurrentProject: mocked.getCurrentProject,
+    getTopicSessionBindings: mocked.getTopicSessionBindings,
+    setTopicSessionBinding: mocked.setTopicSessionBinding,
+    setCurrentProject: mocked.setCurrentProject,
+    setCurrentAgent: mocked.setCurrentAgent,
+    setCurrentModel: mocked.setCurrentModel,
+  };
+});
+
+vi.mock("../../../src/session/manager.js", () => ({
+  setCurrentSession: mocked.setCurrentSession,
+}));
+
+vi.mock("../../../src/topic/manager.js", () => ({
+  getTopicBinding: mocked.getTopicBinding,
+  registerTopicSessionBinding: mocked.registerTopicSessionBinding,
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: mocked.getClientForScope,
+}));
+
+vi.mock("../../../src/summary/aggregator.js", () => ({
+  summaryAggregator: {
+    setSession: mocked.summarySetSession,
+    clear: vi.fn(),
+    stopTypingIndicator: vi.fn(),
+  },
+}));
+
+describe("bot/commands/remote_se", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    interactionManager.clear("test_setup", "chat:111");
+    mocked.getCurrentProject.mockReturnValue({
+      id: "p1",
+      worktree: "/repo",
+      serverId: "staging",
+    });
+    mocked.getTopicSessionBindings.mockReturnValue({});
+    mocked.getClientForScope.mockResolvedValue({
+      serverId: "staging",
+      client: { session: { create: mocked.sessionCreate } },
+    });
+    mocked.getChat.mockResolvedValue({ id: 222, type: "supergroup", is_forum: true });
+    mocked.getMe.mockResolvedValue({ id: 999, is_bot: true });
+    mocked.getChatMember.mockResolvedValue({
+      status: "administrator",
+      can_manage_topics: true,
+    });
+    mocked.sessionCreate.mockResolvedValue({
+      data: { id: "s1", title: "Remote session" },
+      error: null,
+    });
+    mocked.createForumTopic.mockResolvedValue({ message_thread_id: 2 });
+    mocked.getTopicBinding.mockReturnValue({
+      serverId: "staging",
+      scopeKey: "222:2",
+      chatId: 222,
+      threadId: 2,
+      sessionId: "s1",
+      projectId: "p1",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+  });
+
+  it("waits for retry when the target chat lacks required bot rights", async () => {
+    interactionManager.start(
+      {
+        kind: "custom",
+        expectedInput: "text",
+        metadata: { stage: "remote_se:chat_id", projectId: "p1" },
+      },
+      "chat:111",
+    );
+    mocked.getChatMember.mockResolvedValue({
+      status: "administrator",
+      can_manage_topics: false,
+    });
+    const reply = vi.fn();
+    const ctx = {
+      chat: { id: 111, type: "supergroup" },
+      message: { text: "222" },
+      reply,
+      api: {
+        getChat: mocked.getChat,
+        getMe: mocked.getMe,
+        getChatMember: mocked.getChatMember,
+      },
+    } as unknown as Context;
+    const { handleRemoteSeInput } = await import(
+      "../../../src/bot/commands/remote_se.js"
+    );
+
+    const handled = await handleRemoteSeInput(ctx);
+
+    expect(handled).toBe(true);
+    expect(interactionManager.getSnapshot("chat:111")?.metadata.stage).toBe(
+      "remote_se:permissions",
+    );
+    expect(reply).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+  });
+
+  it("creates the remote session on the selected OpenCode server", async () => {
+    interactionManager.start(
+      {
+        kind: "custom",
+        expectedInput: "callback",
+        metadata: {
+          stage: "remote_se:approval_mode",
+          projectId: "p1",
+          projectWorktree: "/repo",
+          targetChatId: 222,
+          allowedUserIds: [123],
+          originChatId: 111,
+          originThreadId: 1,
+        },
+      },
+      "chat:111",
+    );
+    const ctx = {
+      chat: { id: 111, type: "supergroup" },
+      callbackQuery: { data: "remote_se:mode:admin" },
+      answerCallbackQuery: mocked.answerCallbackQuery,
+      editMessageText: mocked.editMessageText,
+      api: {
+        createForumTopic: mocked.createForumTopic,
+        sendMessage: mocked.sendMessage,
+      },
+    } as unknown as Context;
+    const { handleRemoteSeCallback } = await import(
+      "../../../src/bot/commands/remote_se.js"
+    );
+
+    const handled = await handleRemoteSeCallback(ctx, {
+      ensureEventSubscription: mocked.ensureEventSubscription,
+    });
+
+    expect(handled).toBe(true);
+    expect(mocked.getClientForScope).toHaveBeenCalledWith("chat:111");
+    expect(mocked.sessionCreate).toHaveBeenCalledWith({ directory: "/repo" });
+    expect(mocked.setCurrentSession).toHaveBeenCalledWith(
+      {
+        id: "s1",
+        title: "Remote session",
+        directory: "/repo",
+        serverId: "staging",
+      },
+      "222:2",
+    );
+    expect(mocked.registerTopicSessionBinding).toHaveBeenCalledWith(
+      expect.objectContaining({ serverId: "staging", sessionId: "s1" }),
+    );
+    expect(mocked.ensureEventSubscription).toHaveBeenCalledWith("staging", "/repo");
+    expect(mocked.summarySetSession).toHaveBeenCalledWith({
+      serverId: "staging",
+      sessionId: "s1",
+    });
+    expect(mocked.setTopicSessionBinding).toHaveBeenCalledWith(
+      "222:2",
+      expect.objectContaining({
+        serverId: "staging",
+        isRemote: true,
+        allowedUserIds: [123],
+        approvalMode: "admin",
+      }),
+    );
+  });
+});

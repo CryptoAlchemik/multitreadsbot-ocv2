@@ -43,6 +43,8 @@ const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
   { command: BOT_COMMAND.OPENCODE_START, descriptionKey: "cmd.description.opencode_start" },
   { command: BOT_COMMAND.OPENCODE_STOP, descriptionKey: "cmd.description.opencode_stop" },
   { command: BOT_COMMAND.OPENCODE_RESTART, descriptionKey: "cmd.description.opencode_restart" },
+  { command: BOT_COMMAND.SERVICE, descriptionKey: "cmd.description.service" },
+  { command: BOT_COMMAND.REMOTE_SE, descriptionKey: "cmd.description.remote_se" },
   { command: BOT_COMMAND.HELP, descriptionKey: "cmd.description.help" },
 ];
 

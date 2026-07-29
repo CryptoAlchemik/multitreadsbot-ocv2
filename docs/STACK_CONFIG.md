@@ -1,129 +1,117 @@
 # Stack Services Configuration Guide
 
-This guide details how to configure stack services for status checking, how stack status outputs are resolved on local vs. remote servers, and how to set up remote SSH aliases.
+This guide explains how `opencode-stack.services.conf` defines local stack composition, how `/status` resolves local and remote services, and how whole-stack and named-service actions reach the correct host.
 
-## Overview
+## Configuration Ownership
 
-The Telegram bot supports checking the status of running stack processes in two distinct ways:
+Two files have separate responsibilities:
 
-* **Local / Default Server Status:** The bot runs local TypeScript logic via `checkStackServices()` (declared in `src/service/stack-status.ts`). This local checker reads the local `stack-services.json` file for dynamic configuration, runs process/container inspections, and returns service statuses containing `id`, `name`, `enabled`, `running`, `healthy`, and optional `disabledReason` (does **not** include `pid` values).
-* **Remote / Non-Default Server Status:** The bot executes the shell command `opencode-stack.sh status --json` on the remote host (optionally over SSH via standard aliases). The remote shell helper contains a hardcoded list of services and outputs raw execution details, including `pid` parameters for active shell processes. The remote shell helper does **not** read `stack-services.json`.
+* `servers.json` is the bot's server registry. It owns OpenCode API routing, credential environment-variable names, SSH aliases, target `opencode-stack.sh` paths, and confirmation policies.
+* `opencode-stack.services.conf` is the service inventory on a stack host. It owns which local services are enabled and the commands, directories, ports, containers, systemd units, health endpoints, and version commands used for those services.
 
-Editing the local `stack-services.json` only influences the local status checking logic and has no effect on the hardcoded shell output of `opencode-stack.sh` on remote servers.
+Do not duplicate local service inventory in `servers.json`. The removed `stack-services.json` format is no longer used.
 
-## Shell Helper Environment (`opencode-stack.sh`)
+## File Location
 
-On every invocation, including direct `status --json` calls, `opencode-stack.sh` sources the readable file selected by `OPENCODE_STACK_ENV_FILE`. The default path is `/etc/default/opencode-stack`.
+By default, both `opencode-stack.sh` and the TypeScript local status checker load `opencode-stack.services.conf` beside the configured stack script.
 
-Configuration precedence is:
+For the normal source/deployment layout:
 
-1. Values supplied in the caller's environment.
-2. Values sourced from `OPENCODE_STACK_ENV_FILE`.
-3. Defaults derived by `opencode-stack.sh`.
+```text
+/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh
+/var/opt/opencode-telegram-group-topics-bot/opencode-stack.services.conf
+```
 
-Caller values are preserved for all configurable stack variables. In particular, `LOG_DIR` and `STATE_DIR` can be overridden by either the caller or the stack env file. `OPENCODE_SERVER_PASSWORD` has no built-in literal and defaults to empty; set it in the caller environment or the protected stack env file when authentication is required. Status output never includes the credential, but the shell helper uses it for the OpenCode health check.
-
-Example using a custom file:
+Set `OPENCODE_STACK_SERVICES_CONFIG` to an absolute path when the inventory lives elsewhere:
 
 ```bash
-OPENCODE_STACK_ENV_FILE=/path/to/stack.env ./opencode-stack.sh status --json
+OPENCODE_STACK_SERVICES_CONFIG=/etc/opencode-stack/services.conf \
+  ./opencode-stack.sh status --json
 ```
 
-## Runtime Config Location (Local Only)
+For local `/status`, the bot derives the colocated path from `OPENCODE_STACK_SCRIPT` when that environment variable is set. Otherwise it uses `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh` as the script location. `OPENCODE_STACK_SERVICES_CONFIG` overrides both.
 
-The local stack services configuration file is named `stack-services.json`. The bot searches for this file based on its runtime mode:
+## Example Inventory
 
-* **Sources mode:** Located in the repository root folder (`./stack-services.json`).
-* **Installed mode:** Located in the platform's standard application directory:
-  * **macOS:** `~/Library/Application Support/opencode-telegram-group-topics-bot/stack-services.json`
-  * **Windows:** `%APPDATA%\opencode-telegram-group-topics-bot\stack-services.json`
-  * **Linux:** `~/.config/opencode-telegram-group-topics-bot/stack-services.json`
-* **Custom mode:** Overridden by setting the `OPENCODE_TELEGRAM_HOME` environment variable, placing the configuration at `${OPENCODE_TELEGRAM_HOME}/stack-services.json`.
+The file uses shell-style `NAME=value` assignments:
 
-If the `stack-services.json` file is missing, the local checker automatically falls back to default settings.
+```bash
+OPENCODE_ENABLED="1"
+OPENCODE_DIR="/var/opt/opencode"
+OPENCODE_CMD="/usr/local/bin/opencode serve --pure --port 4416 --hostname 0.0.0.0"
+OPENCODE_VERSION_CMD="/usr/local/bin/opencode --version"
 
----
+OPENCHAMBER_ENABLED="1"
+OPENCHAMBER_PORT="3010"
+OPENCHAMBER_VERSION_CMD="node -p \"require('/usr/local/lib/node_modules/@openchamber/web/package.json').version\""
 
-## Local Configuration Schema (`stack-services.json`)
+AGENTMEMORY_ENABLED="1"
+AGENTMEMORY_SYSTEMD_SERVICE="agentmemory.service"
+AGENTMEMORY_VERSION_CMD="agentmemory --version"
 
-Here is the exact schema supported by the local configuration loader:
+TELEGRAM_BOT_ENABLED="1"
+BOT_DIR="/var/opt/opencode-telegram-group-topics-bot"
+TELEGRAM_BOT_VERSION_CMD="node -p \"require('/var/opt/opencode-telegram-group-topics-bot/package.json').version\""
 
-```json
-{
-  "appName": "opencode-stack",
-  "stateDir": "/run/opencode-stack",
-  "services": [
-    {
-      "id": "opencode-server",
-      "name": "opencode-server",
-      "enabled": true,
-      "type": "shell",
-      "marker": "opencode-stack.opencode-server",
-      "health": {
-        "type": "http",
-        "url": "http://127.0.0.1:4416/healthz",
-        "authUsername": "opencode",
-        "authEnv": "OPENCODE_SERVER_PASSWORD"
-      }
-    },
-    {
-      "id": "telegram-bot",
-      "name": "telegram-bot",
-      "enabled": true,
-      "type": "shell",
-      "marker": "opencode-stack.telegram-bot"
-    },
-    {
-      "id": "cli-proxy-api",
-      "name": "cli-proxy-api",
-      "enabled": true,
-      "type": "docker",
-      "dockerContainer": "cli-proxy-api",
-      "health": {
-        "type": "http",
-        "url": "http://127.0.0.1:8317/healthz"
-      }
-    },
-    {
-      "id": "cli-tg-bot",
-      "name": "cli-tg-bot",
-      "enabled": false,
-      "type": "shell",
-      "marker": "opencode-stack.cli-tg-bot",
-      "disabledReason": "external supervisor owns it"
-    }
-  ]
-}
+CLI_PROXY_ENABLED="1"
+CLI_PROXY_DIR="/var/opt/CLIProxyAPI"
+CLI_PROXY_CONTAINER="cli-proxy-api"
+CLI_PROXY_COMPOSE_FILE="$CLI_PROXY_DIR/docker-compose.yml"
+CLI_PROXY_HEALTH_URL="http://127.0.0.1:8317/healthz"
+
+REWIND_ENABLED="1"
+REWIND_DIR="/root/.config/opencode"
+REWIND_PORT="3838"
+REWIND_MARKER="opencode-stack.opencode-rewind"
+REWIND_CMD="npx opencode-rewind serve --host 127.0.0.1 --port $REWIND_PORT"
+REWIND_VERSION_CMD="npx opencode-rewind --version"
+
+CLI_TG_ENABLED="0"
+CLI_TG_DIR="/var/opt/cli-tg-bot"
+CLI_TG_CMD="python3 -u tg_bot.py"
 ```
 
-### Local Configuration Fields
+The shell helper sources this file, so normal shell expansion applies when the helper runs. The TypeScript status loader reads the same file as assignments; keep enable flags, ports, container names, systemd unit names, health URLs, markers, and version commands as direct values that do not depend on shell-only control flow.
 
-| Field | Type | Description |
-|---|---|---|
-| `appName` | string | The application stack identifier. Defaults to `opencode-stack`. |
-| `stateDir` | string | Directory containing pid/state files. Defaults to `/run/opencode-stack`. |
-| `services` | array | List of service specifications. |
-| `services[].id` | string | Unique service identifier. |
-| `services[].name` | string | Human-friendly name displayed in status. |
-| `services[].enabled` | boolean | Set to false to disable check and provide a reason. |
-| `services[].type` | string | Process type: `shell` or `docker`. |
-| `services[].marker` | string | Required for `shell` mode. The pid/marker name matched in the state directory. |
-| `services[].dockerContainer` | string | Required for `docker` mode. Name of the Docker container. |
-| `services[].health` | object | Optional. Health check details. |
-| `services[].health.type` | string | Health check type (must be `http`). |
-| `services[].health.url` | string | URL of the HTTP health endpoint. |
-| `services[].health.authUsername`| string | Optional. Basic Auth username for health endpoint. |
-| `services[].health.authEnv` | string | Optional. Environment variable name holding the auth password. |
-| `services[].disabledReason` | string | Optional. Reason why the service is disabled. |
+## Supported Services
 
----
+| Canonical ID | Enable variable | Runtime type | Relevant settings |
+|---|---|---|---|
+| `opencode-server` | `OPENCODE_ENABLED` | shell | `OPENCODE_DIR`, `OPENCODE_CMD`, `OPENCODE_VERSION_CMD` |
+| `openchamber` | `OPENCHAMBER_ENABLED` | shell | `OPENCHAMBER_PORT`, `OPENCHAMBER_CMD`, `OPENCHAMBER_VERSION_CMD` |
+| `agentmemory` | `AGENTMEMORY_ENABLED` | systemd | `AGENTMEMORY_SYSTEMD_SERVICE`, `AGENTMEMORY_VERSION_CMD` |
+| `telegram-bot` | `TELEGRAM_BOT_ENABLED` | shell | `BOT_DIR`, `BOT_CMD`, `TELEGRAM_BOT_VERSION_CMD` |
+| `cli-proxy-api` | `CLI_PROXY_ENABLED` | Docker | `CLI_PROXY_DIR`, `CLI_PROXY_CONTAINER`, `CLI_PROXY_COMPOSE_FILE`, `CLI_PROXY_HEALTH_URL`, `CLI_PROXY_VERSION_CMD` |
+| `opencode-rewind` | `REWIND_ENABLED` | shell | `REWIND_DIR`, `REWIND_PORT`, `REWIND_MARKER`, `REWIND_CMD`, `REWIND_VERSION_CMD` |
+| `cli-tg-bot` | `CLI_TG_ENABLED` | shell | `CLI_TG_DIR`, `CLI_TG_CMD`, `CLI_TG_VERSION_CMD` |
 
-## Process Status Shape
+Enable values accept `1` or `true` in the TypeScript loader. The shell helper expects `1` for managed composition. Use `0` consistently to disable a service.
 
-Depending on how the server status is resolved, the JSON payloads differ:
+Default enablement when a setting is omitted is:
 
-### 1. Normalized Local TypeScript Checker Shape (no `pid`)
-This is returned by the TypeScript engine when checking the local/default server:
+* Enabled: OpenCode, OpenChamber, Telegram bot, CLI proxy.
+* Disabled: agentmemory, opencode-rewind, cli-tg-bot.
+
+The repository's supplied inventory explicitly enables agentmemory and opencode-rewind.
+
+## Stack Environment and Precedence
+
+On every invocation, including `status --json`, `opencode-stack.sh` first reads the file selected by `OPENCODE_STACK_ENV_FILE`. The default is `/etc/default/opencode-stack`.
+
+Caller-provided environment values remain highest priority. The services inventory is then loaded for composition and service-specific values, and the helper derives defaults for anything still unset. In practical terms:
+
+1. Caller environment values win.
+2. `opencode-stack.services.conf` supplies stack composition and service-specific configuration.
+3. `/etc/default/opencode-stack` (or `OPENCODE_STACK_ENV_FILE`) supplies protected/runtime environment values.
+4. Helper defaults fill remaining values.
+
+Keep credentials such as `OPENCODE_SERVER_PASSWORD` in the protected environment file or caller environment, not in the services inventory. The password has no built-in value and is required by `start` and `supervisor`. Status uses it for the authenticated OpenCode health check without printing it.
+
+## Status Resolution
+
+### Local Stack-Managed Server
+
+When the selected `servers.json` entry uses `management.mode: "stack"` and has no `sshAlias`, `/status` runs the TypeScript local checker. It reads the enabled services from `opencode-stack.services.conf` and reports:
 
 ```json
 [
@@ -132,21 +120,23 @@ This is returned by the TypeScript engine when checking the local/default server
     "name": "opencode-server",
     "enabled": true,
     "running": true,
-    "healthy": true
-  },
-  {
-    "id": "cli-tg-bot",
-    "name": "cli-tg-bot",
-    "enabled": false,
-    "running": false,
-    "healthy": null,
-    "disabledReason": "external supervisor owns it"
+    "healthy": true,
+    "version": "1.2.3"
   }
 ]
 ```
 
-### 2. Raw Shell-Helper Shape (with `pid`)
-This is returned by running `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh status --json` locally or executing it on a remote server over SSH:
+The checker determines shell state from pid files under `OPENCODE_STACK_STATE_DIR` (default `/run/opencode-stack`), Docker state with `docker inspect`, and systemd state with `systemctl is-active`. It runs configured HTTP health and version checks only for running services. Disabled services are omitted.
+
+### Remote SSH Stack
+
+When the selected server has an `sshAlias`, the bot executes the exact stack script configured for that server:
+
+```text
+ssh <sshAlias> <stackScript> status --json
+```
+
+Without an SSH alias, whole-stack management calls execute `<stackScript>` locally. The shell JSON shape includes `appName`, `stateDir`, the supervisor, and only enabled configured services. Shell-managed entries can also include a `pid`:
 
 ```json
 {
@@ -154,69 +144,102 @@ This is returned by running `/var/opt/opencode-telegram-group-topics-bot/opencod
   "stateDir": "/run/opencode-stack",
   "services": [
     {
-      "id": "opencode-server",
-      "name": "opencode-server",
-      "enabled": true,
-      "running": true,
-      "healthy": true,
-      "pid": 12345
-    },
-    {
-      "id": "telegram-bot",
-      "name": "telegram-bot",
+      "id": "supervisor",
+      "name": "supervisor",
       "enabled": true,
       "running": true,
       "healthy": null,
-      "pid": 12347
+      "pid": 12345
     }
   ]
 }
 ```
 
----
+## Shell Helper Commands
 
-## SSH Alias Configuration (`~/.ssh/config`)
+Whole-stack commands:
 
-To manage remote stacks, the bot relies on the host's native SSH client configured in `~/.ssh/config`. Never hardcode SSH private keys or passwords in the bot configurations.
+```bash
+./opencode-stack.sh start
+./opencode-stack.sh stop
+./opencode-stack.sh restart
+./opencode-stack.sh status
+./opencode-stack.sh status --json
+./opencode-stack.sh supervisor
+```
 
-### Configuration Example (`~/.ssh/config`)
+Named-service commands:
 
-Add the remote servers to the ssh config for the user running the bot:
+```bash
+./opencode-stack.sh start-service opencode-server
+./opencode-stack.sh stop-service openchamber
+./opencode-stack.sh restart-service agentmemory
+./opencode-stack.sh reboot-service opencode-rewind
+```
+
+`reboot-service` is an alias for `restart-service`. Short command aliases (`start-svc`, `stop-svc`, and `restart-svc`) are also accepted.
+
+Stopping one service writes a pause marker so the supervisor does not immediately revive it. Starting it removes that marker. Starting a disabled service fails; edit the services inventory to change composition.
+
+Accepted service names and aliases include:
+
+| Canonical ID | Accepted aliases |
+|---|---|
+| `opencode-server` | `opencode`, `server` |
+| `openchamber` | `chamber` |
+| `agentmemory` | `memory`, `agent-memory` |
+| `opencode-rewind` | `rewind` |
+| `telegram-bot` | `bot`, `group-topics-bot` |
+| `cli-proxy-api` | `cli-proxy`, `proxy` |
+| `cli-tg-bot` | `cli-tg` |
+
+## Telegram `/service` Command
+
+The bot exposes the same named-service control through the currently selected server:
 
 ```text
-# Staging Environment
+/service start opencode-server
+/service stop openchamber
+/service restart cli-proxy-api
+```
+
+The command accepts only `start`, `stop`, and `restart`. For a remote stack it runs the selected server's configured `management.stackScript` through `management.sshAlias`; it never assumes a hardcoded remote path.
+
+Production servers protect `service` actions by default. Add or remove `service` in `policy.protectedActions` to make the intended confirmation policy explicit.
+
+## Remote Host Setup
+
+Configure SSH for the operating-system user running the central bot:
+
+```text
 Host staging-vm
     HostName staging-srv.example.com
     User opencode-operator
     IdentityFile ~/.ssh/id_ed25519
-    Port 22
     StrictHostKeyChecking yes
-
-# Production Environment
-Host prod-bastion
-    HostName prod-node.example.com
-    User prod-operator
-    IdentityFile ~/.ssh/id_ed25519_prod
-    Port 2222
 ```
 
-Ensure the key file permissions are correct (`chmod 600 ~/.ssh/id_ed25519`) and verify that passwordless login works from the command line:
+Verify non-interactive access and the configured script path before using Telegram management commands:
 
 ```bash
-ssh staging-vm echo success
+ssh staging-vm /opt/opencode/opencode-stack.sh status --json
 ```
 
----
+Never store private keys or passwords in `servers.json` or `opencode-stack.services.conf`.
 
-## Security & Architecture Constraints
+On a remote data-plane host controlled by the central Telegram bot, set:
 
-1. **Central Control-Plane vs. Remote Data-Plane:**
-   The central Telegram bot acts as the control-plane, polling Telegram for new messages. The remote hosts act as the data-plane. The bot communicates with remote hosts in two ways:
-   * **OpenCode API (SSE / Prompts):** Over public HTTPS (TLS) endpoints with Basic Authentication.
-   * **Lifecycle Commands (Start / Stop / Status):** Over SSH execution of the stack helper.
+```bash
+TELEGRAM_BOT_ENABLED="0"
+```
 
-2. **Disable Remote Bots:**
-   To prevent Telegram `getUpdates` 409 conflict errors, remote Telegram polling must be disabled directly in the remote supervisor/deployment configurations (e.g. stopping or disabling the bot service unit on the remote VM). Configuring `enabled: false` on a service in the local `stack-services.json` config is optional bookkeeping for the local status checker only and has no effect on the remote process.
+This keeps the remote stack from starting a second Telegram polling process and prevents `getUpdates` 409 conflicts.
 
-3. **Tunnel Mode is Inoperable:**
-   The `tunnel` mode configuration type exists in code but is currently waitlist-only and not operational. Do not use it for live deployments. Use public authenticated TLS endpoints instead.
+## Troubleshooting
+
+* **A disabled service is missing from status:** This is expected. Both local status and shell JSON include only enabled inventory services.
+* **A stopped service starts again:** Use `stop-service` rather than killing the process manually; the command creates the supervisor pause marker.
+* **A service cannot be started:** Confirm its `*_ENABLED` value is `1` in the target host's services inventory.
+* **Local `/status` reads the wrong file:** Set `OPENCODE_STACK_SERVICES_CONFIG` explicitly, or verify `OPENCODE_STACK_SCRIPT` points to the intended colocated helper.
+* **Remote status uses the wrong helper:** Correct `management.stackScript` in that server's `servers.json` entry.
+* **OpenCode health is false with authentication enabled:** Set `OPENCODE_SERVER_PASSWORD` in the caller environment or protected stack environment file.

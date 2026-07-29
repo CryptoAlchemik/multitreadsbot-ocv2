@@ -71,6 +71,11 @@ export interface TopicSessionBinding {
   createdAt: number;
   updatedAt: number;
   closedAt?: number;
+  isRemote?: boolean;
+  allowedUserIds?: number[];
+  originChatId?: number;
+  originThreadId?: number | null;
+  approvalMode?: "admin" | "local";
 }
 
 export interface ScopeState {
@@ -706,6 +711,21 @@ function sanitizeTopicSessionBinding(
     projectId,
     projectWorktree: typeof value.projectWorktree === "string" ? value.projectWorktree : undefined,
     topicName: typeof value.topicName === "string" ? value.topicName : undefined,
+    isRemote: typeof value.isRemote === "boolean" ? value.isRemote : undefined,
+    allowedUserIds: Array.isArray(value.allowedUserIds)
+      ? value.allowedUserIds.filter((id): id is number => typeof id === "number")
+      : undefined,
+    originChatId: typeof value.originChatId === "number" ? value.originChatId : undefined,
+    originThreadId:
+      value.originThreadId === null
+        ? null
+        : typeof value.originThreadId === "number"
+          ? value.originThreadId
+          : undefined,
+    approvalMode:
+      value.approvalMode === "admin" || value.approvalMode === "local"
+        ? value.approvalMode
+        : undefined,
     status: isTopicSessionStatus(value.status) ? value.status : TOPIC_SESSION_STATUS.ACTIVE,
     createdAt,
     updatedAt,

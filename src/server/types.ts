@@ -52,7 +52,7 @@ export type ServerManagementConfig =
 
 export interface ServerPolicyConfig {
   requiresConfirmation?: boolean;
-  protectedActions?: Array<"prompt" | "start" | "stop" | "restart" | "commands" | "scheduledTask">;
+  protectedActions?: Array<"prompt" | "start" | "stop" | "restart" | "commands" | "scheduledTask" | "service">;
 }
 
 export interface ServerConfig {

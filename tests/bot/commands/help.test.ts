@@ -54,6 +54,7 @@ describe("bot/commands/help", () => {
       "opencode_start",
       "opencode_stop",
       "opencode_restart",
+      "service",
       "help",
     ]);
   });

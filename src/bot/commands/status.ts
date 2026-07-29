@@ -55,7 +55,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
       throw error || new Error("No data received from server");
     }
 
-    const stackServices = serverId === "default"
+    const stackServices = server.management.mode === "stack" && !server.management.sshAlias
       ? await checkStackServices()
       : parseStackStatus((await serverManagementManager.run(server, "status")).stdout);
 
@@ -69,6 +69,9 @@ export async function statusCommand(ctx: CommandContext<Context>) {
           ? t("status.stack.icon.running")
           : t("status.stack.icon.stopped");
         let line = t("status.stack.service", { icon, name: svc.name });
+        if (svc.version) {
+          line += ` ${svc.version.startsWith("v") ? svc.version : `v${svc.version}`}`;
+        }
         if (svc.healthy === true) {
           line += t("status.stack.healthy");
         } else if (svc.healthy === false) {
