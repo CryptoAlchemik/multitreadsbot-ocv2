@@ -20,9 +20,9 @@ export const BOT_COMMAND = {
   LS: "ls",
   MCPS: "mcps",
   SERVERS: "servers",
-  OPENCODE_START: "opencode_start",
-  OPENCODE_STOP: "opencode_stop",
-  OPENCODE_RESTART: "opencode_restart",
+  OPENCODE_START: "start_oc",
+  OPENCODE_STOP: "stop_oc",
+  OPENCODE_RESTART: "restart_oc",
   SERVICE: "service",
   REMOTE_SE: "remote_se",
 } as const;

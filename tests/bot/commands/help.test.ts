@@ -39,7 +39,7 @@ describe("bot/commands/help", () => {
     const helpText = replyMock.mock.calls[0][0] as string;
     expect(helpText).toContain("/status");
     expect(helpText).toContain("/start");
-    expect(helpText).toContain("/opencode_start");
+    expect(helpText).toContain("/start_oc");
     expect(helpText).not.toContain("/projects");
     expect(helpText).not.toContain("/sessions");
     expect(helpText).not.toContain("/last");
@@ -51,9 +51,9 @@ describe("bot/commands/help", () => {
     expect(commands.map((item) => item.command)).toEqual([
       "start",
       "status",
-      "opencode_start",
-      "opencode_stop",
-      "opencode_restart",
+      "start_oc",
+      "stop_oc",
+      "restart_oc",
       "service",
       "help",
     ]);

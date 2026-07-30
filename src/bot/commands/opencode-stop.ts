@@ -1,5 +1,6 @@
 import { type CommandContext, type Context } from "grammy";
 import { t } from "../../i18n/index.js";
+import { processManager } from "../../process/manager.js";
 import { serverManagementManager } from "../../server/management.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { getCurrentServerId } from "../../server/scope.js";
@@ -7,6 +8,31 @@ import { logger } from "../../utils/logger.js";
 import { getScopeKeyFromContext } from "../scope.js";
 import { requestServerConfirmation } from "../handlers/server-confirmation.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
+
+function isServeMode(ctx: CommandContext<Context>): boolean {
+  const text = ctx.message?.text ?? "";
+  const args = text.split(/\s+/).slice(1);
+  return args.includes("serve");
+}
+
+async function stopServe(ctx: CommandContext<Context>): Promise<void> {
+  const statusMessage = await ctx.reply(
+    t("opencode_stop.stopping", { pid: String(processManager.getPID() ?? "-") }),
+  );
+  const result = await processManager.stop();
+
+  if (!result.success) {
+    await ctx.api.editMessageText(
+      ctx.chat.id,
+      statusMessage.message_id,
+      t("opencode_stop.stop_error", { error: result.error || t("common.unknown_error") }),
+    );
+    return;
+  }
+
+  await ctx.api.editMessageText(ctx.chat.id, statusMessage.message_id, t("opencode_stop.success"));
+  logger.info("[Bot] OpenCode serve stop requested");
+}
 
 async function stopServer(ctx: CommandContext<Context>, serverId: string): Promise<void> {
   const registry = await loadServerRegistry();
@@ -34,6 +60,11 @@ async function stopServer(ctx: CommandContext<Context>, serverId: string): Promi
 
 export async function opencodeStopCommand(ctx: CommandContext<Context>) {
   try {
+    if (isServeMode(ctx)) {
+      await stopServe(ctx);
+      return;
+    }
+
     const scopeKey = getScopeKeyFromContext(ctx);
     const serverId = getCurrentServerId(scopeKey);
     const registry = await loadServerRegistry();

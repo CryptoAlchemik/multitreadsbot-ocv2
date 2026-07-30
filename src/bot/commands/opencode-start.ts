@@ -1,5 +1,6 @@
 import { type CommandContext, type Context } from "grammy";
 import { t } from "../../i18n/index.js";
+import { processManager } from "../../process/manager.js";
 import { serverManagementManager } from "../../server/management.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { getCurrentServerId } from "../../server/scope.js";
@@ -7,8 +8,47 @@ import { logger } from "../../utils/logger.js";
 import { getScopeKeyFromContext } from "../scope.js";
 import { editBotText } from "../utils/telegram-text.js";
 
+function isServeMode(ctx: CommandContext<Context>): boolean {
+  const text = ctx.message?.text ?? "";
+  const args = text.split(/\s+/).slice(1);
+  return args.includes("serve");
+}
+
+async function startServe(ctx: CommandContext<Context>): Promise<void> {
+  const statusMessage = await ctx.reply(t("opencode_start.starting"));
+  const result = await processManager.start();
+
+  if (!result.success) {
+    await editBotText({
+      api: ctx.api,
+      chatId: ctx.chat.id,
+      messageId: statusMessage.message_id,
+      text: t("opencode_start.start_error", {
+        error: result.error || t("common.unknown_error"),
+      }),
+    });
+    return;
+  }
+
+  await editBotText({
+    api: ctx.api,
+    chatId: ctx.chat.id,
+    messageId: statusMessage.message_id,
+    text: t("opencode_start.success", {
+      pid: String(processManager.getPID() ?? "-"),
+      version: t("common.unknown"),
+    }),
+  });
+  logger.info("[Bot] OpenCode serve start requested");
+}
+
 export async function opencodeStartCommand(ctx: CommandContext<Context>) {
   try {
+    if (isServeMode(ctx)) {
+      await startServe(ctx);
+      return;
+    }
+
     const scopeKey = getScopeKeyFromContext(ctx);
     const serverId = getCurrentServerId(scopeKey);
     const registry = await loadServerRegistry();
