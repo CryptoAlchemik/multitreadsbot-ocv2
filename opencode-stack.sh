@@ -378,6 +378,26 @@ wait_for_port() {
   done
 }
 
+wait_for_marker() {
+  local marker="$1" label="$2" max_retries="${3:-40}" retry_delay="${4:-1}"
+  local count=0
+
+  while true; do
+    if is_running "$marker"; then
+      log INFO "$label is up"
+      return 0
+    fi
+
+    ((count++))
+    if [ "$count" -ge "$max_retries" ]; then
+      log ERROR "$label did not start in time"
+      return 1
+    fi
+
+    sleep "$retry_delay"
+  done
+}
+
 start_shell_service() {
   local name="$1" marker="$2" dir="$3" cmd="$4" logfile="$5"
 
@@ -620,7 +640,7 @@ restart_named_service() {
   start_named_service "$1"
 }
 
-stop_all() {
+stop_child_services() {
   log INFO "stopping services"
 
   local stop_pids=()
@@ -645,6 +665,10 @@ stop_all() {
   if docker_container_exists "$CLI_PROXY_CONTAINER"; then
     docker stop "$CLI_PROXY_CONTAINER" >/dev/null 2>&1 || true
   fi
+}
+
+stop_all() {
+  stop_child_services
 
   stop_marker "$SUPERVISOR_MARKER"
 }
@@ -811,15 +835,32 @@ start_detached() {
   log INFO "started"
 }
 
+wait_for_stack_ready_after_restart() {
+  require_cmd curl
+  require_cmd ss
+
+  wait_for_marker "$SUPERVISOR_MARKER" "supervisor" 20 1 || return 1
+  [[ "$OPENCODE_ENABLED" != "1" ]] || wait_for_port 4416 "opencode server" 180 1 "$LOG_DIR/opencode-server.log" || return 1
+  [[ "$OPENCHAMBER_ENABLED" != "1" ]] || wait_for_port "$OPENCHAMBER_PORT" "openchamber" 120 1 "$LOG_DIR/openchamber.log" || return 1
+  [[ "$OPENCHAMBER_ENABLED" != "1" ]] || wait_for_http "http://127.0.0.1:${OPENCHAMBER_PORT}/health" "openchamber" 120 1 "$LOG_DIR/openchamber.log" || return 1
+  [[ "$REWIND_ENABLED" != "1" ]] || wait_for_port "$REWIND_PORT" "opencode-rewind" 120 1 "$LOG_DIR/opencode-rewind.log" || return 1
+  [[ "$CLI_PROXY_ENABLED" != "1" ]] || wait_for_http "$CLI_PROXY_HEALTH_URL" "cli-proxy-api" 60 1 "$LOG_DIR/cli-proxy-api.log" || return 1
+  [[ "$TELEGRAM_BOT_ENABLED" != "1" ]] || wait_for_marker "$BOT_MARKER" "telegram bot (group-topics)" 60 1 || return 1
+}
+
 restart_worker() {
   require_password
   ensure_dirs
 
   log INFO "restart worker started"
   sleep 2
-  stop_all
-  start_detached
-  log INFO "restart worker finished"
+  if stop_all && start_detached && wait_for_stack_ready_after_restart; then
+    log INFO "restart worker finished"
+    return 0
+  fi
+
+  log ERROR "restart worker failed"
+  return 1
 }
 
 restart_detached() {
@@ -861,7 +902,7 @@ supervisor() {
   local cli_tg_restarts=()
   local proxy_restarts=()
 
-  trap 'log INFO "received stop signal"; stop_all; exit 0' INT TERM
+  trap 'log INFO "received stop signal"; trap - INT TERM; stop_child_services; exit 0' INT TERM
 
   log INFO "supervisor started"
 
