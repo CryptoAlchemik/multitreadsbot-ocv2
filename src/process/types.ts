@@ -42,6 +42,11 @@ export interface ProcessManagerInterface {
   stop(timeoutMs?: number): Promise<ProcessOperationResult>;
 
   /**
+   * Restart only the OpenCode serve process managed by this bot.
+   */
+  restart(): Promise<ProcessOperationResult>;
+
+  /**
    * Check if the process is running
    * Validates that the process with stored PID is actually alive
    */

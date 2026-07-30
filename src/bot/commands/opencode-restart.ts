@@ -1,5 +1,6 @@
 import { type CommandContext, type Context } from "grammy";
 import { t } from "../../i18n/index.js";
+import { processManager } from "../../process/manager.js";
 import { serverManagementManager } from "../../server/management.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
@@ -7,6 +8,32 @@ import { getCurrentServerId } from "../../server/scope.js";
 import { logger } from "../../utils/logger.js";
 import { requestServerConfirmation } from "../handlers/server-confirmation.js";
 import { getScopeKeyFromContext } from "../scope.js";
+
+function isServeMode(ctx: CommandContext<Context>): boolean {
+  const text = ctx.message?.text ?? "";
+  const args = text.split(/\s+/).slice(1);
+  return args.includes("serve");
+}
+
+async function restartServe(ctx: CommandContext<Context>): Promise<void> {
+  const statusMessage = await ctx.reply(t("opencode_restart.restarting"));
+  const result = await processManager.restart();
+
+  if (!result.success) {
+    await ctx.api.editMessageText(ctx.chat.id, statusMessage.message_id, t("opencode_restart.error"));
+    return;
+  }
+
+  await ctx.api.editMessageText(
+    ctx.chat.id,
+    statusMessage.message_id,
+    t("opencode_start.success", {
+      pid: String(processManager.getPID() ?? "-"),
+      version: t("common.unknown"),
+    }),
+  );
+  logger.info("[Bot] OpenCode serve restart requested");
+}
 
 async function restartServer(ctx: CommandContext<Context>, serverId: string): Promise<void> {
   const registry = await loadServerRegistry();
@@ -29,6 +56,11 @@ async function restartServer(ctx: CommandContext<Context>, serverId: string): Pr
 
 export async function opencodeRestartCommand(ctx: CommandContext<Context>): Promise<void> {
   try {
+    if (isServeMode(ctx)) {
+      await restartServe(ctx);
+      return;
+    }
+
     const scopeKey = getScopeKeyFromContext(ctx);
     const serverId = getCurrentServerId(scopeKey);
     const registry = await loadServerRegistry();

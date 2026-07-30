@@ -10,6 +10,10 @@ import {
 const mocked = vi.hoisted(() => ({
   getServer: vi.fn(),
   run: vi.fn(),
+  processStart: vi.fn(),
+  processStop: vi.fn(),
+  processRestart: vi.fn(),
+  processGetPID: vi.fn(),
 }));
 
 vi.mock("../../../src/server/registry.js", () => ({
@@ -18,6 +22,15 @@ vi.mock("../../../src/server/registry.js", () => ({
 
 vi.mock("../../../src/server/management.js", () => ({
   serverManagementManager: { run: mocked.run },
+}));
+
+vi.mock("../../../src/process/manager.js", () => ({
+  processManager: {
+    start: mocked.processStart,
+    stop: mocked.processStop,
+    restart: mocked.processRestart,
+    getPID: mocked.processGetPID,
+  },
 }));
 
 const stagingServer = {
@@ -32,9 +45,14 @@ function createContext(): Context {
   return {
     chat: { id: -100, type: "supergroup" },
     from: { id: 42, is_bot: false, first_name: "Tester" },
+    message: { text: "/start_oc" },
     reply: vi.fn(async () => ({ message_id: 123 })),
     api: { editMessageText: vi.fn() },
   } as unknown as Context;
+}
+
+function createServeContext(command: string): Context {
+  return { ...createContext(), message: { text: `${command} serve` } } as unknown as Context;
 }
 
 describe("opencode lifecycle commands", () => {
@@ -44,6 +62,10 @@ describe("opencode lifecycle commands", () => {
     mocked.run.mockReset();
     mocked.getServer.mockReturnValue(stagingServer);
     mocked.run.mockResolvedValue({ success: true, stdout: "ok", stderr: "" });
+    mocked.processStart.mockResolvedValue({ success: true });
+    mocked.processStop.mockResolvedValue({ success: true });
+    mocked.processRestart.mockResolvedValue({ success: true });
+    mocked.processGetPID.mockReturnValue(1234);
     __resetServerConfirmationsForTests();
     setCurrentServerId("staging", "chat:-100");
   });
@@ -59,6 +81,16 @@ describe("opencode lifecycle commands", () => {
     expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Starting OpenCode Server"));
   });
 
+  it("starts only direct opencode serve when serve argument is provided", async () => {
+    const ctx = createServeContext("/start_oc");
+    const { opencodeStartCommand } = await import("../../../src/bot/commands/opencode-start.js");
+
+    await opencodeStartCommand(ctx);
+
+    expect(mocked.processStart).toHaveBeenCalledTimes(1);
+    expect(mocked.run).not.toHaveBeenCalled();
+  });
+
   it("stops the selected server through stack management", async () => {
     const ctx = createContext();
     const { opencodeStopCommand } = await import("../../../src/bot/commands/opencode-stop.js");
@@ -68,6 +100,28 @@ describe("opencode lifecycle commands", () => {
     expect(mocked.getServer).toHaveBeenCalledWith("staging");
     expect(mocked.run).toHaveBeenCalledWith(stagingServer, "stop");
     expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Stopping OpenCode Server"));
+  });
+
+  it("stops only direct opencode serve when serve argument is provided", async () => {
+    const ctx = createServeContext("/stop_oc");
+    const { opencodeStopCommand } = await import("../../../src/bot/commands/opencode-stop.js");
+
+    await opencodeStopCommand(ctx);
+
+    expect(mocked.processStop).toHaveBeenCalledTimes(1);
+    expect(mocked.run).not.toHaveBeenCalled();
+  });
+
+  it("restarts only direct opencode serve when serve argument is provided", async () => {
+    const ctx = createServeContext("/restart_oc");
+    const { opencodeRestartCommand } = await import(
+      "../../../src/bot/commands/opencode-restart.js"
+    );
+
+    await opencodeRestartCommand(ctx);
+
+    expect(mocked.processRestart).toHaveBeenCalledTimes(1);
+    expect(mocked.run).not.toHaveBeenCalled();
   });
 
   it("defers a production stop until the user confirms it", async () => {

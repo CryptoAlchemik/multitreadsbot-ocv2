@@ -170,6 +170,25 @@ describe("process/manager", () => {
     expect(result).toEqual({ success: false, error: "Process not running" });
   });
 
+  it("restarts the direct serve process", async () => {
+    const restorePlatform = setPlatform("win32");
+    spawnMock
+      .mockReturnValueOnce(createMockChildProcess(789))
+      .mockReturnValueOnce(createMockChildProcess(790));
+    vi.spyOn(process, "kill").mockImplementation(() => true);
+
+    try {
+      await processManager.start();
+      const result = await processManager.restart();
+
+      expect(result).toEqual({ success: true });
+      expect(execMock.mock.calls[0][0]).toBe("taskkill /F /T /PID 789");
+      expect(processManager.getPID()).toBe(790);
+    } finally {
+      restorePlatform();
+    }
+  });
+
   it("cleans up state when tracked process is no longer alive", async () => {
     const restorePlatform = setPlatform("win32");
     spawnMock.mockReturnValue(createMockChildProcess(999));

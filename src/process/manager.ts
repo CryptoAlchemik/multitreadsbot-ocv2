@@ -223,6 +223,17 @@ class ProcessManager implements ProcessManagerInterface {
     }
   }
 
+  async restart(): Promise<ProcessOperationResult> {
+    if (this.state.isRunning) {
+      const stopResult = await this.stop();
+      if (!stopResult.success) {
+        return stopResult;
+      }
+    }
+
+    return this.start();
+  }
+
   /**
    * Check if the process is running
    * Validates that the process with stored PID is actually alive
