@@ -1767,6 +1767,11 @@ export function createBot(): Bot<Context> {
 
     const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
 
+    const handledRemoteSe = await handleRemoteSeInput(ctx);
+    if (handledRemoteSe) {
+      return;
+    }
+
     if (questionManager.isActive(scopeKey)) {
       await handleQuestionTextAnswer(ctx);
       return;
