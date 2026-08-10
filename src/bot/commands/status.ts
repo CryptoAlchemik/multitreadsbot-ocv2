@@ -3,7 +3,7 @@ import { opencodeClient } from "../../opencode/client.js";
 import { OpenCodeClientProvider } from "../../server/client-provider.js";
 import { serverManagementManager } from "../../server/management.js";
 import { loadServerRegistry } from "../../server/registry.js";
-import { getCurrentServerId } from "../../server/scope.js";
+import { resolveCurrentServerId } from "../../server/scope.js";
 import { getCurrentSession } from "../../session/manager.js";
 import { getCurrentProject, isTtsEnabled } from "../../settings/manager.js";
 import { fetchCurrentAgent } from "../../agent/manager.js";
@@ -23,17 +23,72 @@ interface StackStatusJson {
   services?: ServiceStatus[];
 }
 
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  }
+}
+
+function parseTextStackStatus(stdout: string): ServiceStatus[] {
+  const services: ServiceStatus[] = [];
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const nameLine = lines[index];
+    if (!nameLine?.endsWith(":")) {
+      continue;
+    }
+
+    const name = nameLine.slice(0, -1);
+    const state = lines[index + 1]?.toLowerCase() ?? "";
+    index += 1;
+
+    if (state.includes("disabled in stack")) {
+      continue;
+    }
+
+    services.push({
+      id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || name,
+      name,
+      enabled: true,
+      running: state.startsWith("running") || state.startsWith("use systemctl status"),
+      healthy: null,
+      version: state.startsWith("running") ? state.replace(/^running\s+/, "") : null,
+    });
+  }
+
+  return services;
+}
+
 function parseStackStatus(stdout: string | undefined): ServiceStatus[] {
   if (!stdout) {
     return [];
   }
 
+  const trimmed = stdout.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+    return parseTextStackStatus(trimmed);
+  }
+
   try {
-    const parsed = JSON.parse(stdout) as StackStatusJson;
+    const parsed = JSON.parse(trimmed) as StackStatusJson;
     return Array.isArray(parsed.services) ? parsed.services : [];
   } catch (error) {
     logger.warn("[StatusCommand] Could not parse stack status JSON", error);
-    return [];
+    return parseTextStackStatus(trimmed);
   }
 }
 
@@ -43,21 +98,29 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     const scope = getScopeFromContext(ctx);
     const usePinned = ctx.chat?.type !== "private";
     const isPrivateChat = ctx.chat?.type === "private";
-    const serverId = getCurrentServerId(scopeKey);
     const registry = await loadServerRegistry();
+    const serverId = await resolveCurrentServerId(scopeKey, registry);
     const server = registry.getServer(serverId);
     const client = serverId === "default"
       ? opencodeClient
       : new OpenCodeClientProvider({ registry }).getClient(serverId);
-    const { data, error } = await client.global.health();
+    const { data, error } = await withTimeout(client.global.health(), 5000, "OpenCode health check");
 
     if (error || !data) {
       throw error || new Error("No data received from server");
     }
 
     const stackServices = server.management.mode === "stack" && !server.management.sshAlias
-      ? await checkStackServices()
-      : parseStackStatus((await serverManagementManager.run(server, "status")).stdout);
+      ? await withTimeout(checkStackServices(), 5000, "local stack status")
+      : parseStackStatus(
+          (
+            await withTimeout(
+              serverManagementManager.run(server, "status"),
+              7000,
+              `stack status for ${server.id}`,
+            )
+          ).stdout,
+        );
 
     function formatStackSection(): string {
       if (stackServices.length === 0) {
@@ -83,10 +146,10 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     }
 
     if (isPrivateChat) {
-      const [projectsResult, sessionsResult] = await Promise.all([
+      const [projectsResult, sessionsResult] = await withTimeout(Promise.all([
         client.project.list(),
         client.session.list({ limit: 200 }),
-      ]);
+      ]), 7000, "status overview");
 
       const projectCount = projectsResult.data?.length ?? 0;
       const sessionCount = sessionsResult.data?.length ?? 0;
@@ -141,7 +204,12 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     }
 
     // Add agent information
-    const currentAgent = await fetchCurrentAgent(scopeKey);
+    const currentAgent = await withTimeout(fetchCurrentAgent(scopeKey), 4000, "current agent").catch(
+      (agentError) => {
+        logger.warn("[StatusCommand] Failed to resolve current agent", agentError);
+        return null;
+      },
+    );
     const agentDisplay = currentAgent
       ? getAgentDisplayName(currentAgent)
       : t("status.agent_not_set");

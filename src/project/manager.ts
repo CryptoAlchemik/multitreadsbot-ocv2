@@ -28,6 +28,22 @@ function createVirtualProjectId(worktree: string): string {
   return shortHash(worktree);
 }
 
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 export function createProjectInfoFromWorktree(worktree: string, serverId = "default"): ProjectInfo {
   return {
     serverId,
@@ -41,7 +57,11 @@ export async function getProjects(
   client: Pick<typeof opencodeClient, "project"> = opencodeClient,
   serverId = "default",
 ): Promise<ProjectInfo[]> {
-  const { data: projects, error } = await client.project.list();
+  const { data: projects, error } = await withTimeout(
+    client.project.list(),
+    10000,
+    `project list for ${serverId}`,
+  );
 
   if (error || !projects) {
     throw error || new Error("No data received from server");
@@ -145,7 +165,16 @@ export async function getProjectByWorktree(
 ): Promise<ProjectInfo> {
   const client = typeof clientOrServerId === "string" ? opencodeClient : clientOrServerId;
   const resolvedServerId = typeof clientOrServerId === "string" ? clientOrServerId : serverId;
-  const projects = await getProjects(client, resolvedServerId);
+  let projects: ProjectInfo[];
+  try {
+    projects = await getProjects(client, resolvedServerId);
+  } catch (error) {
+    logger.warn(
+      `[ProjectManager] Could not load projects for ${resolvedServerId}; creating virtual project for: ${worktree}`,
+      error,
+    );
+    return createProjectInfoFromWorktree(worktree, resolvedServerId);
+  }
   const project = projects.find((p) => p.worktree === worktree);
   if (!project) {
     logger.info(

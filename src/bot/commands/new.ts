@@ -72,6 +72,22 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 async function pollSessionTitleAndSyncTopic(
   ctx: CommandContext<Context>,
   client: {
@@ -156,8 +172,20 @@ export function createNewCommand(deps: NewCommandDeps) {
         return;
       }
 
+      const { client, serverId } = await getClientForScope(scopeKey);
       const currentProject = getCurrentProject(scopeKey);
       if (!currentProject) {
+        await ctx.reply(t("new.project_not_selected"));
+        return;
+      }
+
+      if (currentProject.serverId && currentProject.serverId !== serverId) {
+        logger.warn("[Bot] Refusing to create session with project from another server", {
+          scopeKey,
+          selectedServerId: serverId,
+          projectServerId: currentProject.serverId,
+          project: currentProject.worktree,
+        });
         await ctx.reply(t("new.project_not_selected"));
         return;
       }
@@ -167,10 +195,13 @@ export function createNewCommand(deps: NewCommandDeps) {
         project: currentProject.worktree,
       });
 
-      const { client, serverId } = await getClientForScope(scopeKey);
-      const { data: session, error } = await client.session.create({
-        directory: currentProject.worktree,
-      });
+      const { data: session, error } = await withTimeout(
+        client.session.create({
+          directory: currentProject.worktree,
+        }),
+        10000,
+        "session create",
+      );
 
       if (error || !session) {
         await ctx.reply(t("new.create_error"));
@@ -219,7 +250,15 @@ export function createNewCommand(deps: NewCommandDeps) {
 
       setCurrentProject({ ...currentProject, serverId }, topicScopeKey);
       setCurrentSession(sessionInfo, topicScopeKey);
-      setCurrentAgent(await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey), topicScopeKey);
+      const projectAgent = await withTimeout(
+        resolveProjectAgent(getStoredAgent(scopeKey), scopeKey),
+        5000,
+        "project agent resolution",
+      ).catch((error) => {
+        logger.warn("[Bot] Failed to resolve project agent for new session", error);
+        return getStoredAgent(scopeKey);
+      });
+      setCurrentAgent(projectAgent, topicScopeKey);
       setCurrentModel(getStoredModel(scopeKey), topicScopeKey);
 
       registerTopicSessionBinding({
@@ -234,7 +273,13 @@ export function createNewCommand(deps: NewCommandDeps) {
         status: TOPIC_SESSION_STATUS.ACTIVE,
       });
 
-      await deps.ensureEventSubscription(serverId, currentProject.worktree);
+      await withTimeout(
+        deps.ensureEventSubscription(serverId, currentProject.worktree),
+        5000,
+        "event subscription",
+      ).catch((error) => {
+        logger.warn("[Bot] Failed to ensure event subscription for new session", error);
+      });
 
       summaryAggregator.setSession({ serverId, sessionId: session.id });
       clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, topicScopeKey);
@@ -256,7 +301,14 @@ export function createNewCommand(deps: NewCommandDeps) {
         await pinnedMessageManager.refreshContextLimit(topicScopeKey);
       }
 
-      const currentAgent = await resolveProjectAgent(getStoredAgent(topicScopeKey), topicScopeKey);
+      const currentAgent = await withTimeout(
+        resolveProjectAgent(getStoredAgent(topicScopeKey), topicScopeKey),
+        5000,
+        "current agent resolution",
+      ).catch((error) => {
+        logger.warn("[Bot] Failed to resolve current agent for new session", error);
+        return getStoredAgent(topicScopeKey);
+      });
       const currentModel = getStoredModel(topicScopeKey);
       const contextInfo =
         pinnedMessageManager.getContextInfo(topicScopeKey) ??
