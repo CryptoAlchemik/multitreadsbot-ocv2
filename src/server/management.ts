@@ -51,10 +51,10 @@ export class ServerManagementManager {
 
     try {
       const result = server.management.sshAlias
-        ? await this.execFile("ssh", [server.management.sshAlias, server.management.stackScript, ...args], {
+        ? await this.execFile("ssh", [server.management.sshAlias, server.management.stackScript ?? "", ...args], {
             timeout: this.timeoutMs,
           })
-        : await this.execFile(server.management.stackScript, args, { timeout: this.timeoutMs });
+        : await this.execFile(server.management.stackScript ?? "", args, { timeout: this.timeoutMs });
 
       return { success: true, stdout: result.stdout, stderr: result.stderr };
     } catch (error) {
@@ -76,10 +76,10 @@ export class ServerManagementManager {
       const result = server.management.sshAlias
         ? await this.execFile(
             "ssh",
-            [server.management.sshAlias, server.management.stackScript, stackAction, serviceName],
+            [server.management.sshAlias, server.management.stackScript ?? "", stackAction, serviceName],
             { timeout: this.timeoutMs },
           )
-        : await this.execFile(server.management.stackScript, [stackAction, serviceName], {
+        : await this.execFile(server.management.stackScript ?? "", [stackAction, serviceName], {
             timeout: this.timeoutMs,
           });
       return { success: true, stdout: result.stdout, stderr: result.stderr };

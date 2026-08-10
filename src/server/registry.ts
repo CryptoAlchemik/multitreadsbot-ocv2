@@ -101,14 +101,42 @@ function validateServersConfig(configFile: ServersConfigFile): void {
       throw new Error(`Server ${server.id} management.mode is required`);
     }
 
-    if (server.management.mode === "stack" && !server.management.stackScript) {
-      throw new Error(`Server ${server.id} stack management requires stackScript`);
+    if (
+      server.management.mode === "stack" &&
+      !server.management.stackScript &&
+      !server.management.stackScriptEnv
+    ) {
+      throw new Error(`Server ${server.id} stack management requires stackScript or stackScriptEnv`);
     }
   }
 
   if (configFile.defaultServerId && !seenIds.has(configFile.defaultServerId)) {
     throw new Error(`Default server id does not exist: ${configFile.defaultServerId}`);
   }
+}
+
+function resolveServerConfig(server: ServerConfig): ServerConfig {
+  if (server.management.mode !== "stack") {
+    return server;
+  }
+
+  const stackScript = server.management.stackScriptEnv
+    ? process.env[server.management.stackScriptEnv]
+    : server.management.stackScript;
+
+  if (!stackScript) {
+    throw new Error(
+      `Server ${server.id} stack management env ${server.management.stackScriptEnv} is not set`,
+    );
+  }
+
+  return {
+    ...server,
+    management: {
+      ...server.management,
+      stackScript,
+    },
+  };
 }
 
 export async function loadServerRegistry(
@@ -137,5 +165,5 @@ export async function loadServerRegistry(
     throw new Error("At least one server must be configured");
   }
 
-  return new ServerRegistry(parsed.servers, defaultServerId);
+  return new ServerRegistry(parsed.servers.map(resolveServerConfig), defaultServerId);
 }

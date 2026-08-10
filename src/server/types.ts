@@ -11,7 +11,8 @@ export type ServerManagementMode = "stack" | "external" | "systemd" | "command" 
 export interface StackServerManagementConfig {
   mode: "stack";
   sshAlias?: string;
-  stackScript: string;
+  stackScript?: string;
+  stackScriptEnv?: string;
   statusFormat?: "json" | "text";
 }
 

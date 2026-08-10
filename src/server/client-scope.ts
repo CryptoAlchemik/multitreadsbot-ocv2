@@ -1,7 +1,7 @@
 import { opencodeClient } from "../opencode/client.js";
 import { OpenCodeClientProvider } from "./client-provider.js";
 import { loadServerRegistry } from "./registry.js";
-import { getCurrentServerId } from "./scope.js";
+import { resolveCurrentServerId } from "./scope.js";
 import type { ServerConfig } from "./types.js";
 
 type OpenCodeClient = typeof opencodeClient;
@@ -24,7 +24,15 @@ export async function getClientForServer(serverId: string): Promise<ScopedOpenCo
 }
 
 export async function getClientForScope(scopeKey: string): Promise<ScopedOpenCodeClient> {
-  return getClientForServer(getCurrentServerId(scopeKey));
+  const registry = await loadServerRegistry();
+  const serverId = await resolveCurrentServerId(scopeKey, registry);
+  const server = registry.getServer(serverId);
+  const client =
+    serverId === "default"
+      ? opencodeClient
+      : new OpenCodeClientProvider({ registry }).getClient(serverId);
+
+  return { serverId, server, client };
 }
 
 export const getOpenCodeClientForScope = getClientForScope;
