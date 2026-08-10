@@ -16,4 +16,14 @@ describe("server/scope", () => {
     expect(getCurrentServerId("chat:-100")).toBe("staging");
     expect(getCurrentServerId("chat:-200")).toBe("default");
   });
+
+  it("resolves an unselected scope to the registry default server", async () => {
+    const { resolveCurrentServerId } = await import("../../src/server/scope.js");
+    const registry = {
+      hasServer: (serverId: string) => ["default", "prod"].includes(serverId),
+      getDefaultServer: () => ({ id: "prod" }),
+    };
+
+    await expect(resolveCurrentServerId("chat:-100", registry as never)).resolves.toBe("prod");
+  });
 });
