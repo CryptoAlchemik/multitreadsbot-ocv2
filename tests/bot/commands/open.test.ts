@@ -81,7 +81,7 @@ import {
 
 function createCommandContext(): Context {
   return {
-    chat: { id: 123 },
+    chat: { id: 123, type: "supergroup" },
     reply: vi.fn().mockResolvedValue({ message_id: 42 }),
   } as unknown as Context;
 }
@@ -154,6 +154,14 @@ describe("bot/commands/open", () => {
       ctx,
       expect.objectContaining({ menuKind: "open" }),
     );
+  });
+
+  it("opens the directory browser through the selected scope server", async () => {
+    mocked.scanDirectoryMock.mockResolvedValue(makeScanResult([], "/home/user"));
+
+    await openCommand(createCommandContext() as never);
+
+    expect(mocked.getClientForScopeMock).toHaveBeenCalledWith("chat:123");
   });
 
   it("opens the first configured root when multiple roots are configured", async () => {
