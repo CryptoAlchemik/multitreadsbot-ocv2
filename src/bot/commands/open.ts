@@ -1,5 +1,7 @@
 import path from "node:path";
+import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
+import { promisify } from "node:util";
 import { CommandContext, Context, InlineKeyboard } from "grammy";
 import {
   appendInlineMenuCancelButton,
@@ -25,6 +27,7 @@ import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } fro
 import { BOT_I18N_KEY } from "../constants.js";
 import { getProjectLockState } from "./projects.js";
 import { getClientForScope } from "../../server/client-scope.js";
+import type { ServerConfig } from "../../server/types.js";
 
 const CALLBACK_PREFIX = "open:";
 const CALLBACK_NAV_PREFIX = "open:nav:";
@@ -34,6 +37,7 @@ const CALLBACK_PAGE_PREFIX = "open:pg:";
 const CALLBACK_ROOTS = "open:roots";
 const MAX_BUTTON_LABEL_LENGTH = 64;
 const PAGE_SEPARATOR = "|";
+const execFileAsync = promisify(execFile);
 
 const pathIndex = new Map<string, string>();
 let pathCounter = 0;
@@ -107,6 +111,85 @@ function decodePaginationCallback(data: string): { path: string; page: number } 
   return { path: resolvedPath, page };
 }
 
+function getServerSshAlias(server: ServerConfig | undefined): string | null {
+  const management = server?.management;
+  if (!management || !("sshAlias" in management)) {
+    return null;
+  }
+
+  return management.sshAlias ?? null;
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+async function scanDirectoryForServer(
+  dirPath: string,
+  page: number,
+  server: ServerConfig | undefined,
+) {
+  const sshAlias = getServerSshAlias(server);
+  if (!sshAlias) {
+    return scanDirectory(dirPath, page);
+  }
+
+  try {
+    const command = [
+      `test -d ${shellQuote(dirPath)}`,
+      `find ${shellQuote(dirPath)} -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\\t%p\\n'`,
+    ].join(" && ");
+    const { stdout } = await execFileAsync("ssh", [sshAlias, command], { timeout: 10000 });
+    const entries: DirectoryEntry[] = stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .map((line) => {
+        const [name, fullPath] = line.split("\t", 2);
+        return { name, fullPath };
+      })
+      .filter((entry) => entry.name && entry.fullPath)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    const totalPages = Math.max(1, Math.ceil(entries.length / MAX_ENTRIES_PER_PAGE));
+    const safePage = Math.max(0, Math.min(page, totalPages - 1));
+    const start = safePage * MAX_ENTRIES_PER_PAGE;
+    const hasParent = dirPath !== path.parse(dirPath).root;
+
+    return {
+      entries: entries.slice(start, start + MAX_ENTRIES_PER_PAGE),
+      totalCount: entries.length,
+      page: safePage,
+      currentPath: dirPath,
+      displayPath: pathToDisplayPath(dirPath),
+      hasParent,
+      parentPath: hasParent ? path.dirname(dirPath) : null,
+    };
+  } catch (error) {
+    return {
+      error: error instanceof Error ? error.message : "Unknown error",
+      code: "UNKNOWN" as const,
+    };
+  }
+}
+
+async function createDirectoryForServer(
+  directory: string,
+  server: ServerConfig | undefined,
+): Promise<void> {
+  const sshAlias = getServerSshAlias(server);
+  if (!sshAlias) {
+    await mkdir(directory, { recursive: false });
+    return;
+  }
+
+  await execFileAsync("ssh", [sshAlias, `mkdir ${shellQuote(directory)}`], { timeout: 10000 });
+}
+
+async function getOpenServer(ctx: Context): Promise<ServerConfig | undefined> {
+  const { server } = await getClientForScope(getScopeKeyFromContext(ctx));
+  return server;
+}
+
 function buildBrowseKeyboard(
   entries: DirectoryEntry[],
   currentPath: string,
@@ -170,8 +253,12 @@ function buildBrowseKeyboard(
   return keyboard;
 }
 
-async function renderBrowseView(dirPath: string, page: number = 0) {
-  const result = await scanDirectory(dirPath, page);
+async function renderBrowseView(
+  dirPath: string,
+  page: number = 0,
+  server?: ServerConfig,
+) {
+  const result = await scanDirectoryForServer(dirPath, page, server);
   if (isScanError(result)) {
     return { error: result.error };
   }
@@ -220,8 +307,9 @@ async function createFolderAndRefresh(ctx: Context, parentPath: string): Promise
   const newFolderPath = path.join(parentPath, buildNewFolderName());
 
   try {
-    await mkdir(newFolderPath, { recursive: false });
-    const view = await renderBrowseView(parentPath);
+    const server = await getOpenServer(ctx);
+    await createDirectoryForServer(newFolderPath, server);
+    const view = await renderBrowseView(parentPath, 0, server);
     if ("error" in view) {
       await ctx.answerCallbackQuery({ text: view.error });
       return;
@@ -245,7 +333,7 @@ async function showRoots(ctx: Context): Promise<void> {
 }
 
 async function navigateTo(ctx: Context, dirPath: string, page: number = 0): Promise<void> {
-  const view = await renderBrowseView(dirPath, page);
+  const view = await renderBrowseView(dirPath, page, await getOpenServer(ctx));
   if ("error" in view) {
     await ctx.answerCallbackQuery({ text: view.error });
     return;
@@ -312,7 +400,8 @@ export async function openCommand(ctx: CommandContext<Context>): Promise<void> {
       return;
     }
 
-    const view = await renderBrowseView(initialPath);
+    const server = await getOpenServer(ctx);
+    const view = await renderBrowseView(initialPath, 0, server);
     if ("error" in view) {
       await ctx.reply(t("open.scan_error", { error: view.error }));
       return;

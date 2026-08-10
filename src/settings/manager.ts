@@ -1333,7 +1333,16 @@ export function setCurrentProject(
   projectInfo: ProjectInfo,
   scopeKey: string = GLOBAL_SCOPE_KEY,
 ): void {
-  updateScopeState(scopeKey, "project", cloneProjectInfo(projectInfo));
+  const normalizedScopeKey = normalizeScopeKey(scopeKey);
+  const selectedServerId = getSelectedServerId(normalizedScopeKey);
+  updateScopeState(
+    normalizedScopeKey,
+    "project",
+    cloneProjectInfo({
+      ...projectInfo,
+      serverId: selectedServerId ?? projectInfo.serverId,
+    }),
+  );
 }
 
 export function clearProject(scopeKey: string = GLOBAL_SCOPE_KEY): void {

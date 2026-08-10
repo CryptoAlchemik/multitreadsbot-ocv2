@@ -12,6 +12,7 @@ import {
   setScopedPinnedMessageId,
   getScopedPinnedMessageId,
   isTtsEnabled,
+  setSelectedServerId,
   setTtsEnabled,
 } from "../../src/settings/manager.js";
 
@@ -31,6 +32,17 @@ describe("settings scoped values", () => {
     expect(getCurrentProject("chat:1:20")?.serverId).toBe("prod");
     expect(getCurrentProject("global")?.id).toBe("p-global");
     expect(getCurrentProject("global")?.serverId).toBe("default");
+  });
+
+  it("stores projects on the selected server for the scope", () => {
+    setSelectedServerId("prod", "chat:-100");
+
+    setCurrentProject(
+      { id: "p-local", worktree: "/var/opt/opencode", serverId: "default" },
+      "chat:-100",
+    );
+
+    expect(getCurrentProject("chat:-100")?.serverId).toBe("prod");
   });
 
   it("stores agent and model per scope", () => {
