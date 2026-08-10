@@ -38,7 +38,7 @@ The file uses shell-style `NAME=value` assignments:
 ```bash
 OPENCODE_ENABLED="1"
 OPENCODE_DIR="/var/opt/opencode"
-OPENCODE_CMD="/usr/local/bin/opencode serve --pure --port 4416 --hostname 0.0.0.0"
+OPENCODE_CMD="/usr/local/bin/opencode serve --port 4416 --hostname 0.0.0.0"
 OPENCODE_VERSION_CMD="/usr/local/bin/opencode --version"
 
 OPENCHAMBER_ENABLED="1"

@@ -79,12 +79,8 @@ export OPENCHAMBER_UI_PASSWORD="${OPENCHAMBER_UI_PASSWORD:-$OPENCODE_SERVER_PASS
 
 OPENCODE_DIR="${OPENCODE_DIR:-/var/opt/opencode}"
 OPENCODE_BIN="${OPENCODE_BIN:-/root/.nvm/versions/node/v24.15.0/bin/opencode}"
-DEFAULT_OPENCODE_CMD="$OPENCODE_BIN serve --pure --port 4416 --hostname 0.0.0.0"
-LEGACY_DEFAULT_OPENCODE_CMD="$OPENCODE_BIN serve --port 4416 --hostname 0.0.0.0"
+DEFAULT_OPENCODE_CMD="$OPENCODE_BIN serve --port 4416 --hostname 0.0.0.0"
 OPENCODE_CMD="${OPENCODE_CMD:-$DEFAULT_OPENCODE_CMD}"
-if [[ "$OPENCODE_CMD" == "$LEGACY_DEFAULT_OPENCODE_CMD" ]]; then
-  OPENCODE_CMD="$DEFAULT_OPENCODE_CMD"
-fi
 
 OPENCHAMBER_NODE="${OPENCHAMBER_NODE:-/root/.nvm/versions/node/v24.15.0/bin/node}"
 OPENCHAMBER_CLI="${OPENCHAMBER_CLI:-/root/.nvm/versions/node/v24.15.0/lib/node_modules/@openchamber/web/bin/cli.js}"
@@ -153,7 +149,7 @@ Environment:
   OPENCODE_STACK_ENV_FILE    default: /etc/default/opencode-stack
   OPENCODE_STACK_SERVICES_CONFIG default: $SCRIPT_DIR/opencode-stack.services.conf
   OPENCODE_SERVER_PASSWORD   required for start/supervisor
-  OPENCODE_CMD               default: opencode serve --pure --port 4416 --hostname 0.0.0.0
+  OPENCODE_CMD               default: opencode serve --port 4416 --hostname 0.0.0.0
   OPENCHAMBER_CMD            default: openchamber serve --foreground --host 0.0.0.0 --port 3010
   BOT_CMD                    default: env NODE_OPTIONS=--dns-result-order=ipv4first npm start
   CLI_TG_CMD                 default: python3 -u tg_bot.py
@@ -539,12 +535,29 @@ ensure_openchamber() {
 
 ensure_group_topics_bot() {
   require_cmd bash
+  kill_stale_group_topics_bot
   start_shell_service \
     "telegram bot (group-topics)" \
     "$BOT_MARKER" \
     "$BOT_DIR" \
     "$BOT_CMD" \
     "$LOG_DIR/telegram-bot.log"
+}
+
+kill_stale_group_topics_bot() {
+  local marker_pid pid cwd
+  marker_pid="$(pid_marker "$BOT_MARKER" 2>/dev/null || true)"
+
+  for pid in $(pgrep -f "node dist/index.js" 2>/dev/null || true); do
+    [[ "$pid" != "$$" ]] || continue
+    [[ -z "$marker_pid" || "$pid" != "$marker_pid" ]] || continue
+
+    cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+    [[ "$cwd" == "$BOT_DIR" ]] || continue
+
+    log WARN "stopping stale telegram bot process: $pid"
+    kill_process_tree "$pid" TERM
+  done
 }
 
 ensure_cli_tg_bot() {
