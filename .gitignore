@@ -33,6 +33,7 @@ skills-lock.json
 logs/
 run/
 settings.json
+servers.json
 .tmp/
 
 # Packaging artifacts
