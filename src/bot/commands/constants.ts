@@ -20,6 +20,7 @@ export const BOT_COMMAND = {
   LS: "ls",
   MCPS: "mcps",
   SERVERS: "servers",
+  SERVER: "server",
   OPENCODE_START: "start_oc",
   OPENCODE_STOP: "stop_oc",
   OPENCODE_RESTART: "restart_oc",
@@ -28,6 +29,8 @@ export const BOT_COMMAND = {
 } as const;
 
 export type BotCommandName = (typeof BOT_COMMAND)[keyof typeof BOT_COMMAND];
+
+export const BOT_COMMAND_ALIASES: readonly BotCommandName[] = [BOT_COMMAND.SERVER];
 
 export const DM_ALLOWED_COMMANDS: readonly BotCommandName[] = [
   BOT_COMMAND.START,

@@ -7,6 +7,7 @@ import {
 
 const mocked = vi.hoisted(() => ({
   getCurrentServerId: vi.fn(),
+  resolveCurrentServerId: vi.fn(),
   getServer: vi.fn(),
   runService: vi.fn(),
   editBotText: vi.fn(),
@@ -14,6 +15,7 @@ const mocked = vi.hoisted(() => ({
 
 vi.mock("../../../src/server/scope.js", () => ({
   getCurrentServerId: mocked.getCurrentServerId,
+  resolveCurrentServerId: mocked.resolveCurrentServerId,
 }));
 
 vi.mock("../../../src/server/registry.js", () => ({
@@ -51,10 +53,12 @@ describe("bot/commands/service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocked.getCurrentServerId.mockReset();
+    mocked.resolveCurrentServerId.mockReset();
     mocked.getServer.mockReset();
     mocked.runService.mockReset();
     mocked.editBotText.mockReset();
     mocked.getCurrentServerId.mockReturnValue("staging");
+    mocked.resolveCurrentServerId.mockResolvedValue("staging");
     mocked.getServer.mockReturnValue(stagingServer);
     mocked.runService.mockResolvedValue({ success: true, stdout: "ok", stderr: "" });
     __resetServerConfirmationsForTests();
@@ -66,7 +70,7 @@ describe("bot/commands/service", () => {
 
     await serviceCommand(ctx as never);
 
-    expect(mocked.getCurrentServerId).toHaveBeenCalledWith("-100:1");
+    expect(mocked.resolveCurrentServerId).toHaveBeenCalledWith("-100:1", expect.any(Object));
     expect(mocked.getServer).toHaveBeenCalledWith("staging");
     expect(mocked.runService).toHaveBeenCalledWith(stagingServer, "restart", "agentmemory");
   });
@@ -74,6 +78,7 @@ describe("bot/commands/service", () => {
   it("defers a production service restart until confirmation", async () => {
     const productionServer = { ...stagingServer, id: "prod", name: "Production", stage: "prod" };
     mocked.getCurrentServerId.mockReturnValue("prod");
+    mocked.resolveCurrentServerId.mockResolvedValue("prod");
     mocked.getServer.mockReturnValue(productionServer);
     const ctx = createContext("/service restart opencode-rewind");
     const { serviceCommand } = await import("../../../src/bot/commands/service.js");

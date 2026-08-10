@@ -190,7 +190,7 @@ describe("interaction guard", () => {
     expect(decision.inputType).toBe("other");
   });
 
-  it("blocks text while permission interaction is active", () => {
+  it("allows text while permission interaction is active", () => {
     interactionManager.start({
       kind: "permission",
       expectedInput: "callback",
@@ -198,9 +198,20 @@ describe("interaction guard", () => {
 
     const decision = resolveInteractionGuardDecision(createContext({ text: "some text" }));
 
-    expect(decision.allow).toBe(false);
-    expect(decision.reason).toBe("expected_callback");
+    expect(decision.allow).toBe(true);
     expect(decision.state?.kind).toBe("permission");
+  });
+
+  it("allows text while question interaction waits for buttons", () => {
+    interactionManager.start({
+      kind: "question",
+      expectedInput: "callback",
+    });
+
+    const decision = resolveInteractionGuardDecision(createContext({ text: "new prompt" }));
+
+    expect(decision.allow).toBe(true);
+    expect(decision.state?.kind).toBe("question");
   });
 
   it("allows default status command while permission interaction is active", () => {

@@ -4,7 +4,7 @@ import { processManager } from "../../process/manager.js";
 import { serverManagementManager } from "../../server/management.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
-import { getCurrentServerId } from "../../server/scope.js";
+import { resolveCurrentServerId } from "../../server/scope.js";
 import { logger } from "../../utils/logger.js";
 import { requestServerConfirmation } from "../handlers/server-confirmation.js";
 import { getScopeKeyFromContext } from "../scope.js";
@@ -62,8 +62,8 @@ export async function opencodeRestartCommand(ctx: CommandContext<Context>): Prom
     }
 
     const scopeKey = getScopeKeyFromContext(ctx);
-    const serverId = getCurrentServerId(scopeKey);
     const registry = await loadServerRegistry();
+    const serverId = await resolveCurrentServerId(scopeKey, registry);
     const server = registry.getServer(serverId);
     if (requiresServerConfirmation(server, "restart")) {
       await requestServerConfirmation(ctx, {

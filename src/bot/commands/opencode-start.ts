@@ -3,7 +3,7 @@ import { t } from "../../i18n/index.js";
 import { processManager } from "../../process/manager.js";
 import { serverManagementManager } from "../../server/management.js";
 import { loadServerRegistry } from "../../server/registry.js";
-import { getCurrentServerId } from "../../server/scope.js";
+import { resolveCurrentServerId } from "../../server/scope.js";
 import { logger } from "../../utils/logger.js";
 import { getScopeKeyFromContext } from "../scope.js";
 import { editBotText } from "../utils/telegram-text.js";
@@ -50,8 +50,8 @@ export async function opencodeStartCommand(ctx: CommandContext<Context>) {
     }
 
     const scopeKey = getScopeKeyFromContext(ctx);
-    const serverId = getCurrentServerId(scopeKey);
     const registry = await loadServerRegistry();
+    const serverId = await resolveCurrentServerId(scopeKey, registry);
     const server = registry.getServer(serverId);
     const statusMessage = await ctx.reply(t("opencode_start.starting"));
     const result = await serverManagementManager.run(server, "start");

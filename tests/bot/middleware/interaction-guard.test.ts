@@ -110,7 +110,7 @@ describe("interactionGuardMiddleware", () => {
     expect(ctx.reply).toHaveBeenCalledWith(t("inline.blocked.command_not_allowed"));
   });
 
-  it("shows permission-specific message for blocked text", async () => {
+  it("passes text through while permission waits for buttons", async () => {
     interactionManager.start({
       kind: "permission",
       expectedInput: "callback",
@@ -121,8 +121,8 @@ describe("interactionGuardMiddleware", () => {
 
     await interactionGuardMiddleware(ctx, next);
 
-    expect(next).not.toHaveBeenCalled();
-    expect(ctx.reply).toHaveBeenCalledWith(t("permission.blocked.expected_reply"));
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.reply).not.toHaveBeenCalled();
   });
 
   it("shows permission-specific message for disallowed command", async () => {
@@ -172,7 +172,7 @@ describe("interactionGuardMiddleware", () => {
     expect(ctx.reply).toHaveBeenCalledWith(t("rename.blocked.expected_name"));
   });
 
-  it("shows question-specific message for blocked text", async () => {
+  it("passes text through while question waits for buttons", async () => {
     interactionManager.start({
       kind: "question",
       expectedInput: "callback",
@@ -183,8 +183,8 @@ describe("interactionGuardMiddleware", () => {
 
     await interactionGuardMiddleware(ctx, next);
 
-    expect(next).not.toHaveBeenCalled();
-    expect(ctx.reply).toHaveBeenCalledWith(t("question.blocked.expected_answer"));
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.reply).not.toHaveBeenCalled();
   });
 
   it("shows question-specific message for disallowed command", async () => {

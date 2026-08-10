@@ -130,6 +130,14 @@ export function resolveInteractionGuardDecision(ctx: Context): GuardDecision {
     return createBlockDecision(inputType, state, "command_not_allowed", command);
   }
 
+  if (
+    inputType === "text" &&
+    state.expectedInput === "callback" &&
+    (state.kind === "question" || state.kind === "permission")
+  ) {
+    return createAllowDecision(inputType, state, command);
+  }
+
   if (state.expectedInput === "mixed") {
     if (
       inputType === "callback" ||

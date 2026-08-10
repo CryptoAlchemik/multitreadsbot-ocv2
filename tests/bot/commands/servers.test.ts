@@ -5,6 +5,7 @@ import { __resetSettingsForTests } from "../../../src/settings/manager.js";
 const mocked = vi.hoisted(() => ({
   getEnabledServers: vi.fn(),
   getDefaultServer: vi.fn(),
+  hasServer: vi.fn(),
   getServer: vi.fn(),
 }));
 
@@ -12,6 +13,7 @@ vi.mock("../../../src/server/registry.js", () => ({
   loadServerRegistry: vi.fn(async () => ({
     getEnabledServers: mocked.getEnabledServers,
     getDefaultServer: mocked.getDefaultServer,
+    hasServer: mocked.hasServer,
     getServer: mocked.getServer,
   })),
 }));
@@ -38,9 +40,11 @@ describe("bot/commands/servers", () => {
     __resetSettingsForTests();
     mocked.getEnabledServers.mockReset();
     mocked.getDefaultServer.mockReset();
+    mocked.hasServer.mockReset();
     mocked.getServer.mockReset();
     mocked.getEnabledServers.mockReturnValue([localServer, stagingServer]);
     mocked.getDefaultServer.mockReturnValue(localServer);
+    mocked.hasServer.mockImplementation((id: string) => id === "default" || id === "staging");
     mocked.getServer.mockImplementation((id: string) => {
       if (id === "default") {
         return localServer;
@@ -56,13 +60,29 @@ describe("bot/commands/servers", () => {
     const reply = vi.fn();
     const { serversCommand } = await import("../../../src/bot/commands/servers.js");
 
-    await serversCommand({ reply, chat: { id: -100 } } as unknown as Context);
+    await serversCommand({ reply, chat: { id: -100, type: "supergroup" } } as unknown as Context);
 
     expect(reply).toHaveBeenCalledWith(
       expect.stringContaining("Current server: Local"),
       expect.objectContaining({ reply_markup: expect.any(Object) }),
     );
     expect(JSON.stringify(reply.mock.calls[0]?.[1]?.reply_markup)).toContain("server:select:staging");
+  });
+
+  it("falls back to the default server when the saved selection no longer exists", async () => {
+    const reply = vi.fn();
+    const { serversCommand } = await import("../../../src/bot/commands/servers.js");
+    const { getCurrentServerId, setCurrentServerId } = await import("../../../src/server/scope.js");
+
+    setCurrentServerId("prod", "chat:-100");
+
+    await serversCommand({ reply, chat: { id: -100, type: "supergroup" } } as unknown as Context);
+
+    expect(reply).toHaveBeenCalledWith(
+      expect.stringContaining("Current server: Local"),
+      expect.objectContaining({ reply_markup: expect.any(Object) }),
+    );
+    expect(getCurrentServerId("chat:-100")).toBe("default");
   });
 
   it("selects a server from callback data", async () => {
