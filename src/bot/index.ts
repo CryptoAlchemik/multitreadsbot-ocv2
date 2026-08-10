@@ -112,7 +112,11 @@ import {
 } from "./scope.js";
 import { TelegramRateLimiter } from "./telegram-rate-limiter.js";
 import type { Event as OpenCodeEvent, FilePartInput } from "@opencode-ai/sdk/v2";
-import { getSessionRouteTarget, listAllTopicBindings } from "../topic/manager.js";
+import {
+  getSessionRouteTarget,
+  getTopicBindingByScopeKey,
+  listAllTopicBindings,
+} from "../topic/manager.js";
 import { BOT_COMMAND, DM_ALLOWED_COMMANDS } from "./commands/constants.js";
 import { INTERACTION_CLEAR_REASON } from "../interaction/constants.js";
 import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
@@ -533,18 +537,26 @@ function isUnconfiguredGroupScope(ctx: Context): boolean {
   return Boolean(ctx.chat?.type !== CHAT_TYPE.PRIVATE && scope && !getCurrentProject(scope.key));
 }
 
+function isUnboundGroupTopicScope(ctx: Context): boolean {
+  const scope = getScopeFromContext(ctx);
+  return Boolean(
+    ctx.chat?.type !== CHAT_TYPE.PRIVATE &&
+      scope?.context === SCOPE_CONTEXT.GROUP_TOPIC &&
+      !getTopicBindingByScopeKey(scope.key),
+  );
+}
+
+function shouldSilentlyIgnoreGroupGeneralPrompt(ctx: Context): boolean {
+  return isGroupGeneralControlScope(ctx);
+}
+
 export const __testing = {
   ensureGeneralTopicName,
   isGroupGeneralControlScope,
+  isUnboundGroupTopicScope,
   isUnconfiguredGroupScope,
+  shouldSilentlyIgnoreGroupGeneralPrompt,
 };
-
-async function replyGeneralControlPromptRestriction(ctx: Context): Promise<void> {
-  await ctx.reply(
-    t(BOT_I18N_KEY.GROUP_GENERAL_PROMPTS_DISABLED),
-    getThreadSendOptions(getScopeFromContext(ctx)?.threadId ?? null),
-  );
-}
 
 function prepareDocumentCaption(caption: string): string {
   const normalizedCaption = caption.trim();
@@ -1415,6 +1427,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.LS, lsCommand);
   bot.command(BOT_COMMAND.MCPS, mcpsCommand);
   bot.command(BOT_COMMAND.SERVERS, serversCommand);
+  bot.command(BOT_COMMAND.SERVER, serversCommand);
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1614,7 +1627,10 @@ export function createBot(): Bot<Context> {
 
     const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
 
-    if (questionManager.isActive(scopeKey)) {
+    if (
+      questionManager.isActive(scopeKey) &&
+      questionManager.isWaitingForCustomInput(questionManager.getCurrentIndex(scopeKey), scopeKey)
+    ) {
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
         processPrompt: async (voiceCtx, text) => {
@@ -1629,8 +1645,11 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isGroupGeneralControlScope(ctx)) {
-      await replyGeneralControlPromptRestriction(ctx);
+    if (isUnboundGroupTopicScope(ctx)) {
+      return;
+    }
+
+    if (shouldSilentlyIgnoreGroupGeneralPrompt(ctx)) {
       return;
     }
 
@@ -1648,7 +1667,10 @@ export function createBot(): Bot<Context> {
     if (handledRemoteSe) {
       return;
     }
-    if (questionManager.isActive(scopeKey)) {
+    if (
+      questionManager.isActive(scopeKey) &&
+      questionManager.isWaitingForCustomInput(questionManager.getCurrentIndex(scopeKey), scopeKey)
+    ) {
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
         processPrompt: async (voiceCtx, text) => {
@@ -1659,8 +1681,11 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isGroupGeneralControlScope(ctx)) {
-      await replyGeneralControlPromptRestriction(ctx);
+    if (isUnboundGroupTopicScope(ctx)) {
+      return;
+    }
+
+    if (shouldSilentlyIgnoreGroupGeneralPrompt(ctx)) {
       return;
     }
 
@@ -1671,8 +1696,11 @@ export function createBot(): Bot<Context> {
   bot.on("message:photo", async (ctx) => {
     logger.debug(`[Bot] Received photo message, chatId=${ctx.chat.id}`);
 
-    if (isGroupGeneralControlScope(ctx)) {
-      await replyGeneralControlPromptRestriction(ctx);
+    if (isUnboundGroupTopicScope(ctx)) {
+      return;
+    }
+
+    if (shouldSilentlyIgnoreGroupGeneralPrompt(ctx)) {
       return;
     }
 
@@ -1743,8 +1771,11 @@ export function createBot(): Bot<Context> {
     botInstance = bot;
     rememberScopeTarget(ctx);
 
-    if (isGroupGeneralControlScope(ctx)) {
-      await replyGeneralControlPromptRestriction(ctx);
+    if (isUnboundGroupTopicScope(ctx)) {
+      return;
+    }
+
+    if (shouldSilentlyIgnoreGroupGeneralPrompt(ctx)) {
       return;
     }
 
@@ -1772,7 +1803,10 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (questionManager.isActive(scopeKey)) {
+    if (
+      questionManager.isActive(scopeKey) &&
+      questionManager.isWaitingForCustomInput(questionManager.getCurrentIndex(scopeKey), scopeKey)
+    ) {
       await handleQuestionTextAnswer(ctx);
       return;
     }
@@ -1808,12 +1842,15 @@ export function createBot(): Bot<Context> {
       return;
     }
 
+    if (isUnboundGroupTopicScope(ctx)) {
+      return;
+    }
+
     if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
 
-    if (isGroupGeneralControlScope(ctx)) {
-      await replyGeneralControlPromptRestriction(ctx);
+    if (shouldSilentlyIgnoreGroupGeneralPrompt(ctx)) {
       return;
     }
 

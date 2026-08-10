@@ -1,6 +1,6 @@
 import { InlineKeyboard, type CommandContext, type Context } from "grammy";
 import { loadServerRegistry } from "../../server/registry.js";
-import { getCurrentServerId, setCurrentServerId } from "../../server/scope.js";
+import { resolveCurrentServerId, setCurrentServerId } from "../../server/scope.js";
 import { getScopeKeyFromContext } from "../scope.js";
 
 const CALLBACK_PREFIX = "server:select:";
@@ -10,7 +10,7 @@ async function renderServersMessage(scopeKey: string): Promise<{
   keyboard: InlineKeyboard;
 }> {
   const registry = await loadServerRegistry();
-  const currentServerId = getCurrentServerId(scopeKey);
+  const currentServerId = await resolveCurrentServerId(scopeKey, registry);
   const currentServer = registry.getServer(currentServerId);
   const keyboard = new InlineKeyboard();
 

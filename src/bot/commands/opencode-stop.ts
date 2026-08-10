@@ -3,7 +3,7 @@ import { t } from "../../i18n/index.js";
 import { processManager } from "../../process/manager.js";
 import { serverManagementManager } from "../../server/management.js";
 import { loadServerRegistry } from "../../server/registry.js";
-import { getCurrentServerId } from "../../server/scope.js";
+import { resolveCurrentServerId } from "../../server/scope.js";
 import { logger } from "../../utils/logger.js";
 import { getScopeKeyFromContext } from "../scope.js";
 import { requestServerConfirmation } from "../handlers/server-confirmation.js";
@@ -66,8 +66,8 @@ export async function opencodeStopCommand(ctx: CommandContext<Context>) {
     }
 
     const scopeKey = getScopeKeyFromContext(ctx);
-    const serverId = getCurrentServerId(scopeKey);
     const registry = await loadServerRegistry();
+    const serverId = await resolveCurrentServerId(scopeKey, registry);
     const server = registry.getServer(serverId);
     if (requiresServerConfirmation(server, "stop")) {
       await requestServerConfirmation(ctx, {

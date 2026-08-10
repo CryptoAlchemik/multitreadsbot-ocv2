@@ -1,6 +1,11 @@
 import { BOT_COMMANDS } from "../commands/definitions.js";
+import { BOT_COMMAND_ALIASES } from "../commands/constants.js";
 
-const KNOWN_COMMANDS = new Set<string>(["start", ...BOT_COMMANDS.map((item) => item.command)]);
+const KNOWN_COMMANDS = new Set<string>([
+  "start",
+  ...BOT_COMMANDS.map((item) => item.command),
+  ...BOT_COMMAND_ALIASES,
+]);
 
 export function extractCommandName(text: string): string | null {
   const trimmed = text.trim();

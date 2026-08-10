@@ -3,7 +3,7 @@ import { t } from "../../i18n/index.js";
 import { serverManagementManager, type ServerServiceAction } from "../../server/management.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
-import { getCurrentServerId } from "../../server/scope.js";
+import { resolveCurrentServerId } from "../../server/scope.js";
 import { logger } from "../../utils/logger.js";
 import { requestServerConfirmation } from "../handlers/server-confirmation.js";
 import { getScopeKeyFromContext } from "../scope.js";
@@ -66,8 +66,10 @@ export async function serviceCommand(ctx: CommandContext<Context>): Promise<void
     return;
   }
   try {
-    const serverId = getCurrentServerId(getScopeKeyFromContext(ctx));
-    const server = (await loadServerRegistry()).getServer(serverId);
+    const scopeKey = getScopeKeyFromContext(ctx);
+    const registry = await loadServerRegistry();
+    const serverId = await resolveCurrentServerId(scopeKey, registry);
+    const server = registry.getServer(serverId);
     if (requiresServerConfirmation(server, "service")) {
       await requestServerConfirmation(ctx, {
         server,

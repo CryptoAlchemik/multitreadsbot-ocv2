@@ -8,6 +8,8 @@ import {
 } from "../../../src/bot/handlers/server-confirmation.js";
 
 const mocked = vi.hoisted(() => ({
+  getDefaultServer: vi.fn(),
+  hasServer: vi.fn(),
   getServer: vi.fn(),
   run: vi.fn(),
   processStart: vi.fn(),
@@ -17,7 +19,11 @@ const mocked = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../src/server/registry.js", () => ({
-  loadServerRegistry: vi.fn(async () => ({ getServer: mocked.getServer })),
+  loadServerRegistry: vi.fn(async () => ({
+    getDefaultServer: mocked.getDefaultServer,
+    hasServer: mocked.hasServer,
+    getServer: mocked.getServer,
+  })),
 }));
 
 vi.mock("../../../src/server/management.js", () => ({
@@ -58,8 +64,12 @@ function createServeContext(command: string): Context {
 describe("opencode lifecycle commands", () => {
   beforeEach(() => {
     __resetSettingsForTests();
+    mocked.getDefaultServer.mockReset();
+    mocked.hasServer.mockReset();
     mocked.getServer.mockReset();
     mocked.run.mockReset();
+    mocked.getDefaultServer.mockReturnValue(stagingServer);
+    mocked.hasServer.mockImplementation((id: string) => id === "staging" || id === "prod");
     mocked.getServer.mockReturnValue(stagingServer);
     mocked.run.mockResolvedValue({ success: true, stdout: "ok", stderr: "" });
     mocked.processStart.mockResolvedValue({ success: true });
