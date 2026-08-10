@@ -25,6 +25,7 @@ const mocked = vi.hoisted(() => ({
   pinnedGetContextInfoMock: vi.fn(),
   checkStackServicesMock: vi.fn(),
   getCurrentServerIdMock: vi.fn(),
+  resolveCurrentServerIdMock: vi.fn(),
   loadServerRegistryMock: vi.fn(),
   getClientMock: vi.fn(),
   scopedHealthMock: vi.fn(),
@@ -97,6 +98,7 @@ vi.mock("../../../src/service/stack-status.js", () => ({
 
 vi.mock("../../../src/server/scope.js", () => ({
   getCurrentServerId: mocked.getCurrentServerIdMock,
+  resolveCurrentServerId: mocked.resolveCurrentServerIdMock,
 }));
 
 vi.mock("../../../src/server/registry.js", () => ({
@@ -135,6 +137,7 @@ describe("bot/commands/status", () => {
     mocked.pinnedGetContextInfoMock.mockReset();
     mocked.checkStackServicesMock.mockReset();
     mocked.getCurrentServerIdMock.mockReset();
+    mocked.resolveCurrentServerIdMock.mockReset();
     mocked.loadServerRegistryMock.mockReset();
     mocked.getClientMock.mockReset();
     mocked.scopedHealthMock.mockReset();
@@ -167,6 +170,7 @@ describe("bot/commands/status", () => {
       { name: "cli-tg-bot", running: false, healthy: null },
     ]);
     mocked.getCurrentServerIdMock.mockReturnValue("default");
+    mocked.resolveCurrentServerIdMock.mockResolvedValue("default");
     mocked.loadServerRegistryMock.mockResolvedValue({
       getServer: vi.fn(() => ({
         id: "default",
@@ -271,6 +275,7 @@ describe("bot/commands/status", () => {
       management: { mode: "stack", sshAlias: "staging-box", stackScript: "/opt/stack.sh" },
     };
     mocked.getCurrentServerIdMock.mockReturnValue("staging");
+    mocked.resolveCurrentServerIdMock.mockResolvedValue("staging");
     mocked.loadServerRegistryMock.mockResolvedValue({ getServer: vi.fn(() => stagingServer) });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
@@ -299,6 +304,7 @@ describe("bot/commands/status", () => {
       management: { mode: "stack", stackScript: "/opt/stack.sh" },
     };
     mocked.getCurrentServerIdMock.mockReturnValue("local-dev");
+    mocked.resolveCurrentServerIdMock.mockResolvedValue("local-dev");
     mocked.loadServerRegistryMock.mockResolvedValue({ getServer: vi.fn(() => localServer) });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
