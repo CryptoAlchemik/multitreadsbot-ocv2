@@ -420,6 +420,113 @@ describe("bot/handlers/prompt", () => {
     );
   });
 
+  it("submits allowed remote topic production prompts without extra confirmation", async () => {
+    // Given a remote topic session pinned to production and the requester is allowed.
+    mocked.getCurrentSessionMock.mockReturnValue({
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "prod",
+    });
+    mocked.getServerMock.mockReturnValue({
+      id: "prod",
+      name: "Production",
+      stage: "prod",
+      enabled: true,
+      api: { url: "https://prod.example.com" },
+      management: { mode: "external" },
+    });
+    mocked.getTopicBindingByScopeKeyMock.mockReturnValue({
+      serverId: "prod",
+      scopeKey: "-100123:555",
+      chatId: -100123,
+      threadId: 555,
+      sessionId: "session-1",
+      projectId: "project-1",
+      projectWorktree: "/repo/app",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+      isRemote: true,
+      allowedUserIds: [42],
+    });
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const ctx = createContext();
+
+    // When the allowed user submits a prompt in that remote session topic.
+    await processUserPrompt(ctx, "Test", {
+      bot: {} as Bot<Context>,
+      ensureEventSubscription: vi.fn(),
+    });
+
+    // Then the prompt is submitted directly instead of asking for server confirmation again.
+    expect(mocked.sessionPromptAsyncMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      directory: "/repo/app",
+      parts: [{ type: "text", text: "Test" }],
+      agent: "builder",
+      model: { providerID: "openai", modelID: "gpt-5" },
+      variant: "fast",
+    });
+    expect(ctx.reply).not.toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+  });
+
+  it("submits remote topic production prompts without extra confirmation when no allow list is stored", async () => {
+    // Given a remote topic session pinned to production without a stored allow list.
+    mocked.getCurrentSessionMock.mockReturnValue({
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "prod",
+    });
+    mocked.getServerMock.mockReturnValue({
+      id: "prod",
+      name: "Production",
+      stage: "prod",
+      enabled: true,
+      api: { url: "https://prod.example.com" },
+      management: { mode: "external" },
+    });
+    mocked.getTopicBindingByScopeKeyMock.mockReturnValue({
+      serverId: "prod",
+      scopeKey: "-100123:555",
+      chatId: -100123,
+      threadId: 555,
+      sessionId: "session-1",
+      projectId: "project-1",
+      projectWorktree: "/repo/app",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+      isRemote: true,
+    });
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const ctx = createContext();
+
+    // When the user submits a prompt in that remote session topic.
+    await processUserPrompt(ctx, "Test", {
+      bot: {} as Bot<Context>,
+      ensureEventSubscription: vi.fn(),
+    });
+
+    // Then the prompt is submitted directly instead of asking for server confirmation again.
+    expect(mocked.sessionPromptAsyncMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      directory: "/repo/app",
+      parts: [{ type: "text", text: "Test" }],
+      agent: "builder",
+      model: { providerID: "openai", modelID: "gpt-5" },
+      variant: "fast",
+    });
+    expect(ctx.reply).not.toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+  });
+
   it("submits a confirmed production prompt once on its pinned server", async () => {
     // Given a prompt awaiting confirmation for a production session.
     mocked.getCurrentSessionMock.mockReturnValue({

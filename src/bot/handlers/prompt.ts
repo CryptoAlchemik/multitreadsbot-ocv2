@@ -627,7 +627,9 @@ export async function processUserPrompt(
   }
 
   const server = (await loadServerRegistry()).getServer(sessionRoute.serverId);
-  if (!confirmedRoute && requiresServerConfirmation(server, "prompt")) {
+  const topicBinding = getTopicBindingByScopeKey(scopeKey);
+  const canBypassConfirmation = topicBinding?.isRemote === true;
+  if (!confirmedRoute && !canBypassConfirmation && requiresServerConfirmation(server, "prompt")) {
     await requestServerConfirmation(ctx, {
       server,
       action: "prompt",
