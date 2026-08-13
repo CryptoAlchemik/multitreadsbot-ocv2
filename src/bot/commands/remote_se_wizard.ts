@@ -53,15 +53,8 @@ export function getPermissionsPrompt(result: RemoteSePermissionsValidationResult
 function buildSessionsKeyboard(bindings: readonly TopicSessionBinding[]): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   for (const binding of bindings) {
-    keyboard
-      .text(
-        t("remote_se.button.edit", {
-          chatId: binding.chatId,
-          threadId: binding.threadId,
-        }),
-        `remote_se:edit:${binding.chatId}:${binding.threadId}`,
-      )
-      .row();
+    const label = binding.topicName ?? binding.sessionId;
+    keyboard.text(label, `remote_se:edit:${binding.chatId}:${binding.threadId}`).row();
   }
   return keyboard
     .text(t("remote_se.button.create"), "remote_se:action:new")

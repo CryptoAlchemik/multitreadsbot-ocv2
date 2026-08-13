@@ -3,6 +3,7 @@ import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import { interactionManager } from "../../interaction/manager.js";
 import { t } from "../../i18n/index.js";
 import { getScopeKeyFromContext } from "../scope.js";
+import { getTopicBinding } from "../../topic/manager.js";
 import { validateRemoteSePermissions } from "./remote_se_permissions.js";
 import { createRemoteSession, type RemoteSeApprovalMode } from "./remote_se_session.js";
 import {
@@ -73,6 +74,34 @@ export async function handleRemoteSeCallback(
       projectWorktree,
       typeof state?.metadata.originThreadId === "number" ? state.metadata.originThreadId : null,
     );
+    return true;
+  }
+  if (data.startsWith("remote_se:edit:") && state) {
+    const parts = data.split(":");
+    const chatId = Number(parts[2]);
+    const threadId = Number(parts[3]);
+    if (!Number.isInteger(chatId) || !Number.isInteger(threadId)) {
+      return false;
+    }
+    const binding = getTopicBinding(chatId, threadId);
+    if (!binding) {
+      return false;
+    }
+    await ctx.answerCallbackQuery();
+    interactionManager.transition(
+      {
+        expectedInput: "text",
+        metadata: {
+          ...state.metadata,
+          stage: INTERACTION_STAGE.EDIT_USERS,
+          editChatId: chatId,
+          editThreadId: threadId,
+        },
+      },
+      scopeKey,
+    );
+    await ctx.reply(t("remote_se.selected_topic_details", { chatId, threadId }));
+    await ctx.reply(t("remote_se.prompt_users"));
     return true;
   }
   if (!data.startsWith("remote_se:mode:") || !state) {

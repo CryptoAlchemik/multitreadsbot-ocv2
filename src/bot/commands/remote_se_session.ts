@@ -1,4 +1,4 @@
-import type { Context } from "grammy";
+import { InlineKeyboard, type Context } from "grammy";
 import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
 import { clearAllInteractionState } from "../../interaction/cleanup.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
@@ -56,82 +56,100 @@ export async function createRemoteSession(
   }
   await ctx.answerCallbackQuery();
   await ctx.editMessageText(t("remote_se.creating"));
-  const { client, serverId } = await getClientForScope(options.scopeKey);
-  const { data: session, error } = await client.session.create({ directory: projectWorktree });
-  if (error || !session) {
-    throw error instanceof Error ? error : new Error("Remote session creation failed");
-  }
-  const topicTitle = formatTopicTitle(session.title, session.title);
-  const topic = await ctx.api.createForumTopic(targetChatId, topicTitle, {
-    icon_color: TOPIC_COLORS.BLUE,
-  });
-  const topicScopeKey = createScopeKeyFromParams({
-    chatId: targetChatId,
-    threadId: topic.message_thread_id,
-    context: SCOPE_CONTEXT.GROUP_TOPIC,
-  });
-  setCurrentProject({ id: projectId, worktree: projectWorktree, serverId }, topicScopeKey);
-  setCurrentSession(
-    { id: session.id, title: session.title, directory: projectWorktree, serverId },
-    topicScopeKey,
-  );
-  setCurrentAgent(
-    await resolveProjectAgent(getStoredAgent(options.scopeKey), options.scopeKey),
-    topicScopeKey,
-  );
-  setCurrentModel(getStoredModel(options.scopeKey), topicScopeKey);
-  registerTopicSessionBinding({
-    serverId,
-    scopeKey: topicScopeKey,
-    chatId: targetChatId,
-    threadId: topic.message_thread_id,
-    sessionId: session.id,
-    projectId,
-    projectWorktree,
-    topicName: topicTitle,
-    status: TOPIC_SESSION_STATUS.ACTIVE,
-  });
-  const binding = getTopicBinding(targetChatId, topic.message_thread_id);
-  if (binding) {
-    setTopicSessionBinding(`${targetChatId}:${topic.message_thread_id}`, {
-      ...binding,
-      isRemote: true,
-      allowedUserIds: allowedUserIds.filter(
-        (value): value is number => typeof value === "number",
-      ),
-      originChatId,
-      originThreadId: typeof originThreadId === "number" ? originThreadId : null,
-      approvalMode: options.approvalMode,
+  try {
+    const { client, serverId } = await getClientForScope(options.scopeKey);
+    const { data: session, error } = await client.session.create({ directory: projectWorktree });
+    if (error || !session) {
+      throw error instanceof Error ? error : new Error("Remote session creation failed");
+    }
+
+    const topicTitle = formatTopicTitle(session.title, session.title);
+    const topic = await ctx.api.createForumTopic(targetChatId, topicTitle, {
+      icon_color: TOPIC_COLORS.BLUE,
     });
+    const topicScopeKey = createScopeKeyFromParams({
+      chatId: targetChatId,
+      threadId: topic.message_thread_id,
+      context: SCOPE_CONTEXT.GROUP_TOPIC,
+    });
+    setCurrentProject({ id: projectId, worktree: projectWorktree, serverId }, topicScopeKey);
+    setCurrentSession(
+      { id: session.id, title: session.title, directory: projectWorktree, serverId },
+      topicScopeKey,
+    );
+    setCurrentAgent(
+      await resolveProjectAgent(getStoredAgent(options.scopeKey), options.scopeKey),
+      topicScopeKey,
+    );
+    setCurrentModel(getStoredModel(options.scopeKey), topicScopeKey);
+    registerTopicSessionBinding({
+      serverId,
+      scopeKey: topicScopeKey,
+      chatId: targetChatId,
+      threadId: topic.message_thread_id,
+      sessionId: session.id,
+      projectId,
+      projectWorktree,
+      topicName: topicTitle,
+      status: TOPIC_SESSION_STATUS.ACTIVE,
+    });
+    const binding = getTopicBinding(targetChatId, topic.message_thread_id);
+    if (binding) {
+      setTopicSessionBinding(`${targetChatId}:${topic.message_thread_id}`, {
+        ...binding,
+        isRemote: true,
+        allowedUserIds: allowedUserIds.filter(
+          (value): value is number => typeof value === "number",
+        ),
+        originChatId,
+        originThreadId: typeof originThreadId === "number" ? originThreadId : null,
+        approvalMode: options.approvalMode,
+      });
+    }
+    await options.ensureEventSubscription(serverId, projectWorktree);
+    summaryAggregator.setSession({ serverId, sessionId: session.id });
+    clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, topicScopeKey);
+    clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, options.scopeKey);
+    if (!pinnedMessageManager.isInitialized(topicScopeKey)) {
+      pinnedMessageManager.initialize(ctx.api, targetChatId, topicScopeKey, topic.message_thread_id);
+    }
+    keyboardManager.initialize(ctx.api, targetChatId, topicScopeKey);
+    const model = getStoredModel(topicScopeKey);
+    const agent = await resolveProjectAgent(getStoredAgent(topicScopeKey), topicScopeKey);
+    const keyboard = createMainKeyboard(
+      agent,
+      model,
+      undefined,
+      formatVariantForButton(model.variant || "default"),
+    );
+    await ctx.api.sendMessage(
+      targetChatId,
+      t("remote_se.welcome_message", { project: projectWorktree }),
+      {
+        ...getThreadSendOptions(topic.message_thread_id),
+        reply_markup: keyboard,
+      },
+    );
+    await ctx.editMessageText(
+      t("remote_se.success", { chatId: targetChatId, topicId: topic.message_thread_id }),
+    );
+    return true;
+  } catch (error) {
+    logger.warn("[RemoteSe] Failed to create remote session", error);
+    const message = error instanceof Error ? error.message : t("callback.processing_error");
+    const retryKeyboard = new InlineKeyboard()
+      .text(t("remote_se.button.retry"), `remote_se:mode:${options.approvalMode}`)
+      .row()
+      .text(t("inline.button.cancel"), "remote_se:action:cancel");
+    try {
+      await ctx.editMessageText(t("remote_se.creation_failed", { error: message }), {
+        reply_markup: retryKeyboard,
+      });
+    } catch (editError) {
+      logger.warn("[RemoteSe] Failed to replace creation progress message with error", editError);
+    }
+    return true;
   }
-  await options.ensureEventSubscription(serverId, projectWorktree);
-  summaryAggregator.setSession({ serverId, sessionId: session.id });
-  clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, topicScopeKey);
-  clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, options.scopeKey);
-  if (!pinnedMessageManager.isInitialized(topicScopeKey)) {
-    pinnedMessageManager.initialize(ctx.api, targetChatId, topicScopeKey, topic.message_thread_id);
-  }
-  keyboardManager.initialize(ctx.api, targetChatId, topicScopeKey);
-  const model = getStoredModel(topicScopeKey);
-  const agent = await resolveProjectAgent(getStoredAgent(topicScopeKey), topicScopeKey);
-  const keyboard = createMainKeyboard(
-    agent,
-    model,
-    undefined,
-    formatVariantForButton(model.variant || "default"),
-  );
-  await ctx.api.sendMessage(
-    targetChatId,
-    t("remote_se.welcome_message", { project: projectWorktree }),
-    {
-      ...getThreadSendOptions(topic.message_thread_id),
-      reply_markup: keyboard,
-    },
-  );
-  await ctx.editMessageText(
-    t("remote_se.success", { chatId: targetChatId, topicId: topic.message_thread_id }),
-  );
-  return true;
 }
 
 export function deleteRemoteSessionBinding(chatId: number, threadId: number): void {
