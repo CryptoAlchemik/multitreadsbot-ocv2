@@ -11,6 +11,7 @@ import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { showCurrentQuestion } from "../handlers/question.js";
+import { getClientForServer } from "../../server/client-scope.js";
 import {
   getLastCommandCursor,
   setLastCommandCursor,
@@ -116,7 +117,15 @@ async function lastRoleCommand(ctx: CommandContext<Context>, role: LastRole): Pr
       return;
     }
 
-    const historyItems = await loadSessionHistoryItems(currentSession.id, currentSession.directory);
+    const historyClient = currentSession.serverId
+      ? (await getClientForServer(currentSession.serverId)).client
+      : undefined;
+    const historyItems = await loadSessionHistoryItems(
+      currentSession.id,
+      currentSession.directory,
+      undefined,
+      historyClient,
+    );
     const roleItems = historyItems.filter((item) => item.role === role);
     if (roleItems.length === 0) {
       await ctx.reply(t("last.empty"), sendOptions);

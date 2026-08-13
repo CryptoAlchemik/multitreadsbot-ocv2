@@ -9,6 +9,8 @@ const mocked = vi.hoisted(() => ({
   getCurrentProjectMock: vi.fn(),
   getCurrentSessionMock: vi.fn(),
   sessionMessagesMock: vi.fn(),
+  remoteSessionMessagesMock: vi.fn(),
+  getClientForServerMock: vi.fn(),
   showCurrentQuestionMock: vi.fn(),
 }));
 
@@ -28,6 +30,10 @@ vi.mock("../../../src/opencode/client.js", () => ({
   },
 }));
 
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForServer: mocked.getClientForServerMock,
+}));
+
 vi.mock("../../../src/bot/handlers/question.js", () => ({
   showCurrentQuestion: mocked.showCurrentQuestionMock,
 }));
@@ -39,6 +45,8 @@ describe("bot/commands/last", () => {
     mocked.getCurrentProjectMock.mockReset();
     mocked.getCurrentSessionMock.mockReset();
     mocked.sessionMessagesMock.mockReset();
+    mocked.remoteSessionMessagesMock.mockReset();
+    mocked.getClientForServerMock.mockReset();
     mocked.showCurrentQuestionMock.mockReset();
 
     mocked.getCurrentProjectMock.mockReturnValue({ id: "project-1", worktree: "/repo" });
@@ -55,6 +63,23 @@ describe("bot/commands/last", () => {
         },
       ],
       error: null,
+    });
+    mocked.remoteSessionMessagesMock.mockResolvedValue({
+      data: [
+        {
+          info: { role: "assistant", time: { created: 2 } },
+          parts: [{ type: "text", text: "Remote agent reply" }],
+        },
+      ],
+      error: null,
+    });
+    mocked.getClientForServerMock.mockResolvedValue({
+      serverId: "prod",
+      client: {
+        session: {
+          messages: mocked.remoteSessionMessagesMock,
+        },
+      },
     });
   });
 
@@ -195,6 +220,36 @@ describe("bot/commands/last", () => {
       sessionID: "session-1",
       directory: "/repo",
     });
+  });
+
+  it("loads last messages from the remote session server", async () => {
+    // Given the current topic is bound to a session on a non-default server.
+    mocked.getCurrentSessionMock.mockReturnValue({
+      id: "remote-session-1",
+      title: "Remote Session",
+      directory: "/repo",
+      serverId: "prod",
+    });
+    mocked.sessionMessagesMock.mockResolvedValueOnce({ data: [], error: null });
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -100, type: "supergroup" },
+      message: { text: "/last", message_thread_id: 493 },
+      reply: replyMock,
+    } as unknown as Context;
+
+    // When /last is executed in that remote topic.
+    await lastCommand(ctx as never);
+
+    // Then history is fetched from the session's server and the response stays in the topic.
+    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("prod");
+    expect(mocked.remoteSessionMessagesMock).toHaveBeenCalledWith({
+      sessionID: "remote-session-1",
+      directory: "/repo",
+    });
+    expect(mocked.sessionMessagesMock).not.toHaveBeenCalled();
+    expect(replyMock.mock.calls[0]?.[0]).toContain("Remote agent reply");
+    expect(replyMock.mock.calls[0]?.[1]).toEqual({ message_thread_id: 493 });
   });
 
   it("keeps fetch errors in the active thread", async () => {
