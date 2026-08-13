@@ -137,6 +137,92 @@ describe("bot/commands/remote_se", () => {
     );
   });
 
+  it("shows readable remote session names instead of chat and topic ids", async () => {
+    mocked.getTopicSessionBindings.mockReturnValue({
+      "222:2": {
+        serverId: "staging",
+        scopeKey: "222:2",
+        chatId: 222,
+        threadId: 2,
+        sessionId: "s1",
+        projectId: "p1",
+        topicName: "Feature Planning",
+        status: "active",
+        createdAt: 1,
+        updatedAt: 1,
+        isRemote: true,
+      },
+    });
+    const reply = vi.fn();
+    const ctx = {
+      chat: { id: 111, type: "supergroup" },
+      message: { text: "/remote_se", message_thread_id: 1, is_topic_message: true },
+      reply,
+    } as unknown as Context;
+    const { remoteSeCommand } = await import("../../../src/bot/commands/remote_se.js");
+
+    await remoteSeCommand(ctx as never);
+
+    const keyboard = reply.mock.calls[0]?.[1]?.reply_markup;
+    const buttonText = keyboard?.inline_keyboard?.[0]?.[0]?.text;
+    expect(buttonText).toBe("Feature Planning");
+    expect(buttonText).not.toContain("222");
+    expect(buttonText).not.toContain("2");
+  });
+
+  it("shows selected chat and topic ids before the edit-users quiz question", async () => {
+    interactionManager.start(
+      {
+        kind: "custom",
+        expectedInput: "callback",
+        metadata: {
+          projectId: "p1",
+          projectWorktree: "/repo",
+          originChatId: 111,
+          originThreadId: 1,
+        },
+      },
+      "chat:111",
+    );
+    mocked.getTopicBinding.mockReturnValue({
+      serverId: "staging",
+      scopeKey: "222:2",
+      chatId: 222,
+      threadId: 2,
+      sessionId: "s1",
+      projectId: "p1",
+      topicName: "Feature Planning",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+      isRemote: true,
+    });
+    const reply = vi.fn();
+    const ctx = {
+      chat: { id: 111, type: "supergroup" },
+      callbackQuery: { data: "remote_se:edit:222:2" },
+      answerCallbackQuery: mocked.answerCallbackQuery,
+      reply,
+    } as unknown as Context;
+    const { handleRemoteSeCallback } = await import(
+      "../../../src/bot/commands/remote_se.js"
+    );
+
+    const handled = await handleRemoteSeCallback(ctx, {
+      ensureEventSubscription: mocked.ensureEventSubscription,
+    });
+
+    expect(handled).toBe(true);
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(reply.mock.calls[0]?.[0]).toContain("222");
+    expect(reply.mock.calls[0]?.[0]).toContain("2");
+    expect(interactionManager.getSnapshot("chat:111")?.metadata).toMatchObject({
+      stage: "remote_se:edit_users",
+      editChatId: 222,
+      editThreadId: 2,
+    });
+  });
+
   it("creates the remote session on the selected OpenCode server", async () => {
     interactionManager.start(
       {
