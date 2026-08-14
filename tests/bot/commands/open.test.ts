@@ -136,6 +136,7 @@ describe("bot/commands/open", () => {
     mocked.getClientForScopeMock.mockReset().mockResolvedValue({
       client: { project: { list: vi.fn() } },
       serverId: "staging",
+      server: { name: "Staging Server" },
     });
     mocked.switchToProjectMock.mockReset().mockResolvedValue({ keyboard: [[{ text: "mock" }]] });
     mocked.getProjectLockStateMock.mockReset().mockReturnValue({ locked: false });
@@ -162,6 +163,17 @@ describe("bot/commands/open", () => {
     await openCommand(createCommandContext() as never);
 
     expect(mocked.getClientForScopeMock).toHaveBeenCalledWith("chat:123");
+  });
+
+  it("shows the selected server in the directory browser", async () => {
+    mocked.scanDirectoryMock.mockResolvedValue(makeScanResult([], "/home/user"));
+
+    await openCommand(createCommandContext() as never);
+
+    expect(mocked.replyWithInlineMenuMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ text: expect.stringContaining("Staging Server") }),
+    );
   });
 
   it("opens the first configured root when multiple roots are configured", async () => {

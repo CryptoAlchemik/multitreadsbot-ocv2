@@ -190,6 +190,10 @@ async function getOpenServer(ctx: Context): Promise<ServerConfig | undefined> {
   return server;
 }
 
+function formatBrowseText(text: string, server: ServerConfig | undefined): string {
+  return server ? `Server: ${server.name}\n${text}` : text;
+}
+
 function buildBrowseKeyboard(
   entries: DirectoryEntry[],
   currentPath: string,
@@ -316,7 +320,7 @@ async function createFolderAndRefresh(ctx: Context, parentPath: string): Promise
     }
 
     await ctx.answerCallbackQuery({ text: t("open.folder_created") });
-    await ctx.editMessageText(view.text, {
+    await ctx.editMessageText(formatBrowseText(view.text, server), {
       reply_markup: appendInlineMenuCancelButton(view.keyboard, "open"),
     });
   } catch (error) {
@@ -333,14 +337,15 @@ async function showRoots(ctx: Context): Promise<void> {
 }
 
 async function navigateTo(ctx: Context, dirPath: string, page: number = 0): Promise<void> {
-  const view = await renderBrowseView(dirPath, page, await getOpenServer(ctx));
+  const server = await getOpenServer(ctx);
+  const view = await renderBrowseView(dirPath, page, server);
   if ("error" in view) {
     await ctx.answerCallbackQuery({ text: view.error });
     return;
   }
 
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText(view.text, {
+  await ctx.editMessageText(formatBrowseText(view.text, server), {
     reply_markup: appendInlineMenuCancelButton(view.keyboard, "open"),
   });
 }
@@ -409,7 +414,7 @@ export async function openCommand(ctx: CommandContext<Context>): Promise<void> {
 
     await replyWithInlineMenu(ctx, {
       menuKind: "open",
-      text: view.text,
+      text: formatBrowseText(view.text, server),
       keyboard: view.keyboard,
     });
   } catch (error) {
