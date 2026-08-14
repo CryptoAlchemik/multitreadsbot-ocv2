@@ -93,6 +93,20 @@ class PermissionManager {
     return null;
   }
 
+  getRequestByIDAcrossScopes(
+    requestID: string,
+  ): { scopeKey: string; messageId: number; request: PermissionRequest } | null {
+    for (const [scopeKey, state] of this.stateByScope.entries()) {
+      for (const [messageId, pendingRequest] of state.requestsByMessageId.entries()) {
+        if (pendingRequest.request.id === requestID) {
+          return { scopeKey, messageId, request: pendingRequest.request };
+        }
+      }
+    }
+
+    return null;
+  }
+
   hasRequestID(requestID: string, scopeKey: string = "global"): boolean {
     return this.getRequestByID(requestID, scopeKey) !== null;
   }

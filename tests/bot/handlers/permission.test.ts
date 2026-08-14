@@ -457,6 +457,31 @@ describe("bot/handlers/permission", () => {
     expect(permissionManager.isActive()).toBe(false);
   });
 
+  it("routes callback by request id when current scope is not active", async () => {
+    const botApi = createBotApi(720);
+    await showPermissionRequest(
+      botApi,
+      777,
+      createPermissionRequest("perm-cross-scope"),
+      "stored-scope",
+      null,
+    );
+
+    const ctx = createPermissionCallbackContext("permission:once:perm-cross-scope", 999);
+    const handled = await handlePermissionCallback(ctx);
+
+    expect(handled).toBe(true);
+    await flushMicrotasks();
+
+    expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
+      requestID: "perm-cross-scope",
+      directory: "D:/repo",
+      reply: "once",
+    });
+    expect(permissionManager.isActive("stored-scope")).toBe(false);
+    expect(ctx.deleteMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("clears states when permission message cannot be sent", async () => {
     const botApi = {
       sendMessage: vi.fn().mockRejectedValue(new Error("send failed")),
