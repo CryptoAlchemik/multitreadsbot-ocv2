@@ -119,7 +119,7 @@ import {
 } from "../topic/manager.js";
 import { BOT_COMMAND, DM_ALLOWED_COMMANDS } from "./commands/constants.js";
 import { INTERACTION_CLEAR_REASON } from "../interaction/constants.js";
-import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
+import { CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
 import { TELEGRAM_CHAT_ACTION } from "./telegram-constants.js";
 import { syncTopicTitleForSession } from "../topic/title-sync.js";
 import { sendTtsResponseForSession } from "./utils/send-tts-response.js";
@@ -1627,10 +1627,7 @@ export function createBot(): Bot<Context> {
 
     const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
 
-    if (
-      questionManager.isActive(scopeKey) &&
-      questionManager.isWaitingForCustomInput(questionManager.getCurrentIndex(scopeKey), scopeKey)
-    ) {
+    if (questionManager.isActive(scopeKey)) {
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
         processPrompt: async (voiceCtx, text) => {
@@ -1667,10 +1664,7 @@ export function createBot(): Bot<Context> {
     if (handledRemoteSe) {
       return;
     }
-    if (
-      questionManager.isActive(scopeKey) &&
-      questionManager.isWaitingForCustomInput(questionManager.getCurrentIndex(scopeKey), scopeKey)
-    ) {
+    if (questionManager.isActive(scopeKey)) {
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
         processPrompt: async (voiceCtx, text) => {
@@ -1803,10 +1797,7 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (
-      questionManager.isActive(scopeKey) &&
-      questionManager.isWaitingForCustomInput(questionManager.getCurrentIndex(scopeKey), scopeKey)
-    ) {
+    if (questionManager.isActive(scopeKey)) {
       await handleQuestionTextAnswer(ctx);
       return;
     }

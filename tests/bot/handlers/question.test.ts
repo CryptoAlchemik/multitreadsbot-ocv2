@@ -191,6 +191,22 @@ describe("bot/handlers/question", () => {
     expect(api.deleteMessage).toHaveBeenCalledWith(123, 101);
   });
 
+  it("accepts text as custom answer while question waits for buttons", async () => {
+    const api = createApi([120, 121]);
+
+    questionManager.startQuestions([QUESTION_ONE, QUESTION_TWO], "req-direct-text");
+    await showCurrentQuestion(api, 123, "global", null);
+
+    const textCtx = createTextContext("Direct custom answer", api);
+    await handleQuestionTextAnswer(textCtx);
+
+    expect(questionManager.getCustomAnswer(0)).toBe("Direct custom answer");
+    expect(questionManager.getCurrentIndex()).toBe(1);
+    expect(questionManager.getActiveMessageId()).toBe(121);
+    expect(api.deleteMessage).toHaveBeenCalledWith(123, 120);
+    expect(textCtx.reply).not.toHaveBeenCalled();
+  });
+
   it("accepts transcribed custom answer text passed outside message.text", async () => {
     const api = createApi([111, 112]);
 
