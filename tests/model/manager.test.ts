@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { configMock, providersMock, getClientForScopeMock } = vi.hoisted(() => ({
+const { configMock, providersMock, getClientForScopeMock, getClientForServerMock, sessionMessagesMock, settingsGetCurrentModelMock, settingsSetCurrentModelMock } = vi.hoisted(() => ({
   configMock: {
     opencode: {
       model: {
@@ -14,6 +14,10 @@ const { configMock, providersMock, getClientForScopeMock } = vi.hoisted(() => ({
   },
   providersMock: vi.fn(),
   getClientForScopeMock: vi.fn(),
+  getClientForServerMock: vi.fn(),
+  sessionMessagesMock: vi.fn(),
+  settingsGetCurrentModelMock: vi.fn(),
+  settingsSetCurrentModelMock: vi.fn(),
 }));
 
 vi.mock("../../src/config.js", () => ({
@@ -30,6 +34,13 @@ vi.mock("../../src/opencode/client.js", () => ({
 
 vi.mock("../../src/server/client-scope.js", () => ({
   getClientForScope: getClientForScopeMock,
+  getClientForServer: getClientForServerMock,
+}));
+
+vi.mock("../../src/settings/manager.js", () => ({
+  getCurrentModel: settingsGetCurrentModelMock,
+  getScopedModels: vi.fn(() => ({})),
+  setCurrentModel: settingsSetCurrentModelMock,
 }));
 
 vi.mock("../../src/utils/logger.js", () => ({
@@ -45,6 +56,7 @@ import {
   __resetModelCatalogCacheForTests,
   getFavoriteModels,
   getModelSelectionLists,
+  syncModelFromSession,
 } from "../../src/model/manager.js";
 
 describe("model/manager", () => {
@@ -72,6 +84,16 @@ describe("model/manager", () => {
       serverId: "default",
       client: { config: { providers: providersMock } },
     });
+    getClientForServerMock.mockReset();
+    getClientForServerMock.mockResolvedValue({
+      serverId: "default",
+      client: { session: { messages: sessionMessagesMock } },
+    });
+    sessionMessagesMock.mockReset();
+    sessionMessagesMock.mockResolvedValue({ data: [], error: null });
+    settingsGetCurrentModelMock.mockReset();
+    settingsGetCurrentModelMock.mockReturnValue(undefined);
+    settingsSetCurrentModelMock.mockReset();
     __resetModelCatalogCacheForTests();
   });
 
@@ -354,6 +376,144 @@ describe("model/manager", () => {
       expect(favorites).toContainEqual({ providerID: "opencode", modelID: "big-pickle" });
       // recent models should not be in favorites
       expect(favorites).not.toContainEqual({ providerID: "google", modelID: "gemini-pro" });
+    });
+  });
+
+  describe("syncModelFromSession", () => {
+    it("syncs the model from the last user message of the session", async () => {
+      sessionMessagesMock.mockResolvedValue({
+        data: [
+          {
+            info: { role: "user", model: { providerID: "openai", modelID: "gpt-4o" } },
+            parts: [],
+          },
+        ],
+        error: null,
+      });
+
+      const result = await syncModelFromSession("scope-x", { id: "session-1" });
+
+      expect(settingsSetCurrentModelMock).toHaveBeenCalledWith(
+        { providerID: "openai", modelID: "gpt-4o", variant: "default" },
+        "scope-x",
+      );
+      expect(result).toEqual({ providerID: "openai", modelID: "gpt-4o", variant: "default" });
+    });
+
+    it("syncs the model from the last assistant message of the session", async () => {
+      sessionMessagesMock.mockResolvedValue({
+        data: [
+          {
+            info: { role: "assistant", providerID: "anthropic", modelID: "claude-sonnet" },
+            parts: [],
+          },
+        ],
+        error: null,
+      });
+
+      const result = await syncModelFromSession("scope-x", { id: "session-1" });
+
+      expect(settingsSetCurrentModelMock).toHaveBeenCalledWith(
+        { providerID: "anthropic", modelID: "claude-sonnet", variant: "default" },
+        "scope-x",
+      );
+      expect(result).toEqual({ providerID: "anthropic", modelID: "claude-sonnet", variant: "default" });
+    });
+
+    it("uses the server id of the session when resolving the client", async () => {
+      sessionMessagesMock.mockResolvedValue({
+        data: [
+          {
+            info: { role: "user", model: { providerID: "openai", modelID: "gpt-4o" } },
+            parts: [],
+          },
+        ],
+        error: null,
+      });
+
+      await syncModelFromSession("scope-x", { id: "session-1", serverId: "remote-server" });
+
+      expect(getClientForServerMock).toHaveBeenCalledWith("remote-server");
+      expect(sessionMessagesMock).toHaveBeenCalledWith({
+        sessionID: "session-1",
+        directory: undefined,
+        limit: 1,
+      });
+    });
+
+    it("falls back to the stored model when the session has no messages", async () => {
+      sessionMessagesMock.mockResolvedValue({ data: [], error: null });
+
+      const result = await syncModelFromSession("scope-x", { id: "session-1" });
+
+      expect(settingsSetCurrentModelMock).not.toHaveBeenCalled();
+      expect(result).toEqual({ providerID: "opencode", modelID: "big-pickle", variant: "default" });
+    });
+
+    it("falls back to the stored model when the session model is unavailable in the catalog", async () => {
+      sessionMessagesMock.mockResolvedValue({
+        data: [
+          {
+            info: { role: "user", model: { providerID: "missing", modelID: "gone" } },
+            parts: [],
+          },
+        ],
+        error: null,
+      });
+
+      const result = await syncModelFromSession("scope-x", { id: "session-1" });
+
+      expect(settingsSetCurrentModelMock).not.toHaveBeenCalled();
+      expect(result).toEqual({ providerID: "opencode", modelID: "big-pickle", variant: "default" });
+    });
+
+    it("keeps the session model when the catalog is unavailable", async () => {
+      getClientForScopeMock.mockResolvedValue({
+        serverId: "default",
+        client: {},
+      });
+      sessionMessagesMock.mockResolvedValue({
+        data: [
+          {
+            info: { role: "user", model: { providerID: "openai", modelID: "gpt-4o" } },
+            parts: [],
+          },
+        ],
+        error: null,
+      });
+
+      const result = await syncModelFromSession("scope-x", { id: "session-1" });
+
+      expect(settingsSetCurrentModelMock).toHaveBeenCalledWith(
+        { providerID: "openai", modelID: "gpt-4o", variant: "default" },
+        "scope-x",
+      );
+      expect(result).toEqual({ providerID: "openai", modelID: "gpt-4o", variant: "default" });
+    });
+
+    it("preserves the stored variant when syncing a new model", async () => {
+      settingsGetCurrentModelMock.mockReturnValue({
+        providerID: "openai",
+        modelID: "gpt-4o",
+        variant: "high",
+      });
+      sessionMessagesMock.mockResolvedValue({
+        data: [
+          {
+            info: { role: "user", model: { providerID: "anthropic", modelID: "claude-sonnet" } },
+            parts: [],
+          },
+        ],
+        error: null,
+      });
+
+      const result = await syncModelFromSession("scope-x", { id: "session-1" });
+
+      expect(settingsSetCurrentModelMock).toHaveBeenCalledWith(
+        { providerID: "anthropic", modelID: "claude-sonnet", variant: "high" },
+        "scope-x",
+      );
+      expect(result).toEqual({ providerID: "anthropic", modelID: "claude-sonnet", variant: "high" });
     });
   });
 });
