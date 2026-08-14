@@ -1,6 +1,6 @@
 import path from "node:path";
 import { config } from "../config.js";
-import { getClientForScope } from "../server/client-scope.js";
+import { getClientForScope, getClientForServer } from "../server/client-scope.js";
 import { getCurrentModel, getScopedModels, setCurrentModel } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
 import type { FavoriteModel, ModelInfo, ModelSelectionLists } from "./types.js";
@@ -453,4 +453,63 @@ export function getStoredModel(scopeKey: string = "global"): ModelInfo {
     modelID: "",
     variant: "default",
   };
+}
+
+/**
+ * Read the model actually used by a session and persist it for the target scope.
+ * Mirrors the agent sync in src/agent/manager.ts: without this, opening an
+ * existing session would adopt the scope default model instead of the one the
+ * session was running with. Falls back to the stored model of the target (or
+ * fallback) scope when the session model cannot be determined or is unavailable.
+ * @returns The model persisted for the target scope
+ */
+export async function syncModelFromSession(
+  targetScopeKey: string,
+  session: { id: string; serverId?: string },
+  directory?: string,
+  fallbackScopeKey?: string,
+): Promise<ModelInfo> {
+  const fallback = getStoredModel(fallbackScopeKey ?? targetScopeKey);
+
+  try {
+    const { client } = await getClientForServer(session.serverId ?? "default");
+    const { data: messages, error } = await client.session.messages({
+      sessionID: session.id,
+      directory,
+      limit: 1,
+    });
+
+    if (error || !messages || messages.length === 0) {
+      return fallback;
+    }
+
+    const info = messages[0].info;
+    const providerID = info.role === "assistant" ? info.providerID : info.model?.providerID;
+    const modelID = info.role === "assistant" ? info.modelID : info.model?.modelID;
+
+    if (!providerID || !modelID) {
+      return fallback;
+    }
+
+    const validModelKeys = await getValidModelKeys(targetScopeKey);
+    if (validModelKeys && !validModelKeys.has(getModelKey(providerID, modelID))) {
+      logger.warn(
+        `[ModelManager] Session model ${providerID}/${modelID} is unavailable in scope ${targetScopeKey}, keeping stored model`,
+      );
+      return fallback;
+    }
+
+    const sessionModel: ModelInfo = {
+      providerID,
+      modelID,
+      variant: getStoredModel(targetScopeKey).variant ?? "default",
+    };
+
+    logger.info(`[ModelManager] Synced model from session ${session.id}: ${providerID}/${modelID}`);
+    setCurrentModel(sessionModel, targetScopeKey);
+    return sessionModel;
+  } catch (err) {
+    logger.error("[ModelManager] Error syncing model from session:", err);
+    return fallback;
+  }
 }

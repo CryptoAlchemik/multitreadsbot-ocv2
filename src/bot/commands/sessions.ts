@@ -24,7 +24,7 @@ import { safeBackgroundTask } from "../../utils/safe-background-task.js";
 import { config } from "../../config.js";
 import { getDateLocale, t } from "../../i18n/index.js";
 import { getStoredAgent } from "../../agent/manager.js";
-import { getStoredModel } from "../../model/manager.js";
+import { getStoredModel, syncModelFromSession } from "../../model/manager.js";
 import { createMainKeyboard } from "../utils/keyboard.js";
 import { formatVariantForButton } from "../../variant/manager.js";
 import {
@@ -425,7 +425,10 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       setCurrentProject({ ...currentProject, serverId }, topicScopeKey);
       setCurrentSession(sessionInfo, topicScopeKey);
       setCurrentAgent(await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey), topicScopeKey);
-      setCurrentModel(getStoredModel(scopeKey), topicScopeKey);
+      setCurrentModel(
+        await syncModelFromSession(topicScopeKey, sessionInfo, currentProject.worktree, scopeKey),
+        topicScopeKey,
+      );
 
       registerTopicSessionBinding({
         serverId,
@@ -514,6 +517,10 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       directory: currentProject.worktree,
     };
     setCurrentSession(sessionInfo, scopeKey);
+    setCurrentModel(
+      await syncModelFromSession(scopeKey, sessionInfo, currentProject.worktree, scopeKey),
+      scopeKey,
+    );
     summaryAggregator.setSession({ serverId, sessionId: session.id });
     clearInteractionWithScope(INTERACTION_CLEAR_REASON.SESSION_SWITCHED, scopeKey);
 

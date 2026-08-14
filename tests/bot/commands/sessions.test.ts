@@ -17,6 +17,7 @@ const mocked = vi.hoisted(() => ({
   setCurrentProjectMock: vi.fn(),
   registerTopicSessionBindingMock: vi.fn(),
   setCurrentSessionMock: vi.fn(),
+  setCurrentModelMock: vi.fn(),
   clearSummaryMock: vi.fn(),
   setSummarySessionMock: vi.fn(),
   clearInteractionMock: vi.fn(),
@@ -45,6 +46,14 @@ vi.mock("../../../src/server/client-scope.js", () => ({
       },
     },
   })),
+  getClientForServer: vi.fn(async () => ({
+    serverId: "staging",
+    client: {
+      session: {
+        messages: mocked.scopedSessionMessagesMock,
+      },
+    },
+  })),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -61,7 +70,7 @@ vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: vi.fn(() => mocked.currentProject),
   setCurrentProject: mocked.setCurrentProjectMock,
   setCurrentAgent: vi.fn(),
-  setCurrentModel: vi.fn(),
+  setCurrentModel: mocked.setCurrentModelMock,
   getCurrentAgent: vi.fn(() => "build"),
   getCurrentModel: vi.fn(() => ({ providerID: "openai", modelID: "gpt-5" })),
   TOPIC_SESSION_STATUS: { ACTIVE: "active" },
@@ -234,6 +243,7 @@ describe("bot/commands/sessions", () => {
       error: null,
     });
     mocked.setCurrentSessionMock.mockReset();
+    mocked.setCurrentModelMock.mockReset();
     mocked.clearSummaryMock.mockReset();
     mocked.setSummarySessionMock.mockReset();
     mocked.clearInteractionMock.mockReset();
@@ -526,6 +536,32 @@ describe("bot/commands/sessions", () => {
     );
   });
 
+  it("syncs the session model into the created topic scope", async () => {
+    mocked.sessionGetMock.mockResolvedValueOnce({
+      data: { id: "session-1", title: "Topic Session" },
+      error: null,
+    });
+    mocked.scopedSessionMessagesMock.mockResolvedValue({
+      data: [
+        {
+          info: { role: "user", model: { providerID: "cliproxy", modelID: "gpt-5.5" } },
+          parts: [{ type: "text", text: "request" }],
+        },
+      ],
+      error: null,
+    });
+
+    const ctx = createCallbackContext("session:session-1", 456, true);
+    startActiveSessionInlineMenu("111:1");
+
+    await handleSessionSelect(ctx);
+
+    expect(mocked.setCurrentModelMock).toHaveBeenCalledWith(
+      { providerID: "cliproxy", modelID: "gpt-5.5", variant: "default" },
+      expect.any(String),
+    );
+  });
+
   it("falls back to the last visible turn when no assistant reply exists", async () => {
     mocked.sessionGetMock.mockResolvedValueOnce({
       data: {
@@ -535,6 +571,15 @@ describe("bot/commands/sessions", () => {
       error: null,
     });
     mocked.scopedSessionMessagesMock
+      .mockResolvedValueOnce({
+        data: [
+          {
+            info: { role: "user", time: { created: 1 } },
+            parts: [{ type: "text", text: "Latest user note" }],
+          },
+        ],
+        error: null,
+      })
       .mockResolvedValueOnce({
         data: [
           {
