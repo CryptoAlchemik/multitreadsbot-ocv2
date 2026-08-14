@@ -56,6 +56,7 @@ interface ResolvedPermissionRequest {
   messageId: number | null;
   request: PermissionRequest;
   sessionRoute: SessionRoute | null;
+  scopeKey: string;
 }
 
 // Permission type display names
@@ -180,6 +181,7 @@ function resolvePermissionRequest(
       messageId,
       request: requestByMessageId,
       sessionRoute: permissionManager.getSessionRoute(messageId, scopeKey),
+      scopeKey,
     };
   }
 
@@ -188,14 +190,25 @@ function resolvePermissionRequest(
   }
 
   const matchByID = permissionManager.getRequestByID(requestIDFromPayload, scopeKey);
-  if (!matchByID) {
+  if (matchByID) {
+    return {
+      messageId: matchByID.messageId,
+      request: matchByID.request,
+      sessionRoute: permissionManager.getSessionRoute(matchByID.messageId, scopeKey),
+      scopeKey,
+    };
+  }
+
+  const matchAcrossScopes = permissionManager.getRequestByIDAcrossScopes(requestIDFromPayload);
+  if (!matchAcrossScopes) {
     return null;
   }
 
   return {
-    messageId: matchByID.messageId,
-    request: matchByID.request,
-    sessionRoute: permissionManager.getSessionRoute(matchByID.messageId, scopeKey),
+    messageId: matchAcrossScopes.messageId,
+    request: matchAcrossScopes.request,
+    sessionRoute: permissionManager.getSessionRoute(matchAcrossScopes.messageId, matchAcrossScopes.scopeKey),
+    scopeKey: matchAcrossScopes.scopeKey,
   };
 }
 
@@ -214,12 +227,6 @@ export async function handlePermissionCallback(ctx: Context): Promise<boolean> {
   logger.debug(`[PermissionHandler] Received callback: ${data}`);
   const scopeKey = getScopeKeyFromContext(ctx);
 
-  if (!permissionManager.isActive(scopeKey)) {
-    clearPermissionInteraction(INTERACTION_CLEAR_REASON.PERMISSION_INACTIVE_CALLBACK, scopeKey);
-    await ctx.answerCallbackQuery({ text: t("permission.inactive_callback"), show_alert: true });
-    return true;
-  }
-
   const callbackMessageId = getCallbackMessageId(ctx);
   const resolvedRequest = resolvePermissionRequest(
     callbackMessageId,
@@ -232,7 +239,7 @@ export async function handlePermissionCallback(ctx: Context): Promise<boolean> {
   }
 
   try {
-    await handlePermissionReply(ctx, parsedCallback.action, resolvedRequest, scopeKey);
+    await handlePermissionReply(ctx, parsedCallback.action, resolvedRequest);
   } catch (err) {
     logger.error("[PermissionHandler] Error handling callback:", err);
     await ctx.answerCallbackQuery({
@@ -251,9 +258,8 @@ async function handlePermissionReply(
   ctx: Context,
   reply: PermissionReply,
   resolvedRequest: ResolvedPermissionRequest,
-  scopeKey: string,
 ): Promise<void> {
-  const { request, messageId: callbackMessageId, sessionRoute } = resolvedRequest;
+  const { request, messageId: callbackMessageId, sessionRoute, scopeKey } = resolvedRequest;
   const requestID = request.id;
   const currentProject = getCurrentProject(scopeKey);
   const currentSession = getCurrentSession(scopeKey);
