@@ -230,13 +230,7 @@ export async function handleQuestionTextAnswer(
   if (!text) return;
 
   const scopeKey = getScopeKeyFromContext(ctx);
-  const threadId = getThreadIdFromScopeKey(scopeKey);
   const currentIndex = questionManager.getCurrentIndex(scopeKey);
-
-  if (!questionManager.isWaitingForCustomInput(currentIndex, scopeKey)) {
-    await ctx.reply(t("question.use_custom_button_first"), getThreadSendOptions(threadId));
-    return;
-  }
 
   questionManager.setCustomAnswer(currentIndex, text, scopeKey);
   questionManager.clearCustomInput(scopeKey);
