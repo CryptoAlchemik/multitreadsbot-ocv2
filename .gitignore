@@ -24,6 +24,8 @@ Thumbs.db
 .claude/
 .kilocode/
 .opencode/
+.omo/
+.local/
 skills-lock.json
 
 # Local video production workspace
