@@ -178,7 +178,7 @@ The bot supports multi-server routing and configurable local/remote stack manage
 - `servers.json` owns the OpenCode server registry: API endpoints, credentials-by-environment-variable, SSH routing, stack-script paths, and confirmation policy.
 - `opencode-stack.services.conf` owns the services composed into each local stack and the commands used to run or inspect them.
 
-- For details on managing multiple environments, see [Multi-Server Setup Guide](docs/MULTI_SERVER.md).
+- For details on managing multiple environments, see [Multi-Server Setup Guide](docs/MULTI_SERVER.md) or the Russian guide [Руководство по multi-server плагину](docs/MULTI_SERVER_RU.md).
 - For details on stack composition, status, and named-service control, see [Stack Services Setup Guide](docs/STACK_CONFIG.md).
 
 ### `opencode-stack.sh` Environment
