@@ -353,7 +353,7 @@ describe("bot/handlers/permission", () => {
     );
   });
 
-  it("keeps permission request active when reply submission fails", async () => {
+  it("clears stale permission request when reply submission fails", async () => {
     const botApi = createBotApi(610);
     await showPermissionRequest(
       botApi,
@@ -375,10 +375,10 @@ describe("bot/handlers/permission", () => {
       reply: "always",
     });
 
-    expect(ctx.deleteMessage).not.toHaveBeenCalled();
-    expect(permissionManager.isActive()).toBe(true);
-    expect(permissionManager.getRequestID(610)).toBe("perm-failed-reply");
-    expect(interactionManager.getSnapshot()?.kind).toBe("permission");
+    expect(ctx.deleteMessage).toHaveBeenCalledTimes(1);
+    expect(permissionManager.isActive()).toBe(false);
+    expect(permissionManager.getRequestID(610)).toBeNull();
+    expect(interactionManager.getSnapshot()).toBeNull();
   });
 
   it("keeps permission interaction active until all requests are replied", async () => {

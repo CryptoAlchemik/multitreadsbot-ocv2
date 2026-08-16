@@ -319,6 +319,12 @@ async function handlePermissionReply(
         .sendMessage(chatId, t("permission.send_reply_error"), getThreadSendOptions(threadId))
         .catch(() => {});
     }
+
+    await ctx.deleteMessage().catch(() => {});
+    permissionManager.removeByMessageId(callbackMessageId, scopeKey);
+    syncPermissionInteractionState(scopeKey, {
+      failedRequestID: requestID,
+    });
     return;
   }
 
