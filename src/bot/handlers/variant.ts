@@ -18,6 +18,7 @@ import {
   replyWithInlineMenu,
 } from "./inline-menu.js";
 import { t } from "../../i18n/index.js";
+import { getClientForScope } from "../../server/client-scope.js";
 import {
   SCOPE_CONTEXT,
   getScopeFromContext,
@@ -140,9 +141,11 @@ export async function buildVariantSelectionMenu(
   currentVariant: string,
   providerID: string,
   modelID: string,
+  scopeKey: string,
 ): Promise<InlineKeyboard> {
   const keyboard = new InlineKeyboard();
-  const variants = await getAvailableVariants(providerID, modelID);
+  const { client } = await getClientForScope(scopeKey);
+  const variants = await getAvailableVariants(providerID, modelID, client);
 
   if (variants.length === 0) {
     logger.warn("[VariantHandler] No variants found");
@@ -191,6 +194,7 @@ export async function showVariantSelectionMenu(ctx: Context): Promise<void> {
       currentVariant,
       currentModel.providerID,
       currentModel.modelID,
+      scopeKey,
     );
 
     if (keyboard.inline_keyboard.length === 0) {

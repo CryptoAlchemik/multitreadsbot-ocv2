@@ -12,6 +12,8 @@ import { getStoredModel } from "../../model/manager.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
 import type { FilePartInput, Model } from "@opencode-ai/sdk/v2";
+import { getScopeKeyFromContext } from "../scope.js";
+import { getClientForScope, type OpenCodeClient } from "../../server/client-scope.js";
 
 export interface DocumentHandlerDeps extends ProcessPromptDeps {
   downloadFile?: (
@@ -21,6 +23,7 @@ export interface DocumentHandlerDeps extends ProcessPromptDeps {
   getModelCapabilities?: (
     providerId: string,
     modelId: string,
+    client?: OpenCodeClient,
   ) => Promise<Model["capabilities"] | null>;
   getStoredModel?: () => { providerID: string; modelID: string };
   processPrompt?: (
@@ -78,7 +81,8 @@ export async function handleDocumentMessage(
 
     if (mimeType === "application/pdf") {
       const storedModel = getStored();
-      const capabilities = await getCapabilities(storedModel.providerID, storedModel.modelID);
+      const { client } = await getClientForScope(getScopeKeyFromContext(ctx));
+      const capabilities = await getCapabilities(storedModel.providerID, storedModel.modelID, client);
 
       if (!supportsInput(capabilities, "pdf")) {
         logger.warn(

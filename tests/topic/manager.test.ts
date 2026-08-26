@@ -14,6 +14,7 @@ const mocked = vi.hoisted(() => {
     bindings,
     getCurrentProjectMock: vi.fn(() => ({ id: "p1", worktree: "/repo" })),
     getScopedSessionsMock: vi.fn(() => ({})),
+    getScopeFromKeyMock: vi.fn(() => null),
     findBySessionId,
   };
 });
@@ -68,7 +69,7 @@ vi.mock("../../src/bot/scope.js", () => ({
     GROUP_GENERAL: "group-general",
     GROUP_TOPIC: "group-topic",
   },
-  getScopeFromKey: vi.fn(() => null),
+  getScopeFromKey: mocked.getScopeFromKeyMock,
 }));
 
 import {
@@ -83,6 +84,7 @@ describe("topic/manager", () => {
     mocked.bindings.clear();
     mocked.getCurrentProjectMock.mockClear();
     mocked.getScopedSessionsMock.mockReturnValue({});
+    mocked.getScopeFromKeyMock.mockReturnValue(null);
   });
 
   it("rebinds the same server session to a new topic instead of throwing", () => {
@@ -223,5 +225,70 @@ describe("topic/manager", () => {
     // Then server-a remains active while only server-b changes status.
     expect(mocked.bindings.get(createTopicBindingKey(-100, 11))?.status).toBe("active");
     expect(mocked.bindings.get(createTopicBindingKey(-200, 22))?.status).toBe("abandoned");
+  });
+
+  it("reactivates abandoned binding when the same session registers without status", () => {
+    // Given a live topic session whose persisted binding was left abandoned.
+    mocked.bindings.set(createTopicBindingKey(-100, 7019), {
+      serverId: "server-a",
+      scopeKey: "-100:7019",
+      chatId: -100,
+      threadId: 7019,
+      sessionId: "ses-live",
+      projectId: "p1",
+      status: "abandoned",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    // When the same session is registered again by an active topic flow.
+    registerTopicSessionBinding({
+      serverId: "server-a",
+      scopeKey: "-100:7019",
+      chatId: -100,
+      threadId: 7019,
+      sessionId: "ses-live",
+      projectId: "p1",
+    });
+
+    // Then the stale abandoned status no longer shadows the active session lane.
+    expect(mocked.bindings.get(createTopicBindingKey(-100, 7019))?.status).toBe("active");
+  });
+
+  it("reactivates abandoned binding when hydrating the same scoped session", async () => {
+    // Given persisted state has both the scoped topic session and an abandoned binding.
+    mocked.getScopedSessionsMock.mockReturnValue({
+      "-100:7019": {
+        serverId: "server-a",
+        id: "ses-live",
+        title: "Live session",
+        directory: "/repo",
+      },
+    });
+    mocked.getScopeFromKeyMock.mockReturnValue({
+      key: "-100:7019",
+      chatId: -100,
+      threadId: 7019,
+      context: "group-topic",
+    });
+    mocked.bindings.set(createTopicBindingKey(-100, 7019), {
+      serverId: "server-a",
+      scopeKey: "-100:7019",
+      chatId: -100,
+      threadId: 7019,
+      sessionId: "ses-live",
+      projectId: "p1",
+      status: "abandoned",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    // When a fresh process hydrates topic bindings on first access.
+    vi.resetModules();
+    const freshManager = await import("../../src/topic/manager.js");
+    freshManager.getTopicBinding(-100, 7019);
+
+    // Then the live scoped session heals its persisted topic binding.
+    expect(mocked.bindings.get(createTopicBindingKey(-100, 7019))?.status).toBe("active");
   });
 });

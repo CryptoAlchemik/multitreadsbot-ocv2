@@ -2,7 +2,7 @@ import type { Api } from "grammy";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { logger } from "../utils/logger.js";
-import { opencodeClient } from "../opencode/client.js";
+import { getClientForScope } from "../server/client-scope.js";
 import {
   getScopedPinnedMessageId,
   setScopedPinnedMessageId,
@@ -147,7 +147,8 @@ class PinnedMessageManager {
   ): Promise<void> {
     const context = this.getContext(scopeKey);
     try {
-      const { data: messagesData, error } = await opencodeClient.session.messages({
+      const { client } = await getClientForScope(scopeKey);
+      const { data: messagesData, error } = await client.session.messages({
         sessionID: sessionId,
         directory,
       });
@@ -287,7 +288,8 @@ class PinnedMessageManager {
         return;
       }
 
-      const { data, error } = await opencodeClient.session.diff({
+      const { client } = await getClientForScope(scopeKey);
+      const { data, error } = await client.session.diff({
         sessionID: sessionId,
         directory: project.worktree,
       });
@@ -315,7 +317,8 @@ class PinnedMessageManager {
     }
 
     try {
-      const { data: sessionData } = await opencodeClient.session.get({
+      const { client } = await getClientForScope(scopeKey);
+      const { data: sessionData } = await client.session.get({
         sessionID: sessionId,
         directory: project.worktree,
       });
@@ -323,8 +326,8 @@ class PinnedMessageManager {
       if (sessionData && sessionData.title !== context.state.sessionTitle) {
         context.state.sessionTitle = sessionData.title;
       }
-    } catch {
-      // Ignore refresh failures.
+    } catch (err) {
+      logger.debug("[PinnedManager] Could not refresh session title:", err);
     }
   }
 
@@ -429,7 +432,8 @@ class PinnedMessageManager {
         return;
       }
 
-      const { data: providersData, error } = await opencodeClient.config.providers();
+      const { client } = await getClientForScope(scopeKey);
+      const { data: providersData, error } = await client.config.providers();
       if (error || !providersData) {
         context.contextLimit = 200000;
         context.state.tokensLimit = context.contextLimit;
