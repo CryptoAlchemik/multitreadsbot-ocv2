@@ -4,7 +4,7 @@ import { loadServerRegistry } from "./registry.js";
 import { resolveCurrentServerId } from "./scope.js";
 import type { ServerConfig } from "./types.js";
 
-type OpenCodeClient = typeof opencodeClient;
+export type OpenCodeClient = typeof opencodeClient;
 
 export interface ScopedOpenCodeClient {
   serverId: string;

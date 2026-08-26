@@ -1,6 +1,7 @@
 import { opencodeClient } from "../opencode/client.js";
 import { logger } from "../utils/logger.js";
 import type { Model } from "@opencode-ai/sdk/v2";
+import type { OpenCodeClient } from "../server/client-scope.js";
 
 interface ModelCapabilitiesCache {
   [key: string]: Model["capabilities"] | null;
@@ -15,21 +16,24 @@ const capabilitiesCache: ModelCapabilitiesCache = {};
 export async function getModelCapabilities(
   providerID: string,
   modelID: string,
+  client: OpenCodeClient = opencodeClient,
 ): Promise<Model["capabilities"] | null> {
   const cacheKey = `${providerID}/${modelID}`;
 
-  if (capabilitiesCache[cacheKey] !== undefined) {
+  if (client === opencodeClient && capabilitiesCache[cacheKey] !== undefined) {
     logger.debug(`[ModelCapabilities] Cache hit for ${cacheKey}`);
     return capabilitiesCache[cacheKey];
   }
 
   try {
     logger.debug(`[ModelCapabilities] Fetching capabilities for ${cacheKey}`);
-    const response = await opencodeClient.config.providers();
+    const response = await client.config.providers();
 
     if (response.error || !response.data) {
       logger.error("[ModelCapabilities] API returned error:", response.error);
-      capabilitiesCache[cacheKey] = null;
+      if (client === opencodeClient) {
+        capabilitiesCache[cacheKey] = null;
+      }
       return null;
     }
 
@@ -38,7 +42,9 @@ export async function getModelCapabilities(
 
     if (!provider) {
       logger.warn(`[ModelCapabilities] Provider ${providerID} not found`);
-      capabilitiesCache[cacheKey] = null;
+      if (client === opencodeClient) {
+        capabilitiesCache[cacheKey] = null;
+      }
       return null;
     }
 
@@ -46,16 +52,22 @@ export async function getModelCapabilities(
 
     if (!model) {
       logger.warn(`[ModelCapabilities] Model ${cacheKey} not found in provider`);
-      capabilitiesCache[cacheKey] = null;
+      if (client === opencodeClient) {
+        capabilitiesCache[cacheKey] = null;
+      }
       return null;
     }
 
     logger.debug(`[ModelCapabilities] Found capabilities for ${cacheKey}`);
-    capabilitiesCache[cacheKey] = model.capabilities;
+    if (client === opencodeClient) {
+      capabilitiesCache[cacheKey] = model.capabilities;
+    }
     return model.capabilities;
   } catch (error) {
     logger.error("[ModelCapabilities] Failed to fetch providers:", error);
-    capabilitiesCache[cacheKey] = null;
+    if (client === opencodeClient) {
+      capabilitiesCache[cacheKey] = null;
+    }
     return null;
   }
 }

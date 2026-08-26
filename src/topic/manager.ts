@@ -62,7 +62,7 @@ function buildBinding(
     projectId: input.projectId,
     projectWorktree: input.projectWorktree,
     topicName: input.topicName,
-    status: input.status ?? existing?.status ?? TOPIC_SESSION_STATUS.ACTIVE,
+    status: input.status ?? TOPIC_SESSION_STATUS.ACTIVE,
     createdAt: existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
     closedAt: existing?.closedAt,
@@ -92,6 +92,22 @@ function ensureTopicBindingsHydrated(): void {
 
     const serverId = sessionInfo.serverId ?? project.serverId ?? "default";
     const existingBySession = findTopicSessionBindingByServerAndSessionId(serverId, sessionInfo.id);
+    if (
+      existingByTopic?.serverId === serverId &&
+      existingByTopic.sessionId === sessionInfo.id &&
+      existingByTopic.status !== TOPIC_SESSION_STATUS.ACTIVE
+    ) {
+      setTopicSessionBinding(bindingKey, {
+        ...existingByTopic,
+        status: TOPIC_SESSION_STATUS.ACTIVE,
+        updatedAt: nowTimestamp(),
+      });
+      logger.info(
+        `[TopicManager] Reactivated topic binding from scoped session: scope=${scopeKey}, session=${sessionInfo.id}`,
+      );
+      continue;
+    }
+
     if (existingByTopic || existingBySession) {
       continue;
     }

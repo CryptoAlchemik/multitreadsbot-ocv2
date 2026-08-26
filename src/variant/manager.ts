@@ -5,6 +5,7 @@ import { opencodeClient } from "../opencode/client.js";
 import { getCurrentModel, setCurrentModel } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
 import type { VariantInfo } from "../model/types.js";
+import type { OpenCodeClient } from "../server/client-scope.js";
 
 /**
  * Get available variants for a model from OpenCode API
@@ -15,9 +16,10 @@ import type { VariantInfo } from "../model/types.js";
 export async function getAvailableVariants(
   providerID: string,
   modelID: string,
+  client: OpenCodeClient = opencodeClient,
 ): Promise<VariantInfo[]> {
   try {
-    const { data, error } = await opencodeClient.config.providers();
+    const { data, error } = await client.config.providers();
 
     if (error || !data) {
       logger.warn("[VariantManager] Failed to fetch providers:", error);

@@ -1,9 +1,6 @@
 import { CommandContext, Context } from "grammy";
-import { opencodeClient } from "../../opencode/client.js";
-import { OpenCodeClientProvider } from "../../server/client-provider.js";
+import { getClientForScope } from "../../server/client-scope.js";
 import { serverManagementManager } from "../../server/management.js";
-import { loadServerRegistry } from "../../server/registry.js";
-import { resolveCurrentServerId } from "../../server/scope.js";
 import { getCurrentSession } from "../../session/manager.js";
 import { getCurrentProject, isTtsEnabled } from "../../settings/manager.js";
 import { fetchCurrentAgent } from "../../agent/manager.js";
@@ -98,12 +95,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     const scope = getScopeFromContext(ctx);
     const usePinned = ctx.chat?.type !== "private";
     const isPrivateChat = ctx.chat?.type === "private";
-    const registry = await loadServerRegistry();
-    const serverId = await resolveCurrentServerId(scopeKey, registry);
-    const server = registry.getServer(serverId);
-    const client = serverId === "default"
-      ? opencodeClient
-      : new OpenCodeClientProvider({ registry }).getClient(serverId);
+    const { client, server } = await getClientForScope(scopeKey);
     const { data, error } = await withTimeout(client.global.health(), 5000, "OpenCode health check");
 
     if (error || !data) {
