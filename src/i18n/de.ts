@@ -44,6 +44,8 @@ export const de: I18nDictionary = {
   "error.context_button": "❌ Kontext-Button konnte nicht verarbeitet werden",
   "error.generic": "🔴 Etwas ist schiefgelaufen.",
 
+  "common.server_label": "Routed to server: {server}",
+
   "interaction.blocked.expired": "⚠️ Diese Interaktion ist abgelaufen. Bitte starte sie erneut.",
   "interaction.blocked.expected_callback":
     "⚠️ Bitte benutze für diesen Schritt die Inline-Buttons oder tippe auf Abbrechen.",

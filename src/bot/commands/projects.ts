@@ -24,6 +24,7 @@ import {
 } from "../scope.js";
 import { BOT_I18N_KEY } from "../constants.js";
 import { getClientForScope } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 
 const MAX_INLINE_BUTTON_LABEL_LENGTH = 64;
 const PROJECT_PAGE_CALLBACK_PREFIX = "projects:page:";
@@ -261,7 +262,7 @@ export async function projectsCommand(ctx: CommandContext<Context>) {
     }
 
     await syncSessionDirectoryCache();
-    const { client, serverId } = await getClientForScope(scopeKey);
+    const { client, serverId, server } = await getClientForScope(scopeKey);
     const projects = await getProjects(client, serverId);
 
     if (projects.length === 0) {
@@ -274,7 +275,7 @@ export async function projectsCommand(ctx: CommandContext<Context>) {
 
     await replyWithInlineMenu(ctx, {
       menuKind: "project",
-      text,
+      text: `${text}\n\n${formatServerLabel(server)}`,
       keyboard,
     });
   } catch (error) {
@@ -308,7 +309,7 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
     }
 
     try {
-      const { client, serverId } = await getClientForScope(scopeKey);
+      const { client, serverId, server } = await getClientForScope(scopeKey);
       const projects = getVisibleProjectsForScope(ctx, await getProjects(client, serverId), scopeKey);
       if (projects.length === 0) {
         await ctx.answerCallbackQuery();
@@ -318,7 +319,7 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
 
       const { text, keyboard } = buildProjectsMenuView(projects, page, scopeKey);
       await ctx.answerCallbackQuery();
-      await ctx.editMessageText(text, {
+      await ctx.editMessageText(`${text}\n\n${formatServerLabel(server)}`, {
         reply_markup: appendInlineMenuCancelButton(keyboard, "project"),
       });
     } catch (error) {
@@ -350,7 +351,7 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
   }
 
   try {
-    const { client, serverId } = await getClientForScope(scopeKey);
+    const { client, serverId, server } = await getClientForScope(scopeKey);
     const projects = getVisibleProjectsForScope(ctx, await getProjects(client, serverId), scopeKey);
     const selectedProject = projects.find((p) => p.id === projectId);
 
@@ -371,7 +372,7 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
     const projectName = selectedProject.name || selectedProject.worktree;
 
     await ctx.answerCallbackQuery();
-    await ctx.reply(t("projects.selected", { project: projectName }), {
+    await ctx.reply(`${t("projects.selected", { project: projectName })}\n${formatServerLabel(server)}`, {
       reply_markup: scopedKeyboard,
       ...getThreadSendOptions(scope?.threadId ?? null),
     });

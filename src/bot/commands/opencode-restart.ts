@@ -1,6 +1,7 @@
 import { type CommandContext, type Context } from "grammy";
 import { t } from "../../i18n/index.js";
 import { processManager } from "../../process/manager.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { serverManagementManager } from "../../server/management.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
@@ -38,18 +39,18 @@ async function restartServe(ctx: CommandContext<Context>): Promise<void> {
 async function restartServer(ctx: CommandContext<Context>, serverId: string): Promise<void> {
   const registry = await loadServerRegistry();
   const server = registry.getServer(serverId);
-  const statusMessage = await ctx.reply(t("opencode_restart.restarting"));
+  const statusMessage = await ctx.reply(`${t("opencode_restart.restarting")}\n${formatServerLabel(server)}`);
   const result = await serverManagementManager.run(server, "restart");
 
   if (!result.success) {
-    await ctx.api.editMessageText(ctx.chat.id, statusMessage.message_id, t("opencode_restart.error"));
+    await ctx.api.editMessageText(ctx.chat.id, statusMessage.message_id, `${t("opencode_restart.error")}\n${formatServerLabel(server)}`);
     return;
   }
 
   await ctx.api.editMessageText(
     ctx.chat.id,
     statusMessage.message_id,
-    t("opencode_restart.success", { server: server.name }),
+    `${t("opencode_restart.success", { server: server.name })}\n${formatServerLabel(server)}`,
   );
   logger.info("[Bot] OpenCode stack restart requested", { serverId: server.id });
 }

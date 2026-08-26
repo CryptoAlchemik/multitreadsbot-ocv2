@@ -27,6 +27,7 @@ import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } fro
 import { BOT_I18N_KEY } from "../constants.js";
 import { getProjectLockState } from "./projects.js";
 import { getClientForScope } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import type { ServerConfig } from "../../server/types.js";
 
 const CALLBACK_PREFIX = "open:";
@@ -191,7 +192,7 @@ async function getOpenServer(ctx: Context): Promise<ServerConfig | undefined> {
 }
 
 function formatBrowseText(text: string, server: ServerConfig | undefined): string {
-  return server ? `Server: ${server.name}\n${text}` : text;
+  return server ? `${formatServerLabel(server)}\n${text}` : text;
 }
 
 function buildBrowseKeyboard(
@@ -358,7 +359,7 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
     logger.info(`[Bot] Adding project directory: ${directory}`);
 
     await upsertSessionDirectory(directory, Date.now());
-    const { client, serverId } = await getClientForScope(getScopeKeyFromContext(ctx));
+    const { client, serverId, server } = await getClientForScope(getScopeKeyFromContext(ctx));
     const projectInfo = await getProjectByWorktree(directory, client, serverId);
     const replyKeyboard = await switchToProject(
       ctx,
@@ -367,7 +368,7 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
     );
 
     await ctx.answerCallbackQuery();
-    await ctx.reply(t("open.selected", { project: displayPath }), {
+    await ctx.reply(`${t("open.selected", { project: displayPath })}\n${formatServerLabel(server)}`, {
       reply_markup: replyKeyboard,
       ...getThreadSendOptions(scope?.threadId ?? null),
     });

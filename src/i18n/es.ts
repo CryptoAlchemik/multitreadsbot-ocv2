@@ -44,6 +44,8 @@ export const es: I18nDictionary = {
   "error.context_button": "❌ No se pudo procesar el botón de contexto",
   "error.generic": "🔴 Algo salió mal.",
 
+  "common.server_label": "Routed to server: {server}",
+
   "interaction.blocked.expired": "⚠️ Esta interacción ha expirado. Por favor, iníciala de nuevo.",
   "interaction.blocked.expected_callback":
     "⚠️ Para este paso, usa los botones en línea o toca Cancelar.",

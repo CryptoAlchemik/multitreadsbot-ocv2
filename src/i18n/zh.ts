@@ -44,6 +44,8 @@ export const zh: I18nDictionary = {
   "error.context_button": "❌ 处理上下文按钮失败",
   "error.generic": "🔴 出现了一些问题。",
 
+  "common.server_label": "Routed to server: {server}",
+
   "interaction.blocked.expired": "⚠️ 此交互已过期。请重新开始。",
   "interaction.blocked.expected_callback": "⚠️ 此步骤请使用内联按钮，或点击取消。",
   "interaction.blocked.expected_text": "⚠️ 此步骤请发送一条文本消息。",

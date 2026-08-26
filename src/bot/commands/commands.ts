@@ -1,5 +1,6 @@
 import { CommandContext, Context, InlineKeyboard } from "grammy";
 import { getClientForScope, getClientForServer } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import {
   clearSession,
@@ -401,9 +402,9 @@ async function ensureSessionForProject(
     return currentSession;
   }
 
-  await ctx.reply(t("bot.creating_session"), getThreadSendOptions(threadId));
+  const { client, serverId, server } = await getClientForScope(scopeKey);
+  await ctx.reply(`${t("bot.creating_session")}\n${formatServerLabel(server)}`, getThreadSendOptions(threadId));
 
-  const { client, serverId } = await getClientForScope(scopeKey);
   const { data: session, error } = await client.session.create({
     directory: projectDirectory,
   });
@@ -424,7 +425,7 @@ async function ensureSessionForProject(
   summaryAggregator.setSession({ serverId: sessionInfo.serverId ?? "default", sessionId: sessionInfo.id });
   await ingestSessionInfoForCache(session);
   await ctx.reply(
-    t("bot.session_created", { title: session.title }),
+    `${t("bot.session_created", { title: session.title })}\n${formatServerLabel(server)}`,
     getThreadSendOptions(threadId),
   );
 
@@ -448,15 +449,16 @@ async function executeCommand(
     return;
   }
 
-  await ctx.reply(
-    formatExecutingCommandMessage(params.commandName, args),
-    getThreadSendOptions(threadId),
-  );
-
   const session = await ensureSessionForProject(ctx, params.projectDirectory);
   if (!session) {
     return;
   }
+  const { server } = await getClientForServer(session.serverId ?? "default");
+
+  await ctx.reply(
+    `${formatExecutingCommandMessage(params.commandName, args)}\n${formatServerLabel(server)}`,
+    getThreadSendOptions(threadId),
+  );
 
   await deps.ensureEventSubscription(session.serverId ?? "default", session.directory);
   summaryAggregator.setSession({ serverId: session.serverId ?? "default", sessionId: session.id });
@@ -531,6 +533,7 @@ export async function commandsCommand(ctx: CommandContext<Context>): Promise<voi
       return;
     }
 
+    const { server } = await getClientForScope(scopeKey);
     const commands = await getCommandList(scopeKey, currentProject.worktree);
     if (commands.length === 0) {
       await ctx.reply(t("commands.empty"));
@@ -540,7 +543,7 @@ export async function commandsCommand(ctx: CommandContext<Context>): Promise<voi
     const page = 0;
     const pageSize = config.bot.commandsListLimit;
     const keyboard = buildCommandsListKeyboard(commands, page, pageSize);
-    const message = await ctx.reply(buildCommandsMessageText(commands, page, pageSize), {
+    const message = await ctx.reply(`${buildCommandsMessageText(commands, page, pageSize)}\n${formatServerLabel(server)}`, {
       reply_markup: keyboard,
     });
 

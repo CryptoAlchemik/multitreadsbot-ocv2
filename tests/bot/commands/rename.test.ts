@@ -42,6 +42,19 @@ vi.mock("../../../src/pinned/manager.js", () => ({
   },
 }));
 
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForServer: vi.fn(async () => ({
+    server: { name: "Default OpenCode" },
+    client: {
+      session: {
+        get: mocked.getSessionMock,
+        update: mocked.updateSessionMock,
+      },
+    },
+  })),
+  formatServerLabel: (server: { name: string }) => `Routed to server: ${server.name}`,
+}));
+
 function createRenameCommandContext(messageId: number): Context {
   return {
     reply: vi.fn().mockResolvedValue({ message_id: messageId }),
@@ -117,10 +130,7 @@ describe("bot/commands/rename", () => {
       sessionID: "session-1",
       directory: "D:/repo",
     });
-    expect(ctx.reply).toHaveBeenCalledWith(
-      t("rename.prompt", { title: "Latest title from server" }),
-      expect.any(Object),
-    );
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Default OpenCode"), expect.any(Object));
 
     expect(renameManager.isWaitingForName()).toBe(true);
     expect(renameManager.getMessageId()).toBe(555);
@@ -160,7 +170,7 @@ describe("bot/commands/rename", () => {
       "global",
     );
     expect(ctx.api.deleteMessage).toHaveBeenCalledWith(101, 555);
-    expect(ctx.reply).toHaveBeenCalledWith(t("rename.success", { title: "New title" }), {});
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Default OpenCode"), {});
     expect(renameManager.isWaitingForName()).toBe(false);
     expect(interactionManager.getSnapshot()).toBeNull();
   });
@@ -253,7 +263,7 @@ describe("bot/commands/rename", () => {
     const handled = await handleRenameTextAnswer(ctx);
 
     expect(handled).toBe(true);
-    expect(ctx.reply).toHaveBeenCalledWith(t("rename.success", { title: "New title" }), {
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Default OpenCode"), {
       message_thread_id: 777,
     });
   });

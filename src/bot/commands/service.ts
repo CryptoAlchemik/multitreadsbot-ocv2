@@ -1,5 +1,6 @@
 import type { CommandContext, Context } from "grammy";
 import { t } from "../../i18n/index.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { serverManagementManager, type ServerServiceAction } from "../../server/management.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
@@ -29,7 +30,7 @@ async function runServiceRequest(
 ): Promise<void> {
   const server = (await loadServerRegistry()).getServer(serverId);
   const statusMessage = await ctx.reply(
-    t("service.running", { action: request.action, service: request.serviceName }),
+    `${t("service.running", { action: request.action, service: request.serviceName })}\n${formatServerLabel(server)}`,
   );
   const result = await serverManagementManager.runService(
     server,
@@ -47,15 +48,15 @@ async function runServiceRequest(
     chatId: ctx.chat.id,
     messageId: statusMessage.message_id,
     text: result.success
-      ? t("service.success", {
+      ? `${t("service.success", {
           service: request.serviceName,
           result: t(resultKey),
-        })
-      : t("service.error", {
+        })}\n${formatServerLabel(server)}`
+      : `${t("service.error", {
           action: request.action,
           service: request.serviceName,
           error: result.error ?? t("common.unknown_error"),
-        }),
+        })}\n${formatServerLabel(server)}`,
   });
 }
 

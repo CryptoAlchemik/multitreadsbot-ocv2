@@ -1,5 +1,6 @@
 import { CommandContext, Context, InlineKeyboard } from "grammy";
 import { getClientForServer } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { getCurrentSession, setCurrentSession } from "../../session/manager.js";
 import { renameManager } from "../../rename/manager.js";
 import { interactionManager } from "../../interaction/manager.js";
@@ -60,7 +61,8 @@ export async function renameCommand(ctx: CommandContext<Context>): Promise<void>
 
     const keyboard = new InlineKeyboard().text(t("rename.button.cancel"), "rename:cancel");
 
-    const message = await ctx.reply(t("rename.prompt", { title: displayedTitle }), {
+    const { server } = await getClientForServer(currentSession.serverId ?? "default");
+    const message = await ctx.reply(`${t("rename.prompt", { title: displayedTitle })}\n${formatServerLabel(server)}`, {
       reply_markup: keyboard,
       ...getThreadSendOptions(scope?.threadId ?? null),
     });
@@ -176,7 +178,7 @@ export async function handleRenameTextAnswer(ctx: Context): Promise<boolean> {
 
   try {
     const currentSession = getCurrentSession(scopeKey);
-    const { client } = await getClientForServer(currentSession?.serverId ?? "default");
+    const { client, server } = await getClientForServer(currentSession?.serverId ?? "default");
     const { data: updatedSession, error } = await client.session.update({
       sessionID: sessionInfo.sessionId,
       directory: sessionInfo.directory,
@@ -220,7 +222,7 @@ export async function handleRenameTextAnswer(ctx: Context): Promise<boolean> {
     }
 
     await ctx.reply(
-      t("rename.success", { title: newTitle }),
+      `${t("rename.success", { title: newTitle })}\n${formatServerLabel(server)}`,
       getThreadSendOptions(scope?.threadId ?? null),
     );
 

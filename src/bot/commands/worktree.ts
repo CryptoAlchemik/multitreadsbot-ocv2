@@ -16,6 +16,7 @@ import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } fro
 import { switchToProject } from "../utils/switch-project.js";
 import { buildProjectButtonLabel, calculateProjectsPaginationRange } from "./projects.js";
 import { getClientForScope } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 
 const MAX_INLINE_BUTTON_LABEL_LENGTH = 64;
 const WORKTREE_CALLBACK_PREFIX = "worktree:";
@@ -157,10 +158,11 @@ export async function worktreeCommand(ctx: CommandContext<Context>) {
     }
 
     const { text, keyboard } = buildWorktreeMenuView(context.worktrees, 0);
+    const { server } = await getClientForScope(scopeKey);
 
     await replyWithInlineMenu(ctx, {
       menuKind: "worktree",
-      text,
+      text: `${text}\n\n${formatServerLabel(server)}`,
       keyboard,
     });
   } catch (error) {
@@ -208,8 +210,9 @@ export async function handleWorktreeCallback(ctx: Context): Promise<boolean> {
       }
 
       const { text, keyboard } = buildWorktreeMenuView(context.worktrees, page);
+      const { server } = await getClientForScope(scopeKey);
       await ctx.answerCallbackQuery();
-      await ctx.editMessageText(text, {
+      await ctx.editMessageText(`${text}\n\n${formatServerLabel(server)}`, {
         reply_markup: appendInlineMenuCancelButton(keyboard, "worktree"),
       });
       return true;
@@ -234,13 +237,13 @@ export async function handleWorktreeCallback(ctx: Context): Promise<boolean> {
     logger.info(`[Bot] Worktree selected: ${selectedWorktree.path}`);
 
     await upsertSessionDirectory(selectedWorktree.path, Date.now());
-    const { client, serverId } = await getClientForScope(scopeKey);
+    const { client, serverId, server } = await getClientForScope(scopeKey);
     const projectInfo = await getProjectByWorktree(selectedWorktree.path, client, serverId);
     const selectedProjectInfo = { ...projectInfo, name: selectedWorktree.path };
     const replyKeyboard = await switchToProject(ctx, selectedProjectInfo, "worktree_switched");
 
     await ctx.answerCallbackQuery();
-    await ctx.reply(t("worktree.selected", { worktree: selectedWorktree.path }), {
+    await ctx.reply(`${t("worktree.selected", { worktree: selectedWorktree.path })}\n${formatServerLabel(server)}`, {
       reply_markup: replyKeyboard,
       ...getThreadSendOptions(scope?.threadId ?? null),
     });

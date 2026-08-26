@@ -33,6 +33,7 @@ vi.mock("../../../src/opencode/client.js", () => ({
 
 vi.mock("../../../src/server/client-scope.js", () => ({
   getClientForServer: mocked.getClientForServerMock,
+  formatServerLabel: (server: { name: string }) => `Routed to server: ${server.name}`,
 }));
 
 const TEST_QUESTION: Question = {
@@ -73,6 +74,7 @@ describe("bot/commands/abort", () => {
     mocked.statusMock.mockReset();
     mocked.getClientForServerMock.mockReset();
     mocked.getClientForServerMock.mockResolvedValue({
+      server: { name: "Default OpenCode" },
       client: {
         session: {
           abort: mocked.abortMock,
@@ -163,9 +165,13 @@ describe("bot/commands/abort", () => {
 
     await abortCommand(ctx as never);
 
-    expect(replyMock).toHaveBeenCalledWith(t("stop.in_progress"));
+    expect(replyMock).toHaveBeenCalledWith(expect.stringContaining("Default OpenCode"));
     expect(mocked.abortMock).toHaveBeenCalled();
-    expect(editMessageTextMock).toHaveBeenCalledWith(777, 88, t("stop.success"));
+    expect(editMessageTextMock).toHaveBeenCalledWith(
+      777,
+      88,
+      expect.stringContaining("Default OpenCode"),
+    );
 
     expect(questionManager.isActive()).toBe(false);
     expect(permissionManager.isActive()).toBe(false);

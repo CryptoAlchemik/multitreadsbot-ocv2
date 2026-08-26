@@ -48,6 +48,7 @@ import { TOPIC_COLORS } from "../../topic/colors.js";
 import { formatTopicTitle } from "../../topic/title-format.js";
 import { buildTopicThreadLink } from "../utils/topic-link.js";
 import { getClientForScope } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import {
   loadLastAssistantMessage,
   loadLastVisibleTurn,
@@ -275,7 +276,7 @@ export async function sessionsCommand(ctx: CommandContext<Context>) {
 
     logger.debug(`[Sessions] Fetching sessions for directory: ${currentProject.worktree}`);
 
-    const { client } = await getClientForScope(scopeKey);
+    const { client, server } = await getClientForScope(scopeKey);
     const firstPage = await loadSessionPage(client, currentProject.worktree, 0, pageSize, false);
 
     logger.debug(`[Sessions] Found ${firstPage.sessions.length} sessions on page 1`);
@@ -292,7 +293,7 @@ export async function sessionsCommand(ctx: CommandContext<Context>) {
 
     await replyWithInlineMenu(ctx, {
       menuKind: "session",
-      text: formatSessionsSelectText(firstPage.page, firstPage.includeArchived),
+      text: `${formatSessionsSelectText(firstPage.page, firstPage.includeArchived)}\n\n${formatServerLabel(server)}`,
       keyboard,
     });
   } catch (error) {
@@ -334,7 +335,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     if (pageRequest !== null) {
       try {
         const pageSize = config.bot.sessionsListLimit;
-        const { client } = await getClientForScope(scopeKey);
+        const { client, server } = await getClientForScope(scopeKey);
         const pageData = await loadSessionPage(
           client,
           currentProject.worktree,
@@ -350,7 +351,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         const keyboard = buildSessionsKeyboard(pageData, pageSize);
         appendInlineMenuCancelButton(keyboard, "session");
         await ctx.editMessageText(
-          formatSessionsSelectText(pageData.page, pageData.includeArchived),
+          `${formatSessionsSelectText(pageData.page, pageData.includeArchived)}\n\n${formatServerLabel(server)}`,
           {
           reply_markup: keyboard,
           },
@@ -369,7 +370,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       return true;
     }
 
-    const { client, serverId } = await getClientForScope(scopeKey);
+    const { client, serverId, server } = await getClientForScope(scopeKey);
     const { data: session, error } = await client.session.get({
       sessionID: sessionId,
       directory: currentProject.worktree,
@@ -388,11 +389,11 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
           clearInteractionWithScope(INTERACTION_CLEAR_REASON.SESSION_SWITCHED, scopeKey);
           await ctx.answerCallbackQuery();
           await ctx.reply(
-            t(BOT_I18N_KEY.SESSIONS_BOUND_TOPIC_LINK, {
+            `${t(BOT_I18N_KEY.SESSIONS_BOUND_TOPIC_LINK, {
               title: session.title,
               topic: existingBinding.topicName ?? String(existingBinding.threadId),
               url: existingLink,
-            }),
+            })}\n${formatServerLabel(server)}`,
             getThreadSendOptions(scope?.threadId ?? null),
           );
           await ctx.deleteMessage().catch(() => {});
@@ -481,7 +482,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
 
       await ctx.api.sendMessage(
         ctx.chat.id,
-        t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: session.title }),
+        `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: session.title })}\n${formatServerLabel(server)}`,
         {
           ...getThreadSendOptions(topicThreadId),
           reply_markup: topicKeyboard,
@@ -495,11 +496,11 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
 
       await ctx.answerCallbackQuery();
       await ctx.reply(
-        t(BOT_I18N_KEY.SESSIONS_CREATED_TOPIC_LINK, {
+        `${t(BOT_I18N_KEY.SESSIONS_CREATED_TOPIC_LINK, {
           title: session.title,
           topic: formatTopicTitle(session.title, session.title),
           url: topicLink,
-        }),
+        })}\n${formatServerLabel(server)}`,
         getThreadSendOptions(scope?.threadId ?? null),
       );
       await ctx.deleteMessage().catch(() => {});
@@ -595,7 +596,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       // Send session selection confirmation with updated keyboard
       const keyboard = keyboardManager.getKeyboard(scopeKey);
       try {
-        await ctx.api.sendMessage(chatId, t("sessions.selected", { title: session.title }), {
+        await ctx.api.sendMessage(chatId, `${t("sessions.selected", { title: session.title })}\n${formatServerLabel(server)}`, {
           reply_markup: keyboard,
           ...getThreadSendOptions(scope?.threadId ?? null),
         });

@@ -360,11 +360,15 @@ describe("bot/commands/new", () => {
     await command(ctx as never);
 
     const sendMessageCalls = (ctx.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls;
-    expect(sendMessageCalls[0]).toEqual([
-      -100123,
+    expect(sendMessageCalls[0]?.[0]).toBe(-100123);
+    expect(sendMessageCalls[0]?.[1]).toContain(
       "new.topic_created:Open PRs and unpushed branch audit",
-      { message_thread_id: 777, reply_markup: { keyboard: [] } },
-    ]);
+    );
+    expect(sendMessageCalls[0]?.[1]).toContain("common.server_label");
+    expect(sendMessageCalls[0]?.[2]).toEqual({
+      message_thread_id: 777,
+      reply_markup: { keyboard: [] },
+    });
     expect(sendMessageCalls[1]).toEqual([
       -100123,
       "sessions.preview.you\nReview pending PRs",

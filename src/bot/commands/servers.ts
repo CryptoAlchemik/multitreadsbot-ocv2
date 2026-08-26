@@ -1,9 +1,25 @@
 import { InlineKeyboard, type CommandContext, type Context } from "grammy";
 import { loadServerRegistry } from "../../server/registry.js";
 import { resolveCurrentServerId, setCurrentServerId } from "../../server/scope.js";
-import { getScopeKeyFromContext } from "../scope.js";
+import { getScopeFromKey, getScopeKeyFromContext, SCOPE_CONTEXT } from "../scope.js";
 
 const CALLBACK_PREFIX = "server:select:";
+
+function formatScopeLabel(scopeKey: string): string {
+  const scope = getScopeFromKey(scopeKey);
+  if (!scope) {
+    return "global scope";
+  }
+
+  switch (scope.context) {
+    case SCOPE_CONTEXT.DM:
+      return "this DM";
+    case SCOPE_CONTEXT.GROUP_GENERAL:
+      return "this General topic";
+    case SCOPE_CONTEXT.GROUP_TOPIC:
+      return `this topic #${scope.threadId ?? "unknown"}`;
+  }
+}
 
 async function renderServersMessage(scopeKey: string): Promise<{
   text: string;
@@ -20,7 +36,7 @@ async function renderServersMessage(scopeKey: string): Promise<{
   }
 
   return {
-    text: `Current server: ${currentServer.name}\n\nChoose an OpenCode server for this scope.`,
+    text: `Current server: ${currentServer.name}\nScope: ${formatScopeLabel(scopeKey)}\n\nChoose an OpenCode server for this scope.`,
     keyboard,
   };
 }

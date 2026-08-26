@@ -54,6 +54,7 @@ describe("bot/commands/last", () => {
       id: "session-1",
       title: "Session",
       directory: "/repo",
+      serverId: "default",
     });
     mocked.sessionMessagesMock.mockResolvedValue({
       data: [
@@ -73,14 +74,17 @@ describe("bot/commands/last", () => {
       ],
       error: null,
     });
-    mocked.getClientForServerMock.mockResolvedValue({
-      serverId: "prod",
+    mocked.getClientForServerMock.mockImplementation((serverId: string) => ({
+      serverId,
+      server: {
+        name: serverId === "default" ? "Local" : "Remote",
+      },
       client: {
         session: {
-          messages: mocked.remoteSessionMessagesMock,
+          messages: serverId === "default" ? mocked.sessionMessagesMock : mocked.remoteSessionMessagesMock,
         },
       },
-    });
+    }));
   });
 
   it("shows one tail window of the latest assistant reply with the related user request", async () => {
