@@ -29,6 +29,11 @@ import { opencodeStartCommand } from "./commands/opencode-start.js";
 import { opencodeStopCommand } from "./commands/opencode-stop.js";
 import { opencodeRestartCommand } from "./commands/opencode-restart.js";
 import { serviceCommand } from "./commands/service.js";
+import {
+  handleServerOnboardingText,
+  handleServerOnboardingCallback,
+  serverCommand,
+} from "./commands/server.js";
 import { handleRemoteSeCallback, handleRemoteSeInput, remoteSeCommand } from "./commands/remote_se.js";
 import { renameCommand, handleRenameCancel, handleRenameTextAnswer } from "./commands/rename.js";
 import {
@@ -101,6 +106,7 @@ import {
   SessionErrorThrottle,
 } from "./utils/session-error-filter.js";
 import { getModelCapabilities, supportsInput } from "../model/capabilities.js";
+import { getClientForScope } from "../server/client-scope.js";
 import { getStoredModel } from "../model/manager.js";
 import { getCurrentProject } from "../settings/manager.js";
 import {
@@ -1427,7 +1433,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.LS, lsCommand);
   bot.command(BOT_COMMAND.MCPS, mcpsCommand);
   bot.command(BOT_COMMAND.SERVERS, serversCommand);
-  bot.command(BOT_COMMAND.SERVER, serversCommand);
+  bot.command(BOT_COMMAND.SERVER, serverCommand);
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1443,6 +1449,7 @@ export function createBot(): Bot<Context> {
     try {
       const handledInlineCancel = await handleInlineMenuCancel(ctx);
       const handledServerConfirmation = await handleServerConfirmationCallback(ctx);
+      const handledServerOnboardingCallback = await handleServerOnboardingCallback(ctx);
       const handledSession = await handleSessionSelect(ctx);
       const handledProject = await handleProjectSelect(ctx);
       const handledWorktree = await handleWorktreeCallback(ctx);
@@ -1475,6 +1482,7 @@ export function createBot(): Bot<Context> {
       if (
         !handledInlineCancel &&
         !handledServerConfirmation &&
+        !handledServerOnboardingCallback &&
         !handledSession &&
         !handledProject &&
         !handledWorktree &&
@@ -1712,7 +1720,12 @@ export function createBot(): Bot<Context> {
       // Check model capabilities
       const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
       const storedModel = getStoredModel(scopeKey);
-      const capabilities = await getModelCapabilities(storedModel.providerID, storedModel.modelID);
+      const { client } = await getClientForScope(scopeKey);
+      const capabilities = await getModelCapabilities(
+        storedModel.providerID,
+        storedModel.modelID,
+        client,
+      );
 
       if (!supportsInput(capabilities, "image")) {
         logger.warn(
@@ -1794,6 +1807,11 @@ export function createBot(): Bot<Context> {
 
     const handledRemoteSe = await handleRemoteSeInput(ctx);
     if (handledRemoteSe) {
+      return;
+    }
+
+    const handledServerOnboarding = await handleServerOnboardingText(ctx);
+    if (handledServerOnboarding) {
       return;
     }
 

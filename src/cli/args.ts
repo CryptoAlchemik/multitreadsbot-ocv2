@@ -1,7 +1,8 @@
 import type { RuntimeMode } from "../runtime/mode.js";
 import { t } from "../i18n/index.js";
+import type { RemoteBotMode } from "../server/onboarding/types.js";
 
-export type CliCommand = "start" | "status" | "stop" | "config";
+export type CliCommand = "start" | "status" | "stop" | "config" | "server";
 
 export interface ParsedCliArgs {
   command: CliCommand;
@@ -9,11 +10,20 @@ export interface ParsedCliArgs {
   daemon: boolean;
   showHelp: boolean;
   error?: string;
+  serverAction?: "add";
+  serverIp?: string;
+  serverKeyPath?: string;
+  serverName?: string;
+  serverId?: string;
+  dryRun?: boolean;
+  remoteBotMode?: RemoteBotMode;
+  remoteBotTokenEnv?: string;
+  useGit?: boolean;
 }
 
 const DAEMON_ONLY_START_ERROR = "Option --daemon is supported only for the start command";
 
-const SUPPORTED_COMMANDS: readonly CliCommand[] = ["start", "status", "stop", "config"];
+const SUPPORTED_COMMANDS: readonly CliCommand[] = ["start", "status", "stop", "config", "server"];
 
 function isCliCommand(value: string): value is CliCommand {
   return SUPPORTED_COMMANDS.includes(value as CliCommand);
@@ -29,6 +39,128 @@ function normalizeMode(value: string): RuntimeMode | null {
   }
 
   return null;
+}
+
+function normalizeRemoteBotMode(value: string): RemoteBotMode | null {
+  if (value === "disable" || value === "keep" || value === "new-token") {
+    return value;
+  }
+  return null;
+}
+
+function parseServerAddArgs(args: string[]): ParsedCliArgs {
+  const [, action, serverIp, ...rest] = args;
+  const base: ParsedCliArgs = {
+    command: "server",
+    daemon: false,
+    showHelp: false,
+  };
+
+  if (action !== "add" || !serverIp) {
+    return {
+      ...base,
+      showHelp: true,
+      error: "Usage: server add <ip> --key <path>",
+    };
+  }
+
+  let serverKeyPath: string | undefined;
+  let serverName: string | undefined;
+  let serverId: string | undefined;
+  let remoteBotMode: RemoteBotMode | undefined;
+  let remoteBotTokenEnv: string | undefined;
+  let dryRun = false;
+  let useGit = false;
+  let currentIndex = 0;
+
+  while (currentIndex < rest.length) {
+    const token = rest[currentIndex];
+
+    if (token === "--dry-run") {
+      dryRun = true;
+      currentIndex += 1;
+      continue;
+    }
+
+    if (token === "--use-git") {
+      useGit = true;
+      currentIndex += 1;
+      continue;
+    }
+
+    if (token === "--key" || token === "--name" || token === "--id" || token === "--remote-bot-token-env") {
+      const value = rest[currentIndex + 1];
+      if (!value || value.startsWith("-")) {
+        return {
+          ...base,
+          showHelp: true,
+          error: `Option ${token} requires a value`,
+        };
+      }
+
+      if (token === "--key") {
+        serverKeyPath = value;
+      } else if (token === "--name") {
+        serverName = value;
+      } else if (token === "--id") {
+        serverId = value;
+      } else {
+        remoteBotTokenEnv = value;
+      }
+      currentIndex += 2;
+      continue;
+    }
+
+    if (token === "--remote-bot") {
+      const value = rest[currentIndex + 1];
+      if (!value || value.startsWith("-")) {
+        return {
+          ...base,
+          showHelp: true,
+          error: "Option --remote-bot requires a value",
+        };
+      }
+
+      const parsedMode = normalizeRemoteBotMode(value);
+      if (!parsedMode) {
+        return {
+          ...base,
+          showHelp: true,
+          error: "Invalid --remote-bot value. Expected disable|keep|new-token",
+        };
+      }
+      remoteBotMode = parsedMode;
+      currentIndex += 2;
+      continue;
+    }
+
+    return {
+      ...base,
+      showHelp: true,
+      error: t("cli.args.unknown_option", { value: token ?? "" }),
+    };
+  }
+
+  if (!serverKeyPath && !serverIp.match(/^[a-zA-Z0-9_-]+$/)) {
+    return {
+      ...base,
+      showHelp: true,
+      error: "Option --key is required for server add when not using an alias",
+    };
+  }
+
+  return {
+    ...base,
+    serverAction: "add",
+    serverIp,
+    serverKeyPath,
+    serverName,
+    serverId,
+    dryRun,
+    remoteBotMode,
+    remoteBotTokenEnv,
+    useGit,
+  };
 }
 
 export function parseCliArgs(argv: string[]): ParsedCliArgs {
@@ -52,6 +184,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 
     command = firstArg;
     currentIndex = 1;
+  }
+
+  if (command === "server") {
+    return parseServerAddArgs(args);
   }
 
   while (currentIndex < args.length) {

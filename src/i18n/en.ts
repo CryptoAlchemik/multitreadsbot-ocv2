@@ -25,6 +25,7 @@ export const en = {
   "cmd.description.ls": "List directory contents",
   "cmd.description.mcps": "MCP servers",
   "cmd.description.servers": "Select OpenCode server",
+  "cmd.description.server": "Add a new OpenCode server",
   "cmd.description.service": "Start, stop, or restart a stack service",
   "cmd.description.remote_se": "Configure a remote session for a third-party chat",
 
@@ -41,6 +42,8 @@ export const en = {
   "error.load_variants": "❌ Failed to load variants list",
   "error.context_button": "❌ Failed to process context button",
   "error.generic": "🔴 Something went wrong.",
+
+  "common.server_label": "Routed to server: {server}",
 
   "interaction.blocked.expired": "⚠️ This interaction has expired. Please start it again.",
   "interaction.blocked.expected_callback":
@@ -183,6 +186,30 @@ export const en = {
   "service.result.started": "started",
   "service.result.stopped": "stopped",
   "service.result.restarted": "restarted",
+
+  "server_onboarding.usage": "Usage: /server [alias] or /server [ip]",
+  "server_onboarding.ask_ip": "SSH alias \"{alias}\" not found in ~/.ssh/config. Enter server IP:",
+  "server_onboarding.ask_key": "Send the absolute SSH private key path for {ip}:",
+  "server_onboarding.invalid_ip": "Invalid IP address: {ip}. Please provide a valid IPv4 address (e.g. 192.168.1.100):",
+  "server_onboarding.alias_found": "✅ Found existing SSH alias \"{alias}\" (IP: {ip}).",
+  "server_onboarding.key_required": "Send an absolute SSH private key path.",
+  "server_onboarding.input_required": "Send a text value for this step.",
+  "server_onboarding.ask_remote_bot_mode": "Choose Telegram bot mode on remote host:",
+  "server_onboarding.remote_bot_disable": "❌ Disable (recommended for nodes)",
+  "server_onboarding.remote_bot_keep": "♻️ Keep existing token",
+  "server_onboarding.remote_bot_new_token": "🔑 Set new token",
+  "server_onboarding.ask_remote_bot_token_env": "Send the remote token env var name, for example NEW_REMOTE_BOT_TOKEN:",
+  "server_onboarding.ask_restore_selection": "Select repositories to restore on {target}:",
+  "server_onboarding.button_confirm_restore": "✅ Confirm Selection",
+  "server_onboarding.git_sync_on": "🔄 Git Sync: ON",
+  "server_onboarding.git_sync_off": "🔄 Git Sync: OFF",
+  "server_onboarding.inactive_callback": "This menu is no longer active.",
+  "server_onboarding.select_at_least_one": "Please select at least one repository.",
+  "server_onboarding.running": "Adding server {target}...",
+  "server_onboarding.progress": "{message}",
+  "server_onboarding.success":
+    "Server added: {name} ({id}). Add password env var: {passwordEnv}",
+  "server_onboarding.error": "Failed at {stage}: {error}",
 
   "tts.enabled": "🔊 Audio replies enabled globally.",
   "tts.not_configured":

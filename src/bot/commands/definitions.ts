@@ -41,6 +41,7 @@ const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
   { command: BOT_COMMAND.LS, descriptionKey: "cmd.description.ls" },
   { command: BOT_COMMAND.MCPS, descriptionKey: "cmd.description.mcps" },
   { command: BOT_COMMAND.SERVERS, descriptionKey: "cmd.description.servers" },
+  { command: BOT_COMMAND.SERVER, descriptionKey: "cmd.description.server" },
   { command: BOT_COMMAND.OPENCODE_START, descriptionKey: "cmd.description.opencode_start" },
   { command: BOT_COMMAND.OPENCODE_STOP, descriptionKey: "cmd.description.opencode_stop" },
   { command: BOT_COMMAND.OPENCODE_RESTART, descriptionKey: "cmd.description.opencode_restart" },

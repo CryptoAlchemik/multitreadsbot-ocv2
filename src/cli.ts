@@ -23,6 +23,7 @@ const CLI_USAGE = `Usage:
   opencode-telegram-group-topics-bot status
   opencode-telegram-group-topics-bot stop
   opencode-telegram-group-topics-bot config [--mode installed|sources]
+  opencode-telegram-group-topics-bot server add <ip> --key <path> [--id <id>] [--name <name>] [--dry-run]
 
 Notes:
   - No command defaults to start
@@ -46,6 +47,11 @@ const CLI_MESSAGES = {
   lineUptimeSec: (seconds: number) => `Uptime: ${seconds} sec`,
   lineLogFile: (filePath: string) => `Log file: ${filePath}`,
   lineAppHome: (appHome: string) => `App home: ${appHome}`,
+  serverAddSuccess: (name: string, id: string, passwordEnv: string) =>
+    `Server added: ${name} (${id})\nPassword env var: ${passwordEnv}`,
+  serverAddDryRun: (name: string, id: string, passwordEnv: string) =>
+    `Server add dry-run: ${name} (${id})\nPassword env var: ${passwordEnv}`,
+  serverAddFailure: (stage: string, error: string) => `Server add failed at ${stage}: ${error}`,
 } as const;
 
 function printUsage(): void {
@@ -211,7 +217,49 @@ async function runStopCommand(): Promise<number> {
   return EXIT_SUCCESS;
 }
 
-async function runCli(argv: string[]): Promise<number> {
+async function runServerCommand(parsedArgs: ReturnType<typeof parseCliArgs>): Promise<number> {
+  if (parsedArgs.serverAction !== "add" || !parsedArgs.serverIp) {
+    writeStderr("Usage: server add <ip or alias> [--key <path>]");
+    return EXIT_INVALID_ARGS;
+  }
+
+  const { addServer } = await import("./server/onboarding/service.js");
+  const { parseServerIp } = await import("./server/onboarding/derive.js");
+  const isIp = parseServerIp(parsedArgs.serverIp) !== null;
+
+  const result = await addServer(
+    {
+      ip: isIp ? parsedArgs.serverIp : undefined,
+      alias: !isIp ? parsedArgs.serverIp : undefined,
+      sshKeyPath: parsedArgs.serverKeyPath,
+      serverId: parsedArgs.serverId,
+      serverName: parsedArgs.serverName,
+      dryRun: parsedArgs.dryRun,
+      remoteBotMode: parsedArgs.remoteBotMode,
+      remoteBotTokenEnv: parsedArgs.remoteBotTokenEnv,
+      useGit: parsedArgs.useGit,
+    },
+    {
+      onProgress: (event) => {
+        writeStdout(`[${event.stage}] ${event.message}`);
+      },
+    },
+  );
+
+  if (!result.success) {
+    writeStderr(CLI_MESSAGES.serverAddFailure(result.stage, result.error));
+    return EXIT_INVALID_ARGS;
+  }
+
+  writeStdout(
+    result.dryRun
+      ? CLI_MESSAGES.serverAddDryRun(result.server.name, result.server.id, result.passwordEnv)
+      : CLI_MESSAGES.serverAddSuccess(result.server.name, result.server.id, result.passwordEnv),
+  );
+  return EXIT_SUCCESS;
+}
+
+export async function runCli(argv: string[]): Promise<number> {
   const parsedArgs = parseCliArgs(argv);
 
   if (parsedArgs.error) {
@@ -235,19 +283,25 @@ async function runCli(argv: string[]): Promise<number> {
     return runStatusCommand();
   }
 
+  if (parsedArgs.command === "server") {
+    return runServerCommand(parsedArgs);
+  }
+
   return runStopCommand();
 }
 
-void runCli(process.argv.slice(2))
-  .then((exitCode) => {
-    process.exitCode = exitCode;
-  })
-  .catch((error: unknown) => {
-    if (error instanceof Error) {
-      writeStderr(t("cli.error.prefix", { message: error.message }));
-    } else {
-      writeStderr(t("cli.error.prefix", { message: String(error) }));
-    }
+if (import.meta.url === `file://${process.argv[1]}`) {
+  void runCli(process.argv.slice(2))
+    .then((exitCode) => {
+      process.exitCode = exitCode;
+    })
+    .catch((error: unknown) => {
+      if (error instanceof Error) {
+        writeStderr(t("cli.error.prefix", { message: error.message }));
+      } else {
+        writeStderr(t("cli.error.prefix", { message: String(error) }));
+      }
 
-    process.exitCode = EXIT_RUNTIME_ERROR;
-  });
+      process.exitCode = EXIT_RUNTIME_ERROR;
+    });
+}
