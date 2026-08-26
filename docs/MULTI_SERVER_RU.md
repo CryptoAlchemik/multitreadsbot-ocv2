@@ -180,7 +180,46 @@ ssh <sshAlias> <stackScript> restart-service opencode-server
 
 Для local server без `sshAlias` helper запускается локально.
 
-## Подключение нового сервера
+## Автоматическое подключение нового сервера
+
+CLI может выполнить основной pipeline: проверить SSH-ключ, запустить remote restore через `/var/opt/opencode-stack-backup/bootstrap-restore.sh`, отключить Telegram polling на data-plane host, проверить `opencode-stack.sh status --json` и добавить запись в `servers.json`.
+
+```bash
+opencode-telegram-group-topics-bot server add <ip> --key <absolute-key-path>
+```
+
+Дополнительные параметры:
+
+```bash
+opencode-telegram-group-topics-bot server add <ip> \
+  --key <absolute-key-path> \
+  --id prod-eu-1 \
+  --name "Prod EU 1" \
+  --remote-bot disable \
+  --dry-run
+```
+
+`--remote-bot` управляет Telegram polling на remote host:
+
+- `disable` — записать `TELEGRAM_BOT_ENABLED="0"` на удаленном сервере. Это режим по умолчанию для data-plane серверов.
+- `keep` — не менять remote Telegram bot settings.
+- `new-token` — оставить remote bot включенным, но записать `TELEGRAM_BOT_TOKEN="$<env>"`; имя env задается через `--remote-bot-token-env NEW_REMOTE_BOT_TOKEN`.
+
+При добавлении серверу автоматически присваивается SSH alias вида `opencode-203-0-113-10`. Он записывается управляемым блоком в SSH config пользователя, который запускает центральный бот. Именно этот alias затем используется командами `/status`, `/service`, `/opencode_start`, `/opencode_stop` и `/opencode_restart` через `management.sshAlias`.
+
+Из Telegram используйте:
+
+```text
+/server [alias]
+```
+
+- Если `[alias]` уже есть в `~/.ssh/config`, бот сразу подключается, используя сконфигурированный хост и ключ без повторного запроса.
+- Если алиас не найден или аргумент не передан, бот запросит алиас/IP и путь к SSH-ключу пошагово.
+- Логи онбординга и процесса восстановления транслируются прямо в топик Telegram в реальном времени.
+
+После успешного добавления задайте показанную env-переменную `passwordEnv` в `.env` центрального бота и перезапустите центральный bot stack через `opencode-stack.sh restart`.
+
+## Ручное подключение нового сервера
 
 1. Поднимите на новом host OpenCode API и убедитесь, что он доступен из хоста, где запущен центральный бот.
 2. Для remote server включите HTTPS и Basic Auth.
