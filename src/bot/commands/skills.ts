@@ -1,5 +1,6 @@
 import { CommandContext, Context, InlineKeyboard } from "grammy";
 import { getClientForScope } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import { interactionManager } from "../../interaction/manager.js";
 import type { InteractionState } from "../../interaction/types.js";
@@ -314,8 +315,9 @@ async function executeSkill(
   }
 
   const args = params.argumentsText.trim();
+  const { server } = await getClientForScope(scopeKey);
   const executingMessage = formatExecutingSkillMessage(params.skillName, args);
-  await ctx.reply(executingMessage.text, { entities: executingMessage.entities });
+  await ctx.reply(`${executingMessage.text}\n${formatServerLabel(server)}`, { entities: executingMessage.entities });
 
   const promptText = args ? `/${params.skillName} ${args}` : `/${params.skillName}`;
   await processUserPrompt(ctx, promptText, deps);
@@ -331,6 +333,7 @@ export async function skillsCommand(ctx: CommandContext<Context>): Promise<void>
       return;
     }
 
+    const { server } = await getClientForScope(scopeKey);
     const skills = await getSkillList(scopeKey, currentProject.worktree);
     if (skills.length === 0) {
       await ctx.reply(t("skills.empty"));
@@ -339,7 +342,7 @@ export async function skillsCommand(ctx: CommandContext<Context>): Promise<void>
 
     const pageSize = config.bot.commandsListLimit;
     const keyboard = buildSkillsListKeyboard(skills, 0, pageSize);
-    const message = await ctx.reply(formatSkillsSelectText(0), { reply_markup: keyboard });
+    const message = await ctx.reply(`${formatSkillsSelectText(0)}\n${formatServerLabel(server)}`, { reply_markup: keyboard });
 
     interactionManager.start(
       {
@@ -426,7 +429,8 @@ export async function handleSkillsCallback(
       }
 
       const keyboard = buildSkillsListKeyboard(metadata.skills, normalizedPage, pageSize);
-      await ctx.editMessageText(formatSkillsSelectText(normalizedPage), { reply_markup: keyboard });
+      const { server } = await getClientForScope(scopeKey);
+      await ctx.editMessageText(`${formatSkillsSelectText(normalizedPage)}\n${formatServerLabel(server)}`, { reply_markup: keyboard });
       await ctx.answerCallbackQuery();
 
       interactionManager.transition(

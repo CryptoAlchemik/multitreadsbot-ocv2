@@ -1,6 +1,7 @@
 import { type CommandContext, type Context } from "grammy";
 import { t } from "../../i18n/index.js";
 import { processManager } from "../../process/manager.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { serverManagementManager } from "../../server/management.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { resolveCurrentServerId } from "../../server/scope.js";
@@ -53,7 +54,7 @@ export async function opencodeStartCommand(ctx: CommandContext<Context>) {
     const registry = await loadServerRegistry();
     const serverId = await resolveCurrentServerId(scopeKey, registry);
     const server = registry.getServer(serverId);
-    const statusMessage = await ctx.reply(t("opencode_start.starting"));
+    const statusMessage = await ctx.reply(`${t("opencode_start.starting")}\n${formatServerLabel(server)}`);
     const result = await serverManagementManager.run(server, "start");
 
     if (!result.success) {
@@ -61,9 +62,9 @@ export async function opencodeStartCommand(ctx: CommandContext<Context>) {
         api: ctx.api,
         chatId: ctx.chat.id,
         messageId: statusMessage.message_id,
-        text: t("opencode_start.start_error", {
+        text: `${t("opencode_start.start_error", {
           error: result.error || t("common.unknown_error"),
-        }),
+        })}\n${formatServerLabel(server)}`,
       });
       return;
     }
@@ -72,7 +73,7 @@ export async function opencodeStartCommand(ctx: CommandContext<Context>) {
       api: ctx.api,
       chatId: ctx.chat.id,
       messageId: statusMessage.message_id,
-      text: t("opencode_start.stack_success", { server: server.name }),
+      text: `${t("opencode_start.stack_success", { server: server.name })}\n${formatServerLabel(server)}`,
     });
 
     logger.info("[Bot] OpenCode stack start requested", { serverId: server.id });

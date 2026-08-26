@@ -314,7 +314,7 @@ describe("bot/commands/commands", () => {
     await commandsCommand(ctx as never);
 
     expect(ctx.reply).toHaveBeenCalledWith(
-      t("commands.select_page", { current: 1, total: 2 }),
+      expect.stringContaining(t("commands.select_page", { current: 1, total: 2 })),
       expect.objectContaining({ reply_markup: expect.any(Object) }),
     );
 
@@ -421,7 +421,10 @@ describe("bot/commands/commands", () => {
     expect(handled).toBe(true);
     expect(interactionManager.getSnapshot()).toBeNull();
     expect(ctx.deleteMessage).toHaveBeenCalledTimes(1);
-    expect(ctx.reply).toHaveBeenCalledWith(t("commands.executing", { command: "/poem" }), {});
+    expect(ctx.reply).toHaveBeenCalledWith(
+      expect.stringContaining(t("commands.executing", { command: "/poem" })),
+      {},
+    );
     expect(mocked.ensureEventSubscriptionMock).toHaveBeenCalledWith("default", "D:\\Projects\\Repo");
     expect(mocked.setSessionSummaryMock).toHaveBeenCalledWith({
       serverId: "default",
@@ -486,7 +489,7 @@ describe("bot/commands/commands", () => {
     expect(interactionManager.getSnapshot()).toBeNull();
     expect(ctx.api.deleteMessage).toHaveBeenCalledWith(777, 500);
     expect(ctx.reply).toHaveBeenCalledWith(
-      t("commands.executing", { command: "/poem about spring" }),
+      expect.stringContaining(t("commands.executing", { command: "/poem about spring" })),
       {},
     );
     expect(mocked.sessionCommandMock).toHaveBeenCalledWith({

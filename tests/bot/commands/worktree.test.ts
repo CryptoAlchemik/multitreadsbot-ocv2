@@ -47,6 +47,7 @@ vi.mock("../../../src/project/manager.js", () => ({
 
 vi.mock("../../../src/server/client-scope.js", () => ({
   getClientForScope: mocked.getClientForScopeMock,
+  formatServerLabel: (server: { name: string }) => `Routed to server: ${server.name}`,
 }));
 
 vi.mock("../../../src/bot/utils/switch-project.js", () => ({
@@ -108,6 +109,7 @@ describe("bot/commands/worktree", () => {
     });
     mocked.getClientForScopeMock.mockReset().mockResolvedValue({
       client: { project: { list: vi.fn() } },
+      server: { name: "Staging" },
       serverId: "staging",
     });
     mocked.getScopeFromContextMock.mockReset().mockReturnValue({
@@ -157,7 +159,7 @@ describe("bot/commands/worktree", () => {
       ctx,
       expect.objectContaining({
         menuKind: "worktree",
-        text: t("worktree.select_with_current"),
+        text: expect.stringContaining("Staging"),
       }),
     );
 
@@ -200,7 +202,7 @@ describe("bot/commands/worktree", () => {
       expect.objectContaining({ worktree: "/repo-feature" }),
       "worktree_switched",
     );
-    expect(ctx.reply).toHaveBeenCalledWith(t("worktree.selected", { worktree: "/repo-feature" }), {
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Staging"), {
       message_thread_id: 7,
       reply_markup: { inline_keyboard: [] },
     });

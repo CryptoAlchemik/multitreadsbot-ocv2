@@ -259,7 +259,10 @@ describe("bot/commands/end", () => {
 
     await endCommand(ctx as never);
 
-    expect(ctx.reply).toHaveBeenCalledWith("end.archive_error", { message_thread_id: 777 });
+    expect(ctx.reply).toHaveBeenCalledWith(
+      expect.stringContaining("end.archive_error"),
+      { message_thread_id: 777 },
+    );
     expect(ctx.api.sendMessage).not.toHaveBeenCalled();
     expect(ctx.api.deleteForumTopic).not.toHaveBeenCalled();
     expect(mocked.removeTopicBindingMock).not.toHaveBeenCalled();

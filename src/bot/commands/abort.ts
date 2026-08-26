@@ -10,6 +10,7 @@ import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 import { getScopeKeyFromContext } from "../scope.js";
 import { getClientForServer } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 
 type SessionState = "idle" | "busy" | "not-found";
 
@@ -96,10 +97,10 @@ export async function abortCurrentOperation(
   }
 
   stopLocalStreaming(scopeKey, currentSession.id, currentSession.serverId ?? "default");
-  const { client } = await getClientForServer(currentSession.serverId ?? "default");
+  const { client, server } = await getClientForServer(currentSession.serverId ?? "default");
 
   const waitingMessage =
-    options.notifyUser === false ? null : await ctx.reply(t("stop.in_progress"));
+    options.notifyUser === false ? null : await ctx.reply(`${t("stop.in_progress")}\n${formatServerLabel(server)}`);
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 5000);
@@ -127,7 +128,7 @@ export async function abortCurrentOperation(
       await ctx.api.editMessageText(
         ctx.chat!.id,
         waitingMessage!.message_id,
-        t("stop.warn_unconfirmed"),
+        `${t("stop.warn_unconfirmed")}\n${formatServerLabel(server)}`,
       );
       return;
     }
@@ -136,7 +137,7 @@ export async function abortCurrentOperation(
       await ctx.api.editMessageText(
         ctx.chat!.id,
         waitingMessage!.message_id,
-        t("stop.warn_maybe_finished"),
+        `${t("stop.warn_maybe_finished")}\n${formatServerLabel(server)}`,
       );
       return;
     }
@@ -144,12 +145,12 @@ export async function abortCurrentOperation(
     const finalStatus = await pollSessionStatus(client, currentSession.id, currentSession.directory, 5000);
 
     if (finalStatus === "idle" || finalStatus === "not-found") {
-      await ctx.api.editMessageText(ctx.chat!.id, waitingMessage!.message_id, t("stop.success"));
+      await ctx.api.editMessageText(ctx.chat!.id, waitingMessage!.message_id, `${t("stop.success")}\n${formatServerLabel(server)}`);
     } else {
       await ctx.api.editMessageText(
         ctx.chat!.id,
         waitingMessage!.message_id,
-        t("stop.warn_still_busy"),
+        `${t("stop.warn_still_busy")}\n${formatServerLabel(server)}`,
       );
     }
   } catch (error) {
@@ -166,14 +167,14 @@ export async function abortCurrentOperation(
       await ctx.api.editMessageText(
         ctx.chat!.id,
         waitingMessage!.message_id,
-        t("stop.warn_timeout"),
+        `${t("stop.warn_timeout")}\n${formatServerLabel(server)}`,
       );
     } else {
       logger.error("[Abort] Error while aborting session:", error);
       await ctx.api.editMessageText(
         ctx.chat!.id,
         waitingMessage!.message_id,
-        t("stop.warn_local_only"),
+        `${t("stop.warn_local_only")}\n${formatServerLabel(server)}`,
       );
     }
   }

@@ -310,7 +310,7 @@ describe("bot/commands/mcps", () => {
 
     expect(handled).toBe(true);
     expect(ctx.editMessageText).toHaveBeenCalledWith(
-      t("mcps.select"),
+      expect.stringContaining(t("mcps.select")),
       expect.objectContaining({ reply_markup: expect.any(Object) }),
     );
 

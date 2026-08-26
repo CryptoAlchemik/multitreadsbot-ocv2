@@ -359,7 +359,8 @@ describe("bot/commands/sessions", () => {
       { reply_markup: { inline_keyboard: Array<Array<{ callback_data?: string }>> } },
     ];
 
-    expect(text).toBe(t("sessions.select_with_archived"));
+    expect(text).toContain(t("sessions.select_with_archived"));
+    expect(text).toContain("Routed to server");
     const inlineRows = options.reply_markup.inline_keyboard;
     expect(inlineRows[0]?.[0]?.callback_data).toBe("session:session-1");
     expect(inlineRows[9]?.[0]?.callback_data).toBe("session:session-10");
@@ -389,7 +390,8 @@ describe("bot/commands/sessions", () => {
       { reply_markup: { inline_keyboard: Array<Array<{ callback_data?: string }>> } },
     ];
 
-    expect(text).toBe(t("sessions.select_page", { page: 2 }));
+    expect(text).toContain(t("sessions.select_page", { page: 2 }));
+    expect(text).toContain("Routed to server");
     const inlineRows = options.reply_markup.inline_keyboard;
     expect(inlineRows[0]?.[0]?.callback_data).toBe("session:session-11");
     expect(inlineRows[1]?.[0]?.callback_data).toBe("session:session-12");

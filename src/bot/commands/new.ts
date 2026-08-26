@@ -48,6 +48,7 @@ import {
   getDefaultPromptResponseMode,
 } from "../handlers/prompt.js";
 import { getClientForScope } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 
 const NEW_COMMAND_TOPIC_SYNC = {
   TITLE_POLL_ATTEMPTS: 8,
@@ -172,7 +173,7 @@ export function createNewCommand(deps: NewCommandDeps) {
         return;
       }
 
-      const { client, serverId } = await getClientForScope(scopeKey);
+      const { client, serverId, server } = await getClientForScope(scopeKey);
       const currentProject = getCurrentProject(scopeKey);
       if (!currentProject) {
         await ctx.reply(t("new.project_not_selected"));
@@ -326,7 +327,7 @@ export function createNewCommand(deps: NewCommandDeps) {
 
       const topicReadyMessage = await ctx.api.sendMessage(
         ctx.chat!.id,
-        t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: session.title }),
+        `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: session.title })}\n${formatServerLabel(server)}`,
         {
           ...getThreadSendOptions(topicThreadId),
           reply_markup: keyboard,
@@ -335,8 +336,8 @@ export function createNewCommand(deps: NewCommandDeps) {
 
       const topicMessageLink = buildTopicMessageLink(ctx.chat, topicReadyMessage.message_id);
       const generalReplyText = topicMessageLink
-        ? `${t(BOT_I18N_KEY.NEW_GENERAL_CREATED)}\n${t(BOT_I18N_KEY.NEW_GENERAL_OPEN_LINK, { url: topicMessageLink })}`
-        : t(BOT_I18N_KEY.NEW_TOPIC_CREATE_ERROR);
+        ? `${t(BOT_I18N_KEY.NEW_GENERAL_CREATED)}\n${t(BOT_I18N_KEY.NEW_GENERAL_OPEN_LINK, { url: topicMessageLink })}\n${formatServerLabel(server)}`
+        : `${t(BOT_I18N_KEY.NEW_TOPIC_CREATE_ERROR)}\n${formatServerLabel(server)}`;
 
       await ctx.reply(generalReplyText, getThreadSendOptions(scope?.threadId ?? null));
 

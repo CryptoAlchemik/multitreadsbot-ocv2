@@ -51,6 +51,7 @@ export const fr: I18nDictionary = {
   "cmd.description.servers": "Select OpenCode server",
   "common.unknown": "inconnu",
   "common.unknown_error": "erreur inconnue",
+  "common.server_label": "Routed to server: {server}",
   "end.topic_only": "⚠️ Utilisez /end dans un sujet dédié à une session.",
   "end.no_active_session": "⚠️ Ce sujet n'a aucune session OpenCode active à terminer.",
   "end.topic_unbound": "⚠️ Ce sujet n'est pas lié à la session OpenCode actuelle.",

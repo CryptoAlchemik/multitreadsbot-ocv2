@@ -1,6 +1,7 @@
 import { type CommandContext, type Context } from "grammy";
 import { t } from "../../i18n/index.js";
 import { processManager } from "../../process/manager.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { serverManagementManager } from "../../server/management.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { resolveCurrentServerId } from "../../server/scope.js";
@@ -37,14 +38,14 @@ async function stopServe(ctx: CommandContext<Context>): Promise<void> {
 async function stopServer(ctx: CommandContext<Context>, serverId: string): Promise<void> {
   const registry = await loadServerRegistry();
   const server = registry.getServer(serverId);
-  const statusMessage = await ctx.reply(t("opencode_stop.stopping", { pid: "-" }));
+  const statusMessage = await ctx.reply(`${t("opencode_stop.stopping", { pid: "-" })}\n${formatServerLabel(server)}`);
   const result = await serverManagementManager.run(server, "stop");
 
   if (!result.success) {
     await ctx.api.editMessageText(
       ctx.chat.id,
       statusMessage.message_id,
-      t("opencode_stop.stop_error", { error: result.error || t("common.unknown_error") }),
+      `${t("opencode_stop.stop_error", { error: result.error || t("common.unknown_error") })}\n${formatServerLabel(server)}`,
     );
     return;
   }
@@ -52,7 +53,7 @@ async function stopServer(ctx: CommandContext<Context>, serverId: string): Promi
   await ctx.api.editMessageText(
     ctx.chat.id,
     statusMessage.message_id,
-    t("opencode_stop.stack_success", { server: server.name }),
+    `${t("opencode_stop.stack_success", { server: server.name })}\n${formatServerLabel(server)}`,
   );
 
   logger.info("[Bot] OpenCode stack stop requested", { serverId: server.id });

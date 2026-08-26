@@ -1,5 +1,6 @@
 import { CommandContext, Context, InlineKeyboard } from "grammy";
 import { getClientForScope } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import { interactionManager } from "../../interaction/manager.js";
 import type { InteractionState } from "../../interaction/types.js";
@@ -331,6 +332,7 @@ export async function mcpsCommand(ctx: CommandContext<Context>): Promise<void> {
       return;
     }
 
+    const { server } = await getClientForScope(scopeKey);
     const servers = await getMcpServerList(scopeKey, currentProject.worktree);
     if (servers.length === 0) {
       await ctx.reply(t("mcps.empty"), threadOptions);
@@ -338,7 +340,7 @@ export async function mcpsCommand(ctx: CommandContext<Context>): Promise<void> {
     }
 
     const keyboard = buildMcpsListKeyboard(servers);
-    const message = await ctx.reply(t("mcps.select"), {
+    const message = await ctx.reply(`${t("mcps.select")}\n${formatServerLabel(server)}`, {
       reply_markup: keyboard,
       ...threadOptions,
     });
@@ -392,9 +394,10 @@ export async function handleMcpsCallback(ctx: Context): Promise<boolean> {
         return true;
       }
 
+      const { server } = await getClientForScope(scopeKey);
       const servers = await getMcpServerList(scopeKey, metadata.projectDirectory);
       const keyboard = buildMcpsListKeyboard(servers);
-      await ctx.editMessageText(t("mcps.select"), { reply_markup: keyboard });
+      await ctx.editMessageText(`${t("mcps.select")}\n${formatServerLabel(server)}`, { reply_markup: keyboard });
       await ctx.answerCallbackQuery();
 
       interactionManager.transition(
@@ -435,7 +438,8 @@ export async function handleMcpsCallback(ctx: Context): Promise<boolean> {
       const updatedServers = await getMcpServerList(scopeKey, metadata.projectDirectory);
       const updatedServer = updatedServers.find((s) => s.name === serverName);
       if (!updatedServer) {
-        await ctx.editMessageText(t("mcps.select"), {
+        const { server: targetServer } = await getClientForScope(scopeKey);
+        await ctx.editMessageText(`${t("mcps.select")}\n${formatServerLabel(targetServer)}`, {
           reply_markup: buildMcpsListKeyboard(updatedServers),
         });
         interactionManager.transition(
@@ -454,7 +458,8 @@ export async function handleMcpsCallback(ctx: Context): Promise<boolean> {
         return true;
       }
 
-      await ctx.editMessageText(buildMcpsDetailText(updatedServer), {
+      const { server: targetServer } = await getClientForScope(scopeKey);
+      await ctx.editMessageText(`${buildMcpsDetailText(updatedServer)}\n\n${formatServerLabel(targetServer)}`, {
         reply_markup: buildMcpsDetailKeyboard(updatedServer),
       });
 
@@ -490,7 +495,8 @@ export async function handleMcpsCallback(ctx: Context): Promise<boolean> {
       }
 
       await ctx.answerCallbackQuery();
-      await ctx.editMessageText(buildMcpsDetailText(server), {
+      const { server: targetServer } = await getClientForScope(scopeKey);
+      await ctx.editMessageText(`${buildMcpsDetailText(server)}\n\n${formatServerLabel(targetServer)}`, {
         reply_markup: buildMcpsDetailKeyboard(server),
       });
 

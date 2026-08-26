@@ -1,5 +1,6 @@
 import type { CommandContext, Context } from "grammy";
 import { getClientForServer } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { clearAllInteractionState } from "../../interaction/cleanup.js";
 import { clearSession, getCurrentSession } from "../../session/manager.js";
 import {
@@ -108,9 +109,9 @@ export async function endCommand(ctx: CommandContext<Context>): Promise<void> {
     return;
   }
 
-  await ctx.reply(t("end.in_progress"), getThreadSendOptions(scope.threadId));
+  const { client, server } = await getClientForServer(session.serverId ?? "default");
+  await ctx.reply(`${t("end.in_progress")}\n${formatServerLabel(server)}`, getThreadSendOptions(scope.threadId));
 
-  const { client } = await getClientForServer(session.serverId ?? "default");
   const { data, error } = await client.session.update({
     sessionID: session.id,
     directory: session.directory,
@@ -119,7 +120,7 @@ export async function endCommand(ctx: CommandContext<Context>): Promise<void> {
 
   if (error || !data) {
     logger.warn("[End] Failed to archive OpenCode session", { sessionId: session.id, error });
-    await ctx.reply(t("end.archive_error"), getThreadSendOptions(scope.threadId));
+    await ctx.reply(`${t("end.archive_error")}\n${formatServerLabel(server)}`, getThreadSendOptions(scope.threadId));
     return;
   }
 
@@ -134,7 +135,7 @@ export async function endCommand(ctx: CommandContext<Context>): Promise<void> {
     await ctx.api.sendMessage(scope.chatId, generalReport, getThreadSendOptions(GENERAL_TOPIC_THREAD_ID));
   } catch (error) {
     logger.warn("[End] Failed to send General topic report", { sessionId: session.id, error });
-    await ctx.reply(t("end.report_error"), getThreadSendOptions(scope.threadId));
+    await ctx.reply(`${t("end.report_error")}\n${formatServerLabel(server)}`, getThreadSendOptions(scope.threadId));
     return;
   }
 

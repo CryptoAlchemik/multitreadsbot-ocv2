@@ -12,6 +12,7 @@ import { t } from "../../i18n/index.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { showCurrentQuestion } from "../handlers/question.js";
 import { getClientForServer } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import {
   getLastCommandCursor,
   setLastCommandCursor,
@@ -75,13 +76,14 @@ function formatLastWindow(
   historyItems: SessionHistoryItem[],
   role: LastRole,
   cursor: LastCursor,
+  reservedLength: number,
 ): { text: string; nextCursor: LastCursor } {
   const header =
     role === "assistant"
       ? buildAssistantHeader(item, findRelatedUserRequest(historyItems, item))
       : buildUserHeader();
   const availableLength =
-    TELEGRAM_MESSAGE_MAX_LENGTH - header.length - LAST_FRAGMENT_SEPARATOR.length;
+    TELEGRAM_MESSAGE_MAX_LENGTH - header.length - LAST_FRAGMENT_SEPARATOR.length - reservedLength;
   const window = calculateWindow(item.text, cursor.offset, availableLength, role);
   const text = `${header}${LAST_FRAGMENT_SEPARATOR}${window.fragment}`;
   const nextCursor = window.completed
@@ -117,9 +119,8 @@ async function lastRoleCommand(ctx: CommandContext<Context>, role: LastRole): Pr
       return;
     }
 
-    const historyClient = currentSession.serverId
-      ? (await getClientForServer(currentSession.serverId)).client
-      : undefined;
+    const scopedClient = await getClientForServer(currentSession.serverId ?? "default");
+    const historyClient = scopedClient.client;
     const historyItems = await loadSessionHistoryItems(
       currentSession.id,
       currentSession.directory,
@@ -139,7 +140,14 @@ async function lastRoleCommand(ctx: CommandContext<Context>, role: LastRole): Pr
     const cursor =
       currentCursor.itemIndex >= roleItems.length ? { itemIndex: 0, offset: 0 } : currentCursor;
     const item = roleItems[cursor.itemIndex]!;
-    const { text, nextCursor } = formatLastWindow(item, historyItems, role, cursor);
+    const serverFooter = `\n\n${formatServerLabel(scopedClient.server)}`;
+    const { text, nextCursor } = formatLastWindow(
+      item,
+      historyItems,
+      role,
+      cursor,
+      serverFooter.length,
+    );
     setLastCommandCursor(
       scopeKey,
       currentSession.id,
@@ -147,7 +155,7 @@ async function lastRoleCommand(ctx: CommandContext<Context>, role: LastRole): Pr
       nextCursor.itemIndex >= roleItems.length ? { itemIndex: 0, offset: 0 } : nextCursor,
     );
 
-    await ctx.reply(text, sendOptions);
+    await ctx.reply(`${text}${serverFooter}`, sendOptions);
   } catch (error) {
     logger.error("[Last] Error loading latest session message:", error);
     const scope = getScopeFromContext(ctx);
