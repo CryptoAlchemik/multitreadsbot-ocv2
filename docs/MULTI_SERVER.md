@@ -197,6 +197,45 @@ A high-security production server. Confirms prompts, stack stop/restart, and nam
 4. **Scoped Routing:** Projects, sessions, tasks, and event subscriptions are scoped to the server. If two servers have a project at `/srv/repos/app`, the bot routes commands and listens to SSE signals independently based on the thread's inherited server id.
 5. **Confirmation Policy:** Production environments use `prompt`, `stop`, `restart`, and `service` as the default protected actions. Inline confirmation is currently registered for those four actions. Although the schema accepts `start`, `commands`, and `scheduledTask`, those actions do not currently have confirmation call sites.
 
+## Automated Server Onboarding
+
+Use the CLI to run the main onboarding pipeline from the central bot host. It validates the SSH key path, runs the remote restore adapter at `/var/opt/opencode-stack-backup/bootstrap-restore.sh`, disables Telegram polling on the data-plane host, checks `opencode-stack.sh status --json`, and writes the generated server entry to `servers.json`.
+
+```bash
+opencode-telegram-group-topics-bot server add <ip> --key <absolute-key-path>
+```
+
+Optional fields:
+
+```bash
+opencode-telegram-group-topics-bot server add <ip> \
+  --key <absolute-key-path> \
+  --id prod-eu-1 \
+  --name "Prod EU 1" \
+  --remote-bot disable \
+  --dry-run
+```
+
+`--remote-bot` controls Telegram polling on the remote host:
+
+* `disable` writes `TELEGRAM_BOT_ENABLED="0"` on the remote server. This is the default for data-plane servers.
+* `keep` leaves the remote Telegram bot settings unchanged.
+* `new-token` keeps the remote bot enabled and writes `TELEGRAM_BOT_TOKEN="$<env>"`; pass the env name with `--remote-bot-token-env NEW_REMOTE_BOT_TOKEN`.
+
+The onboarding flow also creates a managed SSH alias such as `opencode-203-0-113-10` in the SSH config of the user running the central bot. That same alias is written to `management.sshAlias`, so later `/status`, `/service`, `/opencode_start`, `/opencode_stop`, and `/opencode_restart` calls can use `ssh <sshAlias> <stackScript> ...`.
+
+From Telegram, start the onboarding flow with:
+
+```text
+/server [alias]
+```
+
+- If `[alias]` already exists in `~/.ssh/config`, the bot immediately connects using the configured host and key without asking for them again.
+- If the alias is not found, or if no argument is passed, the bot will ask for the alias/IP and SSH private key path step-by-step.
+- Onboarding and restore output is streamed directly into the topic in real-time.
+
+After onboarding, set the displayed `passwordEnv` variable in the central bot `.env` file and restart the central bot stack through `opencode-stack.sh restart`.
+
 ## Stack Status and Named-Service Control
 
 For a stack-managed server without `management.sshAlias`, `/status` reads the local `opencode-stack.services.conf` and checks the enabled shell, Docker, and systemd services directly. For a server with `sshAlias`, `/status` executes:
