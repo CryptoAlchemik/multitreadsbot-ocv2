@@ -26,6 +26,7 @@ export const ru: I18nDictionary = {
   "cmd.description.ls": "Список содержимого каталога",
   "cmd.description.mcps": "MCP серверы",
   "cmd.description.servers": "Select OpenCode server",
+  "cmd.description.server": "Добавить новый OpenCode сервер",
   "cmd.description.service": "Управлять сервисом стека",
   "cmd.description.remote_se": "Настроить удаленную сессию",
 
@@ -42,6 +43,8 @@ export const ru: I18nDictionary = {
   "error.load_variants": "❌ Ошибка при загрузке списка вариантов",
   "error.context_button": "❌ Ошибка при обработке кнопки контекста",
   "error.generic": "🔴 Произошла ошибка.",
+
+  "common.server_label": "Маршрут на сервер: {server}",
 
   "interaction.blocked.expired": "⚠️ Текущая интеракция устарела. Запустите ее снова.",
   "interaction.blocked.expected_callback":
@@ -179,6 +182,30 @@ export const ru: I18nDictionary = {
   "service.result.started": "запущен",
   "service.result.stopped": "остановлен",
   "service.result.restarted": "перезапущен",
+
+  "server_onboarding.usage": "Использование: /server [alias] или /server [ip]",
+  "server_onboarding.ask_ip": "SSH алиас \"{alias}\" не найден в ~/.ssh/config. Введите IP сервера:",
+  "server_onboarding.ask_key": "Отправьте абсолютный путь к SSH private key для {ip}:",
+  "server_onboarding.invalid_ip": "Некорректный IP адрес: {ip}. Пожалуйста, введите корректный IPv4 (например, 192.168.1.100):",
+  "server_onboarding.alias_found": "✅ Найден существующий SSH алиас \"{alias}\" (IP: {ip}).",
+  "server_onboarding.key_required": "Отправьте абсолютный путь к SSH private key.",
+  "server_onboarding.input_required": "Отправьте текстовое значение для этого шага.",
+  "server_onboarding.ask_remote_bot_mode": "Укажите режим работы Telegram-бота на удаленном сервере:",
+  "server_onboarding.remote_bot_disable": "❌ Отключить (рекомендуется для нод)",
+  "server_onboarding.remote_bot_keep": "♻️ Оставить старый токен",
+  "server_onboarding.remote_bot_new_token": "🔑 Задать новый токен",
+  "server_onboarding.ask_remote_bot_token_env": "Отправьте имя env-переменной для нового remote token, например NEW_REMOTE_BOT_TOKEN:",
+  "server_onboarding.ask_restore_selection": "Выберите репозитории для восстановления на сервере {target}:",
+  "server_onboarding.button_confirm_restore": "✅ Подтвердить выбор",
+  "server_onboarding.git_sync_on": "🔄 Синхронизация из Git: ВКЛ",
+  "server_onboarding.git_sync_off": "🔄 Синхронизация из Git: ВЫКЛ",
+  "server_onboarding.inactive_callback": "Это меню больше не активно.",
+  "server_onboarding.select_at_least_one": "Выберите хотя бы один репозиторий.",
+  "server_onboarding.running": "Добавляю сервер {target}...",
+  "server_onboarding.progress": "{message}",
+  "server_onboarding.success":
+    "Сервер добавлен: {name} ({id}). Добавьте env-переменную с паролем: {passwordEnv}",
+  "server_onboarding.error": "Ошибка на этапе {stage}: {error}",
 
   "tts.enabled": "🔊 Аудиоответы включены глобально.",
   "tts.not_configured": "⚠️ Аудиоответы недоступны. Сначала укажите `TTS_API_URL` и `TTS_API_KEY`.",

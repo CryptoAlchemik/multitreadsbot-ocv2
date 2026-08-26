@@ -1,0 +1,229 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, test, vi } from "vitest";
+import type { CommandExecutor } from "../../../src/server/onboarding/executor.js";
+import { addServer } from "../../../src/server/onboarding/service.js";
+
+async function makeFixture(): Promise<{
+  readonly dir: string;
+  readonly serversFilePath: string;
+  readonly sshKeyPath: string;
+}> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "server-onboarding-service-"));
+  const sshKeyPath = path.join(dir, "id_ed25519");
+  await fs.writeFile(sshKeyPath, "fake-key", "utf-8");
+  return { dir, serversFilePath: path.join(dir, "servers.json"), sshKeyPath };
+}
+
+describe("addServer", () => {
+  test("returns invalid_input for invalid IP", async () => {
+    const { serversFilePath, sshKeyPath } = await makeFixture();
+
+    const result = await addServer({ ip: "bad", sshKeyPath }, { serversFilePath });
+
+    expect(result).toEqual({ success: false, stage: "invalid_input", error: "Invalid server IP: bad" });
+    await expect(fs.readFile(serversFilePath, "utf-8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  test("returns ssh_key_missing when key path does not exist", async () => {
+    const { serversFilePath } = await makeFixture();
+
+    const result = await addServer({ ip: "203.0.113.10", sshKeyPath: "/missing/key" }, { serversFilePath });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.stage).toBe("ssh_key_missing");
+    }
+  });
+
+  test("creates a managed SSH alias before writing server config", async () => {
+    const { dir, serversFilePath, sshKeyPath } = await makeFixture();
+    const sshConfigPath = path.join(dir, "managed_ssh_config");
+    const calls: string[] = [];
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (file, args) => {
+        calls.push([file, ...args].join(" "));
+        return { stdout: "{}", stderr: "" };
+      }),
+    };
+
+    const result = await addServer(
+      { ip: "203.0.113.10", sshKeyPath, remoteBotMode: "disable" },
+      { serversFilePath, executor, sshConfigPath },
+    );
+
+    expect(result.success).toBe(true);
+    expect(calls).toHaveLength(8);
+    expect(calls[0]).toContain("root@203.0.113.10 true");
+    expect(calls[1]).toContain("mkdir");
+    expect(calls[2]).toContain("rsync");
+    expect(calls[3]).toContain("scp");
+    expect(calls[4]).toContain("scp");
+    expect(calls[5]).toContain("bootstrap-restore.sh");
+    expect(calls[6]).toContain("TELEGRAM_BOT_ENABLED");
+    expect(calls[7]).toContain("status --json");
+    const sshConfig = await fs.readFile(sshConfigPath, "utf-8");
+    expect(sshConfig).toContain("Host opencode-203-0-113-10");
+    expect(sshConfig).toContain("HostName 203.0.113.10");
+    expect(sshConfig).toContain(`IdentityFile ${sshKeyPath}`);
+    const parsed = JSON.parse(await fs.readFile(serversFilePath, "utf-8")) as {
+      readonly servers: readonly { readonly id: string; readonly management: { readonly sshAlias?: string } }[];
+    };
+    expect(parsed.servers[0]?.id).toBe("server-203-0-113-10");
+    expect(parsed.servers[0]?.management.sshAlias).toBe("opencode-203-0-113-10");
+  });
+
+  test("reports progress events for Telegram process streaming", async () => {
+    const { dir, serversFilePath, sshKeyPath } = await makeFixture();
+    const progress: string[] = [];
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async () => ({ stdout: "restore line\n", stderr: "" })),
+    };
+
+    const result = await addServer(
+      { ip: "203.0.113.10", sshKeyPath, remoteBotMode: "disable" },
+      {
+        serversFilePath,
+        executor,
+        sshConfigPath: path.join(dir, "ssh_config"),
+        onProgress: (event) => progress.push(`${event.stage}:${event.message}`),
+      },
+    );
+
+    expect(result.success).toBe(true);
+    expect(progress).toEqual([
+      "ssh_alias:SSH alias opencode-203-0-113-10 configured",
+      "ssh_probe:Checking SSH access to 203.0.113.10",
+      "restore:Synchronizing remote restore kit and config archive",
+      "restore:Running remote restore kit",
+      "remote_bot:disable:Disabling Telegram bot polling on remote host",
+      "remote_stack:Checking remote stack status",
+      "config:Writing server registry entry",
+    ]);
+  });
+
+  test("forwards remote restore output as progress", async () => {
+    const { dir, serversFilePath, sshKeyPath } = await makeFixture();
+    const progress: string[] = [];
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (_file, args, options) => {
+        if (args.join(" ").includes("bootstrap-restore.sh")) {
+          options?.onOutput?.({ stream: "stdout", text: "restore started\n" });
+          options?.onOutput?.({ stream: "stderr", text: "restore warning\n" });
+        }
+        return { stdout: "{}", stderr: "" };
+      }),
+    };
+
+    const result = await addServer(
+      { ip: "203.0.113.10", sshKeyPath, remoteBotMode: "disable" },
+      {
+        serversFilePath,
+        executor,
+        sshConfigPath: path.join(dir, "ssh_config"),
+        onProgress: (event) => progress.push(`${event.stage}:${event.message}`),
+      },
+    );
+
+    expect(result.success).toBe(true);
+    expect(progress).toContain("restore:restore started");
+    expect(progress).toContain("restore:restore warning");
+  });
+
+  test("keeps remote bot polling unchanged when requested", async () => {
+    const { dir, serversFilePath, sshKeyPath } = await makeFixture();
+    const calls: string[] = [];
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (file, args) => {
+        calls.push([file, ...args].join(" "));
+        return { stdout: "{}", stderr: "" };
+      }),
+    };
+
+    const result = await addServer(
+      { ip: "203.0.113.10", sshKeyPath, remoteBotMode: "keep" },
+      { serversFilePath, executor, sshConfigPath: path.join(dir, "ssh_config") },
+    );
+
+    expect(result.success).toBe(true);
+    expect(calls).toHaveLength(7);
+    expect(calls.join("\n")).not.toContain("TELEGRAM_BOT_ENABLED");
+  });
+
+  test("writes remote bot token env when new-token mode is requested", async () => {
+    const { dir, serversFilePath, sshKeyPath } = await makeFixture();
+    const calls: string[] = [];
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (file, args) => {
+        calls.push([file, ...args].join(" "));
+        return { stdout: "{}", stderr: "" };
+      }),
+    };
+
+    const result = await addServer(
+      {
+        ip: "203.0.113.10",
+        sshKeyPath,
+        remoteBotMode: "new-token",
+        remoteBotTokenEnv: "NEW_REMOTE_BOT_TOKEN",
+      },
+      { serversFilePath, executor, sshConfigPath: path.join(dir, "ssh_config") },
+    );
+
+    expect(result.success).toBe(true);
+    expect(calls.join("\n")).toContain("TELEGRAM_BOT_ENABLED");
+    expect(calls.join("\n")).toContain("NEW_REMOTE_BOT_TOKEN");
+  });
+
+  test("dry-run executes sync and restore with --dry-run but does not write config or mutate stack", async () => {
+    const { serversFilePath, sshKeyPath } = await makeFixture();
+    const calls: string[] = [];
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (file, args) => {
+        calls.push([file, ...args].join(" "));
+        return { stdout: "{}", stderr: "" };
+      }),
+    };
+
+    const result = await addServer(
+      { ip: "203.0.113.10", sshKeyPath, dryRun: true },
+      { serversFilePath, executor },
+    );
+
+    expect(result.success).toBe(true);
+    expect(calls).toHaveLength(6);
+    expect(calls[5]).toContain("bootstrap-restore.sh");
+    expect(calls[5]).toContain("--dry-run");
+    expect(calls.join("\n")).not.toContain("TELEGRAM_BOT_ENABLED");
+    await expect(fs.readFile(serversFilePath, "utf-8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  test("onboards server using existing SSH alias without explicit IP or key", async () => {
+    const { dir, serversFilePath, sshKeyPath } = await makeFixture();
+    const sshConfigPath = path.join(dir, "ssh_config");
+    await fs.writeFile(
+      sshConfigPath,
+      `Host prod-cluster-node-1\n  HostName 198.51.100.33\n  User root\n  IdentityFile ${sshKeyPath}\n`,
+      "utf-8",
+    );
+    const calls: string[] = [];
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (file, args) => {
+        calls.push([file, ...args].join(" "));
+        return { stdout: "{}", stderr: "" };
+      }),
+    };
+
+    const result = await addServer(
+      { alias: "prod-cluster-node-1" },
+      { serversFilePath, executor, sshConfigPath },
+    );
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.server.management.sshAlias).toBe("prod-cluster-node-1");
+      expect(result.server.id).toBe("server-prod-cluster-node-1");
+    }
+  });
+});

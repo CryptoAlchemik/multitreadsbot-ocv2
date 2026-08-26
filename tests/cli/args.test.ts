@@ -107,4 +107,89 @@ describe("cli/args", () => {
     expect(parsed.showHelp).toBe(true);
     expect(parsed.error).toContain("supported only for the start command");
   });
+
+  it("parses server add with SSH key path", () => {
+    const parsed = parseCliArgs(["server", "add", "203.0.113.10", "--key", "/root/.ssh/k"]);
+
+    expect(parsed).toMatchObject({
+      command: "server",
+      serverAction: "add",
+      serverIp: "203.0.113.10",
+      serverKeyPath: "/root/.ssh/k",
+      daemon: false,
+      showHelp: false,
+    });
+  });
+
+  it("parses server add optional id name and dry-run", () => {
+    const parsed = parseCliArgs([
+      "server",
+      "add",
+      "203.0.113.10",
+      "--key",
+      "/root/.ssh/k",
+      "--id",
+      "prod-eu-1",
+      "--name",
+      "Prod EU 1",
+      "--dry-run",
+    ]);
+
+    expect(parsed).toMatchObject({
+      command: "server",
+      serverAction: "add",
+      serverIp: "203.0.113.10",
+      serverKeyPath: "/root/.ssh/k",
+      serverId: "prod-eu-1",
+      serverName: "Prod EU 1",
+      dryRun: true,
+      showHelp: false,
+    });
+  });
+
+  it("parses server add remote bot mode and token env", () => {
+    const parsed = parseCliArgs([
+      "server",
+      "add",
+      "203.0.113.10",
+      "--key",
+      "/root/.ssh/k",
+      "--remote-bot",
+      "new-token",
+      "--remote-bot-token-env",
+      "NEW_REMOTE_BOT_TOKEN",
+    ]);
+
+    expect(parsed).toMatchObject({
+      command: "server",
+      serverAction: "add",
+      remoteBotMode: "new-token",
+      remoteBotTokenEnv: "NEW_REMOTE_BOT_TOKEN",
+      showHelp: false,
+    });
+  });
+
+  it("rejects invalid remote bot mode", () => {
+    const parsed = parseCliArgs([
+      "server",
+      "add",
+      "203.0.113.10",
+      "--key",
+      "/root/.ssh/k",
+      "--remote-bot",
+      "bad",
+    ]);
+
+    expect(parsed.command).toBe("server");
+    expect(parsed.showHelp).toBe(true);
+    expect(parsed.error).toBe("Invalid --remote-bot value. Expected disable|keep|new-token");
+  });
+
+  it("rejects server add without SSH key path when IP is provided", () => {
+    const parsed = parseCliArgs(["server", "add", "203.0.113.10"]);
+
+    expect(parsed.command).toBe("server");
+    expect(parsed.showHelp).toBe(true);
+    expect(parsed.error).toBe("Option --key is required for server add when not using an alias");
+  });
 });
