@@ -12,6 +12,7 @@ export interface StackServerManagementConfig {
   mode: "stack";
   sshAlias?: string;
   stackScript?: string;
+  restoreKitRoot?: string;
   stackScriptEnv?: string;
   statusFormat?: "json" | "text";
 }
