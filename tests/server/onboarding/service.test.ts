@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import type { CommandExecutor } from "../../../src/server/onboarding/executor.js";
+import type { OnboardingKitProvider } from "../../../src/server/onboarding/kit-provider.js";
 import { addServer } from "../../../src/server/onboarding/service.js";
 
 async function makeFixture(): Promise<{
@@ -41,6 +42,9 @@ describe("addServer", () => {
     const { dir, serversFilePath, sshKeyPath } = await makeFixture();
     const sshConfigPath = path.join(dir, "managed_ssh_config");
     const calls: string[] = [];
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async () => ({ ok: true, events: [] })),
+    };
     const executor: CommandExecutor = {
       execFile: vi.fn(async (file, args) => {
         calls.push([file, ...args].join(" "));
@@ -50,19 +54,30 @@ describe("addServer", () => {
 
     const result = await addServer(
       { ip: "203.0.113.10", sshKeyPath, remoteBotMode: "disable" },
-      { serversFilePath, executor, sshConfigPath },
+      { serversFilePath, executor, sshConfigPath, kitProvider },
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(7);
     expect(calls[0]).toContain("root@203.0.113.10 true");
     expect(calls[1]).toContain("mkdir");
     expect(calls[2]).toContain("rsync");
     expect(calls[3]).toContain("scp");
     expect(calls[4]).toContain("scp");
-    expect(calls[5]).toContain("bootstrap-restore.sh");
-    expect(calls[6]).toContain("TELEGRAM_BOT_ENABLED");
-    expect(calls[7]).toContain("status --json");
+    expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
+    expect(calls[5]).toContain("TELEGRAM_BOT_ENABLED");
+    expect(calls[6]).toContain("status --json");
+    expect(kitProvider.runWizard).toHaveBeenCalledWith(
+      executor,
+      expect.objectContaining({
+        sshAlias: "opencode-203-0-113-10",
+        selectionPath: "/var/opt/opencode-stack-backup/restore-selection.json",
+        credentialsPath: "/var/opt/opencode-stack-configs.tar.age",
+        dryRun: false,
+        serverAlias: "opencode-203-0-113-10",
+      }),
+      expect.any(Function),
+    );
     const sshConfig = await fs.readFile(sshConfigPath, "utf-8");
     expect(sshConfig).toContain("Host opencode-203-0-113-10");
     expect(sshConfig).toContain("HostName 203.0.113.10");
@@ -77,6 +92,17 @@ describe("addServer", () => {
   test("reports progress events for Telegram process streaming", async () => {
     const { dir, serversFilePath, sshKeyPath } = await makeFixture();
     const progress: string[] = [];
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async (_executor, _options, onEvent) => {
+        await onEvent({
+          ts: "2026-08-26T00:00:00.000Z",
+          status: "ok",
+          action: "inventory",
+          detail: "components: 2",
+        });
+        return { ok: true, events: [] };
+      }),
+    };
     const executor: CommandExecutor = {
       execFile: vi.fn(async () => ({ stdout: "restore line\n", stderr: "" })),
     };
@@ -87,6 +113,7 @@ describe("addServer", () => {
         serversFilePath,
         executor,
         sshConfigPath: path.join(dir, "ssh_config"),
+        kitProvider,
         onProgress: (event) => progress.push(`${event.stage}:${event.message}`),
       },
     );
@@ -97,6 +124,7 @@ describe("addServer", () => {
       "ssh_probe:Checking SSH access to 203.0.113.10",
       "restore:Synchronizing remote restore kit and config archive",
       "restore:Running remote restore kit",
+      "restore:[inventory] components: 2",
       "remote_bot:disable:Disabling Telegram bot polling on remote host",
       "remote_stack:Checking remote stack status",
       "config:Writing server registry entry",
@@ -106,14 +134,25 @@ describe("addServer", () => {
   test("forwards remote restore output as progress", async () => {
     const { dir, serversFilePath, sshKeyPath } = await makeFixture();
     const progress: string[] = [];
-    const executor: CommandExecutor = {
-      execFile: vi.fn(async (_file, args, options) => {
-        if (args.join(" ").includes("bootstrap-restore.sh")) {
-          options?.onOutput?.({ stream: "stdout", text: "restore started\n" });
-          options?.onOutput?.({ stream: "stderr", text: "restore warning\n" });
-        }
-        return { stdout: "{}", stderr: "" };
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async (_executor, _options, onEvent) => {
+        await onEvent({
+          ts: "2026-08-26T00:00:00.000Z",
+          status: "ok",
+          action: "bootstrap-output",
+          detail: "restore started",
+        });
+        await onEvent({
+          ts: "2026-08-26T00:00:01.000Z",
+          status: "ok",
+          action: "bootstrap-output",
+          detail: "restore warning",
+        });
+        return { ok: true, events: [] };
       }),
+    };
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async () => ({ stdout: "{}", stderr: "" })),
     };
 
     const result = await addServer(
@@ -122,6 +161,7 @@ describe("addServer", () => {
         serversFilePath,
         executor,
         sshConfigPath: path.join(dir, "ssh_config"),
+        kitProvider,
         onProgress: (event) => progress.push(`${event.stage}:${event.message}`),
       },
     );
@@ -134,6 +174,9 @@ describe("addServer", () => {
   test("keeps remote bot polling unchanged when requested", async () => {
     const { dir, serversFilePath, sshKeyPath } = await makeFixture();
     const calls: string[] = [];
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async () => ({ ok: true, events: [] })),
+    };
     const executor: CommandExecutor = {
       execFile: vi.fn(async (file, args) => {
         calls.push([file, ...args].join(" "));
@@ -143,17 +186,20 @@ describe("addServer", () => {
 
     const result = await addServer(
       { ip: "203.0.113.10", sshKeyPath, remoteBotMode: "keep" },
-      { serversFilePath, executor, sshConfigPath: path.join(dir, "ssh_config") },
+      { serversFilePath, executor, sshConfigPath: path.join(dir, "ssh_config"), kitProvider },
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(6);
     expect(calls.join("\n")).not.toContain("TELEGRAM_BOT_ENABLED");
   });
 
   test("writes remote bot token env when new-token mode is requested", async () => {
     const { dir, serversFilePath, sshKeyPath } = await makeFixture();
     const calls: string[] = [];
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async () => ({ ok: true, events: [] })),
+    };
     const executor: CommandExecutor = {
       execFile: vi.fn(async (file, args) => {
         calls.push([file, ...args].join(" "));
@@ -168,7 +214,7 @@ describe("addServer", () => {
         remoteBotMode: "new-token",
         remoteBotTokenEnv: "NEW_REMOTE_BOT_TOKEN",
       },
-      { serversFilePath, executor, sshConfigPath: path.join(dir, "ssh_config") },
+      { serversFilePath, executor, sshConfigPath: path.join(dir, "ssh_config"), kitProvider },
     );
 
     expect(result.success).toBe(true);
@@ -179,6 +225,9 @@ describe("addServer", () => {
   test("dry-run executes sync and restore with --dry-run but does not write config or mutate stack", async () => {
     const { serversFilePath, sshKeyPath } = await makeFixture();
     const calls: string[] = [];
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async () => ({ ok: true, events: [] })),
+    };
     const executor: CommandExecutor = {
       execFile: vi.fn(async (file, args) => {
         calls.push([file, ...args].join(" "));
@@ -188,13 +237,17 @@ describe("addServer", () => {
 
     const result = await addServer(
       { ip: "203.0.113.10", sshKeyPath, dryRun: true },
-      { serversFilePath, executor },
+      { serversFilePath, executor, kitProvider },
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(6);
-    expect(calls[5]).toContain("bootstrap-restore.sh");
-    expect(calls[5]).toContain("--dry-run");
+    expect(calls).toHaveLength(5);
+    expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
+    expect(kitProvider.runWizard).toHaveBeenCalledWith(
+      executor,
+      expect.objectContaining({ dryRun: true }),
+      expect.any(Function),
+    );
     expect(calls.join("\n")).not.toContain("TELEGRAM_BOT_ENABLED");
     await expect(fs.readFile(serversFilePath, "utf-8")).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -208,6 +261,9 @@ describe("addServer", () => {
       "utf-8",
     );
     const calls: string[] = [];
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async () => ({ ok: true, events: [] })),
+    };
     const executor: CommandExecutor = {
       execFile: vi.fn(async (file, args) => {
         calls.push([file, ...args].join(" "));
@@ -217,7 +273,7 @@ describe("addServer", () => {
 
     const result = await addServer(
       { alias: "prod-cluster-node-1" },
-      { serversFilePath, executor, sshConfigPath },
+      { serversFilePath, executor, sshConfigPath, kitProvider },
     );
 
     expect(result.success).toBe(true);

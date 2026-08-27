@@ -6,6 +6,11 @@ import {
   parseServerIp,
 } from "./derive.js";
 import { defaultCommandExecutor, type CommandExecutor } from "./executor.js";
+import {
+  DefaultOnboardingKitProvider,
+  formatWizardEvent,
+  type OnboardingKitProvider,
+} from "./kit-provider.js";
 import { upsertServerConfig } from "./registry-writer.js";
 import {
   findSshAlias,
@@ -26,6 +31,7 @@ const REMOTE_STACK_CONFIG = "/var/opt/opencode-telegram-group-topics-bot/opencod
 export interface AddServerDeps {
   readonly serversFilePath?: string;
   readonly executor?: CommandExecutor;
+  readonly kitProvider?: OnboardingKitProvider;
   readonly sshConfigPath?: string;
   readonly onProgress?: (event: ServerOnboardingProgressEvent) => void | Promise<void>;
 }
@@ -48,19 +54,6 @@ function sshTargetArgs(alias: string, command: string, sshKeyPath?: string, ip?:
     ];
   }
   return [alias, command];
-}
-
-function buildRestoreCommand(dryRun: boolean, selectionPath?: string, useGit?: boolean, identity?: string): string {
-  const restoreDir = process.env.SERVER_ONBOARDING_RESTORE_DIR ?? DEFAULT_RESTORE_DIR;
-  const credentials = process.env.SERVER_ONBOARDING_CREDENTIALS_ARCHIVE ?? DEFAULT_CREDENTIALS_ARCHIVE;
-  const identityArg = identity ? ` --identity=${identity}` : "";
-  const dryRunArg = dryRun ? " --dry-run" : "";
-  const selectionArg = selectionPath ? ` --selection=${selectionPath}` : "";
-  const gitFallbackArg = useGit ? " --git" : "";
-  return [
-    `cd ${restoreDir}`,
-    `./bootstrap-restore.sh --credentials=${credentials}${identityArg}${selectionArg}${gitFallbackArg}${dryRunArg}`,
-  ].join(" && ");
 }
 
 function buildDisableRemoteBotCommand(): string {
@@ -179,6 +172,7 @@ export async function addServer(
   }
 
   const executor = deps.executor ?? defaultCommandExecutor;
+  const kitProvider = deps.kitProvider ?? new DefaultOnboardingKitProvider();
   try {
     if (sshKeyPath) {
       await writeManagedSshAlias(sshConfigPath, defaults.sshAlias, ip, sshKeyPath);
@@ -207,23 +201,36 @@ export async function addServer(
       return failure("restore_failed", error instanceof Error ? `Sync failed: ${error.message}` : String(error));
     }
 
-    try {
-      await emitProgress(deps.onProgress, {
-        stage: "restore",
-        message: "Running remote restore kit",
-      });
-      const remoteSelectionPath = request.restoreSelectionPath ? "/var/opt/opencode-stack-backup/restore-selection.json" : undefined;
-      await executor.execFile("ssh", sshTargetArgs(defaults.sshAlias, buildRestoreCommand(dryRun, remoteSelectionPath, request.useGit, identity), sshKeyPath, ip), {
-        onOutput: (event) => {
-          void emitProgress(deps.onProgress, {
-            stage: "restore",
-            message: event.text.trimEnd(),
-          });
-        },
-      });
-    } catch (error) {
-      return failure("restore_failed", error instanceof Error ? error.message : String(error));
+  try {
+    await emitProgress(deps.onProgress, {
+      stage: "restore",
+      message: "Running remote restore kit",
+    });
+    const remoteSelectionPath = request.restoreSelectionPath ? "/var/opt/opencode-stack-backup/restore-selection.json" : undefined;
+    const wizardResult = await kitProvider.runWizard(
+      executor,
+      {
+        sshAlias: defaults.sshAlias,
+        selectionPath: remoteSelectionPath ?? "/var/opt/opencode-stack-backup/restore-selection.json",
+        credentialsPath: process.env.SERVER_ONBOARDING_CREDENTIALS_ARCHIVE ?? DEFAULT_CREDENTIALS_ARCHIVE,
+        identityPath: identity,
+        dryRun,
+        serverAlias: defaults.sshAlias,
+        useGit: request.useGit,
+      },
+      async (event) => {
+        await emitProgress(deps.onProgress, {
+          stage: "restore",
+          message: formatWizardEvent(event),
+        });
+      },
+    );
+    if (!wizardResult.ok) {
+      return failure("restore_failed", wizardResult.error ?? "Restore wizard failed");
     }
+  } catch (error) {
+    return failure("restore_failed", error instanceof Error ? error.message : String(error));
+  }
 
   if (!dryRun) {
     try {
