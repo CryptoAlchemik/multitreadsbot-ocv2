@@ -67,6 +67,38 @@ describe("server/management", () => {
     );
   });
 
+  it("runs onboarding through the selected server restore kit with the requested alias", async () => {
+    const execFile = vi.fn().mockResolvedValue({ stdout: "report: /tmp/report.md", stderr: "" });
+    const { ServerManagementManager } = await import("../../src/server/management.js");
+    const manager = new ServerManagementManager({ execFile });
+    const server: ServerConfig = {
+      id: "staging",
+      name: "Staging",
+      enabled: true,
+      api: { url: "https://staging.example.com" },
+      management: {
+        mode: "stack",
+        sshAlias: "staging-box",
+        stackScript: "/opt/stack.sh",
+        restoreKitRoot: "/var/opt/opencode-stack-backup",
+      },
+    };
+
+    const result = await manager.runRestore(server, "blue-server");
+
+    expect(result).toEqual({ success: true, stdout: "report: /tmp/report.md", stderr: "" });
+    expect(execFile).toHaveBeenCalledWith(
+      "ssh",
+      [
+        "staging-box",
+        "bash",
+        "-lc",
+        "cd /var/opt/opencode-stack-backup && node scripts/server-restore-wizard.mjs --yes --alias=blue-server",
+      ],
+      expect.objectContaining({ timeout: 30000 }),
+    );
+  });
+
   it("rejects external-managed lifecycle commands", async () => {
     const execFile = vi.fn();
     const { ServerManagementManager } = await import("../../src/server/management.js");
