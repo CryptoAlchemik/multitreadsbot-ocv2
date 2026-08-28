@@ -1,6 +1,7 @@
 import type { Context } from "grammy";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { interactionManager } from "../../../src/interaction/manager.js";
+import { getScopeKeyFromContext } from "../../../src/bot/scope.js";
 import { addServer } from "../../../src/server/onboarding/service.js";
 import * as sshConfig from "../../../src/server/onboarding/ssh-config.js";
 
@@ -24,6 +25,34 @@ function createTextContext(text: string): Context {
     chat: { id: 101, type: "supergroup" },
     message: { text },
     reply: vi.fn().mockResolvedValue(undefined),
+  } as unknown as Context;
+}
+
+function createRestoreCallbackContext(
+  chatId: number,
+  chatType: "private" | "supergroup",
+  threadId: number | null,
+): Context {
+  const chat = chatType === "supergroup"
+    ? { id: chatId, type: chatType, is_forum: true }
+    : { id: chatId, type: chatType };
+  return {
+    chat,
+    callbackQuery: {
+      data: "restore:bot_mode:disable",
+      message: {
+        message_id: 900,
+        ...(threadId === null ? {} : { message_thread_id: threadId, is_topic_message: true }),
+      },
+    } as Context["callbackQuery"],
+    reply: vi.fn().mockResolvedValue(undefined),
+    replyWithDocument: vi.fn().mockResolvedValue(undefined),
+    answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
+    editMessageReplyMarkup: vi.fn().mockResolvedValue(undefined),
+    api: {
+      sendMessage: vi.fn().mockResolvedValue({ message_id: 901 }),
+      sendDocument: vi.fn().mockResolvedValue({ message_id: 902 }),
+    },
   } as unknown as Context;
 }
 
@@ -116,5 +145,111 @@ describe("bot/commands/server", () => {
 
     await expect(handleServerOnboardingText(ctx)).resolves.toBe(false);
     expect(mockedAddServer).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    {
+      name: "regular chat",
+      chatId: 777,
+      chatType: "private" as const,
+      threadId: null,
+      threadOptions: {},
+    },
+    {
+      name: "General topic",
+      chatId: -100777,
+      chatType: "supergroup" as const,
+      threadId: 1,
+      threadOptions: {},
+    },
+    {
+      name: "forum topic",
+      chatId: -100777,
+      chatType: "supergroup" as const,
+      threadId: 42,
+      threadOptions: { message_thread_id: 42 },
+    },
+  ])("routes restore progress and errors to the invocation $name", async ({ chatId, chatType, threadId, threadOptions }) => {
+    const ctx = createRestoreCallbackContext(chatId, chatType, threadId);
+    const scopeKey = getScopeKeyFromContext(ctx);
+    interactionManager.start(
+      {
+        kind: "custom",
+        expectedInput: "callback",
+        metadata: {
+          flow: "server_onboarding",
+          stage: "restore_selection",
+          ip: "203.0.113.10",
+          selected: ["hermes"],
+          useGit: false,
+        },
+      },
+      scopeKey,
+    );
+    mockedAddServer.mockImplementation(async (_request, deps) => {
+      await deps?.onProgress?.({ stage: "restore", message: "hermes-diagnostics: restore ready" });
+      return {
+        success: false,
+        stage: "restore_failed",
+        error: "restore failed",
+      };
+    });
+    const { handleServerOnboardingCallback } = await import("../../../src/bot/commands/server.js");
+
+    await expect(handleServerOnboardingCallback(ctx)).resolves.toBe(true);
+
+    expect(ctx.api.sendMessage).toHaveBeenCalledWith(
+      chatId,
+      expect.stringContaining("Adding server"),
+      threadOptions,
+    );
+    expect(ctx.api.sendDocument).toHaveBeenCalledWith(
+      chatId,
+      expect.anything(),
+      expect.objectContaining({
+        caption: expect.stringContaining("hermes-diagnostics"),
+        parse_mode: "Markdown",
+        ...threadOptions,
+      }),
+    );
+    expect(ctx.api.sendMessage).toHaveBeenCalledWith(
+      chatId,
+      expect.stringContaining("restore failed"),
+      threadOptions,
+    );
+  });
+
+  test("routes restore success to the callback forum topic", async () => {
+    const ctx = createRestoreCallbackContext(-100777, "supergroup", 42);
+    const scopeKey = getScopeKeyFromContext(ctx);
+    interactionManager.start(
+      {
+        kind: "custom",
+        expectedInput: "callback",
+        metadata: { flow: "server_onboarding", stage: "restore_selection", ip: "203.0.113.10" },
+      },
+      scopeKey,
+    );
+    mockedAddServer.mockResolvedValue({
+      success: true,
+      dryRun: false,
+      passwordEnv: "OPENCODE_SERVER_TEST_PASSWORD",
+      server: {
+        id: "test-server",
+        name: "Test server",
+        enabled: true,
+        api: { url: "https://203.0.113.10" },
+        management: { mode: "external" },
+      },
+    });
+    const { handleServerOnboardingCallback } = await import("../../../src/bot/commands/server.js");
+
+    await expect(handleServerOnboardingCallback(ctx)).resolves.toBe(true);
+
+    expect(ctx.api.sendMessage).toHaveBeenLastCalledWith(
+      -100777,
+      expect.stringContaining("Test server"),
+      { message_thread_id: 42 },
+    );
   });
 });
