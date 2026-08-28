@@ -5,7 +5,7 @@ import { parseServerIp } from "../../server/onboarding/derive.js";
 import { addServer } from "../../server/onboarding/service.js";
 import type { RemoteBotMode } from "../../server/onboarding/types.js";
 import { findSshAlias } from "../../server/onboarding/ssh-config.js";
-import { getScopeKeyFromContext } from "../scope.js";
+import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { sendRestoreSelectionMenu, handleRestoreSelectionCallback } from "./server-onboarding-menu.js";
 import { createProgressThrottler } from "../utils/progress-throttler.js";
 
@@ -36,15 +36,30 @@ async function runOnboarding(
   },
 ): Promise<void> {
   const target = params.alias ?? params.ip ?? "server";
-  await ctx.reply(t("server_onboarding.running", { target }));
+  const origin = getScopeFromContext(ctx);
+  if (!origin) {
+    return;
+  }
+  const threadOptions = getThreadSendOptions(origin.threadId);
+  await ctx.api.sendMessage(origin.chatId, t("server_onboarding.running", { target }), threadOptions);
 
   const throttler = createProgressThrottler(async (previewText, logFile) => {
     if (logFile) {
-      await ctx.replyWithDocument(logFile, { caption: previewText, parse_mode: "Markdown" }).catch(async () => {
-        await ctx.reply(previewText, { parse_mode: "Markdown" }).catch(() => {});
+      await ctx.api.sendDocument(origin.chatId, logFile, {
+        caption: previewText,
+        parse_mode: "Markdown",
+        ...threadOptions,
+      }).catch(async () => {
+        await ctx.api.sendMessage(origin.chatId, previewText, {
+          parse_mode: "Markdown",
+          ...threadOptions,
+        }).catch(() => {});
       });
     } else {
-      await ctx.reply(previewText, { parse_mode: "Markdown" }).catch(() => {});
+      await ctx.api.sendMessage(origin.chatId, previewText, {
+        parse_mode: "Markdown",
+        ...threadOptions,
+      }).catch(() => {});
     }
   }, 60_000);
 
@@ -68,16 +83,22 @@ async function runOnboarding(
   await throttler.flush();
 
   if (!result.success) {
-    await ctx.reply(t("server_onboarding.error", { stage: result.stage, error: result.error }));
+    await ctx.api.sendMessage(
+      origin.chatId,
+      t("server_onboarding.error", { stage: result.stage, error: result.error }),
+      threadOptions,
+    );
     return;
   }
 
-  await ctx.reply(
+  await ctx.api.sendMessage(
+    origin.chatId,
     t("server_onboarding.success", {
       name: result.server.name,
       id: result.server.id,
       passwordEnv: result.passwordEnv,
     }),
+    threadOptions,
   );
 }
 
