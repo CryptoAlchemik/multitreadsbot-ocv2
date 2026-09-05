@@ -9,6 +9,9 @@ const mocked = vi.hoisted(() => ({
   getCurrentSessionMock: vi.fn(),
   getCurrentProjectMock: vi.fn(),
   isTtsEnabledMock: vi.fn(),
+  getServerAvailabilityMock: vi.fn(),
+  setServerUnavailableMock: vi.fn(),
+  clearServerUnavailableMock: vi.fn(),
   fetchCurrentAgentMock: vi.fn(),
   fetchCurrentModelMock: vi.fn(),
   isRunningMock: vi.fn(),
@@ -55,6 +58,9 @@ vi.mock("../../../src/session/manager.js", () => ({
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: mocked.getCurrentProjectMock,
   isTtsEnabled: mocked.isTtsEnabledMock,
+  getServerAvailability: mocked.getServerAvailabilityMock,
+  setServerUnavailable: mocked.setServerUnavailableMock,
+  clearServerUnavailable: mocked.clearServerUnavailableMock,
 }));
 
 vi.mock("../../../src/agent/manager.js", () => ({
@@ -121,6 +127,9 @@ describe("bot/commands/status", () => {
     mocked.getCurrentSessionMock.mockReset();
     mocked.getCurrentProjectMock.mockReset();
     mocked.isTtsEnabledMock.mockReset();
+    mocked.getServerAvailabilityMock.mockReset();
+    mocked.setServerUnavailableMock.mockReset();
+    mocked.clearServerUnavailableMock.mockReset();
     mocked.fetchCurrentAgentMock.mockReset();
     mocked.fetchCurrentModelMock.mockReset();
     mocked.isRunningMock.mockReset();
@@ -151,6 +160,7 @@ describe("bot/commands/status", () => {
     mocked.getCurrentSessionMock.mockReturnValue({ id: "s1", title: "S", directory: "/repo" });
     mocked.getCurrentProjectMock.mockReturnValue({ id: "p1", worktree: "/repo", name: "Repo" });
     mocked.isTtsEnabledMock.mockReturnValue(true);
+    mocked.getServerAvailabilityMock.mockReturnValue(undefined);
     mocked.fetchCurrentAgentMock.mockResolvedValue("build");
     mocked.fetchCurrentModelMock.mockReturnValue({ providerID: "openai", modelID: "gpt-5" });
     mocked.isRunningMock.mockReturnValue(false);

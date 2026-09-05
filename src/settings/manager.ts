@@ -97,6 +97,18 @@ export interface GroupSettings {
   topics?: Record<string, TopicScopeState>;
 }
 
+export interface ServerAvailabilityNotificationTarget {
+  chatId: number;
+  threadId: number | null;
+}
+
+export interface ServerAvailabilityRecord {
+  serverId: string;
+  unavailableSince: string;
+  lastError: string;
+  notificationTargets: ServerAvailabilityNotificationTarget[];
+}
+
 export interface Settings {
   settingsVersion: 2;
   global?: ScopeState;
@@ -107,6 +119,7 @@ export interface Settings {
   scheduledTaskSessionIgnores?: ScheduledTaskSessionIgnoreInfo[];
   serverProcess?: ServerProcessInfo;
   sessionDirectoryCache?: SessionDirectoryCacheInfo;
+  unavailableServers?: Record<string, ServerAvailabilityRecord>;
 }
 
 interface LegacySettings {
@@ -170,6 +183,38 @@ function cloneProjectInfo(project: ProjectInfo): ProjectInfo {
 
 function cloneSessionInfo(session: SessionInfo): SessionInfo {
   return { ...session, serverId: normalizeServerId(session.serverId) };
+}
+
+function cloneServerAvailabilityRecord(record: ServerAvailabilityRecord): ServerAvailabilityRecord {
+  return {
+    ...record,
+    notificationTargets: record.notificationTargets.map((target) => ({ ...target })),
+  };
+}
+
+function sanitizeServerAvailabilityRecord(value: unknown): ServerAvailabilityRecord | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const serverId = typeof value.serverId === "string" ? value.serverId.trim() : "";
+  const unavailableSince = typeof value.unavailableSince === "string" ? value.unavailableSince : "";
+  const lastError = typeof value.lastError === "string" ? value.lastError : "";
+  if (!serverId || !unavailableSince || !lastError || !Array.isArray(value.notificationTargets)) {
+    return undefined;
+  }
+
+  const notificationTargets = value.notificationTargets.flatMap((target) => {
+    if (!isObject(target) || typeof target.chatId !== "number") {
+      return [];
+    }
+    if (target.threadId !== null && typeof target.threadId !== "number") {
+      return [];
+    }
+    return [{ chatId: target.chatId, threadId: target.threadId }];
+  });
+
+  return { serverId, unavailableSince, lastError, notificationTargets };
 }
 
 function cloneModelInfo(model: ModelInfo): ModelInfo {
@@ -885,6 +930,16 @@ function sanitizeSettingsV2(value: unknown): Settings {
           .filter((entry): entry is readonly [string, GroupSettings] => entry !== null),
       )
     : undefined;
+  const unavailableServers = isObject(value.unavailableServers)
+    ? Object.fromEntries(
+        Object.entries(value.unavailableServers)
+          .map(([serverId, record]) => {
+            const sanitized = sanitizeServerAvailabilityRecord(record);
+            return sanitized && sanitized.serverId === serverId ? ([serverId, sanitized] as const) : null;
+          })
+          .filter((entry): entry is readonly [string, ServerAvailabilityRecord] => entry !== null),
+      )
+    : undefined;
 
   return {
     settingsVersion: 2,
@@ -898,6 +953,8 @@ function sanitizeSettingsV2(value: unknown): Settings {
     ),
     serverProcess: sanitizeServerProcessInfo(value.serverProcess),
     sessionDirectoryCache: sanitizeSessionDirectoryCacheInfo(value.sessionDirectoryCache),
+    unavailableServers:
+      unavailableServers && Object.keys(unavailableServers).length > 0 ? unavailableServers : undefined,
   };
 }
 
@@ -1550,6 +1607,33 @@ export function updateTopicSessionBindingStatus(
 
 export function getServerProcess(): ServerProcessInfo | undefined {
   return currentSettings.serverProcess ? { ...currentSettings.serverProcess } : undefined;
+}
+
+export function getServerAvailability(serverId: string): ServerAvailabilityRecord | undefined {
+  const record = currentSettings.unavailableServers?.[serverId];
+  return record ? cloneServerAvailabilityRecord(record) : undefined;
+}
+
+export function getUnavailableServerIds(): readonly string[] {
+  return Object.keys(currentSettings.unavailableServers ?? {});
+}
+
+export function setServerUnavailable(record: ServerAvailabilityRecord): void {
+  currentSettings.unavailableServers ??= {};
+  currentSettings.unavailableServers[record.serverId] = cloneServerAvailabilityRecord(record);
+  void writeSettingsFile(currentSettings);
+}
+
+export function clearServerUnavailable(serverId: string): void {
+  if (!currentSettings.unavailableServers?.[serverId]) {
+    return;
+  }
+
+  delete currentSettings.unavailableServers[serverId];
+  if (Object.keys(currentSettings.unavailableServers).length === 0) {
+    currentSettings.unavailableServers = undefined;
+  }
+  void writeSettingsFile(currentSettings);
 }
 
 export function getScheduledTasks(): ScheduledTask[] {

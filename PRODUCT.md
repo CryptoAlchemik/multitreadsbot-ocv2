@@ -176,6 +176,7 @@ Open tasks for upcoming iterations:
 - [ ] Provide a Docker image and basic container deployment guide
 - [x] Add voice transcription
 - [x] Multi-server OpenCode registry support with legacy config fallback
+- [x] Remote server soft-disable, SSH failure backoff, and automatic availability recovery
 - [x] Config-driven process status validation and stack supervisor metrics
 - [x] Scoped routing for multi-server projects, sessions, and events
 - [x] Staging/Prod stage policies and confirmation gates

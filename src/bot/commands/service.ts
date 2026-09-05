@@ -2,12 +2,17 @@ import type { CommandContext, Context } from "grammy";
 import { t } from "../../i18n/index.js";
 import { formatServerLabel } from "../../server/labels.js";
 import { serverManagementManager, type ServerServiceAction } from "../../server/management.js";
+import {
+  getRemoteServerAlias,
+  isRemoteStackServer,
+  remoteServerAvailabilityManager,
+} from "../../server/availability.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { resolveCurrentServerId } from "../../server/scope.js";
 import { logger } from "../../utils/logger.js";
 import { requestServerConfirmation } from "../handlers/server-confirmation.js";
-import { getScopeKeyFromContext } from "../scope.js";
+import { getScopeFromContext, getScopeKeyFromContext } from "../scope.js";
 import { editBotText } from "../utils/telegram-text.js";
 
 type ServiceRequest = {
@@ -32,11 +37,31 @@ async function runServiceRequest(
   const statusMessage = await ctx.reply(
     `${t("service.running", { action: request.action, service: request.serviceName })}\n${formatServerLabel(server)}`,
   );
-  const result = await serverManagementManager.runService(
-    server,
-    request.action,
-    request.serviceName,
-  );
+  const scope = getScopeFromContext(ctx);
+  const availability = isRemoteStackServer(server) && scope
+    ? await remoteServerAvailabilityManager.runService(server, request.action, request.serviceName, {
+        chatId: scope.chatId,
+        threadId: scope.threadId,
+      })
+    : {
+        kind: "success" as const,
+        result: await serverManagementManager.runService(server, request.action, request.serviceName),
+      };
+
+  if (availability.kind === "unavailable") {
+    await editBotText({
+      api: ctx.api,
+      chatId: ctx.chat.id,
+      messageId: statusMessage.message_id,
+      text: t("server_unavailable.command_blocked", {
+        server: server.name,
+        alias: getRemoteServerAlias(server),
+      }),
+    });
+    return;
+  }
+
+  const { result } = availability;
   const resultKey =
     request.action === "start"
       ? "service.result.started"

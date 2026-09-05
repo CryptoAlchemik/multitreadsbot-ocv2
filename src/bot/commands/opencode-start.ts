@@ -3,10 +3,15 @@ import { t } from "../../i18n/index.js";
 import { processManager } from "../../process/manager.js";
 import { formatServerLabel } from "../../server/labels.js";
 import { serverManagementManager } from "../../server/management.js";
+import {
+  getRemoteServerAlias,
+  isRemoteStackServer,
+  remoteServerAvailabilityManager,
+} from "../../server/availability.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { resolveCurrentServerId } from "../../server/scope.js";
 import { logger } from "../../utils/logger.js";
-import { getScopeKeyFromContext } from "../scope.js";
+import { getScopeFromContext, getScopeKeyFromContext } from "../scope.js";
 import { editBotText } from "../utils/telegram-text.js";
 
 function isServeMode(ctx: CommandContext<Context>): boolean {
@@ -55,7 +60,28 @@ export async function opencodeStartCommand(ctx: CommandContext<Context>) {
     const serverId = await resolveCurrentServerId(scopeKey, registry);
     const server = registry.getServer(serverId);
     const statusMessage = await ctx.reply(`${t("opencode_start.starting")}\n${formatServerLabel(server)}`);
-    const result = await serverManagementManager.run(server, "start");
+    const scope = getScopeFromContext(ctx);
+    const availability = isRemoteStackServer(server) && scope
+      ? await remoteServerAvailabilityManager.run(server, "start", {
+          chatId: scope.chatId,
+          threadId: scope.threadId,
+        })
+      : { kind: "success" as const, result: await serverManagementManager.run(server, "start") };
+
+    if (availability.kind === "unavailable") {
+      await editBotText({
+        api: ctx.api,
+        chatId: ctx.chat.id,
+        messageId: statusMessage.message_id,
+        text: t("server_unavailable.command_blocked", {
+          server: server.name,
+          alias: getRemoteServerAlias(server),
+        }),
+      });
+      return;
+    }
+
+    const { result } = availability;
 
     if (!result.success) {
       await editBotText({

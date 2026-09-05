@@ -27,6 +27,7 @@ export const ru: I18nDictionary = {
   "cmd.description.mcps": "MCP серверы",
   "cmd.description.servers": "Select OpenCode server",
   "cmd.description.server": "Добавить новый OpenCode сервер",
+  "cmd.description.server_delete": "Отключить удаленный OpenCode сервер",
   "cmd.description.service": "Управлять сервисом стека",
   "cmd.description.remote_se": "Настроить удаленную сессию",
 
@@ -206,6 +207,16 @@ export const ru: I18nDictionary = {
   "server_onboarding.success":
     "Сервер добавлен: {name} ({id}). Добавьте env-переменную с паролем: {passwordEnv}",
   "server_onboarding.error": "Ошибка на этапе {stage}: {error}",
+  "server_delete.usage": "Использование: /server_del <ssh-алиас>",
+  "server_delete.success": "Сервер {name} ({alias}) отключен и удален из /servers.",
+  "server_delete.error": "Не удалось отключить сервер {alias}: {error}",
+  "server_unavailable.command_blocked": "Сервер {server} недоступен. Дождитесь автоматического восстановления или выполните /server {alias}, чтобы восстановить его.",
+  "server_unavailable.notice": "Сервер {server} ({alias}) недоступен после пяти попыток SSH. Команды приостановлены до восстановления.",
+  "server_unavailable.recovered": "Сервер {server} ({alias}) снова доступен и восстановлен.",
+  "server_recovery.choose": "Сервер {alias} недоступен. Выберите восстановление:",
+  "server_recovery.saved": "Включить сохраненную конфигурацию",
+  "server_recovery.onboard": "Запустить onboarding заново",
+  "server_recovery.saved_success": "Сохраненная конфигурация {alias} включена.",
 
   "tts.enabled": "🔊 Аудиоответы включены глобально.",
   "tts.not_configured": "⚠️ Аудиоответы недоступны. Сначала укажите `TTS_API_URL` и `TTS_API_KEY`.",

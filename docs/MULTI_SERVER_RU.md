@@ -180,6 +180,23 @@ ssh <sshAlias> <stackScript> restart-service opencode-server
 
 Для local server без `sshAlias` helper запускается локально.
 
+## Доступность удаленного сервера
+
+`/server_del <ssh-алиас>` мягко отключает удаленный сервер: команда меняет
+только `enabled` на `false` в `servers.json`. Она не подключается по SSH, не
+останавливает host и не удаляет запись или SSH alias. Отключенный сервер не
+показывается в `/servers` и не включается автоматически.
+
+Для enabled remote server штатные lifecycle-команды повторяют SSH-подключение
+не более пяти раз, с паузами 1, 2, 4 и 8 минут. После пятой ошибки бот хранит
+в `settings.json` временный флаг недоступности, уведомляет General topic и
+блокирует следующие lifecycle-команды без нового SSH-подключения.
+
+Раз в четыре часа бот проверяет только enabled серверы с таким флагом. Успешный
+`status --json` снимает флаг и отправляет в General уведомление о восстановлении.
+`/server <ssh-алиас>` для недоступного сервера предлагает включить сохраненную
+конфигурацию сразу или пройти onboarding заново с обновлением существующей записи.
+
 ## Автоматическое подключение нового сервера
 
 CLI может выполнить основной pipeline: проверить SSH-ключ, запустить remote restore через `/var/opt/opencode-stack-backup/bootstrap-restore.sh`, отключить Telegram polling на data-plane host, проверить `opencode-stack.sh status --json` и добавить запись в `servers.json`.
