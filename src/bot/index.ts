@@ -34,6 +34,7 @@ import {
   handleServerOnboardingCallback,
   serverCommand,
 } from "./commands/server.js";
+import { serverDeleteCommand } from "./commands/server-delete.js";
 import { handleRemoteSeCallback, handleRemoteSeInput, remoteSeCommand } from "./commands/remote_se.js";
 import { renameCommand, handleRenameCancel, handleRenameTextAnswer } from "./commands/rename.js";
 import {
@@ -108,6 +109,14 @@ import {
 import { getModelCapabilities, supportsInput } from "../model/capabilities.js";
 import { getClientForScope } from "../server/client-scope.js";
 import { getStoredModel } from "../model/manager.js";
+import {
+  getRemoteServerAlias,
+  setRemoteServerAvailabilityNotifier,
+} from "../server/availability.js";
+import {
+  remoteServerAvailabilityMonitor,
+  setRemoteServerAvailabilityRecoveryNotifier,
+} from "../server/availability-monitor.js";
 import { getCurrentProject } from "../settings/manager.js";
 import {
   GLOBAL_SCOPE_KEY,
@@ -185,6 +194,32 @@ function getTargetBySessionRoute(
   if (!target) {
     return null;
   }
+
+function configureRemoteServerAvailability(bot: Bot<Context>): void {
+  setRemoteServerAvailabilityNotifier(async (server, target) => {
+    await bot.api.sendMessage(
+      target.chatId,
+      t("server_unavailable.notice", {
+        server: server.name,
+        alias: getRemoteServerAlias(server),
+      }),
+    );
+  });
+  setRemoteServerAvailabilityRecoveryNotifier(async (server, record) => {
+    await Promise.all(
+      record.notificationTargets.map(async (target) =>
+        await bot.api.sendMessage(
+          target.chatId,
+          t("server_unavailable.recovered", {
+            server: server.name,
+            alias: getRemoteServerAlias(server),
+          }),
+        ),
+      ),
+    );
+  });
+  remoteServerAvailabilityMonitor.start();
+}
 
   return {
     chatId: target.chatId,
@@ -1325,6 +1360,7 @@ export function createBot(): Bot<Context> {
 
     const hasCallbackQuery = !!ctx.callbackQuery;
     const hasMessage = !!ctx.message;
+  configureRemoteServerAvailability(bot);
     const callbackData = ctx.callbackQuery?.data || "N/A";
     logger.debug(
       `[DEBUG] Incoming update: hasCallbackQuery=${hasCallbackQuery}, hasMessage=${hasMessage}, callbackData=${callbackData}`,
@@ -1470,6 +1506,7 @@ export function createBot(): Bot<Context> {
         ensureEventSubscription,
         prepareSessionForPrompt,
       });
+  bot.command(BOT_COMMAND.SERVER_DELETE, serverDeleteCommand);
       const handledLs = await handleLsCallback(ctx);
       const handledMcps = await handleMcpsCallback(ctx);
       const handledServers = await handleServersCallback(ctx);
