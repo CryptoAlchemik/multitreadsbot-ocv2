@@ -1,23 +1,26 @@
-import type { CommandContext, Context } from "grammy";
+import { InlineKeyboard, type CommandContext, type Context } from "grammy";
 import { t } from "../../i18n/index.js";
 import { interactionManager } from "../../interaction/manager.js";
 import { parseServerIp } from "../../server/onboarding/derive.js";
 import { addServer } from "../../server/onboarding/service.js";
 import type { RemoteBotMode } from "../../server/onboarding/types.js";
 import { findSshAlias } from "../../server/onboarding/ssh-config.js";
+import { loadServerRegistry } from "../../server/registry.js";
+import { clearServerUnavailable, getServerAvailability } from "../../settings/manager.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { sendRestoreSelectionMenu, handleRestoreSelectionCallback } from "./server-onboarding-menu.js";
 import { createProgressThrottler } from "../utils/progress-throttler.js";
 
 const SERVER_ONBOARDING_FLOW = "server_onboarding";
-type ServerOnboardingStage = "alias_or_ip" | "ip_prompt" | "key_path" | "restore_selection" | "remote_bot_mode" | "remote_bot_token_env";
+type ServerOnboardingStage = "alias_or_ip" | "ip_prompt" | "key_path" | "restore_selection" | "remote_bot_mode" | "remote_bot_token_env" | "unavailable_recovery";
+const RECOVERY_PREFIX = "server:recover:";
 
 function getCommandArgument(ctx: CommandContext<Context>): string {
   return typeof ctx.match === "string" ? ctx.match.trim() : "";
 }
 
 function getStage(value: unknown): ServerOnboardingStage {
-  if (value === "ip_prompt" || value === "key_path" || value === "restore_selection" || value === "remote_bot_mode" || value === "remote_bot_token_env") {
+  if (value === "ip_prompt" || value === "key_path" || value === "restore_selection" || value === "remote_bot_mode" || value === "remote_bot_token_env" || value === "unavailable_recovery") {
     return value;
   }
   return "alias_or_ip";
@@ -33,6 +36,7 @@ async function runOnboarding(
     readonly useGit?: boolean;
     readonly remoteBotMode?: RemoteBotMode;
     readonly remoteBotTokenEnv?: string;
+    readonly allowUpdate?: boolean;
   },
 ): Promise<void> {
   const target = params.alias ?? params.ip ?? "server";
@@ -72,6 +76,7 @@ async function runOnboarding(
       useGit: params.useGit,
       remoteBotMode: params.remoteBotMode,
       remoteBotTokenEnv: params.remoteBotTokenEnv,
+      allowUpdate: params.allowUpdate,
     },
     {
       onProgress: async (event) => {
@@ -135,6 +140,28 @@ export async function serverCommand(ctx: CommandContext<Context>): Promise<void>
     return;
   }
 
+  const registry = await loadServerRegistry();
+  const existing = registry.getServers().find(
+    (server) => server.management.mode === "stack" && server.management.sshAlias === arg,
+  );
+  if (existing && getServerAvailability(existing.id)) {
+    interactionManager.start(
+      {
+        kind: "custom",
+        expectedInput: "callback",
+        allowedCommands: ["/help", "/status", "/abort"],
+        metadata: { flow: SERVER_ONBOARDING_FLOW, stage: "unavailable_recovery", alias: arg, serverId: existing.id },
+      },
+      scopeKey,
+    );
+    const keyboard = new InlineKeyboard()
+      .text(t("server_recovery.saved"), `${RECOVERY_PREFIX}${existing.id}:saved`)
+      .row()
+      .text(t("server_recovery.onboard"), `${RECOVERY_PREFIX}${existing.id}:onboard`);
+    await ctx.reply(t("server_recovery.choose", { alias: arg }), { reply_markup: keyboard });
+    return;
+  }
+
   const aliasDetails = await findSshAlias(arg);
   if (aliasDetails.found && aliasDetails.hostName && aliasDetails.identityFile) {
     await ctx.reply(t("server_onboarding.alias_found", { alias: arg, ip: aliasDetails.hostName }));
@@ -164,6 +191,33 @@ export async function serverCommand(ctx: CommandContext<Context>): Promise<void>
 }
 
 export async function handleServerOnboardingCallback(ctx: Context): Promise<boolean> {
+  const data = ctx.callbackQuery?.data;
+  if (data?.startsWith(RECOVERY_PREFIX)) {
+    const scopeKey = getScopeKeyFromContext(ctx);
+    const state = interactionManager.getSnapshot(scopeKey);
+    if (state?.metadata.flow !== SERVER_ONBOARDING_FLOW || state.metadata.stage !== "unavailable_recovery") {
+      await ctx.answerCallbackQuery({ text: t("server_onboarding.inactive_callback"), show_alert: true });
+      return true;
+    }
+    const [serverId, action] = data.slice(RECOVERY_PREFIX.length).split(":");
+    if (serverId !== state.metadata.serverId || (action !== "saved" && action !== "onboard")) {
+      await ctx.answerCallbackQuery({ text: t("server_onboarding.inactive_callback"), show_alert: true });
+      return true;
+    }
+    await ctx.answerCallbackQuery();
+    if (action === "saved") {
+      clearServerUnavailable(serverId);
+      interactionManager.clear("server_recovery_saved", scopeKey);
+      await ctx.editMessageText(t("server_recovery.saved_success", { alias: String(state.metadata.alias) }));
+      return true;
+    }
+    interactionManager.transition(
+      { metadata: { ...state.metadata, stage: "restore_selection", allowUpdate: true } },
+      scopeKey,
+    );
+    await sendRestoreSelectionMenu(ctx, scopeKey, String(state.metadata.alias));
+    return true;
+  }
   return handleRestoreSelectionCallback(ctx, runOnboarding);
 }
 

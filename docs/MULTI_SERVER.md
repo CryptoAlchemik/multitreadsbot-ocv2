@@ -197,6 +197,24 @@ A high-security production server. Confirms prompts, stack stop/restart, and nam
 4. **Scoped Routing:** Projects, sessions, tasks, and event subscriptions are scoped to the server. If two servers have a project at `/srv/repos/app`, the bot routes commands and listens to SSE signals independently based on the thread's inherited server id.
 5. **Confirmation Policy:** Production environments use `prompt`, `stop`, `restart`, and `service` as the default protected actions. Inline confirmation is currently registered for those four actions. Although the schema accepts `start`, `commands`, and `scheduledTask`, those actions do not currently have confirmation call sites.
 
+## Remote Server Availability
+
+Use `/server_del <ssh-alias>` to soft-disable a remote server. The command only
+sets its `enabled` field to `false` in `servers.json`; it does not contact the
+host, delete its configuration, or change the SSH alias. Disabled servers do
+not appear in `/servers` and are not automatically re-enabled.
+
+An enabled SSH-managed server that fails a lifecycle request is retried at most
+five times. The waits before retries are 1, 2, 4, and 8 minutes. After the
+fifth failure, the bot marks it temporarily unavailable in `settings.json`,
+notifies the group's General topic, and blocks further lifecycle requests
+without starting SSH.
+
+The bot checks enabled unavailable remote servers once every four hours. A
+successful status probe clears the temporary state and sends a recovery notice.
+Run `/server <ssh-alias>` at any time to either enable the saved configuration
+immediately or start onboarding again and replace the existing registry entry.
+
 ## Automated Server Onboarding
 
 Use the CLI to run the main onboarding pipeline from the central bot host. It validates the SSH key path, runs the remote restore adapter at `/var/opt/opencode-stack-backup/bootstrap-restore.sh`, disables Telegram polling on the data-plane host, checks `opencode-stack.sh status --json`, and writes the generated server entry to `servers.json`.

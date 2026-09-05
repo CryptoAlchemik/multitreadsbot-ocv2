@@ -1,6 +1,7 @@
 import { CommandContext, Context } from "grammy";
 import { getClientForScope } from "../../server/client-scope.js";
 import { serverManagementManager } from "../../server/management.js";
+import { isRemoteStackServer, remoteServerAvailabilityManager } from "../../server/availability.js";
 import { getCurrentSession } from "../../session/manager.js";
 import { getCurrentProject, isTtsEnabled } from "../../settings/manager.js";
 import { fetchCurrentAgent } from "../../agent/manager.js";
@@ -107,7 +108,17 @@ export async function statusCommand(ctx: CommandContext<Context>) {
       : parseStackStatus(
           (
             await withTimeout(
-              serverManagementManager.run(server, "status"),
+              isRemoteStackServer(server) && scope
+                ? remoteServerAvailabilityManager.run(server, "status", {
+                    chatId: scope.chatId,
+                    threadId: scope.threadId,
+                  }).then((availability) => {
+                    if (availability.kind === "unavailable") {
+                      throw new Error("Remote server is unavailable");
+                    }
+                    return availability.result;
+                  })
+                : serverManagementManager.run(server, "status"),
               7000,
               `stack status for ${server.id}`,
             )

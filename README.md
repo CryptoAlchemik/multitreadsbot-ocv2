@@ -139,6 +139,7 @@ If that works, your group workspace is ready.
 | ----------------------------------- | --------------------------------------------------------------- |
 | `/status`                           | Server health, stack services, project, session, and model info |
 | `/servers`                          | List and select the active OpenCode server                      |
+| `/server_del SSH_ALIAS`              | Soft-disable a remote server and hide it from `/servers`        |
 | `/new`                              | Create a new session topic                                      |
 | `/end`                              | Archive the current session and delete its topic                |
 | `/abort`                            | Abort the current task                                          |

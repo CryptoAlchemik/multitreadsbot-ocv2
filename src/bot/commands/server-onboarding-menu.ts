@@ -21,6 +21,7 @@ interface ServerOnboardingRunParams {
   readonly useGit?: boolean;
   readonly remoteBotMode?: RemoteBotMode;
   readonly remoteBotTokenEnv?: string;
+  readonly allowUpdate?: boolean;
 }
 
 function buildRestoreMenu(components: string[], selected: Set<string>, useGit: boolean): InlineKeyboard {
@@ -170,6 +171,7 @@ export async function handleRestoreSelectionCallback(ctx: Context, runOnboarding
     const sshKeyPath = typeof state.metadata.sshKeyPath === "string" ? state.metadata.sshKeyPath : undefined;
     const restoreSelectionPath = typeof state.metadata.restoreSelectionPath === "string" ? state.metadata.restoreSelectionPath : undefined;
     const useGit = Boolean(state.metadata.useGit);
+    const allowUpdate = Boolean(state.metadata.allowUpdate);
 
     interactionManager.clear("server_onboarding_completed", scopeKey);
     await runOnboarding(ctx, {
@@ -179,6 +181,7 @@ export async function handleRestoreSelectionCallback(ctx: Context, runOnboarding
       restoreSelectionPath,
       useGit,
       remoteBotMode: mode,
+      allowUpdate,
     });
     return true;
   }

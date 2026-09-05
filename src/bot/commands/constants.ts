@@ -21,6 +21,7 @@ export const BOT_COMMAND = {
   MCPS: "mcps",
   SERVERS: "servers",
   SERVER: "server",
+  SERVER_DELETE: "server_del",
   OPENCODE_START: "start_oc",
   OPENCODE_STOP: "stop_oc",
   OPENCODE_RESTART: "restart_oc",

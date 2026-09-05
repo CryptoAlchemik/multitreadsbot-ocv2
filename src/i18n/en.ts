@@ -26,6 +26,7 @@ export const en = {
   "cmd.description.mcps": "MCP servers",
   "cmd.description.servers": "Select OpenCode server",
   "cmd.description.server": "Add a new OpenCode server",
+  "cmd.description.server_delete": "Disable a remote OpenCode server",
   "cmd.description.service": "Start, stop, or restart a stack service",
   "cmd.description.remote_se": "Configure a remote session for a third-party chat",
 
@@ -210,6 +211,16 @@ export const en = {
   "server_onboarding.success":
     "Server added: {name} ({id}). Add password env var: {passwordEnv}",
   "server_onboarding.error": "Failed at {stage}: {error}",
+  "server_delete.usage": "Usage: /server_del <ssh-alias>",
+  "server_delete.success": "Server {name} ({alias}) has been disabled and removed from /servers.",
+  "server_delete.error": "Could not disable server {alias}: {error}",
+  "server_unavailable.command_blocked": "Server {server} is unavailable. Wait for automatic recovery or run /server {alias} to restore it.",
+  "server_unavailable.notice": "Server {server} ({alias}) is unavailable after five SSH attempts. Commands are paused until recovery.",
+  "server_unavailable.recovered": "Server {server} ({alias}) is reachable again and has been restored.",
+  "server_recovery.choose": "Server {alias} is unavailable. Choose recovery:",
+  "server_recovery.saved": "Enable saved configuration",
+  "server_recovery.onboard": "Run onboarding again",
+  "server_recovery.saved_success": "Saved configuration for {alias} is enabled.",
 
   "tts.enabled": "🔊 Audio replies enabled globally.",
   "tts.not_configured":

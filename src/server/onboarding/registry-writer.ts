@@ -7,6 +7,11 @@ export interface UpsertServerConfigOptions {
   readonly allowUpdate?: boolean;
 }
 
+export interface DisableServerBySshAliasOptions {
+  readonly filePath: string;
+  readonly alias: string;
+}
+
 async function readServersConfig(filePath: string): Promise<ServersConfigFile> {
   try {
     return JSON.parse(await fs.readFile(filePath, "utf-8")) as ServersConfigFile;
@@ -39,4 +44,35 @@ export async function upsertServerConfig(options: UpsertServerConfigOptions): Pr
   };
 
   await fs.writeFile(options.filePath, `${JSON.stringify(nextConfig, null, 2)}\n`, "utf-8");
+}
+
+export async function disableServerBySshAlias(
+  options: DisableServerBySshAliasOptions,
+): Promise<ServerConfig> {
+  const config = await readServersConfig(options.filePath);
+  const index = config.servers.findIndex(
+    (server) =>
+      server.management.mode === "stack" && server.management.sshAlias === options.alias,
+  );
+  if (index < 0) {
+    throw new Error(`Remote server alias ${options.alias} was not found`);
+  }
+
+  const server = config.servers[index];
+  if (!server) {
+    throw new Error(`Remote server alias ${options.alias} was not found`);
+  }
+  if (!server.enabled) {
+    throw new Error(`Remote server alias ${options.alias} is already disabled`);
+  }
+
+  const disabledServer: ServerConfig = { ...server, enabled: false };
+  const servers = [...config.servers];
+  servers[index] = disabledServer;
+  await fs.writeFile(
+    options.filePath,
+    `${JSON.stringify({ ...config, servers }, null, 2)}\n`,
+    "utf-8",
+  );
+  return disabledServer;
 }
