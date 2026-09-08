@@ -631,7 +631,7 @@ async function deliverAssistantCompletion(
       if (finalizedInPlace) {
         const ttsSent = await sendTtsResponseForSession({
           api: activeBot.api,
-          sessionId: route.sessionId,
+          sessionRoute: route,
           chatId: target.chatId,
           threadId: target.threadId,
           text: normalizedMessageText,
@@ -683,7 +683,7 @@ async function deliverAssistantCompletion(
 
     const ttsSent = await sendTtsResponseForSession({
       api: activeBot.api,
-      sessionId: route.sessionId,
+      sessionRoute: route,
       chatId: target.chatId,
       threadId: target.threadId,
       text: normalizedMessageText,

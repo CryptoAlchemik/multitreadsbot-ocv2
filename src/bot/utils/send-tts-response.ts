@@ -2,6 +2,7 @@ import { InputFile } from "grammy";
 import { getThreadSendOptions } from "../scope.js";
 import { consumePromptResponseMode } from "../handlers/prompt.js";
 import { isTtsConfigured, synthesizeSpeech, type TtsResult } from "../../tts/client.js";
+import type { SessionRoute } from "../../session/route.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 import { getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
@@ -19,18 +20,18 @@ interface TelegramAudioApi {
 
 interface SendTtsResponseParams {
   api: TelegramAudioApi;
-  sessionId: string;
+  sessionRoute: SessionRoute;
   chatId: number;
   threadId: number | null;
   text: string;
-  consumeResponseMode?: (sessionId: string) => "text_only" | "text_and_tts" | null;
+  consumeResponseMode?: (route: SessionRoute) => "text_only" | "text_and_tts" | null;
   isTtsConfigured?: () => boolean;
   synthesizeSpeech?: (text: string) => Promise<TtsResult>;
 }
 
 export async function sendTtsResponseForSession({
   api,
-  sessionId,
+  sessionRoute,
   chatId,
   threadId,
   text,
@@ -38,7 +39,7 @@ export async function sendTtsResponseForSession({
   isTtsConfigured: isTtsConfiguredImpl = isTtsConfigured,
   synthesizeSpeech: synthesizeSpeechImpl = synthesizeSpeech,
 }: SendTtsResponseParams): Promise<boolean> {
-  const responseMode = consumeResponseModeImpl(sessionId);
+  const responseMode = consumeResponseModeImpl(sessionRoute);
   if (responseMode !== "text_and_tts") {
     return false;
   }
@@ -49,13 +50,13 @@ export async function sendTtsResponseForSession({
   }
 
   if (!isTtsConfiguredImpl()) {
-    logger.info(`[TTS] Skipping audio reply for session ${sessionId}: TTS is not configured`);
+    logger.info(`[TTS] Skipping audio reply for session ${sessionRoute.sessionId}: TTS is not configured`);
     return false;
   }
 
   if (normalizedText.length > MAX_TTS_INPUT_CHARS) {
     logger.warn(
-      `[TTS] Skipping audio reply for session ${sessionId}: text length ${normalizedText.length} exceeds limit ${MAX_TTS_INPUT_CHARS}`,
+      `[TTS] Skipping audio reply for session ${sessionRoute.sessionId}: text length ${normalizedText.length} exceeds limit ${MAX_TTS_INPUT_CHARS}`,
     );
     return false;
   }
@@ -76,23 +77,23 @@ export async function sendTtsResponseForSession({
         }
 
         logger.info(`[TTS] Telegram rate limit; retrying audio reply in ${retryAfterMs}ms`, {
-          sessionId,
+          sessionId: sessionRoute.sessionId,
         });
         await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
       }
     }
 
-    logger.info(`[TTS] Sent audio reply for session ${sessionId}`);
+    logger.info(`[TTS] Sent audio reply for session ${sessionRoute.sessionId}`);
     return true;
   } catch (error) {
-    logger.warn(`[TTS] Failed to send audio reply for session ${sessionId}`, error);
+    logger.warn(`[TTS] Failed to send audio reply for session ${sessionRoute.sessionId}`, error);
 
     await api
       .sendMessage(chatId, t("tts.failed"), {
         ...getThreadSendOptions(threadId),
       })
       .catch((sendError) => {
-        logger.warn(`[TTS] Failed to send audio error message for session ${sessionId}`, sendError);
+        logger.warn(`[TTS] Failed to send audio error message for session ${sessionRoute.sessionId}`, sendError);
       });
 
     return false;

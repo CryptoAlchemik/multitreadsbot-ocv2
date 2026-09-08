@@ -24,7 +24,7 @@ describe("bot/utils/send-tts-response", () => {
 
     const result = await sendTtsResponseForSession({
       api: { sendAudio: sendAudioMock, sendMessage: sendMessageMock },
-      sessionId: "session-1",
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
       chatId: 123,
       threadId: 55,
       text: "Hello from audio",
@@ -50,7 +50,7 @@ describe("bot/utils/send-tts-response", () => {
 
     const result = await sendTtsResponseForSession({
       api: { sendAudio: sendAudioMock, sendMessage: sendMessageMock },
-      sessionId: "session-1",
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
       chatId: 123,
       threadId: null,
       text: "Hello from text",
@@ -72,7 +72,7 @@ describe("bot/utils/send-tts-response", () => {
 
     const result = await sendTtsResponseForSession({
       api: { sendAudio: sendAudioMock, sendMessage: sendMessageMock },
-      sessionId: "session-1",
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
       chatId: 123,
       threadId: null,
       text: "Hello from audio",
@@ -98,7 +98,7 @@ describe("bot/utils/send-tts-response", () => {
 
     const result = await sendTtsResponseForSession({
       api: { sendAudio: sendAudioMock, sendMessage: sendMessageMock },
-      sessionId: "session-1",
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
       chatId: 123,
       threadId: 55,
       text: "Hello from audio",
@@ -133,7 +133,7 @@ describe("bot/utils/send-tts-response", () => {
 
     const resultPromise = sendTtsResponseForSession({
       api: { sendAudio: sendAudioMock, sendMessage: sendMessageMock },
-      sessionId: "session-1",
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
       chatId: 123,
       threadId: 55,
       text: "Hello from audio",
@@ -148,5 +148,32 @@ describe("bot/utils/send-tts-response", () => {
     expect(sendMessageMock).not.toHaveBeenCalled();
 
     vi.useRealTimers();
+  });
+
+  it("uses the complete remote session route for TTS response-mode lookup", async () => {
+    const sessionRoute = { serverId: "remote-primary", sessionId: "session-1" };
+    const consumeResponseMode = vi.fn(() => "text_and_tts" as const);
+    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
+    const sendMessageMock = vi.fn().mockResolvedValue(undefined);
+    const synthesizeSpeechMock = vi.fn().mockResolvedValue({
+      buffer: Buffer.from("mp3"),
+      filename: "assistant-reply.mp3",
+      mimeType: "audio/mpeg",
+    });
+
+    const result = await sendTtsResponseForSession({
+      api: { sendAudio: sendAudioMock, sendMessage: sendMessageMock },
+      sessionRoute,
+      chatId: 123,
+      threadId: 55,
+      text: "Hello from audio",
+      consumeResponseMode,
+      isTtsConfigured: () => true,
+      synthesizeSpeech: synthesizeSpeechMock,
+    });
+
+    expect(result).toBe(true);
+    expect(consumeResponseMode).toHaveBeenCalledWith(sessionRoute);
+    expect(sendAudioMock).toHaveBeenCalledOnce();
   });
 });
