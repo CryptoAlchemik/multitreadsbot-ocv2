@@ -117,6 +117,7 @@ export class SessionOutputCoordinator {
   private readonly pendingFinalDeliveries = new Set<string>();
   private readonly pendingAssistantCompletions = new Map<string, PendingAssistantCompletion>();
   private readonly activityVersions = new Map<string, number>();
+  private readonly idleDeliveryCommitted = new Set<string>();
 
   constructor(options: SessionOutputCoordinatorOptions) {
     this.settleMs = options.settleMs;
@@ -127,6 +128,9 @@ export class SessionOutputCoordinator {
 
   dispatch(action: SessionOutputAction): void {
     const sessionRoute = this.resolveRoute(action);
+    const routeKey = sessionRouteKey(sessionRoute);
+    const scheduleLateCompletion =
+      action.kind === "assistant_complete" && this.idleDeliveryCommitted.has(routeKey);
     if (this.shouldMarkActivity(action)) {
       this.markActivity(sessionRoute);
     }
@@ -139,6 +143,9 @@ export class SessionOutputCoordinator {
         return;
       case "assistant_complete":
         this.trackAssistantCompletion(sessionRoute, action.text);
+        if (scheduleLateCompletion) {
+          this.scheduleFinalDelivery(sessionRoute);
+        }
         this.enqueue(sessionRoute, async () => {
           await this.handlers.onAssistantComplete(action);
         });
@@ -236,6 +243,7 @@ export class SessionOutputCoordinator {
     }
 
     const routeKey = sessionRouteKey(normalizedRoute);
+    this.idleDeliveryCommitted.delete(routeKey);
     const nextVersion = (this.activityVersions.get(routeKey) ?? 0) + 1;
     this.activityVersions.set(routeKey, nextVersion);
 
@@ -284,6 +292,7 @@ export class SessionOutputCoordinator {
     this.clearFinalDeliveryTimer(normalizedRoute);
     this.pendingFinalDeliveries.delete(routeKey);
     this.activityVersions.delete(routeKey);
+    this.idleDeliveryCommitted.delete(routeKey);
   }
 
   clearSession(sessionRoute: SessionRoute | string): void {
@@ -301,6 +310,7 @@ export class SessionOutputCoordinator {
     this.pendingFinalDeliveries.clear();
     this.pendingAssistantCompletions.clear();
     this.activityVersions.clear();
+    this.idleDeliveryCommitted.clear();
   }
 
   private clearFinalDeliveryTimer(sessionRoute: SessionRoute): void {
@@ -350,6 +360,9 @@ export class SessionOutputCoordinator {
     this.pendingFinalDeliveries.delete(routeKey);
     this.activityVersions.delete(routeKey);
     this.pendingAssistantCompletions.delete(routeKey);
+    if (!completionSnapshot) {
+      this.idleDeliveryCommitted.add(routeKey);
+    }
     await this.onFinalDeliveryCommitted(this.callbackSessionRoute(sessionRoute));
     return true;
   }
