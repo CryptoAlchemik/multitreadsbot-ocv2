@@ -35,6 +35,7 @@ const mocked = vi.hoisted(() => ({
   scopedProjectListMock: vi.fn(),
   scopedSessionListMock: vi.fn(),
   managementRunMock: vi.fn(),
+  getBotVersionMock: vi.fn(),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -122,6 +123,10 @@ vi.mock("../../../src/server/management.js", () => ({
   serverManagementManager: { run: mocked.managementRunMock },
 }));
 
+vi.mock("../../../src/utils/bot-version.js", () => ({
+  getBotVersion: mocked.getBotVersionMock,
+}));
+
 describe("bot/commands/status", () => {
   beforeEach(() => {
     mocked.healthMock.mockReset();
@@ -156,6 +161,7 @@ describe("bot/commands/status", () => {
     mocked.scopedProjectListMock.mockReset();
     mocked.scopedSessionListMock.mockReset();
     mocked.managementRunMock.mockReset();
+    mocked.getBotVersionMock.mockReset();
 
     mocked.healthMock.mockResolvedValue({ version: "1.0.0" });
     mocked.projectListMock.mockResolvedValue([{ id: "p1" }]);
@@ -210,6 +216,7 @@ describe("bot/commands/status", () => {
       }),
       stderr: "",
     });
+    mocked.getBotVersionMock.mockResolvedValue("0.19.1-test-branch");
   });
 
   it("routes group-thread status response to message thread", async () => {
@@ -244,6 +251,7 @@ describe("bot/commands/status", () => {
     expect(message).toContain("Projects");
     expect(message).toContain("Sessions");
     expect(message).toContain("TTS");
+    expect(message).toContain("0.19.1-test-branch");
   });
 
   it("includes stack services section in group status", async () => {
@@ -261,6 +269,7 @@ describe("bot/commands/status", () => {
     expect(message).toContain("opencode-server");
     expect(message).toContain("telegram-bot");
     expect(message).toContain("cli-proxy-api");
+    expect(message).toContain("0.19.1-test-branch");
   });
 
   it("includes stack services section in DM status", async () => {
