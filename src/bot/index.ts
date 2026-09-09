@@ -1720,6 +1720,10 @@ export function createBot(): Bot<Context> {
       return;
     }
 
+    if (isUnconfiguredGroupScope(ctx)) {
+      return;
+    }
+
     if (isUnboundGroupTopicScope(ctx)) {
       return;
     }

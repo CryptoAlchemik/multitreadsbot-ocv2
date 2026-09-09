@@ -328,6 +328,30 @@ describe("bot/session-output-coordinator", () => {
     expect(onFinalDeliveryCommitted).toHaveBeenCalledWith("s1");
   });
 
+  it("finalizes a late completion after an idle delivery already committed", async () => {
+    // Given an idle session whose null finalization has already committed.
+    const onFinalizeSession = vi.fn().mockResolvedValue(true);
+    const onFinalDeliveryCommitted = vi.fn().mockResolvedValue(undefined);
+    const coordinator = createCoordinator({ onFinalizeSession, onFinalDeliveryCommitted });
+
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onFinalizeSession).toHaveBeenNthCalledWith(1, "s1", null);
+    expect(onFinalDeliveryCommitted).toHaveBeenCalledTimes(1);
+
+    // When a completion arrives after that commit without another idle event.
+    coordinator.dispatch({
+      kind: "assistant_complete",
+      sessionId: "s1",
+      messageId: "m1",
+      text: "Late reply",
+    });
+    await vi.advanceTimersByTimeAsync(100);
+
+    // Then the late text is finalized in a second delivery.
+    expect(onFinalizeSession).toHaveBeenNthCalledWith(2, "s1", "Late reply");
+  });
+
   it("keeps same-id routes isolated through pending completion, flush, and cancellation", async () => {
     const onFinalizeSession = vi.fn().mockResolvedValue(true);
     const onFinalDeliveryCommitted = vi.fn().mockResolvedValue(undefined);
