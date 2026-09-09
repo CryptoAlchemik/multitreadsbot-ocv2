@@ -14,6 +14,7 @@ import { keyboardManager } from "../../keyboard/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
 import { checkStackServices, type ServiceStatus } from "../../service/stack-status.js";
 import { logger } from "../../utils/logger.js";
+import { getBotVersion } from "../../utils/bot-version.js";
 import { t } from "../../i18n/index.js";
 import { createDmKeyboard } from "../utils/keyboard.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
@@ -158,6 +159,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
       let dmMessage = `📊 ${t("status.dm.title")}\n\n`;
       dmMessage += `${t("status.line.server", { server: server.name })}\n`;
       dmMessage += `${t("status.line.health", { health: healthLabel })}\n`;
+      dmMessage += `${t("status.line.bot_version", { version: await getBotVersion() })}\n`;
       if (data.version) {
         dmMessage += `${t("status.line.version", { version: data.version })}\n`;
       }
@@ -187,6 +189,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     message += `${t("status.line.server", { server: server.name })}\n`;
     const healthLabel = t("status.health.healthy");
     message += `${t("status.line.health", { health: healthLabel })}\n`;
+    message += `${t("status.line.bot_version", { version: await getBotVersion() })}\n`;
     if (data.version) {
       message += `${t("status.line.version", { version: data.version })}\n`;
     }

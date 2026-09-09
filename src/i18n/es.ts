@@ -162,6 +162,7 @@ export const es: I18nDictionary = {
   "status.line.health": "Estado: {health}",
   "status.line.server": "Server: {server}",
   "status.line.version": "Versión: {version}",
+  "status.line.bot_version": "Versión del bot: {version}",
   "status.line.managed_yes": "Administrado por el bot: Sí",
   "status.line.managed_no": "Administrado por el bot: No",
   "status.line.pid": "PID: {pid}",

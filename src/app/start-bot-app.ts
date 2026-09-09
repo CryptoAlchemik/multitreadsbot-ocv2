@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import { readFile } from "node:fs/promises";
 
 import { cleanupBotRuntime, createBot } from "../bot/index.js";
 import { config } from "../config.js";
@@ -13,21 +12,9 @@ import { getRuntimePaths } from "../runtime/paths.js";
 import { clearServiceStateFile } from "../service/manager.js";
 import { getServiceStateFilePathFromEnv, isServiceChildProcess } from "../service/runtime.js";
 import { logger } from "../utils/logger.js";
+import { getBotVersion } from "../utils/bot-version.js";
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
-
-async function getBotVersion(): Promise<string> {
-  try {
-    const packageJsonPath = new URL("../../package.json", import.meta.url);
-    const packageJsonContent = await readFile(packageJsonPath, "utf-8");
-    const packageJson = JSON.parse(packageJsonContent) as { version?: string };
-
-    return packageJson.version ?? "unknown";
-  } catch (error) {
-    logger.warn("[App] Failed to read bot version", error);
-    return "unknown";
-  }
-}
 
 export async function startBotApp(): Promise<void> {
   const mode = getRuntimeMode();

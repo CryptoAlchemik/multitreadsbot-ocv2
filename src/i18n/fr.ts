@@ -98,6 +98,7 @@ export const fr: I18nDictionary = {
   "status.line.health": "Statut : {health}",
   "status.line.server": "Server: {server}",
   "status.line.version": "Version : {version}",
+  "status.line.bot_version": "Version du bot : {version}",
    "status.stack.header": "🖥 Services du stack",
    "status.stack.service": "{icon} {name}",
    "status.stack.icon.running": "🟢",
