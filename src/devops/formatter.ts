@@ -3,7 +3,7 @@ import type { DevopsStatusResult, WatchdogCheckResult } from "./types.js";
 const MAX_CARD_LENGTH = 4000;
 
 /** Escape HTML special chars for Telegram HTML parse mode. */
-function esc(s: string): string {
+export function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 

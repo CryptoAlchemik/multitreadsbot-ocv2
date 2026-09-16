@@ -136,4 +136,49 @@ describe("DevopsTopicManager", () => {
     expect(mockApi.editMessageText).toHaveBeenCalledTimes(1);
     expect(mockApi.sendMessage).not.toHaveBeenCalled();
   });
+
+  it("updatePinnedCard recovers when editMessageText fails", async () => {
+    mockSettingsManager.getDevopsSettings.mockReturnValue({
+      threadId: 888,
+      pinnedMessageId: 200,
+    });
+    mockApi.editMessageText.mockRejectedValueOnce(new Error("Bad Request: message to edit not found"));
+    const status: DevopsStatusResult = {
+      trackedRepositoriesCount: 1,
+      watchdogActive: true,
+      rawOutput: "ok",
+    };
+    await topicManager.updatePinnedCard(CHAT_ID, 888, status);
+    expect(mockSettingsManager.setDevopsPinnedMessageId).toHaveBeenCalledWith(undefined);
+    expect(mockApi.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mockApi.pinChatMessage).toHaveBeenCalledWith(CHAT_ID, 101);
+    expect(mockSettingsManager.setDevopsPinnedMessageId).toHaveBeenCalledWith(101);
+  });
+
+  it("recovers topic when message thread not found error occurs", async () => {
+    mockSettingsManager.getDevopsSettings.mockReturnValue({
+      threadId: 888,
+    });
+    mockApi.sendMessage.mockRejectedValueOnce(new Error("Bad Request: message thread not found"));
+    const status: DevopsStatusResult = {
+      trackedRepositoriesCount: 1,
+      watchdogActive: true,
+      rawOutput: "ok",
+    };
+    await topicManager.updatePinnedDashboard(status);
+    expect(mockApi.createForumTopic).toHaveBeenCalledTimes(1);
+    expect(mockSettingsManager.setDevopsThreadId).toHaveBeenCalledWith(888);
+  });
+
+  it("sendAlert escapes HTML and truncates long text", async () => {
+    mockSettingsManager.getDevopsSettings.mockReturnValue({
+      threadId: 888,
+    });
+    const dangerousText = "<script>alert('test')</script> & " + "a".repeat(5000);
+    await topicManager.sendAlert(dangerousText);
+    expect(mockApi.sendMessage).toHaveBeenCalledTimes(1);
+    const sentText = mockApi.sendMessage.mock.calls[0][1];
+    expect(sentText).toContain("&lt;script&gt;");
+    expect(sentText.length).toBeLessThanOrEqual(4000);
+  });
 });
