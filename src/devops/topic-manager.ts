@@ -60,7 +60,7 @@ export class DevopsTopicManager {
     return threadId;
   }
 
-  async ensureDevopsTopic(chatId?: number): Promise<number | undefined> {
+  async ensureDevopsTopic(_chatId?: number): Promise<number | undefined> {
     return this.ensureTopicExists();
   }
 

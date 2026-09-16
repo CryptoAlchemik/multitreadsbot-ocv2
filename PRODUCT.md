@@ -159,6 +159,11 @@ Model picker behavior:
 - [x] Localization structure via dedicated i18n files
 - [x] Interactive project file browsing and file download from Telegram (`/ls`)
 - [x] MCP server browsing and toggle from Telegram (`/mcps`)
+- [x] DevOps & System Health integration with `/var/opt/opencode-devops`:
+  - Dedicated forum topic (`🛠 DevOps & System Health`) with live pinned status card
+  - Periodic background watchdog check (default 10m) with alert and recovery notifications
+  - Interactive bot commands (`/devops`, `/devops_check`, `/devops_sync`, `/devops_report`)
+  - Interactive inline keyboard with quick actions (Check Now, Sync Tasks, View Report, Refresh)
 
 ## Current Task List
 

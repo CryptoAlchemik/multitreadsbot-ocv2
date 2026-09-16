@@ -55,7 +55,7 @@ export async function handleDevopsSyncCommand(
   await ctx.reply("🔄 Syncing tasks with GitHub...");
   try {
     const result = await client.syncGithub();
-    const msg = `<b>GitHub Task Sync Completed</b>\nCreated: ${result.createdCount} | Updated: ${result.updatedCount} | Failed: ${result.failedCount}`;
+    const msg = `<b>GitHub Task Sync Completed</b>\nSynced tasks: ${result.syncedTasksCount} | Errors: ${result.errors.length}`;
     await ctx.reply(msg, { parse_mode: "HTML" });
     await topicManager.sendAlert(`🔄 ${msg}`);
   } catch (err) {
@@ -70,8 +70,8 @@ export async function handleDevopsReportCommand(
 ): Promise<void> {
   await ctx.reply("📊 Fetching latest operations report...");
   try {
-    const report = await client.generateReport();
-    let text = report.reportMarkdown;
+    const reportText = await client.generateReport();
+    let text = reportText;
     if (text.length > 4000) {
       text = text.slice(0, 3950) + "\n\n...[truncated]";
     }
@@ -80,4 +80,61 @@ export async function handleDevopsReportCommand(
     logger.error("[DevopsReportCommand] Error generating report:", err);
     await ctx.reply("❌ Error generating DevOps report.");
   }
+}
+
+export async function handleDevopsCallback(
+  ctx: Context,
+  deps: {
+    client: DevopsCliClient;
+    topicManager: DevopsTopicManager;
+    scheduler: DevopsScheduler;
+  },
+): Promise<boolean> {
+  const data = ctx.callbackQuery?.data;
+  if (!data || !data.startsWith("devops:")) {
+    return false;
+  }
+
+  try {
+    await ctx.answerCallbackQuery();
+  } catch {}
+
+  if (data === "devops:check") {
+    await ctx.reply("🔍 Running watchdog health check...");
+    const res = await deps.scheduler.triggerCheckNow();
+    if (res) {
+      await ctx.reply(
+        res.healthy
+          ? "✅ All systems healthy!"
+          : `⚠️ Watchdog detected ${res.hungProcesses.length} hung process(es).`,
+      );
+    } else {
+      await ctx.reply("⏳ Check already in progress.");
+    }
+    return true;
+  }
+
+  if (data === "devops:sync") {
+    await handleDevopsSyncCommand(ctx, deps.client, deps.topicManager);
+    return true;
+  }
+
+  if (data === "devops:report") {
+    await handleDevopsReportCommand(ctx, deps.client);
+    return true;
+  }
+
+  if (data === "devops:refresh") {
+    try {
+      const status = await deps.client.status();
+      await deps.topicManager.updatePinnedDashboard(status);
+      await ctx.reply("♻️ Dashboard refreshed.");
+    } catch (err) {
+      logger.error("[DevopsCallback] Error refreshing dashboard:", err);
+      await ctx.reply("❌ Failed to refresh dashboard.");
+    }
+    return true;
+  }
+
+  return false;
 }
