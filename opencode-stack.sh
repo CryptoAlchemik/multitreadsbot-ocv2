@@ -131,11 +131,12 @@ LEGACY_BOT_OCSINGLE_MARKER="${APP_NAME}.telegram-bot-ocsingle"
 RESTART_LIMIT="${RESTART_LIMIT:-5}"
 RESTART_WINDOW="${RESTART_WINDOW:-60}"
 
-for variable_name in "${CONFIGURABLE_VARIABLES[@]}"; do
-  if [[ -n "${CALLER_VARIABLE_SET[$variable_name]:-}" ]]; then
-    printf -v "$variable_name" '%s' "${CALLER_VARIABLE_VALUE[$variable_name]}"
-  fi
-done
+# The services config is loaded AFTER the env file and the caller snapshot, so
+# opencode-stack.services.conf is the single source of truth for service
+# variables (BOT_DIR, BOT_CMD, OPENCODE_CMD, ...). Do NOT re-apply caller
+# variables here: a stale variable exported in an interactive shell (or leaked
+# through nohup env inheritance) would silently override the config and make
+# the stack behave differently from what the config file declares.
 OPENCODE_STACK_ENV_FILE="$STACK_ENV_FILE"
 OPENCODE_STACK_SERVICES_CONFIG="$STACK_SERVICES_CONFIG"
 unset CALLER_VARIABLE_SET CALLER_VARIABLE_VALUE CONFIGURABLE_VARIABLES STACK_ENV_FILE STACK_SERVICES_CONFIG variable_name
@@ -143,7 +144,7 @@ unset CALLER_VARIABLE_SET CALLER_VARIABLE_VALUE CONFIGURABLE_VARIABLES STACK_ENV
 usage() {
   cat <<EOF
 Usage: $0 [start|stop|restart|status|supervisor|install-systemd]
-       $0 [start-service|stop-service|restart-service|reboot-service] <service>
+       $0 [start-service|stop-service|restart-service] <service>
 
 Environment:
   OPENCODE_STACK_ENV_FILE    default: /etc/default/opencode-stack
@@ -1021,7 +1022,7 @@ case "$cmd" in
   restart) restart_detached ;;
   start-service|start-svc) ensure_dirs; start_named_service "${2:-}" ;;
   stop-service|stop-svc) ensure_dirs; stop_named_service "${2:-}" ;;
-  restart-service|restart-svc|reboot-service) ensure_dirs; restart_named_service "${2:-}" ;;
+  restart-service|restart-svc) ensure_dirs; restart_named_service "${2:-}" ;;
   restart-worker) restart_worker ;;
   status)
     if [[ "${2:-}" == "--json" ]]; then

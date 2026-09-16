@@ -14,6 +14,12 @@ fail() {
 grep -q '^REWIND_ENABLED="1"$' "$SERVICES_CONFIG" || fail "rewind is not enabled"
 grep -q '^AGENTMEMORY_ENABLED="1"$' "$SERVICES_CONFIG" || fail "agentmemory is not enabled"
 grep -q '^OPENCHAMBER_ENABLED="1"$' "$SERVICES_CONFIG" || fail "openchamber is not enabled"
+grep -q '^OPENCODE_DIR="/"$' "$SERVICES_CONFIG" || fail "opencode does not start from the root workspace"
+grep -q '^BOT_DIR="/var/opt/opencode-telegram-group-topics-bot"$' "$SERVICES_CONFIG" || fail "group-topics bot does not use its canonical repository"
+grep -q '^TELEGRAM_BOT_VERSION_CMD="node -p \\"require('\''/var/opt/opencode-telegram-group-topics-bot/package.json'\'').version\\""$' "$SERVICES_CONFIG" || fail "group-topics bot version command is not canonical"
+if grep -q '/tmp/opencode/' "$SERVICES_CONFIG"; then
+  fail "stack services config retains a stale temporary checkout"
+fi
 grep -q 'OPENCODE_STACK_SERVICES_CONFIG' "$STACK_SCRIPT" || fail "stack script does not load services config"
 grep -q 'ensure_rewind' "$STACK_SCRIPT" || fail "stack script does not manage rewind"
 grep -q 'ensure_agentmemory' "$STACK_SCRIPT" || fail "stack script does not manage agentmemory"

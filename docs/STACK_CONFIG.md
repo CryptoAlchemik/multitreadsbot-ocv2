@@ -174,10 +174,10 @@ Named-service commands:
 ./opencode-stack.sh start-service opencode-server
 ./opencode-stack.sh stop-service openchamber
 ./opencode-stack.sh restart-service agentmemory
-./opencode-stack.sh reboot-service opencode-rewind
+./opencode-stack.sh restart-service opencode-rewind
 ```
 
-`reboot-service` is an alias for `restart-service`. Short command aliases (`start-svc`, `stop-svc`, and `restart-svc`) are also accepted.
+Short command aliases (`start-svc`, `stop-svc`, and `restart-svc`) are also accepted.
 
 Stopping one service writes a pause marker so the supervisor does not immediately revive it. Starting it removes that marker. Starting a disabled service fails; edit the services inventory to change composition.
 
