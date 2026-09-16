@@ -1807,6 +1807,14 @@ export class SettingsManager {
     };
     await this.save();
   }
+
+  async setDevopsPinnedMessageId(pinnedMessageId: number): Promise<void> {
+    this.settings.devops = {
+      ...this.getDevopsSettings(),
+      pinnedMessageId,
+    };
+    await this.save();
+  }
 }
 
 export async function loadSettings(): Promise<void> {
