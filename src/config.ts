@@ -7,6 +7,23 @@ dotenv.config({ path: runtimePaths.envFilePath, quiet: true });
 
 export type MessageFormatMode = "raw" | "markdown";
 
+export type TtsProvider = "openai" | "gemini" | "gcloud";
+
+function getOptionalTtsProviderEnvVar(key: string, defaultValue: TtsProvider): TtsProvider {
+  const value = getEnvVar(key, false);
+
+  if (!value) {
+    return defaultValue;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "openai" || normalized === "gemini" || normalized === "gcloud") {
+    return normalized;
+  }
+
+  return defaultValue;
+}
+
 function getEnvVar(key: string, required: boolean = true): string {
   const value = process.env[key];
   if (required && !value) {
@@ -147,9 +164,18 @@ export const config = {
     notePrompt: getEnvVar("STT_NOTE_PROMPT", false),
   },
   tts: {
+    provider: getOptionalTtsProviderEnvVar("TTS_PROVIDER", "openai"),
     apiUrl: getEnvVar("TTS_API_URL", false),
     apiKey: getEnvVar("TTS_API_KEY", false),
     model: getEnvVar("TTS_MODEL", false) || "gpt-4o-mini-tts",
     voice: getEnvVar("TTS_VOICE", false) || "alloy",
+    geminiApiUrl: getEnvVar("TTS_GEMINI_API_URL", false),
+    geminiApiKey: getEnvVar("TTS_GEMINI_API_KEY", false),
+    geminiModel: getEnvVar("TTS_GEMINI_MODEL", false) || "gemini-2.5-flash-preview-tts",
+    geminiVoice: getEnvVar("TTS_GEMINI_VOICE", false) || "Kore",
+    gcloudApiUrl: getEnvVar("TTS_GCLOUD_API_URL", false),
+    gcloudApiKey: getEnvVar("TTS_GCLOUD_API_KEY", false),
+    gcloudVoice: getEnvVar("TTS_GCLOUD_VOICE", false) || "ru-RU-Wavenet-A",
+    gcloudLanguageCode: getEnvVar("TTS_GCLOUD_LANGUAGE_CODE", false) || "ru-RU",
   },
 };
