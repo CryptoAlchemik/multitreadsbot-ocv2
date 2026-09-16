@@ -108,7 +108,6 @@ import {
 } from "./utils/session-error-filter.js";
 import { getModelCapabilities, supportsInput } from "../model/capabilities.js";
 import { getClientForScope } from "../server/client-scope.js";
-import { getStoredModel } from "../model/manager.js";
 import {
   getRemoteServerAlias,
   setRemoteServerAvailabilityNotifier,
@@ -117,6 +116,7 @@ import {
   remoteServerAvailabilityMonitor,
   setRemoteServerAvailabilityRecoveryNotifier,
 } from "../server/availability-monitor.js";
+import { getStoredModel } from "../model/manager.js";
 import { getCurrentProject } from "../settings/manager.js";
 import {
   GLOBAL_SCOPE_KEY,
@@ -186,15 +186,6 @@ function bindBotInstance(bot: Bot<Context>): void {
   botInstance = bot;
 }
 
-function getTargetBySessionRoute(
-  sessionRoute: SessionRoute | string,
-): { chatId: number; threadId: number | null; scopeKey: string } | null {
-  const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
-  const target = getSessionRouteTarget(route.serverId, route.sessionId);
-  if (!target) {
-    return null;
-  }
-
 function configureRemoteServerAvailability(bot: Bot<Context>): void {
   setRemoteServerAvailabilityNotifier(async (server, target) => {
     await bot.api.sendMessage(
@@ -220,6 +211,15 @@ function configureRemoteServerAvailability(bot: Bot<Context>): void {
   });
   remoteServerAvailabilityMonitor.start();
 }
+
+function getTargetBySessionRoute(
+  sessionRoute: SessionRoute | string,
+): { chatId: number; threadId: number | null; scopeKey: string } | null {
+  const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+  const target = getSessionRouteTarget(route.serverId, route.sessionId);
+  if (!target) {
+    return null;
+  }
 
   return {
     chatId: target.chatId,
@@ -1325,6 +1325,7 @@ export function createBot(): Bot<Context> {
 
   const bot = new Bot(config.telegram.token, botOptions);
   bindBotInstance(bot);
+  configureRemoteServerAvailability(bot);
 
   bot.api.config.use((prev, method, payload, signal) => {
     return telegramRateLimiter.enqueue(method, payload, () => prev(method, payload, signal));
@@ -1360,7 +1361,6 @@ export function createBot(): Bot<Context> {
 
     const hasCallbackQuery = !!ctx.callbackQuery;
     const hasMessage = !!ctx.message;
-  configureRemoteServerAvailability(bot);
     const callbackData = ctx.callbackQuery?.data || "N/A";
     logger.debug(
       `[DEBUG] Incoming update: hasCallbackQuery=${hasCallbackQuery}, hasMessage=${hasMessage}, callbackData=${callbackData}`,
@@ -1470,6 +1470,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.MCPS, mcpsCommand);
   bot.command(BOT_COMMAND.SERVERS, serversCommand);
   bot.command(BOT_COMMAND.SERVER, serverCommand);
+  bot.command(BOT_COMMAND.SERVER_DELETE, serverDeleteCommand);
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1506,7 +1507,6 @@ export function createBot(): Bot<Context> {
         ensureEventSubscription,
         prepareSessionForPrompt,
       });
-  bot.command(BOT_COMMAND.SERVER_DELETE, serverDeleteCommand);
       const handledLs = await handleLsCallback(ctx);
       const handledMcps = await handleMcpsCallback(ctx);
       const handledServers = await handleServersCallback(ctx);
@@ -1687,6 +1687,10 @@ export function createBot(): Bot<Context> {
       return;
     }
 
+    if (isUnconfiguredGroupScope(ctx)) {
+      return;
+    }
+
     if (isUnboundGroupTopicScope(ctx)) {
       return;
     }
@@ -1738,6 +1742,10 @@ export function createBot(): Bot<Context> {
   // Photo message handler
   bot.on("message:photo", async (ctx) => {
     logger.debug(`[Bot] Received photo message, chatId=${ctx.chat.id}`);
+
+    if (isUnconfiguredGroupScope(ctx)) {
+      return;
+    }
 
     if (isUnboundGroupTopicScope(ctx)) {
       return;
@@ -1818,6 +1826,10 @@ export function createBot(): Bot<Context> {
     logger.debug(`[Bot] Received document message, chatId=${ctx.chat.id}`);
     botInstance = bot;
     rememberScopeTarget(ctx);
+
+    if (isUnconfiguredGroupScope(ctx)) {
+      return;
+    }
 
     if (isUnboundGroupTopicScope(ctx)) {
       return;

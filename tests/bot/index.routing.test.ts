@@ -1,0 +1,264 @@
+import type { Update, UserFromGetMe } from "grammy/types";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocked = vi.hoisted(() => ({
+  getCurrentProject: vi.fn(),
+  getTopicBindingByScopeKey: vi.fn(),
+  handleRemoteSeInput: vi.fn(),
+  remoteSeCommand: vi.fn(),
+  projectsCommand: vi.fn(),
+  openCommand: vi.fn(),
+  processUserPrompt: vi.fn(),
+  handleVoiceMessage: vi.fn(),
+  handleDocumentMessage: vi.fn(),
+  getModelCapabilities: vi.fn(),
+  supportsInput: vi.fn(),
+  getClientForScope: vi.fn(),
+  getStoredModel: vi.fn(),
+  downloadTelegramFile: vi.fn(),
+}));
+
+vi.mock("../../src/settings/manager.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/settings/manager.js")>();
+  return { ...actual, getCurrentProject: mocked.getCurrentProject };
+});
+
+vi.mock("../../src/topic/manager.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/topic/manager.js")>();
+  return { ...actual, getTopicBindingByScopeKey: mocked.getTopicBindingByScopeKey };
+});
+
+vi.mock("../../src/bot/commands/remote_se.js", () => ({
+  handleRemoteSeCallback: vi.fn().mockResolvedValue(false),
+  handleRemoteSeInput: mocked.handleRemoteSeInput,
+  remoteSeCommand: mocked.remoteSeCommand,
+}));
+
+vi.mock("../../src/bot/commands/projects.js", () => ({
+  handleProjectSelect: vi.fn().mockResolvedValue(false),
+  projectsCommand: mocked.projectsCommand,
+}));
+
+vi.mock("../../src/bot/commands/open.js", () => ({
+  handleOpenCallback: vi.fn().mockResolvedValue(false),
+  openCommand: mocked.openCommand,
+}));
+
+vi.mock("../../src/bot/handlers/prompt.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/bot/handlers/prompt.js")>();
+  return { ...actual, processUserPrompt: mocked.processUserPrompt };
+});
+
+vi.mock("../../src/bot/handlers/voice.js", () => ({
+  handleVoiceMessage: mocked.handleVoiceMessage,
+}));
+
+vi.mock("../../src/bot/handlers/document.js", () => ({
+  handleDocumentMessage: mocked.handleDocumentMessage,
+}));
+
+vi.mock("../../src/bot/middleware/auth.js", () => ({
+  authMiddleware: vi.fn(async (_ctx, next) => await next()),
+}));
+
+vi.mock("../../src/model/capabilities.js", () => ({
+  getModelCapabilities: mocked.getModelCapabilities,
+  supportsInput: mocked.supportsInput,
+}));
+
+vi.mock("../../src/server/client-scope.js", () => ({
+  getClientForScope: mocked.getClientForScope,
+}));
+
+vi.mock("../../src/model/manager.js", () => ({
+  getStoredModel: mocked.getStoredModel,
+}));
+
+vi.mock("../../src/bot/utils/file-download.js", () => ({
+  downloadTelegramFile: mocked.downloadTelegramFile,
+  toDataUri: vi.fn().mockReturnValue("data:image/jpeg;base64,cGhvdG8="),
+}));
+
+const TEST_USER_ID = 777;
+const BOT_INFO: UserFromGetMe = {
+  id: 999,
+  is_bot: true,
+  first_name: "Test Bot",
+  username: "test_bot",
+  can_join_groups: true,
+  can_read_all_group_messages: true,
+  supports_inline_queries: false,
+};
+
+type MessageKind = "text" | "voice" | "audio" | "photo" | "document";
+type ScopeFixture = {
+  readonly name: string;
+  readonly threadId: number | undefined;
+  readonly projectConfigured: boolean;
+  readonly topicBound: boolean;
+};
+
+const MESSAGE_KINDS: readonly MessageKind[] = ["text", "voice", "audio", "photo", "document"];
+const IGNORED_SCOPES: readonly ScopeFixture[] = [
+  {
+    name: "an unconfigured group scope",
+    threadId: undefined,
+    projectConfigured: false,
+    topicBound: false,
+  },
+  {
+    name: "an unbound group topic",
+    threadId: 42,
+    projectConfigured: true,
+    topicBound: false,
+  },
+  {
+    name: "a configured General prompt lane",
+    threadId: 1,
+    projectConfigured: true,
+    topicBound: false,
+  },
+];
+
+function createMessageUpdate(kind: MessageKind, threadId: number | undefined): Update {
+  const message = {
+    message_id: 10,
+    date: 1,
+    chat: { id: -100222, type: "supergroup" as const, title: "Forum", is_forum: true },
+    from: { id: TEST_USER_ID, is_bot: false, first_name: "Owner" },
+    ...(threadId === undefined ? {} : { message_thread_id: threadId, is_topic_message: true }),
+  };
+
+  switch (kind) {
+    case "text":
+      return { update_id: 1, message: { ...message, text: "run tests" } };
+    case "voice":
+      return {
+        update_id: 1,
+        message: { ...message, voice: { file_id: "voice", file_unique_id: "voice", duration: 1 } },
+      };
+    case "audio":
+      return {
+        update_id: 1,
+        message: { ...message, audio: { file_id: "audio", file_unique_id: "audio", duration: 1 } },
+      };
+    case "photo":
+      return {
+        update_id: 1,
+        message: {
+          ...message,
+          photo: [{ file_id: "photo", file_unique_id: "photo", width: 1, height: 1 }],
+        },
+      };
+    case "document":
+      return {
+        update_id: 1,
+        message: { ...message, document: { file_id: "doc", file_unique_id: "doc" } },
+      };
+  }
+}
+
+function createCommandUpdate(command: string): Update {
+  const text = `/${command}`;
+  return {
+    update_id: 1,
+    message: {
+      message_id: 10,
+      date: 1,
+      chat: { id: -100222, type: "supergroup", title: "Forum", is_forum: true },
+      from: { id: TEST_USER_ID, is_bot: false, first_name: "Owner" },
+      text,
+      entities: [{ type: "bot_command", offset: 0, length: text.length }],
+    },
+  };
+}
+
+async function createTestBot() {
+  const { createBot } = await import("../../src/bot/index.js");
+  const bot = createBot();
+  bot.botInfo = BOT_INFO;
+  return bot;
+}
+
+function expectNoPromptHandlerWasCalled(): void {
+  expect(mocked.processUserPrompt).not.toHaveBeenCalled();
+  expect(mocked.handleVoiceMessage).not.toHaveBeenCalled();
+  expect(mocked.handleDocumentMessage).not.toHaveBeenCalled();
+}
+
+describe("bot prompt routing", () => {
+  beforeEach(() => {
+    mocked.handleRemoteSeInput.mockResolvedValue(false);
+    mocked.remoteSeCommand.mockResolvedValue(undefined);
+    mocked.projectsCommand.mockResolvedValue(undefined);
+    mocked.openCommand.mockResolvedValue(undefined);
+    mocked.processUserPrompt.mockResolvedValue(true);
+    mocked.handleVoiceMessage.mockResolvedValue(undefined);
+    mocked.handleDocumentMessage.mockResolvedValue(undefined);
+    mocked.getModelCapabilities.mockResolvedValue({ input: { image: true } });
+    mocked.supportsInput.mockReturnValue(true);
+    mocked.getClientForScope.mockResolvedValue({ client: {} });
+    mocked.getStoredModel.mockReturnValue({ providerID: "provider", modelID: "model" });
+    mocked.downloadTelegramFile.mockResolvedValue({
+      buffer: Buffer.from("photo"),
+      filePath: "photo",
+    });
+  });
+
+  for (const scope of IGNORED_SCOPES) {
+    for (const kind of MESSAGE_KINDS) {
+      it(`ignores ${kind} prompts in ${scope.name}`, async () => {
+        // Given
+        mocked.getCurrentProject.mockReturnValue(
+          scope.projectConfigured
+            ? { id: "project-id", name: "Project", worktree: "/repo/project" }
+            : undefined,
+        );
+        mocked.getTopicBindingByScopeKey.mockReturnValue(
+          scope.topicBound ? { scopeKey: "-100222:42" } : undefined,
+        );
+        const bot = await createTestBot();
+
+        // When
+        await bot.handleUpdate(createMessageUpdate(kind, scope.threadId));
+
+        // Then
+        expectNoPromptHandlerWasCalled();
+      });
+    }
+  }
+
+  it("handles remote wizard text before prompt scope filtering", async () => {
+    // Given
+    mocked.getCurrentProject.mockReturnValue(undefined);
+    mocked.getTopicBindingByScopeKey.mockReturnValue(undefined);
+    mocked.handleRemoteSeInput.mockResolvedValue(true);
+    const bot = await createTestBot();
+
+    // When
+    await bot.handleUpdate(createMessageUpdate("text", 42));
+
+    // Then
+    expect(mocked.handleRemoteSeInput).toHaveBeenCalledOnce();
+    expect(mocked.processUserPrompt).not.toHaveBeenCalled();
+  });
+});
+
+describe("bot command registration", () => {
+  it.each([
+    ["remote_se", mocked.remoteSeCommand],
+    ["open", mocked.openCommand],
+    ["projects", mocked.projectsCommand],
+  ] as const)("routes /%s to its registered command handler", async (command, handler) => {
+    // Given
+    mocked.getCurrentProject.mockReturnValue(undefined);
+    mocked.getTopicBindingByScopeKey.mockReturnValue(undefined);
+    const bot = await createTestBot();
+
+    // When
+    await bot.handleUpdate(createCommandUpdate(command));
+
+    // Then
+    expect(handler).toHaveBeenCalledOnce();
+  });
+});
