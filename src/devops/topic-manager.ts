@@ -1,8 +1,9 @@
 import type { DevopsStatusResult, WatchdogCheckResult } from "./types.js";
-import { renderStatusCard } from "./formatter.js";
+import { renderStatusCard, esc } from "./formatter.js";
 
 const TOPIC_NAME = "🛠 DevOps & System Health";
 const TOPIC_ICON_COLOR = 0x6fb9f0;
+const MAX_MESSAGE_LENGTH = 4000;
 
 /** Minimal API surface consumed by DevopsTopicManager (subset of grammY Api). */
 export interface DevopsApi {
@@ -28,8 +29,8 @@ export interface DevopsApi {
 /** Minimal SettingsManager surface needed by DevopsTopicManager. */
 export interface DevopsSettingsManager {
   getDevopsSettings(): { threadId?: number; pinnedMessageId?: number };
-  setDevopsThreadId(threadId: number): Promise<void>;
-  setDevopsPinnedMessageId(messageId: number): Promise<void>;
+  setDevopsThreadId(threadId?: number): Promise<void>;
+  setDevopsPinnedMessageId(messageId?: number): Promise<void>;
 }
 
 /**
@@ -42,15 +43,15 @@ export class DevopsTopicManager {
     private readonly settings: DevopsSettingsManager,
   ) {}
 
-  /**
-   * Ensures the DevOps forum topic exists. Creates it if not stored in settings.
-   * Returns the thread ID.
-   */
   async ensureTopicExists(): Promise<number> {
     const stored = this.settings.getDevopsSettings().threadId;
     if (stored !== undefined) {
       return stored;
     }
+    return this.createAndPersistTopic();
+  }
+
+  private async createAndPersistTopic(): Promise<number> {
     const topic = await this.api.createForumTopic(this.chatId, TOPIC_NAME, {
       icon_color: TOPIC_ICON_COLOR,
     });
@@ -59,26 +60,20 @@ export class DevopsTopicManager {
     return threadId;
   }
 
-  /**
-   * Alias matching EXPECTED OUTCOME interface: ensureDevopsTopic(chatId).
-   * The chatId param is accepted for API compatibility but the instance chatId is used.
-   */
-  async ensureDevopsTopic(_chatId: number): Promise<number | undefined> {
+  async ensureDevopsTopic(chatId?: number): Promise<number | undefined> {
     return this.ensureTopicExists();
   }
 
-  /**
-   * Renders the pinned status card HTML string.
-   * Delegates to formatter; keeps method on the class per EXPECTED OUTCOME.
-   */
+  async recoverTopic(): Promise<number> {
+    await this.settings.setDevopsThreadId(undefined);
+    await this.settings.setDevopsPinnedMessageId(undefined);
+    return this.createAndPersistTopic();
+  }
+
   renderStatusCard(status: DevopsStatusResult, lastCheck?: WatchdogCheckResult): string {
     return renderStatusCard(status, lastCheck);
   }
 
-  /**
-   * Updates the pinned card in the DevOps topic.
-   * Edits the existing message if pinnedMessageId is stored; otherwise sends a new one and pins it.
-   */
   async updatePinnedCard(
     chatId: number,
     threadId: number,
@@ -89,37 +84,90 @@ export class DevopsTopicManager {
     const stored = this.settings.getDevopsSettings().pinnedMessageId;
 
     if (stored !== undefined) {
-      await this.api.editMessageText(chatId, stored, text, { parse_mode: "HTML" });
-      return;
+      try {
+        await this.api.editMessageText(chatId, stored, text, { parse_mode: "HTML" });
+        return;
+      } catch {
+        await this.settings.setDevopsPinnedMessageId(undefined);
+      }
     }
 
-    const sent = await this.api.sendMessage(chatId, text, {
-      message_thread_id: threadId,
-      parse_mode: "HTML",
-    });
-    await this.api.pinChatMessage(chatId, sent.message_id);
-    await this.settings.setDevopsPinnedMessageId(sent.message_id);
+    try {
+      const sent = await this.api.sendMessage(chatId, text, {
+        message_thread_id: threadId,
+        parse_mode: "HTML",
+      });
+      await this.api.pinChatMessage(chatId, sent.message_id);
+      await this.settings.setDevopsPinnedMessageId(sent.message_id);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        msg.includes("message thread not found") ||
+        msg.includes("TOPIC_DELETED") ||
+        msg.includes("thread not found")
+      ) {
+        const newThreadId = await this.recoverTopic();
+        const sent = await this.api.sendMessage(chatId, text, {
+          message_thread_id: newThreadId,
+          parse_mode: "HTML",
+        });
+        await this.api.pinChatMessage(chatId, sent.message_id);
+        await this.settings.setDevopsPinnedMessageId(sent.message_id);
+        return;
+      }
+      throw err;
+    }
   }
 
-  /**
-   * Alias matching brief interface: updatePinnedDashboard.
-   */
   async updatePinnedDashboard(
     status: DevopsStatusResult,
     lastCheck?: WatchdogCheckResult,
   ): Promise<void> {
-    const threadId = await this.ensureTopicExists();
-    await this.updatePinnedCard(this.chatId, threadId, status, lastCheck);
+    let threadId = await this.ensureTopicExists();
+    try {
+      await this.updatePinnedCard(this.chatId, threadId, status, lastCheck);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        msg.includes("message thread not found") ||
+        msg.includes("TOPIC_DELETED") ||
+        msg.includes("thread not found")
+      ) {
+        threadId = await this.recoverTopic();
+        await this.updatePinnedCard(this.chatId, threadId, status, lastCheck);
+        return;
+      }
+      throw err;
+    }
   }
 
-  /**
-   * Sends an alert message into the DevOps topic thread.
-   */
   async sendAlert(text: string): Promise<void> {
     const threadId = await this.ensureTopicExists();
-    await this.api.sendMessage(this.chatId, text, {
-      message_thread_id: threadId,
-      parse_mode: "HTML",
-    });
+    let safeText = esc(text);
+    if (safeText.length > MAX_MESSAGE_LENGTH) {
+      safeText = safeText.slice(0, MAX_MESSAGE_LENGTH - 15) + "\n...[truncated]";
+    }
+
+    try {
+      await this.api.sendMessage(this.chatId, safeText, {
+        message_thread_id: threadId,
+        parse_mode: "HTML",
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        msg.includes("message thread not found") ||
+        msg.includes("TOPIC_DELETED") ||
+        msg.includes("thread not found")
+      ) {
+        const newThreadId = await this.recoverTopic();
+        await this.api.sendMessage(this.chatId, safeText, {
+          message_thread_id: newThreadId,
+          parse_mode: "HTML",
+        });
+        return;
+      }
+      throw err;
+    }
   }
 }
