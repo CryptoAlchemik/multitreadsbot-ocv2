@@ -203,6 +203,16 @@ service_paused() {
   [[ -f "$(service_pause_file "$1")" ]]
 }
 
+resume_enabled_services() {
+  [[ "$CLI_PROXY_ENABLED" != "1" ]] || resume_service "cli-proxy-api"
+  [[ "$OPENCODE_ENABLED" != "1" ]] || resume_service "opencode-server"
+  [[ "$OPENCHAMBER_ENABLED" != "1" ]] || resume_service "openchamber"
+  [[ "$AGENTMEMORY_ENABLED" != "1" ]] || resume_service "agentmemory"
+  [[ "$REWIND_ENABLED" != "1" ]] || resume_service "opencode-rewind"
+  [[ "$TELEGRAM_BOT_ENABLED" != "1" ]] || resume_service "telegram-bot"
+  [[ "$CLI_TG_ENABLED" != "1" ]] || resume_service "cli-tg-bot"
+}
+
 pid_marker() {
   local marker="$1" pidfile pid
   pidfile="$(pid_file "$marker")"
@@ -868,7 +878,7 @@ restart_worker() {
 
   log INFO "restart worker started"
   sleep 2
-  if stop_all && start_detached && wait_for_stack_ready_after_restart; then
+  if stop_all && resume_enabled_services && start_detached && wait_for_stack_ready_after_restart; then
     log INFO "restart worker finished"
     return 0
   fi
