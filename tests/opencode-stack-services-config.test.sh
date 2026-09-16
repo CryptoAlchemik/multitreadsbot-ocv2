@@ -25,3 +25,5 @@ grep -q 'ensure_rewind' "$STACK_SCRIPT" || fail "stack script does not manage re
 grep -q 'ensure_agentmemory' "$STACK_SCRIPT" || fail "stack script does not manage agentmemory"
 
 printf 'ok - stack services config owns local service composition\n'
+grep -q '^resume_enabled_services() {' opencode-stack.sh || fail 'restart worker has no enabled-service resume helper'
+sed -n '/restart_worker()/,/^}/p' opencode-stack.sh | grep -q 'resume_enabled_services' || fail 'restart worker preserves pause markers'
