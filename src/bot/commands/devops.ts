@@ -1,0 +1,83 @@
+import type { Context } from "grammy";
+import type { DevopsTopicManager } from "../../devops/topic-manager.js";
+import type { DevopsCliClient } from "../../devops/client.js";
+import type { DevopsScheduler } from "../../devops/scheduler.js";
+import { buildDevopsKeyboard } from "../../devops/keyboard.js";
+import { logger } from "../../utils/logger.js";
+
+export async function handleDevopsCommand(
+  ctx: Context,
+  topicManager: DevopsTopicManager,
+): Promise<void> {
+  try {
+    const threadId = await topicManager.ensureTopicExists();
+    const keyboard = buildDevopsKeyboard();
+    await ctx.reply(
+      `🛠 <b>DevOps &amp; System Health</b>\n\nForum topic active (thread ID: <code>${threadId}</code>).\nUse buttons below to run checks, sync tasks, or view reports:`,
+      {
+        parse_mode: "HTML",
+        reply_markup: keyboard,
+      },
+    );
+  } catch (err) {
+    logger.error("[DevopsCommand] Failed to open topic:", err);
+    await ctx.reply("❌ Failed to access DevOps topic.");
+  }
+}
+
+export async function handleDevopsCheckCommand(
+  ctx: Context,
+  scheduler: DevopsScheduler,
+): Promise<void> {
+  await ctx.reply("🔍 Running watchdog health check...");
+  try {
+    const result = await scheduler.triggerCheckNow();
+    if (result) {
+      if (result.healthy) {
+        await ctx.reply("✅ All services and processes are healthy.");
+      } else {
+        await ctx.reply(`⚠️ Watchdog detected ${result.hungProcesses.length} hung process(es). Details posted in DevOps topic.`);
+      }
+    } else {
+      await ctx.reply("⏳ A watchdog check is already in progress.");
+    }
+  } catch (err) {
+    logger.error("[DevopsCheckCommand] Error running check:", err);
+    await ctx.reply("❌ Error running watchdog check.");
+  }
+}
+
+export async function handleDevopsSyncCommand(
+  ctx: Context,
+  client: DevopsCliClient,
+  topicManager: DevopsTopicManager,
+): Promise<void> {
+  await ctx.reply("🔄 Syncing tasks with GitHub...");
+  try {
+    const result = await client.syncGithub();
+    const msg = `<b>GitHub Task Sync Completed</b>\nCreated: ${result.createdCount} | Updated: ${result.updatedCount} | Failed: ${result.failedCount}`;
+    await ctx.reply(msg, { parse_mode: "HTML" });
+    await topicManager.sendAlert(`🔄 ${msg}`);
+  } catch (err) {
+    logger.error("[DevopsSyncCommand] Error syncing tasks:", err);
+    await ctx.reply("❌ Error syncing tasks with GitHub.");
+  }
+}
+
+export async function handleDevopsReportCommand(
+  ctx: Context,
+  client: DevopsCliClient,
+): Promise<void> {
+  await ctx.reply("📊 Fetching latest operations report...");
+  try {
+    const report = await client.generateReport();
+    let text = report.reportMarkdown;
+    if (text.length > 4000) {
+      text = text.slice(0, 3950) + "\n\n...[truncated]";
+    }
+    await ctx.reply(text);
+  } catch (err) {
+    logger.error("[DevopsReportCommand] Error generating report:", err);
+    await ctx.reply("❌ Error generating DevOps report.");
+  }
+}

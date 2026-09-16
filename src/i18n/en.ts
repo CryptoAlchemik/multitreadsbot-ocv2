@@ -36,6 +36,10 @@ export const en = {
   "cmd.description.server_delete": "Disable a remote OpenCode server",
   "cmd.description.service": "Start, stop, or restart a stack service",
   "cmd.description.remote_se": "Configure a remote session for a third-party chat",
+  "cmd.description.devops": "Open DevOps & System Health topic",
+  "cmd.description.devops_check": "Run watchdog check now",
+  "cmd.description.devops_sync": "Sync tasks to GitHub projects",
+  "cmd.description.devops_report": "View full DevOps system report",
 
   "last.assistant_fragment_title": "LLM answer fragment for request:",
   "last.user_fragment_title": "User message fragment:",
