@@ -1,4 +1,4 @@
-import { Bot, Context, InputFile, NextFunction } from "grammy";
+import { Bot, Context, InputFile, NextFunction, Api } from "grammy";
 import { SocksProxyAgent } from "socks-proxy-agent";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { config } from "../config.js";
@@ -51,6 +51,15 @@ import { ttsCommand } from "./commands/tts.js";
 import { lsCommand, handleLsCallback } from "./commands/ls.js";
 import { mcpsCommand, handleMcpsCallback } from "./commands/mcps.js";
 import { handleServersCallback, serversCommand } from "./commands/servers.js";
+import {
+  handleDevopsCommand,
+  handleDevopsCheckCommand,
+  handleDevopsSyncCommand,
+  handleDevopsReportCommand,
+  handleDevopsCallback,
+} from "./commands/devops.js";
+import { DevopsManager } from "../devops/manager.js";
+import { devopsSettingsManager } from "../settings/manager.js";
 import {
   handleQuestionCallback,
   showCurrentQuestion,
@@ -184,6 +193,30 @@ function isReplyKeyboardControlText(text: string): boolean {
 
 function bindBotInstance(bot: Bot<Context>): void {
   botInstance = bot;
+}
+
+let devopsManager: DevopsManager | null = null;
+
+function getDevopsManager(chatId?: number, api?: Api): DevopsManager | null {
+  if (devopsManager) {
+    return devopsManager;
+  }
+  const targetChatId = chatId ?? listAllTopicBindings()[0]?.chatId;
+  const targetApi = api ?? botInstance?.api;
+  if (!targetChatId || !targetApi) {
+    return null;
+  }
+
+  devopsManager = new DevopsManager(
+    targetApi,
+    targetChatId,
+    devopsSettingsManager,
+    devopsSettingsManager.getDevopsSettings(),
+  );
+  void devopsManager.start().catch((err) => {
+    logger.error("[DevopsManager] Error starting:", err);
+  });
+  return devopsManager;
 }
 
 function configureRemoteServerAvailability(bot: Bot<Context>): void {
@@ -1436,6 +1469,38 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.SERVERS, serversCommand);
   bot.command(BOT_COMMAND.SERVER, serverCommand);
   bot.command(BOT_COMMAND.SERVER_DELETE, serverDeleteCommand);
+  bot.command(BOT_COMMAND.DEVOPS, async (ctx) => {
+    const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+    if (mgr) {
+      await handleDevopsCommand(ctx, mgr.topicManager);
+    } else {
+      await ctx.reply("❌ DevOps integration unavailable.");
+    }
+  });
+  bot.command(BOT_COMMAND.DEVOPS_CHECK, async (ctx) => {
+    const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+    if (mgr) {
+      await handleDevopsCheckCommand(ctx, mgr.scheduler);
+    } else {
+      await ctx.reply("❌ DevOps integration unavailable.");
+    }
+  });
+  bot.command(BOT_COMMAND.DEVOPS_SYNC, async (ctx) => {
+    const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+    if (mgr) {
+      await handleDevopsSyncCommand(ctx, mgr.client, mgr.topicManager);
+    } else {
+      await ctx.reply("❌ DevOps integration unavailable.");
+    }
+  });
+  bot.command(BOT_COMMAND.DEVOPS_REPORT, async (ctx) => {
+    const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+    if (mgr) {
+      await handleDevopsReportCommand(ctx, mgr.client);
+    } else {
+      await ctx.reply("❌ DevOps integration unavailable.");
+    }
+  });
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1476,6 +1541,18 @@ export function createBot(): Bot<Context> {
       const handledMcps = await handleMcpsCallback(ctx);
       const handledServers = await handleServersCallback(ctx);
       const handledRemoteSe = await handleRemoteSeCallback(ctx, { ensureEventSubscription });
+      let handledDevops = false;
+      const callbackData = ctx.callbackQuery?.data;
+      if (callbackData?.startsWith("devops:")) {
+        const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+        if (mgr) {
+          handledDevops = await handleDevopsCallback(ctx, {
+            client: mgr.client,
+            topicManager: mgr.topicManager,
+            scheduler: mgr.scheduler,
+          });
+        }
+      }
 
       logger.debug(
         `[Bot] Callback handled: inlineCancel=${handledInlineCancel}, session=${handledSession}, project=${handledProject}, worktree=${handledWorktree}, open=${handledOpen}, taskList=${handledTaskList}, question=${handledQuestion}, permission=${handledPermission}, agent=${handledAgent}, model=${handledModel}, modelSearch=${handledModelSearch}, modelSearchResults=${handledModelSearchResults}, variant=${handledVariant}, compactConfirm=${handledCompactConfirm}, rename=${handledRenameCancel}, commands=${handledCommands}, skills=${handledSkills}, ls=${handledLs}, mcps=${handledMcps}, servers=${handledServers}`,
@@ -1504,7 +1581,8 @@ export function createBot(): Bot<Context> {
           !handledLs &&
           !handledMcps &&
           !handledServers &&
-          !handledRemoteSe
+          !handledRemoteSe &&
+          !handledDevops
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
@@ -1903,6 +1981,8 @@ export function createBot(): Bot<Context> {
 }
 
 export function cleanupBotRuntime(reason: string): void {
+  devopsManager?.stop();
+  devopsManager = null;
   summaryAggregator.clear();
   sessionOutputCoordinator.clearAll();
   void liveStream.clearAll(reason);

@@ -118,7 +118,7 @@ export class DevopsCliClient {
   private readonly cliPath: string;
   private readonly cwd: string | undefined;
 
-  constructor(settings: CliSettings) {
+  constructor(settings: CliSettings = {}) {
     this.cliPath = settings.cliPath ?? "opencode-devops";
     this.cwd = settings.cwd;
   }

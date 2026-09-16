@@ -1808,7 +1808,7 @@ export class SettingsManager {
     await this.save();
   }
 
-  async setDevopsPinnedMessageId(pinnedMessageId: number): Promise<void> {
+  async setDevopsPinnedMessageId(pinnedMessageId?: number): Promise<void> {
     this.settings.devops = {
       ...this.getDevopsSettings(),
       pinnedMessageId,
@@ -1816,6 +1816,32 @@ export class SettingsManager {
     await this.save();
   }
 }
+
+export function getDevopsSettings(): DevopsSettings {
+  return sanitizeDevopsSettings(currentSettings.devops) ?? { ...DEFAULT_DEVOPS_SETTINGS };
+}
+
+export async function setDevopsThreadId(threadId?: number): Promise<void> {
+  currentSettings.devops = {
+    ...getDevopsSettings(),
+    threadId,
+  };
+  await writeSettingsFile(currentSettings);
+}
+
+export async function setDevopsPinnedMessageId(pinnedMessageId?: number): Promise<void> {
+  currentSettings.devops = {
+    ...getDevopsSettings(),
+    pinnedMessageId,
+  };
+  await writeSettingsFile(currentSettings);
+}
+
+export const devopsSettingsManager = {
+  getDevopsSettings,
+  setDevopsThreadId,
+  setDevopsPinnedMessageId,
+};
 
 export async function loadSettings(): Promise<void> {
   const loadedSettings = await readSettingsFile();

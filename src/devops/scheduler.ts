@@ -18,7 +18,7 @@ export class DevopsScheduler {
     if (this.timer) {
       return;
     }
-    const intervalMinutes = this.settings.intervalMinutes ?? 10;
+    const intervalMinutes = this.settings.checkIntervalMinutes ?? 10;
     const intervalMs = Math.max(1, intervalMinutes) * 60 * 1000;
 
     this.timer = setInterval(() => {

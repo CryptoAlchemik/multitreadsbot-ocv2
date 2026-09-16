@@ -37,6 +37,10 @@ export const ru: I18nDictionary = {
   "cmd.description.server_delete": "Отключить удаленный OpenCode сервер",
   "cmd.description.service": "Управлять сервисом стека",
   "cmd.description.remote_se": "Настроить удаленную сессию",
+  "cmd.description.devops": "Открыть топик DevOps и состояния системы",
+  "cmd.description.devops_check": "Запустить проверку сторожа (watchdog)",
+  "cmd.description.devops_sync": "Синхронизировать задачи с GitHub",
+  "cmd.description.devops_report": "Посмотреть отчет DevOps системы",
 
   "last.assistant_fragment_title": "Фрагмент ответа LLM на запрос:",
   "last.user_fragment_title": "Фрагмент сообщения пользователя:",
