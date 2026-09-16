@@ -21,7 +21,7 @@ interface BotCommandI18nDefinition {
  * List of all bot commands
  * Update this array when adding new commands
  */
-const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
+export const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
   { command: BOT_COMMAND.STATUS, descriptionKey: "cmd.description.status" },
   { command: BOT_COMMAND.NEW, descriptionKey: "cmd.description.new" },
   { command: BOT_COMMAND.END, descriptionKey: "cmd.description.end" },
@@ -48,6 +48,10 @@ const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
   { command: BOT_COMMAND.OPENCODE_RESTART, descriptionKey: "cmd.description.opencode_restart" },
   { command: BOT_COMMAND.SERVICE, descriptionKey: "cmd.description.service" },
   { command: BOT_COMMAND.REMOTE_SE, descriptionKey: "cmd.description.remote_se" },
+  { command: BOT_COMMAND.DEVOPS, descriptionKey: "cmd.description.devops" },
+  { command: BOT_COMMAND.DEVOPS_CHECK, descriptionKey: "cmd.description.devops_check" },
+  { command: BOT_COMMAND.DEVOPS_SYNC, descriptionKey: "cmd.description.devops_sync" },
+  { command: BOT_COMMAND.DEVOPS_REPORT, descriptionKey: "cmd.description.devops_report" },
   { command: BOT_COMMAND.HELP, descriptionKey: "cmd.description.help" },
 ];
 
