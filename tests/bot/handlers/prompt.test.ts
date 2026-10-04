@@ -30,6 +30,7 @@ const mocked = vi.hoisted(() => ({
   setCurrentSessionMock: vi.fn(),
   setSessionMock: vi.fn(),
   getScopeFromContextMock: vi.fn(),
+  loggerErrorMock: vi.fn(),
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -125,7 +126,7 @@ vi.mock("../../../src/utils/logger.js", () => ({
     debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
-    error: vi.fn(),
+    error: mocked.loggerErrorMock,
   },
 }));
 
@@ -217,6 +218,7 @@ describe("bot/handlers/prompt", () => {
     mocked.setCurrentSessionMock.mockReset();
     mocked.setSessionMock.mockReset();
     mocked.getScopeFromContextMock.mockReset();
+    mocked.loggerErrorMock.mockReset();
 
     mocked.getCurrentProjectMock.mockReturnValue({ id: "project-1", worktree: "/repo/app" });
     mocked.isTtsEnabledMock.mockReturnValue(false);
@@ -648,5 +650,33 @@ describe("bot/handlers/prompt", () => {
       serverId: "staging",
       sessionId: "created-on-staging",
     });
+  });
+
+  it("reports a rejected V2 session creation without submitting the prompt", async () => {
+    // Given a non-topic scope without a current session and a V2 create rejection.
+    mocked.getScopeFromContextMock.mockReturnValue({
+      key: "-100123:0",
+      context: "group-general",
+      threadId: null,
+    });
+    mocked.getCurrentSessionMock.mockReturnValue(null);
+    mocked.scopedSessionCreateMock.mockRejectedValue(new Error("V2 session creation failed"));
+    const ctx = createContext();
+
+    // When the user submits a prompt that requires a session.
+    const result = await processUserPrompt(ctx, "Test", {
+      bot: { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>,
+      ensureEventSubscription: vi.fn(),
+    });
+
+    // Then the rejection is handled as a localized creation error and no prompt is submitted.
+    expect(result).toBe(false);
+    expect(ctx.reply).toHaveBeenCalledWith(t("bot.create_session_error"));
+    expect(mocked.loggerErrorMock).toHaveBeenCalledWith(
+      "[Bot] Failed to create session for prompt",
+      expect.objectContaining({ scopeKey: "-100123:0", directory: "/repo/app", serverId: "staging" }),
+      expect.any(Error),
+    );
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
   });
 });
