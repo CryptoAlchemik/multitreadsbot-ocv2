@@ -15,6 +15,13 @@ export interface Question {
   required?: boolean;
   custom?: boolean;
   url?: string;
+  minimum?: number;
+  maximum?: number;
+  minItems?: number;
+  maxItems?: number;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
 }
 
 export interface QuestionAnswer {

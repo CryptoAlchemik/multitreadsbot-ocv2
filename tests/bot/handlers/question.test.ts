@@ -395,4 +395,69 @@ describe("bot/handlers/question", () => {
     expect(questionManager.getCustomAnswer(0, scopeKey)).toBeUndefined();
     expect(mocked.formReplyMock).not.toHaveBeenCalled();
   });
+
+  it("keeps V2 numeric constraint violations active for correction", async () => {
+    const api = createApi([901, 902]);
+    questionManager.startQuestions([
+      { key: "ratio", protocol: "value", type: "number", header: "Ratio", question: "Enter a ratio", options: [], required: true, minimum: 1, maximum: 2 },
+      { key: "count", protocol: "value", type: "integer", header: "Count", question: "Enter a count", options: [], required: true, minimum: 3, maximum: 4 },
+    ], "form-ranges", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionTextAnswer(createTextContext("", api));
+    await handleQuestionTextAnswer(createTextContext("2.5", api));
+    expect(questionManager.getCurrentIndex()).toBe(0);
+    expect(questionManager.getCustomAnswer(0)).toBeUndefined();
+
+    await handleQuestionTextAnswer(createTextContext("1.5", api));
+    await handleQuestionTextAnswer(createTextContext("2", api));
+    expect(questionManager.getCurrentIndex()).toBe(1);
+    expect(questionManager.getCustomAnswer(1)).toBeUndefined();
+
+    await handleQuestionTextAnswer(createTextContext("3", api));
+    await Promise.resolve();
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-ranges",
+      answer: { ratio: 1.5, count: 3 },
+    });
+  });
+
+  it("enforces V2 multiselect values, bounds, and custom semantics", async () => {
+    const api = createApi([910, 911]);
+    questionManager.startQuestions([
+      { key: "targets", protocol: "value", type: "multiselect", header: "Targets", question: "Choose", multiple: true, options: [{ label: "Linux", description: "", value: "linux" }, { label: "macOS", description: "", value: "macos" }], required: true, minItems: 2, maxItems: 2, custom: false },
+    ], "form-targets", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionTextAnswer(createTextContext("outside", api));
+    expect(questionManager.getCurrentIndex()).toBe(0);
+    expect(questionManager.getCustomAnswer(0)).toBeUndefined();
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 910, api));
+    await handleQuestionCallback(createCallbackContext("question:submit:0", 910, api));
+    expect(questionManager.getCurrentIndex()).toBe(0);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:1", 910, api));
+    await handleQuestionCallback(createCallbackContext("question:submit:0", 910, api));
+    await Promise.resolve();
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-targets",
+      answer: { targets: ["linux", "macos"] },
+    });
+  });
+
+  it("only offers custom answers for V2 fields that permit them", async () => {
+    const api = createApi([920]);
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", type: "string", header: "Choice", question: "Choose", options: [{ label: "One", description: "", value: "one" }], required: true, custom: false },
+    ], "form-no-custom", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:custom:0", 920, api));
+
+    expect(questionManager.isWaitingForCustomInput(0)).toBe(false);
+    expect(interactionManager.getSnapshot()?.expectedInput).toBe("callback");
+  });
 });
