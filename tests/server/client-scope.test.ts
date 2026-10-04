@@ -16,8 +16,8 @@ vi.mock("../../src/server/registry.js", () => ({
   loadServerRegistry: vi.fn(async () => ({ getServer: mocked.getServer })),
 }));
 
-vi.mock("../../src/opencode/client.js", () => ({
-  makeOpenCodeClient: mocked.makeOpenCodeClient,
+vi.mock("../../src/server/client-provider.js", () => ({
+  OpenCodeClientProvider: vi.fn(() => ({ getClientForServer: mocked.makeOpenCodeClient })),
 }));
 
 describe("server/client-scope", () => {
@@ -36,7 +36,9 @@ describe("server/client-scope", () => {
 
     expect(result.serverId).toBe("default");
     expect(result.client).toMatchObject({ marker: "default-client" });
-    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith("http://localhost:4096");
+    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith(
+      expect.objectContaining({ api: { url: "http://localhost:4096" } }),
+    );
   });
 
   it("returns provider client for selected non-default scope server", async () => {
@@ -55,6 +57,8 @@ describe("server/client-scope", () => {
 
     expect(result.serverId).toBe("staging");
     expect(result.client).toBe(scopedClient);
-    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith("https://staging.example.com");
+    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith(
+      expect.objectContaining({ api: { url: "https://staging.example.com" } }),
+    );
   });
 });
