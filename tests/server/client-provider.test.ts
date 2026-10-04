@@ -1,13 +1,17 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ServerConfig } from "../../src/server/types.js";
 
-describe("server/client-provider", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
+const mocked = vi.hoisted(() => ({
+  makeOpenCodeClient: vi.fn(),
+}));
 
-  it("creates and caches clients by server id", async () => {
-    const createClient = vi.fn((options: unknown) => ({ options }));
+vi.mock("../../src/opencode/client.js", () => ({
+  makeOpenCodeClient: mocked.makeOpenCodeClient,
+}));
+
+describe("server/client-provider", () => {
+  it("reuses the factory client across provider instances for the same server", async () => {
+    // Given: two providers that resolve the same server
     const server: ServerConfig = {
       id: "staging",
       name: "Staging",
@@ -17,37 +21,17 @@ describe("server/client-provider", () => {
     };
     const registry = { getServer: vi.fn(() => server) };
     const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
-    const provider = new OpenCodeClientProvider({ registry: registry as never, createClient });
+    const firstProvider = new OpenCodeClientProvider({ registry: registry as never });
+    const secondProvider = new OpenCodeClientProvider({ registry: registry as never });
+    const client = { marker: "staging-client" };
+    mocked.makeOpenCodeClient.mockReturnValue(client);
 
-    expect(provider.getClient("staging")).toBe(provider.getClient("staging"));
-    expect(createClient).toHaveBeenCalledTimes(1);
-  });
+    // When: each provider resolves the server client
+    const firstClient = firstProvider.getClient("staging");
+    const secondClient = secondProvider.getClient("staging");
 
-  it("adds Basic auth from password env", async () => {
-    vi.stubEnv("OPENCODE_STAGING_PASSWORD", "secret");
-    const createClient = vi.fn((options: unknown) => ({ options }));
-    const server: ServerConfig = {
-      id: "staging",
-      name: "Staging",
-      enabled: true,
-      api: {
-        url: "https://staging.example.com",
-        username: "opencode",
-        passwordEnv: "OPENCODE_STAGING_PASSWORD",
-      },
-      management: { mode: "external" },
-    };
-    const registry = { getServer: vi.fn(() => server) };
-    const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
-    const provider = new OpenCodeClientProvider({ registry: registry as never, createClient });
-
-    provider.getClient("staging");
-
-    expect(createClient).toHaveBeenCalledWith(
-      expect.objectContaining({
-        baseUrl: "https://staging.example.com",
-        headers: { Authorization: `Basic ${Buffer.from("opencode:secret").toString("base64")}` },
-      }),
-    );
+    // Then: both delegate to the URL-keyed client factory
+    expect(firstClient).toBe(secondClient);
+    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith("https://staging.example.com");
   });
 });
