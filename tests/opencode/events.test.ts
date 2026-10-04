@@ -1,229 +1,157 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Event } from "@opencode-ai/sdk/v2";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { OpenCodeClient, V2Event, V2EventServerConnected } from "@opencode/client";
+import {
+  stopEventListening,
+  subscribeToServerEvents,
+  subscribeToEvents,
+  unsubscribeFromServerEvents,
+} from "../../src/opencode/events.js";
 
-const { getClientForServerMock, subscribeMock } = vi.hoisted(() => ({
-  getClientForServerMock: vi.fn(),
-  subscribeMock: vi.fn(),
-}));
-
-vi.mock("../../src/opencode/client.js", () => ({
-  opencodeClient: {
-    event: {
-      subscribe: subscribeMock,
-    },
-  },
+const mocked = vi.hoisted(() => ({
+  getClientForServer: vi.fn(),
 }));
 
 vi.mock("../../src/server/client-scope.js", () => ({
-  getClientForServer: getClientForServerMock,
+  getClientForServer: mocked.getClientForServer,
 }));
 
-import {
-  stopEventListening,
-  subscribeToEvents,
-  unsubscribeFromEvents,
-} from "../../src/opencode/events.js";
+function sessionIdle(
+  sessionID: string,
+  directory: string,
+  aggregateID: string,
+  seq: number,
+): Extract<V2Event, { readonly type: "session.idle" }> {
+  return {
+    id: `${aggregateID}:${seq}`,
+    created: 1,
+    type: "session.idle",
+    durable: { aggregateID, seq, version: 1 },
+    location: { directory },
+    data: { sessionID },
+  };
+}
 
-function createStream(events: Event[]): AsyncGenerator<Event, void, unknown> {
-  return (async function* () {
-    for (const event of events) {
-      yield event;
-    }
+function serverConnected(): V2EventServerConnected {
+  return { id: "connected", created: 1, type: "server.connected", data: {} };
+}
+
+function stream(events: readonly V2Event[]): AsyncIterable<V2Event> {
+  return (async function* (): AsyncGenerator<V2Event> {
+    yield* events;
   })();
 }
 
-function createAbortableStream(signal: AbortSignal): AsyncGenerator<Event, void, unknown> {
-  return (async function* () {
-    while (!signal.aborted) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+function pendingStream(signal: AbortSignal): AsyncIterable<V2Event> {
+  return (async function* (): AsyncGenerator<V2Event> {
+    await new Promise<void>((resolve) => signal.addEventListener("abort", resolve, { once: true }));
   })();
+}
+
+function clientWith(subscribe: () => AsyncIterable<V2Event>): Pick<OpenCodeClient, "event"> {
+  return { event: { subscribe } };
 }
 
 describe("opencode/events", () => {
-  beforeEach(() => {
-    getClientForServerMock.mockResolvedValue({
-      serverId: "default",
-      server: {},
-      client: {
-        event: {
-          subscribe: subscribeMock,
-        },
-      },
-    });
-  });
-
   afterEach(() => {
     stopEventListening();
-    subscribeMock.mockReset();
-    getClientForServerMock.mockClear();
   });
 
-  it("subscribes once per directory and forwards events", async () => {
-    const eventA = {
-      type: "session.status",
-      properties: { sessionID: "s1", status: { type: "busy" } },
-    } as unknown as Event;
-    const eventB = {
-      type: "session.idle",
-      properties: { sessionID: "s1" },
-    } as unknown as Event;
-    subscribeMock.mockResolvedValueOnce({ stream: createStream([eventA, eventB]) });
+  it("delivers a durable aggregate sequence only once", async () => {
+    // Given: a global stream that repeats a durable event
+    const subscribe = vi.fn(() => stream([sessionIdle("s1", "/repo/a", "session:s1", 4), sessionIdle("s1", "/repo/a", "session:s1", 4)]));
+    const client = clientWith(subscribe);
+    const controller = new AbortController();
+    const onEvent = vi.fn();
 
-    const callback = vi.fn();
-    await subscribeToEvents("/repo/a", callback);
+    // When: the global subscriber consumes the stream
+    const loop = subscribeToEvents(client, onEvent, controller.signal);
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledTimes(1));
+    controller.abort();
+    await loop;
 
-    await vi.waitFor(() => {
-      expect(callback).toHaveBeenCalledTimes(2);
-    });
-
-    expect(subscribeMock).toHaveBeenCalledTimes(1);
-    expect(subscribeMock).toHaveBeenCalledWith(
-      { directory: "/repo/a" },
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
+    // Then: only the first sequence is delivered
+    expect(onEvent).toHaveBeenCalledTimes(1);
   });
 
-  it("does not start duplicate stream for same directory", async () => {
-    subscribeMock.mockImplementation(async (_params, options: { signal: AbortSignal }) => ({
-      stream: createAbortableStream(options.signal),
-    }));
+  it("delivers only events for the supplied location", async () => {
+    // Given: a global stream with events for two locations
+    const events = [
+      sessionIdle("a", "/repo/a", "session:a", 1),
+      sessionIdle("b", "/repo/b", "session:b", 1),
+    ];
+    const client = clientWith(() => stream(events));
+    const controller = new AbortController();
+    const received: V2Event[] = [];
 
-    const callbackA = vi.fn();
-    const callbackB = vi.fn();
-
-    await subscribeToEvents("/repo/a", callbackA);
-    await vi.waitFor(() => {
-      expect(subscribeMock).toHaveBeenCalledTimes(1);
-    });
-
-    await subscribeToEvents("/repo/a", callbackB);
-    expect(subscribeMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps existing stream when subscribing to another directory", async () => {
-    let signalA: { aborted: boolean } | null = null;
-    let signalB: { aborted: boolean } | null = null;
-
-    subscribeMock
-      .mockImplementationOnce(async (_params, options: { signal: AbortSignal }) => {
-        signalA = options.signal;
-        return { stream: createAbortableStream(options.signal) };
-      })
-      .mockImplementationOnce(async (_params, options: { signal: AbortSignal }) => {
-        signalB = options.signal;
-        return { stream: createAbortableStream(options.signal) };
-      });
-
-    await subscribeToEvents("/repo/a", vi.fn());
-    await subscribeToEvents("/repo/b", vi.fn());
-
-    await vi.waitFor(() => {
-      expect(subscribeMock).toHaveBeenCalledTimes(2);
-    });
-
-    expect((signalA as { aborted: boolean } | null)?.aborted ?? null).toBe(false);
-    expect((signalB as { aborted: boolean } | null)?.aborted ?? null).toBe(false);
-  });
-
-  it("keeps separate streams for the same directory on different servers", async () => {
-    subscribeMock.mockImplementation(async (_params, options: { signal: AbortSignal }) => ({
-      stream: createAbortableStream(options.signal),
-    }));
-
-    const { subscribeToServerEvents } = await import("../../src/opencode/events.js");
-
-    await subscribeToServerEvents("server-a", "/repo/a", vi.fn());
-    await subscribeToServerEvents("server-b", "/repo/a", vi.fn());
-
-    await vi.waitFor(() => {
-      expect(subscribeMock).toHaveBeenCalledTimes(2);
-    });
-
-    expect(getClientForServerMock).toHaveBeenNthCalledWith(1, "server-a");
-    expect(getClientForServerMock).toHaveBeenNthCalledWith(2, "server-b");
-
-    expect(subscribeMock).toHaveBeenNthCalledWith(
-      1,
-      { directory: "/repo/a" },
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-    expect(subscribeMock).toHaveBeenNthCalledWith(
-      2,
-      { directory: "/repo/a" },
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-  });
-
-  it("can unsubscribe a callback without stopping other listeners", async () => {
-    subscribeMock.mockImplementation(async (_params, options: { signal: AbortSignal }) => ({
-      stream: createAbortableStream(options.signal),
-    }));
-
-    const callbackA = vi.fn();
-    const callbackB = vi.fn();
-
-    await subscribeToEvents("/repo/a", callbackA);
-    await subscribeToEvents("/repo/a", callbackB);
-    unsubscribeFromEvents("/repo/a", callbackA);
-
-    expect(subscribeMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("stops only requested directory listener", async () => {
-    let signalA: { aborted: boolean } | null = null;
-    let signalB: { aborted: boolean } | null = null;
-
-    subscribeMock
-      .mockImplementationOnce(async (_params, options: { signal: AbortSignal }) => {
-        signalA = options.signal;
-        return { stream: createAbortableStream(options.signal) };
-      })
-      .mockImplementationOnce(async (_params, options: { signal: AbortSignal }) => {
-        signalB = options.signal;
-        return { stream: createAbortableStream(options.signal) };
-      });
-
-    await subscribeToEvents("/repo/a", vi.fn());
-    await subscribeToEvents("/repo/b", vi.fn());
-
-    stopEventListening("/repo/a");
-
-    expect((signalA as { aborted: boolean } | null)?.aborted ?? null).toBe(true);
-    expect((signalB as { aborted: boolean } | null)?.aborted ?? null).toBe(false);
-  });
-
-  it("reconnects after stream end", async () => {
-    subscribeMock
-      .mockResolvedValueOnce({ stream: createStream([]) })
-      .mockImplementationOnce(async (_params, options: { signal: AbortSignal }) => ({
-        stream: createAbortableStream(options.signal),
-      }));
-
-    await subscribeToEvents("/repo/a", vi.fn());
-
-    await vi.waitFor(
-      () => {
-        expect(subscribeMock).toHaveBeenCalledTimes(2);
+    // When: the consumer filters the global stream for its location
+    const loop = subscribeToEvents(
+      client,
+      (event) => {
+        if (event.location?.directory === "/repo/a") {
+          received.push(event);
+        }
       },
-      { timeout: 3000 },
+      controller.signal,
     );
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    controller.abort();
+    await loop;
+
+    // Then: the session lane only receives its own location
+    expect(received[0]?.data.sessionID).toBe("a");
   });
 
-  it("reconnects after non-fatal stream error", async () => {
-    subscribeMock
-      .mockRejectedValueOnce(new Error("transient error"))
-      .mockImplementationOnce(async (_params, options: { signal: AbortSignal }) => ({
-        stream: createAbortableStream(options.signal),
-      }));
+  it("reconnects after a stream failure and stops retrying when cancelled", async () => {
+    // Given: a failed connection followed by a blocking connection
+    const controller = new AbortController();
+    const subscribe = vi
+      .fn<() => AsyncIterable<V2Event>>()
+      .mockImplementationOnce(() => {
+        throw new Error("stream failed");
+      })
+      .mockImplementationOnce(() => pendingStream(controller.signal));
+    const client = clientWith(subscribe);
 
-    await subscribeToEvents("/repo/a", vi.fn());
+    // When: the loop reconnects and is then cancelled
+    const loop = subscribeToEvents(client, () => undefined, controller.signal);
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(2), { timeout: 1_500 });
+    controller.abort();
+    await loop;
 
-    await vi.waitFor(
-      () => {
-        expect(subscribeMock).toHaveBeenCalledTimes(2);
-      },
-      { timeout: 3000 },
-    );
+    // Then: cancellation ends the loop without a further reconnect
+    expect(subscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it("delivers server.connected so consumers can restore state", async () => {
+    // Given: a server reconnect marker has no location
+    const controller = new AbortController();
+    const client = clientWith(() => stream([serverConnected()]));
+    const onEvent = vi.fn(() => controller.abort());
+
+    // When: the global subscriber receives the reconnect marker
+    await subscribeToEvents(client, onEvent, controller.signal);
+
+    // Then: the consumer can invoke its state restoration path
+    expect(onEvent).toHaveBeenCalledWith(serverConnected());
+  });
+
+  it("uses one global stream for multiple locations on the same server", async () => {
+    // Given: two forum lanes routed through one server
+    const controller = new AbortController();
+    const subscribe = vi.fn(() => pendingStream(controller.signal));
+    mocked.getClientForServer.mockResolvedValue({ client: clientWith(subscribe) });
+    const firstCallback = vi.fn();
+    const secondCallback = vi.fn();
+
+    // When: both locations subscribe
+    await subscribeToServerEvents("staging", "/repo/a", firstCallback);
+    await subscribeToServerEvents("staging", "/repo/b", secondCallback);
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+
+    // Then: the server owns one global subscription, not one per directory
+    expect(mocked.getClientForServer).toHaveBeenCalledTimes(1);
+
+    unsubscribeFromServerEvents("staging", "/repo/a", firstCallback);
+    unsubscribeFromServerEvents("staging", "/repo/b", secondCallback);
   });
 });
