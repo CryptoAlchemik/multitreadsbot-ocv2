@@ -12,6 +12,7 @@ export interface Question {
   key?: string;
   protocol?: "value";
   type?: "string" | "number" | "integer" | "boolean" | "multiselect" | "external";
+  required?: boolean;
   custom?: boolean;
   url?: string;
 }

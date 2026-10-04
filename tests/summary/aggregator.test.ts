@@ -337,6 +337,50 @@ describe("summary/aggregator V2 events", () => {
     ]);
   });
 
+  it("hydrates one child card with task metadata when the task call arrives before session creation", () => {
+    const onSubagent = vi.fn();
+    summaryAggregator.setOnSubagent(onSubagent);
+    summaryAggregator.setSession("parent");
+
+    summaryAggregator.processEvent({ id: "task-start", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "parent", assistantMessageID: "message", id: "task", name: "task" } });
+    summaryAggregator.processEvent({ id: "task-called", created: Date.now(), type: "session.tool.called", durable, data: { sessionID: "parent", assistantMessageID: "message", id: "task", input: { description: "Review code", prompt: "Inspect the migration", subagent_type: "reviewer", command: "review" }, executed: true } });
+    summaryAggregator.processEvent({ id: "child-created", created: Date.now(), type: "session.created", durable, data: { sessionID: "child", parentID: "parent", title: "Child title" } });
+
+    expect(onSubagent).toHaveBeenLastCalledWith("parent", [
+      expect.objectContaining({ sessionId: "child", description: "Child title", prompt: "Inspect the migration", agent: "reviewer", command: "review" }),
+    ]);
+    expect(onSubagent.mock.calls.at(-1)?.[1]).toHaveLength(1);
+  });
+
+  it("clears V2 tool calls when execution fails", () => {
+    const onTool = vi.fn();
+    summaryAggregator.setOnTool(onTool);
+    summaryAggregator.setSession("session-1");
+    summaryAggregator.processEvent({ id: "tool-start", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "session-1", assistantMessageID: "message", id: "tool", name: "bash" } });
+    summaryAggregator.processEvent({ id: "execution-failed", created: Date.now(), type: "session.execution.failed", durable, data: { sessionID: "session-1", error: { type: "provider", message: "unavailable" } } });
+    summaryAggregator.processEvent({ id: "late-tool-success", created: Date.now(), type: "session.tool.success", durable, data: { sessionID: "session-1", assistantMessageID: "message", id: "tool", content: [], executed: true } });
+
+    expect(onTool).not.toHaveBeenCalled();
+  });
+
+  it("clears V2 tool calls only for the supplied route", () => {
+    const onTool = vi.fn();
+    summaryAggregator.setOnTool(onTool);
+    summaryAggregator.setSession({ serverId: "server-a", sessionId: "shared" });
+    summaryAggregator.setSession({ serverId: "server-b", sessionId: "shared" });
+    const started: EventOf<"session.tool.input.started"> = { id: "tool-start", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "shared", assistantMessageID: "message", id: "tool", name: "bash" } };
+    const called: EventOf<"session.tool.called"> = { id: "tool-called", created: Date.now(), type: "session.tool.called", durable, data: { sessionID: "shared", assistantMessageID: "message", id: "tool", input: { command: "pwd" }, executed: true } };
+
+    summaryAggregator.processEvent(started, { serverId: "server-a" });
+    summaryAggregator.processEvent(started, { serverId: "server-b" });
+    summaryAggregator.processEvent(called, { serverId: "server-b" });
+    summaryAggregator.clearSession({ serverId: "server-a", sessionId: "shared" });
+    summaryAggregator.processEvent({ id: "tool-success", created: Date.now(), type: "session.tool.success", durable, data: { sessionID: "shared", assistantMessageID: "message", id: "tool", content: [], executed: true } }, { serverId: "server-b" });
+
+    expect(onTool).toHaveBeenCalledTimes(2);
+    expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ route: { serverId: "server-b", sessionId: "shared" } }));
+  });
+
   it("interrupts the root without a subsequent typing callback and terminates children", () => {
     vi.useFakeTimers();
     const onTyping = vi.fn();

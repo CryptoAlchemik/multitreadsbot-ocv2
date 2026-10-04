@@ -357,4 +357,42 @@ describe("bot/handlers/question", () => {
       answer: { environment: "prod", targets: ["linux", "macos"] },
     });
   });
+
+  it("replies to V2 number, integer, and boolean fields with typed values", async () => {
+    const api = createApi([800, 801, 802]);
+    const scopeKey = "global";
+    questionManager.startQuestions([
+      { key: "ratio", protocol: "value", type: "number", header: "Ratio", question: "Enter a ratio", options: [], required: true },
+      { key: "count", protocol: "value", type: "integer", header: "Count", question: "Enter a count", options: [], required: true },
+      { key: "enabled", protocol: "value", type: "boolean", header: "Enabled", question: "Enable it?", options: [], required: true },
+    ], "form-typed", scopeKey, ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, scopeKey, null);
+
+    await handleQuestionTextAnswer(createTextContext("1.5", api));
+    await handleQuestionTextAnswer(createTextContext("2", api));
+    await handleQuestionCallback(createCallbackContext("question:select:2:0", 802, api));
+    await Promise.resolve();
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-typed",
+      answer: { ratio: 1.5, count: 2, enabled: true },
+    });
+  });
+
+  it("keeps an invalid required V2 integer unanswered and does not submit the form", async () => {
+    const api = createApi([900]);
+    const scopeKey = "global";
+    questionManager.startQuestions([
+      { key: "count", protocol: "value", type: "integer", header: "Count", question: "Enter a count", options: [], required: true },
+    ], "form-invalid", scopeKey, ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, scopeKey, null);
+
+    const textContext = createTextContext("2.5", api);
+    await handleQuestionTextAnswer(textContext);
+
+    expect(questionManager.getCurrentIndex(scopeKey)).toBe(0);
+    expect(questionManager.getCustomAnswer(0, scopeKey)).toBeUndefined();
+    expect(mocked.formReplyMock).not.toHaveBeenCalled();
+  });
 });
