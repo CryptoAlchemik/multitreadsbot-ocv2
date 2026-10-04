@@ -1,5 +1,7 @@
 import { Context, InlineKeyboard } from "grammy";
+import type { SessionFormReplyInput } from "@opencode/client";
 import { questionManager } from "../../question/manager.js";
+import type { Question } from "../../question/types.js";
 import { getClientForServer } from "../../server/client-scope.js";
 import { getCurrentProject } from "../../settings/manager.js";
 import { getCurrentSession } from "../../session/manager.js";
@@ -13,6 +15,36 @@ import { getScopeKeyFromContext, getThreadIdFromScopeKey, getThreadSendOptions }
 
 const MAX_BUTTON_LENGTH = 60;
 const QUESTION_ALLOWED_COMMANDS = [...DEFAULT_ALLOWED_INTERACTION_COMMANDS, "/last"];
+const BOOLEAN_OPTIONS = [
+  { label: "✅ True", description: "", value: "true" },
+  { label: "❌ False", description: "", value: "false" },
+] as const;
+
+type FormAnswerValue = SessionFormReplyInput["answer"][string];
+
+function parseFormAnswer(question: Question, customAnswer: string | undefined, selectedValues: readonly string[]): FormAnswerValue | undefined {
+  if (question.type === "multiselect" || question.multiple) return selectedValues.length > 0 ? selectedValues : undefined;
+  const rawAnswer = customAnswer ?? selectedValues[0];
+  if (rawAnswer === undefined) return undefined;
+  switch (question.type) {
+    case "number": {
+      const value = Number(rawAnswer);
+      return Number.isFinite(value) ? value : undefined;
+    }
+    case "integer": {
+      const value = Number(rawAnswer);
+      return Number.isInteger(value) ? value : undefined;
+    }
+    case "boolean":
+      return rawAnswer === "true" ? true : rawAnswer === "false" ? false : undefined;
+    case "string":
+    case "external":
+    case undefined:
+      return rawAnswer.trim() ? rawAnswer : undefined;
+    default:
+      return undefined;
+  }
+}
 
 function getCallbackMessageId(ctx: Context): number | null {
   const message = ctx.callbackQuery?.message;
@@ -138,6 +170,15 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
       return true;
     }
 
+    if (question.type === "boolean") {
+      const value = BOOLEAN_OPTIONS[optionIndex]?.value;
+      if (!value) {
+        await ctx.answerCallbackQuery({ text: t("question.processing_error_callback"), show_alert: true });
+        return true;
+      }
+      questionManager.setCustomAnswer(questionIndex, value, scopeKey);
+    }
+
     if (question.multiple) {
       await updateQuestionMessage(ctx, scopeKey);
       await ctx.answerCallbackQuery();
@@ -231,6 +272,14 @@ export async function handleQuestionTextAnswer(
 
   const scopeKey = getScopeKeyFromContext(ctx);
   const currentIndex = questionManager.getCurrentIndex(scopeKey);
+  const question = questionManager.getCurrentQuestion(scopeKey);
+  if (!question) return;
+
+  const parsedAnswer = parseFormAnswer(question, text, []);
+  if ((question.type === "number" || question.type === "integer") && parsedAnswer === undefined) {
+    await ctx.reply(t("question.processing_error_callback"));
+    return;
+  }
 
   questionManager.setCustomAnswer(currentIndex, text, scopeKey);
   questionManager.clearCustomInput(scopeKey);
@@ -305,21 +354,19 @@ async function sendAllAnswersToAgent(
     return;
   }
 
-  const answer: Record<string, string | readonly string[]> = {};
+  const answer: Record<string, FormAnswerValue> = {};
   for (const [questionIndex, question] of questionManager.getQuestions(scopeKey).entries()) {
     if (question.protocol !== "value" || !question.key) continue;
     const customAnswer = questionManager.getCustomAnswer(questionIndex, scopeKey);
-    if (customAnswer) {
-      answer[question.key] = customAnswer;
-      continue;
-    }
     const selectedValues = Array.from(questionManager.getSelectedOptions(questionIndex, scopeKey))
       .map((optionIndex) => question.options[optionIndex]?.value)
       .filter((value): value is string => typeof value === "string");
-    if (question.multiple) {
-      answer[question.key] = selectedValues;
-    } else if (selectedValues[0]) {
-      answer[question.key] = selectedValues[0];
+    const parsedAnswer = parseFormAnswer(question, customAnswer, selectedValues);
+    if (parsedAnswer !== undefined) {
+      answer[question.key] = parsedAnswer;
+    } else if (question.required) {
+      await bot.sendMessage(chatId, t("question.processing_error_callback"), getThreadSendOptions(threadId));
+      return;
     }
   }
 
@@ -359,14 +406,15 @@ function formatQuestionText(
 }
 
 function buildQuestionKeyboard(
-  question: { options: Array<{ label: string; description: string }>; multiple?: boolean },
+  question: { options: Array<{ label: string; description: string }>; multiple?: boolean; type?: Question["type"] },
   selectedOptions: Set<number>,
   scopeKey: string,
 ): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   const questionIndex = questionManager.getCurrentIndex(scopeKey);
 
-  question.options.forEach((option, index) => {
+  const options = question.type === "boolean" ? BOOLEAN_OPTIONS : question.options;
+  options.forEach((option, index) => {
     const isSelected = selectedOptions.has(index);
     const icon = isSelected ? "✅ " : "";
     const buttonText = formatButtonText(option.label, option.description, icon);
