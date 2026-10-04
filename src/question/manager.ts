@@ -173,6 +173,10 @@ class QuestionManager {
     return this.getState(scopeKey).questions.length;
   }
 
+  getQuestions(scopeKey: string = "global"): readonly Question[] {
+    return this.getState(scopeKey).questions;
+  }
+
   addMessageId(messageId: number, scopeKey: string = "global"): void {
     this.getState(scopeKey).messageIds.push(messageId);
   }
