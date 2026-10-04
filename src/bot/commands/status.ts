@@ -1,5 +1,6 @@
 import { CommandContext, Context } from "grammy";
 import { getClientForScope } from "../../server/client-scope.js";
+import { listAllSessions } from "../../opencode/session/sessions.js";
 import { serverManagementManager } from "../../server/management.js";
 import { isRemoteStackServer, remoteServerAvailabilityManager } from "../../server/availability.js";
 import { getCurrentSession } from "../../session/manager.js";
@@ -97,11 +98,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     const usePinned = ctx.chat?.type !== "private";
     const isPrivateChat = ctx.chat?.type === "private";
     const { client, server } = await getClientForScope(scopeKey);
-    const { data, error } = await withTimeout(client.global.health(), 5000, "OpenCode health check");
-
-    if (error || !data) {
-      throw error || new Error("No data received from server");
-    }
+    const data = await withTimeout(client.server.info(), 5000, "OpenCode health check");
 
     const stackServices = server.management.mode === "stack" && !server.management.sshAlias
       ? await withTimeout(checkStackServices(), 5000, "local stack status")
@@ -149,15 +146,15 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     }
 
     if (isPrivateChat) {
-      const [projectsResult, sessionsResult] = await withTimeout(Promise.all([
+      const [projects, sessions] = await withTimeout(Promise.all([
         client.project.list(),
-        client.session.list({ limit: 200 }),
+        listAllSessions(client),
       ]), 7000, "status overview");
 
-      const projectCount = projectsResult.data?.length ?? 0;
-      const sessionCount = sessionsResult.data?.length ?? 0;
+      const projectCount = projects.length;
+      const sessionCount = sessions.length;
 
-      const healthLabel = data.healthy ? t("status.health.healthy") : t("status.health.unhealthy");
+      const healthLabel = t("status.health.healthy");
       let dmMessage = `📊 ${t("status.dm.title")}\n\n`;
       dmMessage += `${t("status.line.server", { server: server.name })}\n`;
       dmMessage += `${t("status.line.health", { health: healthLabel })}\n`;
@@ -188,7 +185,7 @@ export async function statusCommand(ctx: CommandContext<Context>) {
 
     let message = `${t("status.header_running")}\n\n`;
     message += `${t("status.line.server", { server: server.name })}\n`;
-    const healthLabel = data.healthy ? t("status.health.healthy") : t("status.health.unhealthy");
+    const healthLabel = t("status.health.healthy");
     message += `${t("status.line.health", { health: healthLabel })}\n`;
     if (data.version) {
       message += `${t("status.line.version", { version: data.version })}\n`;

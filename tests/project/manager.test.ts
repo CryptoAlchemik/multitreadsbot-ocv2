@@ -46,13 +46,10 @@ describe("project/manager", () => {
   });
 
   it("merges API projects with cached session directories", async () => {
-    projectListMock.mockResolvedValueOnce({
-      data: [
-        { id: "p1", worktree: "D:/repo-a", name: "Repo A" },
-        { id: "p2", worktree: "D:/repo-b", name: "" },
-      ],
-      error: null,
-    });
+    projectListMock.mockResolvedValueOnce([
+      { id: "p1", canonical: "D:/repo-a", name: "Repo A", sandboxes: [], time: {} },
+      { id: "p2", canonical: "D:/repo-b", name: "", sandboxes: [], time: {} },
+    ]);
     cachedSessionProjectsMock.mockResolvedValueOnce([
       { id: "dir_1", worktree: "D:/repo-c", name: "D:/repo-c" },
       { id: "dir_2", worktree: "D:/repo-b", name: "D:/repo-b" },
@@ -68,10 +65,7 @@ describe("project/manager", () => {
   });
 
   it("throws when API returns error", async () => {
-    projectListMock.mockResolvedValueOnce({
-      data: null,
-      error: new Error("boom"),
-    });
+    projectListMock.mockRejectedValueOnce(new Error("boom"));
 
     await expect(getProjects()).rejects.toThrow("boom");
   });
@@ -90,13 +84,10 @@ describe("project/manager", () => {
       "utf-8",
     );
 
-    projectListMock.mockResolvedValueOnce({
-      data: [
-        { id: "main", worktree: mainWorktree, name: "Main" },
-        { id: "feature", worktree: linkedWorktree, name: "Feature" },
-      ],
-      error: null,
-    });
+    projectListMock.mockResolvedValueOnce([
+      { id: "main", canonical: mainWorktree, name: "Main", sandboxes: [], time: {} },
+      { id: "feature", canonical: linkedWorktree, name: "Feature", sandboxes: [], time: {} },
+    ]);
     cachedSessionProjectsMock.mockResolvedValueOnce([]);
 
     const projects = await getProjects();
@@ -108,10 +99,9 @@ describe("project/manager", () => {
   });
 
   it("creates a virtual project for unknown worktrees", async () => {
-    projectListMock.mockResolvedValueOnce({
-      data: [{ id: "p1", worktree: "/repo-a", name: "Repo A" }],
-      error: null,
-    });
+    projectListMock.mockResolvedValueOnce([
+      { id: "p1", canonical: "/repo-a", name: "Repo A", sandboxes: [], time: {} },
+    ]);
     cachedSessionProjectsMock.mockResolvedValueOnce([]);
 
     await expect(getProjectByWorktree("/var/opt/new-repo")).resolves.toEqual(
@@ -120,10 +110,9 @@ describe("project/manager", () => {
   });
 
   it("looks up a project by id with the provided non-default client", async () => {
-    const alternateProjectList = vi.fn().mockResolvedValue({
-      data: [{ id: "alternate-project", worktree: "/alternate/repo", name: "Alternate" }],
-      error: null,
-    });
+    const alternateProjectList = vi.fn().mockResolvedValue([
+      { id: "alternate-project", canonical: "/alternate/repo", name: "Alternate", sandboxes: [], time: {} },
+    ]);
 
     const alternateClient = {
       project: { list: alternateProjectList },
@@ -141,10 +130,9 @@ describe("project/manager", () => {
   });
 
   it("looks up a worktree with the provided non-default client", async () => {
-    const alternateProjectList = vi.fn().mockResolvedValue({
-      data: [{ id: "alternate-project", worktree: "/alternate/repo", name: "Alternate" }],
-      error: null,
-    });
+    const alternateProjectList = vi.fn().mockResolvedValue([
+      { id: "alternate-project", canonical: "/alternate/repo", name: "Alternate", sandboxes: [], time: {} },
+    ]);
 
     const alternateClient = {
       project: { list: alternateProjectList },

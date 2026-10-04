@@ -49,6 +49,8 @@ import { formatTopicTitle } from "../../topic/title-format.js";
 import { buildTopicThreadLink } from "../utils/topic-link.js";
 import { getClientForScope } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
+import { listSessionPage } from "../../opencode/session/sessions.js";
+import type { OpenCodeClientV2 } from "../../opencode/client.js";
 import {
   loadLastAssistantMessage,
   loadLastVisibleTurn,
@@ -60,7 +62,6 @@ import {
 const SESSION_CALLBACK_PREFIX = "session:";
 const SESSION_PAGE_CALLBACK_PREFIX = "session:page:";
 const SESSION_ARCHIVED_PAGE_CALLBACK_PREFIX = "session:archived:";
-const SESSION_FETCH_EXTRA_COUNT = 1;
 
 type SessionListItem = {
   id: string;
@@ -173,44 +174,33 @@ function clearInteractionWithScope(reason: string, scopeKey: string): void {
 }
 
 async function loadSessionPage(
-  client: {
-    session: {
-      list: (input: { directory: string; limit: number; roots: boolean }) => Promise<{
-        data?: SessionListItem[];
-        error?: unknown;
-      }>;
-    };
-  },
+  client: Pick<OpenCodeClientV2, "session">,
   directory: string,
   page: number,
   pageSize: number,
   includeArchived: boolean,
 ): Promise<SessionPage> {
-  const startIndex = page * pageSize;
-  const endExclusive = startIndex + pageSize;
+  const { data: sessions, cursor } = await listSessionPage(client, directory, page, pageSize);
 
-  const { data: sessions, error } = await client.session.list({
-    directory,
-    limit: endExclusive + SESSION_FETCH_EXTRA_COUNT,
-    roots: true,
-  });
-
-  if (error || !sessions) {
-    throw error || new Error("No data received from server");
-  }
-
-  const visibleSessions = includeArchived
-    ? sessions
-    : sessions.filter((session) => session.time.archived === undefined);
-  const hasNext = visibleSessions.length > endExclusive;
-  const pagedSessions = visibleSessions.slice(startIndex, endExclusive);
+  const visibleSessions = sessions
+    .filter((session) => includeArchived || session.time.archived === undefined)
+    .map((session) => ({
+      id: session.id,
+      title: session.title ?? "Untitled session",
+      directory: session.location.directory,
+      time: {
+        created: session.time.created,
+        ...(session.time.archived === undefined ? {} : { archived: session.time.archived }),
+      },
+    }));
+  const hasNext = Boolean(cursor.next);
 
   logger.debug(
-    `[Sessions] Loaded page=${page + 1}, includeArchived=${includeArchived}, startIndex=${startIndex}, endExclusive=${endExclusive}, pageSize=${pageSize}, items=${pagedSessions.length}, hasNext=${hasNext}`,
+    `[Sessions] Loaded page=${page + 1}, includeArchived=${includeArchived}, pageSize=${pageSize}, items=${visibleSessions.length}, hasNext=${hasNext}`,
   );
 
   return {
-    sessions: pagedSessions as SessionListItem[],
+    sessions: visibleSessions,
     hasNext,
     page,
     includeArchived,
@@ -371,14 +361,8 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     }
 
     const { client, serverId, server } = await getClientForScope(scopeKey);
-    const { data: session, error } = await client.session.get({
-      sessionID: sessionId,
-      directory: currentProject.worktree,
-    });
-
-    if (error || !session) {
-      throw error || new Error("Failed to get session details");
-    }
+    const session = await client.session.get({ sessionID: sessionId });
+    const sessionTitle = session.title ?? "Untitled session";
 
     const inGeneralForum = Boolean(ctx.chat && isGeneralForumScope(ctx));
     if (inGeneralForum && ctx.chat) {
@@ -403,7 +387,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
 
       const createdTopic = await ctx.api.createForumTopic(
         ctx.chat.id,
-        formatTopicTitle(session.title, session.title),
+        formatTopicTitle(sessionTitle, sessionTitle),
         {
           icon_color: TOPIC_COLORS.BLUE,
         },
@@ -419,7 +403,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       const sessionInfo: SessionInfo = {
         serverId,
         id: session.id,
-        title: session.title,
+        title: sessionTitle,
         directory: currentProject.worktree,
       };
 
@@ -439,7 +423,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         sessionId: session.id,
         projectId: currentProject.id,
         projectWorktree: currentProject.worktree,
-        topicName: formatTopicTitle(session.title, session.title),
+        topicName: formatTopicTitle(sessionTitle, sessionTitle),
         status: TOPIC_SESSION_STATUS.ACTIVE,
       });
 
@@ -454,7 +438,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       keyboardManager.initialize(ctx.api, ctx.chat.id, topicScopeKey);
 
       try {
-        await pinnedMessageManager.onSessionChange(session.id, session.title, topicScopeKey);
+        await pinnedMessageManager.onSessionChange(session.id, sessionTitle, topicScopeKey);
         await pinnedMessageManager.loadContextFromHistory(
           session.id,
           currentProject.worktree,
@@ -482,7 +466,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
 
       await ctx.api.sendMessage(
         ctx.chat.id,
-        `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: session.title })}\n${formatServerLabel(server)}`,
+        `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: sessionTitle })}\n${formatServerLabel(server)}`,
         {
           ...getThreadSendOptions(topicThreadId),
           reply_markup: topicKeyboard,
@@ -497,8 +481,8 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       await ctx.answerCallbackQuery();
       await ctx.reply(
         `${t(BOT_I18N_KEY.SESSIONS_CREATED_TOPIC_LINK, {
-          title: session.title,
-          topic: formatTopicTitle(session.title, session.title),
+          title: sessionTitle,
+          topic: formatTopicTitle(sessionTitle, sessionTitle),
           url: topicLink,
         })}\n${formatServerLabel(server)}`,
         getThreadSendOptions(scope?.threadId ?? null),
@@ -508,13 +492,13 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     }
 
     logger.info(
-      `[Bot] Session selected: id=${session.id}, title="${session.title}", project=${currentProject.worktree}`,
+      `[Bot] Session selected: id=${session.id}, title="${sessionTitle}", project=${currentProject.worktree}`,
     );
 
     const sessionInfo: SessionInfo = {
       serverId,
       id: session.id,
-      title: session.title,
+      title: sessionTitle,
       directory: currentProject.worktree,
     };
     setCurrentSession(sessionInfo, scopeKey);
@@ -558,7 +542,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     if (usePinned) {
       try {
         // Create new pinned message for this session
-        await pinnedMessageManager.onSessionChange(session.id, session.title, scopeKey);
+        await pinnedMessageManager.onSessionChange(session.id, sessionTitle, scopeKey);
         // Load context from session history (for existing sessions)
         // Wait for it to complete so keyboard has correct context
         await pinnedMessageManager.loadContextFromHistory(
@@ -596,7 +580,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       // Send session selection confirmation with updated keyboard
       const keyboard = keyboardManager.getKeyboard(scopeKey);
       try {
-        await ctx.api.sendMessage(chatId, `${t("sessions.selected", { title: session.title })}\n${formatServerLabel(server)}`, {
+        await ctx.api.sendMessage(chatId, `${t("sessions.selected", { title: sessionTitle })}\n${formatServerLabel(server)}`, {
           reply_markup: keyboard,
           ...getThreadSendOptions(scope?.threadId ?? null),
         });
@@ -613,7 +597,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
             chatId,
             scope?.threadId ?? null,
             null,
-            session.title,
+            sessionTitle,
             session.id,
             currentProject.worktree,
             client,

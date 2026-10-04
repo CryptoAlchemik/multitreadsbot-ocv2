@@ -1,5 +1,6 @@
 import { OpenCode } from "@opencode/client";
 import { createHash } from "node:crypto";
+import { config } from "../config.js";
 
 export type OpenCodeClientV2 = ReturnType<typeof OpenCode.make>;
 
@@ -25,3 +26,14 @@ export function makeOpenCodeClient(baseUrl: string, headers?: RequestInit["heade
   clientCache.set(cacheKey, client);
   return client;
 }
+
+export const opencodeClient = makeOpenCodeClient(
+  config.opencode.apiUrl,
+  config.opencode.password
+    ? {
+        Authorization: `Basic ${Buffer.from(
+          `${config.opencode.username}:${config.opencode.password}`,
+        ).toString("base64")}`,
+      }
+    : undefined,
+);
