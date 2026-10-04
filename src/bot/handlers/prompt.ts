@@ -475,9 +475,20 @@ export async function processUserPrompt(
     await ctx.reply(t("bot.creating_session"));
 
     const { client, serverId } = await getClientForScope(scopeKey);
-    const session = await client.session.create({
-      location: { directory: currentProject.worktree },
-    });
+    let session: Awaited<ReturnType<typeof client.session.create>>;
+    try {
+      session = await client.session.create({
+        location: { directory: currentProject.worktree },
+      });
+    } catch (err) {
+      logger.error(
+        "[Bot] Failed to create session for prompt",
+        { scopeKey, directory: currentProject.worktree, serverId },
+        err,
+      );
+      await ctx.reply(t("bot.create_session_error"));
+      return false;
+    }
 
     logger.info(
       `[Bot] Created new session: id=${session.id}, title="${session.title}", project=${currentProject.worktree}`,
