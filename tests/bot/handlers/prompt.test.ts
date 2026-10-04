@@ -22,8 +22,8 @@ const mocked = vi.hoisted(() => ({
   getStoredModelMock: vi.fn(),
   getTopicBindingByScopeKeyMock: vi.fn(),
   safeBackgroundTaskMock: vi.fn(),
-  sessionStatusMock: vi.fn(),
-  sessionPromptAsyncMock: vi.fn(),
+  sessionActiveMock: vi.fn(),
+  sessionPromptMock: vi.fn(),
   scopedSessionCreateMock: vi.fn(),
   getClientForScopeMock: vi.fn(),
   getClientForServerMock: vi.fn(),
@@ -35,9 +35,9 @@ const mocked = vi.hoisted(() => ({
 vi.mock("../../../src/opencode/client.js", () => ({
   opencodeClient: {
     session: {
-      status: mocked.sessionStatusMock,
+      active: mocked.sessionActiveMock,
       create: vi.fn(),
-      promptAsync: mocked.sessionPromptAsyncMock,
+      prompt: mocked.sessionPromptMock,
     },
   },
 }));
@@ -209,8 +209,8 @@ describe("bot/handlers/prompt", () => {
     mocked.getStoredModelMock.mockReset();
     mocked.getTopicBindingByScopeKeyMock.mockReset();
     mocked.safeBackgroundTaskMock.mockReset();
-    mocked.sessionStatusMock.mockReset();
-    mocked.sessionPromptAsyncMock.mockReset();
+    mocked.sessionActiveMock.mockReset();
+    mocked.sessionPromptMock.mockReset();
     mocked.scopedSessionCreateMock.mockReset();
     mocked.getClientForScopeMock.mockReset();
     mocked.getClientForServerMock.mockReset();
@@ -239,11 +239,8 @@ describe("bot/handlers/prompt", () => {
       variant: "fast",
     });
     mocked.getTopicBindingByScopeKeyMock.mockReturnValue({ sessionId: "session-1" });
-    mocked.sessionStatusMock.mockResolvedValue({
-      data: { "session-1": { type: "idle" } },
-      error: null,
-    });
-    mocked.sessionPromptAsyncMock.mockResolvedValue({ error: null });
+    mocked.sessionActiveMock.mockResolvedValue({});
+    mocked.sessionPromptMock.mockResolvedValue({});
     mocked.getScopeFromContextMock.mockImplementation(defaultScope);
     mocked.getClientForScopeMock.mockResolvedValue({
       serverId: "staging",
@@ -257,8 +254,8 @@ describe("bot/handlers/prompt", () => {
       serverId: "staging",
       client: {
         session: {
-          status: mocked.sessionStatusMock,
-          promptAsync: mocked.sessionPromptAsyncMock,
+          active: mocked.sessionActiveMock,
+          prompt: mocked.sessionPromptMock,
         },
       },
     });
@@ -312,10 +309,7 @@ describe("bot/handlers/prompt", () => {
 
   it("queues prompts while the current session is busy and dispatches them on idle", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
-    mocked.sessionStatusMock.mockResolvedValueOnce({
-      data: { "session-1": { type: "busy" } },
-      error: null,
-    });
+    mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });
 
     const ctx = createContext();
     const bot = {
@@ -337,12 +331,9 @@ describe("bot/handlers/prompt", () => {
 
     expect(result).toBe(true);
     expect(ctx.reply).toHaveBeenCalledWith(t("bot.session_queued", { position: "1" }));
-    expect(mocked.sessionPromptAsyncMock).not.toHaveBeenCalled();
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
 
-    mocked.sessionStatusMock.mockResolvedValueOnce({
-      data: { "session-1": { type: "idle" } },
-      error: null,
-    });
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
 
     const dispatched = await dispatchNextQueuedPrompt("session-1");
 
@@ -352,10 +343,9 @@ describe("bot/handlers/prompt", () => {
       t("bot.session_queue_started", { preview: "Test" }),
       { message_thread_id: 555 },
     );
-    expect(mocked.sessionPromptAsyncMock).toHaveBeenCalledWith({
+    expect(mocked.sessionPromptMock).toHaveBeenCalledWith({
       sessionID: "session-1",
-      directory: "/repo/app",
-      parts: [{ type: "text", text: "Test" }],
+      text: "Test",
       agent: "builder",
       model: { providerID: "openai", modelID: "gpt-5" },
       variant: "fast",
@@ -378,6 +368,25 @@ describe("bot/handlers/prompt", () => {
     expect(mocked.isTtsEnabledMock).toHaveBeenCalledWith();
   });
 
+  it("preserves document attachments in the V2 prompt payload", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+
+    await processUserPrompt(
+      createContext(),
+      "Review this document",
+      { bot: {} as Bot<Context>, ensureEventSubscription: vi.fn() },
+      [{ url: "data:application/pdf;base64,cGRm", filename: "report.pdf" }],
+    );
+
+    expect(mocked.sessionPromptMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionID: "session-1",
+        text: "Review this document",
+        files: [{ uri: "data:application/pdf;base64,cGRm", name: "report.pdf" }],
+      }),
+    );
+  });
+
   it("defers a production prompt until the user confirms it", async () => {
     // Given an active session pinned to production.
     mocked.getCurrentSessionMock.mockReturnValue({
@@ -398,8 +407,8 @@ describe("bot/handlers/prompt", () => {
       serverId: "prod",
       client: {
         session: {
-          status: mocked.sessionStatusMock,
-          promptAsync: mocked.sessionPromptAsyncMock,
+          active: mocked.sessionActiveMock,
+          prompt: mocked.sessionPromptMock,
         },
       },
     });
@@ -413,7 +422,7 @@ describe("bot/handlers/prompt", () => {
     });
 
     // Then the prompt is not submitted until confirmation.
-    expect(mocked.sessionPromptAsyncMock).not.toHaveBeenCalled();
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
     expect(ctx.reply).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ reply_markup: expect.anything() }),
@@ -460,10 +469,9 @@ describe("bot/handlers/prompt", () => {
     });
 
     // Then the prompt is submitted directly instead of asking for server confirmation again.
-    expect(mocked.sessionPromptAsyncMock).toHaveBeenCalledWith({
+    expect(mocked.sessionPromptMock).toHaveBeenCalledWith({
       sessionID: "session-1",
-      directory: "/repo/app",
-      parts: [{ type: "text", text: "Test" }],
+      text: "Test",
       agent: "builder",
       model: { providerID: "openai", modelID: "gpt-5" },
       variant: "fast",
@@ -513,10 +521,9 @@ describe("bot/handlers/prompt", () => {
     });
 
     // Then the prompt is submitted directly instead of asking for server confirmation again.
-    expect(mocked.sessionPromptAsyncMock).toHaveBeenCalledWith({
+    expect(mocked.sessionPromptMock).toHaveBeenCalledWith({
       sessionID: "session-1",
-      directory: "/repo/app",
-      parts: [{ type: "text", text: "Test" }],
+      text: "Test",
       agent: "builder",
       model: { providerID: "openai", modelID: "gpt-5" },
       variant: "fast",
@@ -562,7 +569,7 @@ describe("bot/handlers/prompt", () => {
 
     // Then the original prompt submits once through the production route.
     expect(mocked.getClientForServerMock).toHaveBeenCalledWith("prod");
-    expect(mocked.sessionPromptAsyncMock).toHaveBeenCalledTimes(1);
+    expect(mocked.sessionPromptMock).toHaveBeenCalledTimes(1);
   });
 
   it("does not submit a production prompt when confirmation is cancelled", async () => {
@@ -598,7 +605,7 @@ describe("bot/handlers/prompt", () => {
     await handleServerConfirmationCallback(callbackContext);
 
     // Then the prompt remains unsubmitted.
-    expect(mocked.sessionPromptAsyncMock).not.toHaveBeenCalled();
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
   });
 
   it("creates a new session through the selected server and retains its route", async () => {
@@ -614,10 +621,7 @@ describe("bot/handlers/prompt", () => {
       worktree: "/repo/app",
       serverId: "staging",
     });
-    mocked.scopedSessionCreateMock.mockResolvedValue({
-      data: { id: "created-on-staging", title: "Created" },
-      error: null,
-    });
+    mocked.scopedSessionCreateMock.mockResolvedValue({ id: "created-on-staging", title: "Created" });
     const ensureEventSubscription = vi.fn().mockResolvedValue(undefined);
     const ctx = createContext();
 
@@ -629,7 +633,7 @@ describe("bot/handlers/prompt", () => {
 
     // Then session creation, persistence, subscription, and aggregation all use staging.
     expect(mocked.getClientForScopeMock).toHaveBeenCalledWith("-100123:0");
-    expect(mocked.scopedSessionCreateMock).toHaveBeenCalledWith({ directory: "/repo/app" });
+    expect(mocked.scopedSessionCreateMock).toHaveBeenCalledWith({ location: { directory: "/repo/app" } });
     expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(
       {
         id: "created-on-staging",

@@ -41,7 +41,6 @@ import {
 } from "../constants.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import { buildTopicMessageLink } from "../utils/topic-link.js";
-import type { TextPartInput } from "@opencode-ai/sdk/v2";
 import {
   activatePromptResponseMode,
   clearPromptResponseMode,
@@ -93,25 +92,18 @@ async function pollSessionTitleAndSyncTopic(
   ctx: CommandContext<Context>,
   client: {
     session: {
-      get: (input: { sessionID: string; directory: string }) => Promise<{
-        data?: { title?: string };
-        error?: unknown;
-      }>;
+      get: (input: { sessionID: string }) => Promise<{ title?: string }>;
     };
   },
   serverId: string,
   sessionId: string,
-  directory: string,
 ): Promise<void> {
   for (let attempt = 0; attempt < NEW_COMMAND_TOPIC_SYNC.TITLE_POLL_ATTEMPTS; attempt++) {
     await wait(NEW_COMMAND_TOPIC_SYNC.TITLE_POLL_DELAY_MS);
 
-    const { data, error } = await client.session.get({
-      sessionID: sessionId,
-      directory,
-    });
+    const data = await client.session.get({ sessionID: sessionId });
 
-    if (error || !data?.title) {
+    if (!data.title) {
       continue;
     }
 
@@ -196,21 +188,15 @@ export function createNewCommand(deps: NewCommandDeps) {
         project: currentProject.worktree,
       });
 
-      const { data: session, error } = await withTimeout(
-        client.session.create({
-          directory: currentProject.worktree,
-        }),
+      const session = await withTimeout(
+        client.session.create({ location: { directory: currentProject.worktree } }),
         10000,
         "session create",
       );
 
-      if (error || !session) {
-        await ctx.reply(t("new.create_error"));
-        return;
-      }
-
+      const sessionTitle = session.title ?? "New session";
       const initialPrompt = parseNewCommandPrompt(ctx);
-      const topicTitle = formatTopicTitle(session.title, session.title);
+      const topicTitle = formatTopicTitle(sessionTitle, sessionTitle);
 
       const createdTopic = await (async () => {
         try {
@@ -245,7 +231,7 @@ export function createNewCommand(deps: NewCommandDeps) {
       const sessionInfo: SessionInfo = {
         serverId,
         id: session.id,
-        title: session.title,
+        title: sessionTitle,
         directory: currentProject.worktree,
       };
 
@@ -293,7 +279,7 @@ export function createNewCommand(deps: NewCommandDeps) {
       keyboardManager.initialize(ctx.api, ctx.chat!.id, topicScopeKey);
 
       try {
-        await pinnedMessageManager.onSessionChange(session.id, session.title, topicScopeKey);
+        await pinnedMessageManager.onSessionChange(session.id, sessionTitle, topicScopeKey);
       } catch (errorOnPinned) {
         logger.error("[Bot] Error creating pinned message for new topic", errorOnPinned);
       }
@@ -327,7 +313,7 @@ export function createNewCommand(deps: NewCommandDeps) {
 
       const topicReadyMessage = await ctx.api.sendMessage(
         ctx.chat!.id,
-        `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: session.title })}\n${formatServerLabel(server)}`,
+        `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: sessionTitle })}\n${formatServerLabel(server)}`,
         {
           ...getThreadSendOptions(topicThreadId),
           reply_markup: keyboard,
@@ -350,15 +336,13 @@ export function createNewCommand(deps: NewCommandDeps) {
         const promptAgent = await resolveProjectAgent(getStoredAgent(topicScopeKey), topicScopeKey);
         const promptOptions: {
           sessionID: string;
-          directory: string;
-          parts: TextPartInput[];
+          text: string;
           model?: { providerID: string; modelID: string };
           agent?: string;
           variant?: string;
         } = {
           sessionID: session.id,
-          directory: currentProject.worktree,
-          parts: [{ type: "text", text: initialPrompt }],
+          text: initialPrompt,
           agent: promptAgent,
         };
 
@@ -374,34 +358,10 @@ export function createNewCommand(deps: NewCommandDeps) {
         }
 
         safeBackgroundTask({
-          taskName: "new.session.promptAsync",
+          taskName: "new.session.prompt",
           task: () => {
             activatePromptResponseMode(session.id, getDefaultPromptResponseMode());
-            return client.session.promptAsync(promptOptions);
-          },
-          onSuccess: async ({ error: promptError }) => {
-            if (!promptError) {
-              return;
-            }
-
-            clearPromptResponseMode(session.id);
-
-            const errorType = classifyPromptSubmitError(promptError);
-            const errorMessageKey =
-              errorType === "busy"
-                ? "bot.session_busy"
-                : errorType === "session_not_found"
-                  ? "bot.prompt_send_error_session_not_found"
-                  : "bot.prompt_send_error";
-
-            logger.error("[Bot] OpenCode API returned an error for /new promptAsync", {
-              sessionId: session.id,
-              promptError,
-            });
-
-            await ctx.api.sendMessage(ctx.chat!.id, t(errorMessageKey), {
-              ...getThreadSendOptions(topicThreadId),
-            });
+            return client.session.prompt(promptOptions);
           },
           onError: async (promptError) => {
             clearPromptResponseMode(session.id);
@@ -414,7 +374,7 @@ export function createNewCommand(deps: NewCommandDeps) {
                   ? "bot.prompt_send_error_session_not_found"
                   : "bot.prompt_send_error";
 
-            logger.error("[Bot] Failed to send promptAsync from /new", {
+            logger.error("[Bot] Failed to send prompt from /new", {
               sessionId: session.id,
               promptError,
             });
@@ -428,7 +388,7 @@ export function createNewCommand(deps: NewCommandDeps) {
         safeBackgroundTask({
           taskName: "new.session.topic_title_sync",
           task: () =>
-            pollSessionTitleAndSyncTopic(ctx, client, serverId, session.id, currentProject.worktree),
+            pollSessionTitleAndSyncTopic(ctx, client, serverId, session.id),
         });
       }
     } catch (error) {

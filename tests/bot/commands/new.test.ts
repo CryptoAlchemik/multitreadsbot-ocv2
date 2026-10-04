@@ -4,7 +4,7 @@ import { createNewCommand } from "../../../src/bot/commands/new.js";
 
 const mocked = vi.hoisted(() => ({
   sessionCreateMock: vi.fn(),
-  sessionPromptAsyncMock: vi.fn(),
+  sessionPromptMock: vi.fn(),
   sessionGetMock: vi.fn(),
   scopedSessionCreateMock: vi.fn(),
   setCurrentProjectMock: vi.fn(),
@@ -59,7 +59,7 @@ vi.mock("../../../src/server/client-scope.js", () => ({
     client: {
       session: {
         create: mocked.scopedSessionCreateMock,
-        promptAsync: mocked.sessionPromptAsyncMock,
+        prompt: mocked.sessionPromptMock,
         get: mocked.sessionGetMock,
       },
     },
@@ -70,7 +70,7 @@ vi.mock("../../../src/opencode/client.js", () => ({
   opencodeClient: {
     session: {
       create: mocked.sessionCreateMock,
-      promptAsync: mocked.sessionPromptAsyncMock,
+      prompt: mocked.sessionPromptMock,
       get: mocked.sessionGetMock,
     },
   },
@@ -214,7 +214,7 @@ function createContext(text = "/new Audit branches"): Context {
 describe("bot/commands/new", () => {
   beforeEach(() => {
     mocked.sessionCreateMock.mockReset();
-    mocked.sessionPromptAsyncMock.mockReset();
+    mocked.sessionPromptMock.mockReset();
     mocked.sessionGetMock.mockReset();
     mocked.scopedSessionCreateMock.mockReset();
     mocked.setCurrentProjectMock.mockReset();
@@ -282,18 +282,12 @@ describe("bot/commands/new", () => {
     );
     mocked.buildTopicMessageLinkMock.mockReturnValue("https://t.me/c/123/555");
     mocked.sessionCreateMock.mockResolvedValue({
-      data: {
-        id: "session-123",
-        title: "Open PRs and unpushed branch audit",
-      },
-      error: null,
+      id: "session-123",
+      title: "Open PRs and unpushed branch audit",
     });
     mocked.scopedSessionCreateMock.mockResolvedValue({
-      data: {
-        id: "session-123",
-        title: "Open PRs and unpushed branch audit",
-      },
-      error: null,
+      id: "session-123",
+      title: "Open PRs and unpushed branch audit",
     });
   });
 
@@ -310,7 +304,7 @@ describe("bot/commands/new", () => {
     );
 
     const promptTask = mocked.safeBackgroundTaskMock.mock.calls.find(
-      ([options]) => options.taskName === "new.session.promptAsync",
+      ([options]) => options.taskName === "new.session.prompt",
     )?.[0];
     expect(promptTask).toBeDefined();
 
@@ -328,7 +322,7 @@ describe("bot/commands/new", () => {
     await command(createContext() as never);
 
     expect(mocked.scopedSessionCreateMock).toHaveBeenCalledWith({
-      directory: "/repo/culinary-commander",
+      location: { directory: "/repo/culinary-commander" },
     });
     expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
       {
@@ -387,11 +381,11 @@ describe("bot/commands/new", () => {
     await command(ctx as never);
 
     const promptTask = mocked.safeBackgroundTaskMock.mock.calls.find(
-      ([options]) => options.taskName === "new.session.promptAsync",
-    )?.[0] as { onSuccess?: (value: { error: unknown }) => Promise<void> };
+      ([options]) => options.taskName === "new.session.prompt",
+    )?.[0] as { onError?: (error: unknown) => Promise<void> };
 
-    expect(promptTask.onSuccess).toBeTypeOf("function");
-    await promptTask.onSuccess?.({ error: new Error("prompt failed") });
+    expect(promptTask.onError).toBeTypeOf("function");
+    await promptTask.onError?.(new Error("prompt failed"));
 
     expect((ctx.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls).toContainEqual([
       -100123,
@@ -405,14 +399,8 @@ describe("bot/commands/new", () => {
     const command = createNewCommand({ ensureEventSubscription });
     const ctx = createContext();
 
-    mocked.sessionCreateMock.mockResolvedValue({
-      data: null,
-      error: new Error("server unavailable"),
-    });
-    mocked.scopedSessionCreateMock.mockResolvedValue({
-      data: null,
-      error: new Error("server unavailable"),
-    });
+    mocked.sessionCreateMock.mockRejectedValue(new Error("server unavailable"));
+    mocked.scopedSessionCreateMock.mockRejectedValue(new Error("server unavailable"));
 
     await command(ctx as never);
 

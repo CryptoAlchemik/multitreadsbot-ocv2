@@ -34,14 +34,10 @@ function stopLocalStreaming(scopeKey: string, sessionId?: string, serverId: stri
 async function pollSessionStatus(
   client: {
     session: {
-      status: (input: { directory: string }) => Promise<{
-        data?: Record<string, { type?: string }>;
-        error?: unknown;
-      }>;
+      active: () => Promise<Record<string, unknown>>;
     };
   },
   sessionId: string,
-  directory: string,
   maxWaitMs: number = 5000,
 ): Promise<SessionState> {
   const startedAt = Date.now();
@@ -49,23 +45,9 @@ async function pollSessionStatus(
 
   while (Date.now() - startedAt < maxWaitMs) {
     try {
-      const { data, error } = await client.session.status({ directory });
-
-      if (error || !data) {
-        break;
-      }
-
-      const sessionStatus = (data as Record<string, { type?: string }>)[sessionId];
-      if (!sessionStatus) {
-        return "not-found";
-      }
-
-      if (sessionStatus.type === "idle" || sessionStatus.type === "error") {
+      const activeSessions = await client.session.active();
+      if (!activeSessions[sessionId]) {
         return "idle";
-      }
-
-      if (sessionStatus.type !== "busy") {
-        return "not-found";
       }
 
       await sleep(pollIntervalMs);
@@ -106,34 +88,18 @@ export async function abortCurrentOperation(
   const timeoutId = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const { data: abortResult, error: abortError } = await client.session.abort(
-      {
-        sessionID: currentSession.id,
-        directory: currentSession.directory,
-      },
+    const interruptResult = await client.session.interrupt(
+      { sessionID: currentSession.id },
       { signal: controller.signal },
     );
 
     clearTimeout(timeoutId);
 
     if (options.notifyUser === false) {
-      if (abortError) {
-        logger.warn("[Abort] Abort request failed during silent abort:", abortError);
-      }
       return;
     }
 
-    if (abortError) {
-      logger.warn("[Abort] Abort request failed:", abortError);
-      await ctx.api.editMessageText(
-        ctx.chat!.id,
-        waitingMessage!.message_id,
-        `${t("stop.warn_unconfirmed")}\n${formatServerLabel(server)}`,
-      );
-      return;
-    }
-
-    if (abortResult !== true) {
+    if (!interruptResult.interrupted) {
       await ctx.api.editMessageText(
         ctx.chat!.id,
         waitingMessage!.message_id,
@@ -142,7 +108,7 @@ export async function abortCurrentOperation(
       return;
     }
 
-    const finalStatus = await pollSessionStatus(client, currentSession.id, currentSession.directory, 5000);
+    const finalStatus = await pollSessionStatus(client, currentSession.id, 5000);
 
     if (finalStatus === "idle" || finalStatus === "not-found") {
       await ctx.api.editMessageText(ctx.chat!.id, waitingMessage!.message_id, `${t("stop.success")}\n${formatServerLabel(server)}`);
