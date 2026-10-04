@@ -49,7 +49,6 @@ import { formatTopicTitle } from "../../topic/title-format.js";
 import { buildTopicThreadLink } from "../utils/topic-link.js";
 import { getClientForScope } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
-import { listSessionPage } from "../../opencode/session/sessions.js";
 import type { OpenCodeClientV2 } from "../../opencode/client.js";
 import {
   loadLastAssistantMessage,
@@ -180,20 +179,37 @@ async function loadSessionPage(
   pageSize: number,
   includeArchived: boolean,
 ): Promise<SessionPage> {
-  const { data: sessions, cursor } = await listSessionPage(client, directory, page, pageSize);
+  const visibleSessionLimit = (page + 1) * pageSize + 1;
+  const sessions: SessionListItem[] = [];
+  let cursor: string | null | undefined;
 
-  const visibleSessions = sessions
-    .filter((session) => includeArchived || session.time.archived === undefined)
-    .map((session) => ({
-      id: session.id,
-      title: session.title ?? "Untitled session",
-      directory: session.location.directory,
-      time: {
-        created: session.time.created,
-        ...(session.time.archived === undefined ? {} : { archived: session.time.archived }),
-      },
-    }));
-  const hasNext = Boolean(cursor.next);
+  do {
+    const result = await client.session.list({
+      directory,
+      parentID: null,
+      limit: pageSize,
+      ...(cursor ? { cursor } : {}),
+    });
+    sessions.push(
+      ...result.data
+        .filter((session) => includeArchived || session.time.archived === undefined)
+        .map((session) => ({
+          id: session.id,
+          title: session.title ?? "Untitled session",
+          directory: session.location.directory,
+          time: {
+            created: session.time.created,
+            ...(session.time.archived === undefined ? {} : { archived: session.time.archived }),
+          },
+        })),
+    );
+
+    cursor = result.cursor.next;
+  } while (sessions.length < visibleSessionLimit && cursor);
+
+  const firstVisibleIndex = page * pageSize;
+  const visibleSessions = sessions.slice(firstVisibleIndex, firstVisibleIndex + pageSize);
+  const hasNext = sessions.length > firstVisibleIndex + pageSize;
 
   logger.debug(
     `[Sessions] Loaded page=${page + 1}, includeArchived=${includeArchived}, pageSize=${pageSize}, items=${visibleSessions.length}, hasNext=${hasNext}`,
