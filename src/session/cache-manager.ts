@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { opencodeClient } from "../opencode/client.js";
+import { listAllSessions } from "../opencode/session/sessions.js";
 import { getSessionDirectoryCache, setSessionDirectoryCache } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
 
@@ -24,8 +25,6 @@ interface SessionDirectoryCacheData {
 }
 
 const CACHE_VERSION = 1;
-const INITIAL_WARMUP_LIMIT = 1000;
-const INCREMENTAL_SYNC_LIMIT = 1000;
 const MAX_CACHED_DIRECTORIES = 10;
 const SYNC_SAFETY_WINDOW_MS = 60_000;
 const SYNC_COOLDOWN_MS = 60_000;
@@ -191,19 +190,6 @@ function upsertDirectory(worktree: string, lastUpdated: number): boolean {
   return true;
 }
 
-function buildListParams(): { limit: number; start?: number } {
-  const hasWatermark = cacheData.lastSyncedUpdatedAt > 0;
-
-  if (!hasWatermark) {
-    return { limit: INITIAL_WARMUP_LIMIT };
-  }
-
-  return {
-    limit: INCREMENTAL_SYNC_LIMIT,
-    start: Math.max(0, cacheData.lastSyncedUpdatedAt - SYNC_SAFETY_WINDOW_MS),
-  };
-}
-
 function createVirtualProjectId(worktree: string): string {
   const hash = createHash("sha1").update(worktree).digest("hex").slice(0, 16);
   return `dir_${hash}`;
@@ -275,19 +261,18 @@ function isServerUnavailableError(error: unknown): boolean {
 async function runSync(): Promise<void> {
   await ensureCacheLoaded();
 
-  const params = buildListParams();
-  const { data: sessions, error } = await opencodeClient.session.list(params);
-
-  if (error || !sessions) {
-    throw error || new Error("No session list received from server");
-  }
+  const sessions = await listAllSessions(opencodeClient);
+  const syncSince = Math.max(0, cacheData.lastSyncedUpdatedAt - SYNC_SAFETY_WINDOW_MS);
 
   let changed = false;
   let maxUpdated = cacheData.lastSyncedUpdatedAt;
 
   for (const session of sessions) {
     const updatedAt = session.time?.updated ?? Date.now();
-    if (upsertDirectory(session.directory, updatedAt)) {
+    if (updatedAt < syncSince) {
+      continue;
+    }
+    if (upsertDirectory(session.location.directory, updatedAt)) {
       changed = true;
     }
 
@@ -340,14 +325,13 @@ function getPathApi():
       }>;
     }
   | undefined {
-  return opencodeClient.path as
-    | {
-        get?: () => Promise<{
-          data?: { home?: string; state?: string };
-          error?: unknown;
-        }>;
-      }
-    | undefined;
+  const pathApi = Reflect.get(opencodeClient, "path");
+  if (!pathApi || typeof pathApi !== "object") {
+    return undefined;
+  }
+
+  const get = Reflect.get(pathApi, "get");
+  return typeof get === "function" ? { get } : undefined;
 }
 
 async function getStorageRootsFromApi(): Promise<string[]> {

@@ -57,20 +57,12 @@ export async function getProjects(
   client: Pick<typeof opencodeClient, "project"> = opencodeClient,
   serverId = "default",
 ): Promise<ProjectInfo[]> {
-  const { data: projects, error } = await withTimeout(
-    client.project.list(),
-    10000,
-    `project list for ${serverId}`,
-  );
-
-  if (error || !projects) {
-    throw error || new Error("No data received from server");
-  }
+  const projects = await withTimeout(client.project.list(), 10000, `project list for ${serverId}`);
 
   const apiProjects: InternalProject[] = projects.map((project) => ({
     id: project.id,
-    worktree: project.worktree,
-    name: project.name || project.worktree,
+    worktree: project.canonical,
+    name: project.name || project.canonical,
     lastUpdated: project.time?.updated ?? 0,
   }));
 

@@ -16,10 +16,9 @@ describe("project/manager server client", () => {
   });
 
   it("lists projects from provided client and tags them with server id", async () => {
-    const projectList = vi.fn(async () => ({
-      data: [{ id: "p1", worktree: "/srv/app", name: "App", time: { updated: 1 } }],
-      error: null,
-    }));
+    const projectList = vi.fn(async () => [
+      { id: "p1", canonical: "/srv/app", name: "App", time: { updated: 1 }, sandboxes: [] },
+    ]);
     const { getProjects } = await import("../../src/project/manager.js");
 
     const projects = await getProjects({ project: { list: projectList } } as never, "staging");
@@ -31,10 +30,9 @@ describe("project/manager server client", () => {
   });
 
   it("does not merge default session cache projects into a non-default server list", async () => {
-    const projectList = vi.fn(async () => ({
-      data: [{ id: "p1", worktree: "/srv/app", name: "App", time: { updated: 1 } }],
-      error: null,
-    }));
+    const projectList = vi.fn(async () => [
+      { id: "p1", canonical: "/srv/app", name: "App", time: { updated: 1 }, sandboxes: [] },
+    ]);
     mocked.getCachedSessionProjects.mockResolvedValue([
       { id: "default-cache", worktree: "/default-only", name: "Default", lastUpdated: 2 },
     ]);
