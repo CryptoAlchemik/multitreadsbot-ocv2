@@ -158,7 +158,7 @@ describe("summary/aggregator V2 events", () => {
     summaryAggregator.setSession("session-1");
     const form: EventOf<"form.created"> = {
       id: "evt-form", created: Date.now(), type: "form.created",
-      data: { form: { id: "form-1", sessionID: "session-1", title: "Choose", fields: [{ type: "select", key: "choice", options: [{ label: "One", value: "one" }] }] } },
+      data: { form: { id: "form-1", sessionID: "session-1", title: "Choose", fields: [{ type: "string", key: "choice", options: [{ label: "One", value: "one" }] }] } },
     };
     const permission: EventOf<"permission.asked"> = {
       id: "evt-permission", created: Date.now(), type: "permission.asked",
@@ -168,5 +168,129 @@ describe("summary/aggregator V2 events", () => {
     summaryAggregator.processEvent(permission);
     expect(onQuestion).toHaveBeenCalledWith("session-1", expect.any(Array), "form-1");
     expect(onPermission).toHaveBeenCalledWith(expect.objectContaining({ id: "permission-1", permission: "bash", patterns: ["npm test"] }));
+  });
+
+  it("preserves every V2 form field and option for the question bridge", () => {
+    const onQuestion = vi.fn();
+    summaryAggregator.setOnQuestion(onQuestion);
+    summaryAggregator.setSession("session-1");
+    const form: EventOf<"form.created"> = {
+      id: "evt-form-fields", created: Date.now(), type: "form.created",
+      data: {
+        form: {
+          id: "form-fields", sessionID: "session-1", title: "Configuration",
+          fields: [
+            { type: "string", key: "name", title: "Name", description: "Project name", options: [{ label: "Default", value: "default", description: "Use default" }], custom: true },
+            { type: "number", key: "ratio", title: "Ratio", description: "Decimal value" },
+            { type: "integer", key: "count", title: "Count" },
+            { type: "boolean", key: "enabled", title: "Enable feature" },
+            { type: "multiselect", key: "targets", title: "Targets", options: [{ label: "Linux", value: "linux", description: "Linux target" }, { label: "macOS", value: "macos" }], custom: true },
+            { type: "external", key: "docs", title: "Documentation", description: "Read this first", url: "https://example.test/docs" },
+          ],
+        },
+      },
+    };
+
+    summaryAggregator.processEvent(form);
+
+    expect(onQuestion).toHaveBeenCalledWith("session-1", [
+      { key: "name", type: "string", question: "Project name", header: "Name", options: [{ label: "Default", description: "Use default", value: "default" }], custom: true },
+      { key: "ratio", type: "number", question: "Decimal value", header: "Ratio", options: [] },
+      { key: "count", type: "integer", question: "Count", header: "Count", options: [] },
+      { key: "enabled", type: "boolean", question: "Enable feature", header: "Enable feature", options: [] },
+      { key: "targets", type: "multiselect", question: "Targets", header: "Targets", options: [{ label: "Linux", description: "Linux target", value: "linux" }, { label: "macOS", description: "", value: "macos" }], multiple: true, custom: true },
+      { key: "docs", type: "external", question: "Read this first", header: "Documentation", options: [], url: "https://example.test/docs" },
+    ], "form-fields");
+  });
+
+  it("routes V2 retries and idle callbacks to the originating non-default server", () => {
+    const onRetry = vi.fn();
+    const onIdle = vi.fn();
+    summaryAggregator.setOnSessionRetry(onRetry);
+    summaryAggregator.setOnSessionIdle(onIdle);
+    summaryAggregator.setSession({ serverId: "server-a", sessionId: "shared" });
+    summaryAggregator.setSession({ serverId: "server-b", sessionId: "shared" });
+    const retry: EventOf<"session.retry.scheduled"> = {
+      id: "evt-routed-retry", created: Date.now(), type: "session.retry.scheduled", durable,
+      data: { sessionID: "shared", assistantMessageID: "message", attempt: 1, at: 42, error: { type: "provider", message: "retry" } },
+    };
+    const idle: EventOf<"session.idle"> = {
+      id: "evt-routed-idle", created: Date.now(), type: "session.idle", data: { sessionID: "shared" },
+    };
+
+    summaryAggregator.processEvent(retry, { serverId: "server-a" });
+    summaryAggregator.processEvent(retry, { serverId: "server-b" });
+    summaryAggregator.processEvent(idle, { serverId: "server-a" });
+    summaryAggregator.processEvent(idle, { serverId: "server-b" });
+
+    expect(onRetry).toHaveBeenCalledWith({ sessionId: "shared", attempt: 1, message: "retry", next: 42, route: { serverId: "server-a", sessionId: "shared" } });
+    expect(onRetry).toHaveBeenCalledWith({ sessionId: "shared", attempt: 1, message: "retry", next: 42, route: { serverId: "server-b", sessionId: "shared" } });
+    expect(onIdle).toHaveBeenCalledWith("shared", { serverId: "server-a", sessionId: "shared" });
+    expect(onIdle).toHaveBeenCalledWith("shared", { serverId: "server-b", sessionId: "shared" });
+  });
+
+  it("emits V2 file attachments and pinned changes only for completed file mutation tools", () => {
+    const onToolFile = vi.fn();
+    const onFileChange = vi.fn();
+    summaryAggregator.setOnToolFile(onToolFile);
+    summaryAggregator.setOnFileChange(onFileChange);
+    summaryAggregator.setSession("session-1");
+    const processTool = (name: string, id: string, input: Record<string, unknown>, metadata?: Record<string, unknown>): void => {
+      summaryAggregator.processEvent({ id: `${id}-started`, created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "session-1", assistantMessageID: "message", id, name } });
+      summaryAggregator.processEvent({ id: `${id}-called`, created: Date.now(), type: "session.tool.called", durable, data: { sessionID: "session-1", assistantMessageID: "message", id, input, executed: true } });
+      summaryAggregator.processEvent({ id: `${id}-success`, created: Date.now(), type: "session.tool.success", durable: { ...durable, version: 2 }, data: { sessionID: "session-1", assistantMessageID: "message", id, content: [{ type: "text", text: "ok" }], ...(metadata ? { metadata } : {}), executed: true } });
+    };
+
+    processTool("write", "write", { filePath: "src/new.ts", content: "const newFile = true;" });
+    processTool("edit", "edit", { filePath: "src/edit.ts" }, { filediff: { file: "src/edit.ts", additions: 1, deletions: 1 }, diff: "-old\n+new" });
+    processTool("apply_patch", "patch", { patchText: "*** Begin Patch\n*** Update File: src/patch.ts\n@@\n-old\n+new\n*** End Patch" });
+    processTool("bash", "bash", { command: "pwd" });
+
+    expect(onToolFile.mock.calls.map(([info]) => info.tool)).toEqual(["write", "edit", "apply_patch"]);
+    expect(onFileChange.mock.calls.map(([change]) => change)).toEqual([
+      { file: "src/new.ts", additions: 1, deletions: 0 },
+      { file: "src/edit.ts", additions: 1, deletions: 1 },
+      { file: "src/patch.ts", additions: 1, deletions: 1 },
+    ]);
+  });
+
+  it("restores child terminal state and stops typing when V2 execution fails", () => {
+    vi.useFakeTimers();
+    const onSubagent = vi.fn();
+    const onTyping = vi.fn();
+    summaryAggregator.setOnSubagent(onSubagent);
+    summaryAggregator.setOnTypingIndicator(onTyping);
+    summaryAggregator.setSession("parent");
+    summaryAggregator.processEvent({ id: "child-created", created: Date.now(), type: "session.created", durable, data: { sessionID: "child", parentID: "parent", title: "Child (@build subagent)" } });
+    summaryAggregator.processEvent({ id: "child-tool", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "child", assistantMessageID: "message", id: "tool", name: "bash" } });
+    summaryAggregator.processEvent({ id: "child-idle", created: Date.now(), type: "session.idle", data: { sessionID: "child" } });
+    summaryAggregator.processEvent({ id: "failed-child-created", created: Date.now(), type: "session.created", durable, data: { sessionID: "failed-child", parentID: "parent", title: "Failed child" } });
+    summaryAggregator.processEvent({ id: "failed-child-tool", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "failed-child", assistantMessageID: "message", id: "failed-tool", name: "bash" } });
+    summaryAggregator.processEvent({ id: "failed-child", created: Date.now(), type: "session.execution.failed", durable, data: { sessionID: "failed-child", error: { type: "provider", message: "child unavailable" } } });
+    summaryAggregator.processEvent(textDelta("parent", "parent-message", "Working"));
+    summaryAggregator.processEvent({ id: "parent-failed", created: Date.now(), type: "session.execution.failed", durable, data: { sessionID: "parent", error: { type: "provider", message: "unavailable" } } });
+
+    expect(onSubagent).toHaveBeenLastCalledWith("parent", [
+      expect.objectContaining({ sessionId: "child", status: "completed", currentTool: undefined }),
+      expect.objectContaining({ sessionId: "failed-child", status: "error", terminalMessage: "child unavailable" }),
+    ]);
+    expect(onTyping).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(4000);
+    expect(onTyping).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("uses input-ended JSON and progress metadata when called is absent before a terminal tool event", () => {
+    const onTool = vi.fn();
+    summaryAggregator.setOnTool(onTool);
+    summaryAggregator.setSession("session-1");
+    summaryAggregator.processEvent({ id: "tool-start", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "session-1", assistantMessageID: "message", id: "tool", name: "bash" } });
+    summaryAggregator.processEvent({ id: "tool-delta", created: Date.now(), type: "session.tool.input.delta", data: { sessionID: "session-1", assistantMessageID: "message", id: "tool", delta: "{\"command\":\"p" } });
+    summaryAggregator.processEvent({ id: "tool-ended", created: Date.now(), type: "session.tool.input.ended", durable, data: { sessionID: "session-1", assistantMessageID: "message", id: "tool", text: "{\"command\":\"pwd\"}" } });
+    summaryAggregator.processEvent({ id: "tool-progress", created: Date.now(), type: "session.tool.progress", data: { sessionID: "session-1", assistantMessageID: "message", id: "tool", metadata: { title: "Running pwd" } } });
+    summaryAggregator.processEvent({ id: "tool-success", created: Date.now(), type: "session.tool.success", durable: { ...durable, version: 2 }, data: { sessionID: "session-1", assistantMessageID: "message", id: "tool", content: [{ type: "text", text: "ok" }], executed: true } });
+
+    expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ state: expect.objectContaining({ status: "completed", input: { command: "pwd" } }) }));
+    expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ state: expect.objectContaining({ status: "running", metadata: { title: "Running pwd" } }) }));
   });
 });

@@ -1,6 +1,7 @@
 export interface QuestionOption {
   label: string;
   description: string;
+  value?: string;
 }
 
 export interface Question {
@@ -8,6 +9,10 @@ export interface Question {
   header: string;
   options: QuestionOption[];
   multiple?: boolean;
+  key?: string;
+  type?: "string" | "number" | "integer" | "boolean" | "multiselect" | "external";
+  custom?: boolean;
+  url?: string;
 }
 
 export interface QuestionAnswer {

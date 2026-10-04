@@ -1,5 +1,6 @@
-import type { V2Event } from "@opencode/client";
+import type { FormField, V2Event } from "@opencode/client";
 import type { CodeFileData } from "./formatter.js";
+import { normalizePathForDisplay, prepareCodeFile } from "./formatter.js";
 import type { Question } from "../question/types.js";
 import type { PermissionRequest } from "../permission/types.js";
 import type { FileChange } from "../pinned/types.js";
@@ -54,7 +55,10 @@ type AggregatorEventType =
   | "session.text.ended"
   | "session.reasoning.delta"
   | "session.tool.input.started"
+  | "session.tool.input.delta"
+  | "session.tool.input.ended"
   | "session.tool.called"
+  | "session.tool.progress"
   | "session.tool.success"
   | "session.tool.failed"
   | "session.step.ended"
@@ -73,6 +77,44 @@ interface V2ToolCall {
   readonly messageId: string;
   readonly tool: string;
   input?: { readonly [key: string]: unknown };
+  inputText: string;
+  metadata?: { readonly [key: string]: unknown };
+}
+
+interface PreparedToolFileContext {
+  readonly fileData: CodeFileData | null;
+  readonly fileChange: FileChange | null;
+}
+
+function countDiffChanges(text: string): { readonly additions: number; readonly deletions: number } {
+  let additions = 0;
+  let deletions = 0;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) additions += 1;
+    if (line.startsWith("-") && !line.startsWith("---")) deletions += 1;
+  }
+  return { additions, deletions };
+}
+
+function patchFilePath(patchText: string): string | null {
+  const match = patchText.match(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/m);
+  return match?.[1] ? normalizePathForDisplay(match[1].trim()) : null;
+}
+
+function isToolInput(value: unknown): value is { readonly [key: string]: unknown } {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseToolInput(text: string): { readonly [key: string]: unknown } | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (isToolInput(parsed)) {
+      return parsed;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 function isAggregatorEvent(event: V2Event): event is AggregatorEvent {
@@ -82,7 +124,10 @@ function isAggregatorEvent(event: V2Event): event is AggregatorEvent {
     case "session.text.ended":
     case "session.reasoning.delta":
     case "session.tool.input.started":
+    case "session.tool.input.delta":
+    case "session.tool.input.ended":
     case "session.tool.called":
+    case "session.tool.progress":
     case "session.tool.success":
     case "session.tool.failed":
     case "session.step.ended":
@@ -490,7 +535,10 @@ class SummaryAggregator {
       case "session.text.ended": return this.handleV2TextEnded(event);
       case "session.reasoning.delta": return this.handleV2ReasoningDelta(event);
       case "session.tool.input.started": return this.handleV2ToolInputStarted(event);
+      case "session.tool.input.delta": return this.handleV2ToolInputDelta(event);
+      case "session.tool.input.ended": return this.handleV2ToolInputEnded(event);
       case "session.tool.called": return this.handleV2ToolCalled(event);
+      case "session.tool.progress": return this.handleV2ToolProgress(event);
       case "session.tool.success": return this.handleV2ToolTerminal(event, "completed");
       case "session.tool.failed": return this.handleV2ToolTerminal(event, "error");
       case "session.step.ended": return this.handleV2StepEnded(event);
@@ -552,7 +600,20 @@ class SummaryAggregator {
   private handleV2ToolInputStarted(event: Extract<AggregatorEvent, { type: "session.tool.input.started" }>): void {
     const { sessionID, assistantMessageID, id, name } = event.data;
     if (!this.isTrackedSession(sessionID) && !this.isTrackedChildSession(sessionID)) return;
-    this.v2ToolCalls.set(this.toolCallKey(sessionID, id), { sessionId: sessionID, messageId: assistantMessageID, tool: name });
+    this.v2ToolCalls.set(this.toolCallKey(sessionID, id), { sessionId: sessionID, messageId: assistantMessageID, tool: name, inputText: "" });
+    if (this.isTrackedChildSession(sessionID)) this.updateV2SubagentTool(sessionID, name);
+  }
+
+  private handleV2ToolInputDelta(event: Extract<AggregatorEvent, { type: "session.tool.input.delta" }>): void {
+    const call = this.v2ToolCalls.get(this.toolCallKey(event.data.sessionID, event.data.id));
+    if (call) call.inputText += event.data.delta;
+  }
+
+  private handleV2ToolInputEnded(event: Extract<AggregatorEvent, { type: "session.tool.input.ended" }>): void {
+    const call = this.v2ToolCalls.get(this.toolCallKey(event.data.sessionID, event.data.id));
+    if (!call) return;
+    call.inputText = event.data.text;
+    call.input = parseToolInput(event.data.text);
   }
 
   private handleV2ToolCalled(event: Extract<AggregatorEvent, { type: "session.tool.called" }>): void {
@@ -562,16 +623,60 @@ class SummaryAggregator {
     this.emitV2Tool(call, event.data.id, { status: "running", input: event.data.input });
   }
 
+  private handleV2ToolProgress(event: Extract<AggregatorEvent, { type: "session.tool.progress" }>): void {
+    const call = this.v2ToolCalls.get(this.toolCallKey(event.data.sessionID, event.data.id));
+    if (!call) return;
+    call.metadata = event.data.metadata;
+    this.emitV2Tool(call, event.data.id, { status: "running", input: call.input, metadata: call.metadata });
+  }
+
   private handleV2ToolTerminal(event: Extract<AggregatorEvent, { type: "session.tool.success" | "session.tool.failed" }>, status: ToolState["status"]): void {
     const call = this.v2ToolCalls.get(this.toolCallKey(event.data.sessionID, event.data.id));
-    if (call) this.emitV2Tool(call, event.data.id, { status, input: call.input, metadata: event.data.metadata });
+    if (!call) return;
+    const input = call.input ?? parseToolInput(call.inputText);
+    const metadata = event.data.metadata ?? call.metadata;
+    this.emitV2Tool(call, event.data.id, { status, input, metadata });
+    if (status === "completed") this.emitV2ToolFile(call, event.data.id, input, metadata);
   }
 
   private emitV2Tool(call: V2ToolCall, callId: string, state: ToolState): void {
-    const key = `${this.toolCallKey(call.sessionId, callId)}:${state.status}`;
+    const key = `${this.toolCallKey(call.sessionId, callId)}:${state.status}:${JSON.stringify(state.metadata ?? {})}`;
     if (this.processedToolStates.has(key)) return;
     this.processedToolStates.add(key);
     this.onToolCallback?.({ route: this.routeForSessionId(call.sessionId), sessionId: call.sessionId, messageId: call.messageId, callId, tool: call.tool, state, input: state.input, metadata: state.metadata, hasFileAttachment: false });
+  }
+
+  private emitV2ToolFile(
+    call: V2ToolCall,
+    callId: string,
+    input: { readonly [key: string]: unknown } | undefined,
+    metadata: { readonly [key: string]: unknown } | undefined,
+  ): void {
+    const context = this.prepareToolFileContext(call.tool, input, metadata);
+    if (!context.fileData && !context.fileChange) return;
+    const route = this.routeForSessionId(call.sessionId);
+    const toolInfo: ToolInfo = { route, sessionId: call.sessionId, messageId: call.messageId, callId, tool: call.tool, state: { status: "completed", input, metadata }, input, metadata, hasFileAttachment: Boolean(context.fileData) };
+    if (context.fileData) this.onToolFileCallback?.({ ...toolInfo, hasFileAttachment: true, fileData: context.fileData });
+    if (!context.fileChange || !this.onFileChangeCallback) return;
+    if (this.isDefaultRoute(route)) this.onFileChangeCallback(context.fileChange, call.sessionId);
+    else this.onFileChangeCallback(context.fileChange, call.sessionId, route);
+  }
+
+  private prepareToolFileContext(
+    tool: string,
+    input: { readonly [key: string]: unknown } | undefined,
+    metadata: { readonly [key: string]: unknown } | undefined,
+  ): PreparedToolFileContext {
+    const path = typeof input?.filePath === "string" ? normalizePathForDisplay(input.filePath) : "";
+    if (tool === "write" && path && typeof input?.content === "string") {
+      return { fileData: prepareCodeFile(input.content, path, "write"), fileChange: { file: path, additions: input.content.split("\n").length, deletions: 0 } };
+    }
+    const metadataPath = typeof metadata?.filediff === "object" && metadata.filediff !== null && "file" in metadata.filediff && typeof metadata.filediff.file === "string" ? normalizePathForDisplay(metadata.filediff.file) : "";
+    const diff = typeof metadata?.diff === "string" ? metadata.diff : tool === "apply_patch" && typeof input?.patchText === "string" ? input.patchText : "";
+    const filePath = tool === "apply_patch" ? metadataPath || path || (typeof input?.patchText === "string" ? patchFilePath(input.patchText) ?? "" : "") : metadataPath;
+    if ((tool !== "edit" && tool !== "apply_patch") || !filePath) return { fileData: null, fileChange: null };
+    const changes = countDiffChanges(diff);
+    return { fileData: diff ? prepareCodeFile(diff, filePath, "edit") : null, fileChange: { file: filePath, additions: changes.additions, deletions: changes.deletions } };
   }
 
   private handleV2StepEnded(event: Extract<AggregatorEvent, { type: "session.step.ended" }>): void {
@@ -586,8 +691,13 @@ class SummaryAggregator {
   }
 
   private handleV2Failure(sessionId: string, message: string): void {
+    if (this.isTrackedChildSession(sessionId)) {
+      this.setV2SubagentTerminalStatus(sessionId, "error", message);
+      return;
+    }
     if (!this.isTrackedSession(sessionId)) return;
     this.flushPendingCompletionsForSession(sessionId);
+    this.stopTypingIndicator(this.routeForSessionId(sessionId));
     const route = this.routeForSessionId(sessionId);
     if (this.isDefaultRoute(route)) this.onSessionErrorCallback?.(sessionId, message);
     else this.onSessionErrorCallback?.(sessionId, message, route);
@@ -596,14 +706,21 @@ class SummaryAggregator {
   private handleV2Retry(event: Extract<AggregatorEvent, { type: "session.retry.scheduled" }>): void {
     const { sessionID, attempt, at, error } = event.data;
     if (!this.isTrackedSession(sessionID) || !this.onSessionRetryCallback) return;
-    this.onSessionRetryCallback({ sessionId: sessionID, attempt, message: error.message, next: at });
+    const route = this.routeForSessionId(sessionID);
+    this.onSessionRetryCallback({ sessionId: sessionID, attempt, message: error.message, next: at, ...(this.isDefaultRoute(route) ? {} : { route }) });
   }
 
   private handleV2Idle(event: Extract<AggregatorEvent, { type: "session.idle" }>): void {
     const { sessionID } = event.data;
+    if (this.isTrackedChildSession(sessionID)) {
+      this.setV2SubagentTerminalStatus(sessionID, "completed");
+      return;
+    }
     if (!this.isTrackedSession(sessionID)) return;
     this.flushPendingCompletionsForSession(sessionID);
-    this.onSessionIdleCallback?.(sessionID);
+    const route = this.routeForSessionId(sessionID);
+    if (this.isDefaultRoute(route)) this.onSessionIdleCallback?.(sessionID);
+    else this.onSessionIdleCallback?.(sessionID, route);
   }
 
   private handleV2SessionCreated(event: Extract<AggregatorEvent, { type: "session.created" }>): void {
@@ -632,7 +749,7 @@ class SummaryAggregator {
   private handleV2Form(event: Extract<AggregatorEvent, { type: "form.created" }>): void {
     const { form } = event.data;
     if (!this.isTrackedSession(form.sessionID) || !this.onQuestionCallback) return;
-    const questions: Question[] = [{ question: form.title, header: form.title, options: [] }];
+    const questions = form.fields.map((field) => this.questionFromV2Field(field));
     const route = this.routeForSessionId(form.sessionID);
     invokeCallback(
       () => this.isDefaultRoute(route)
@@ -640,6 +757,20 @@ class SummaryAggregator {
         : this.onQuestionCallback!(form.sessionID, questions, form.id, route),
       "[Aggregator] Error in form callback:",
     );
+  }
+
+  private questionFromV2Field(field: FormField): Question {
+    const header = field.title ?? field.key;
+    const question = field.description ?? header;
+    switch (field.type) {
+      case "string": return { key: field.key, type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom };
+      case "number":
+      case "integer":
+      case "boolean": return { key: field.key, type: field.type, question, header, options: [] };
+      case "multiselect": return { key: field.key, type: field.type, question, header, options: field.options.map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), multiple: true, custom: field.custom };
+      case "external": return { key: field.key, type: field.type, question, header, options: [], url: field.url };
+      default: return assertNever(field);
+    }
   }
 
   private handleV2Permission(event: Extract<AggregatorEvent, { type: "permission.asked" }>): void {
@@ -943,6 +1074,33 @@ class SummaryAggregator {
     const state = this.createSubagentState(parentSessionKey, sessionKey);
     this.getQueue(this.fallbackSubagentCardIdsByParent, parentSessionKey).push(state.cardId);
     return state;
+  }
+
+  private updateV2SubagentTool(sessionId: string, tool: string): void {
+    const subagent = this.getOrCreateSubagentForSession(sessionId);
+    subagent.status = "running";
+    subagent.terminalMessage = undefined;
+    subagent.currentTool = tool;
+    subagent.updatedAt = Date.now();
+    this.emitSubagentState(this.getSessionKey(subagent.parentSessionId));
+  }
+
+  private setV2SubagentTerminalStatus(
+    sessionId: string,
+    status: Extract<SubagentStatus, "completed" | "error">,
+    terminalMessage?: string,
+  ): void {
+    const cardId = this.subagentCardIdBySessionId.get(this.getSessionKey(sessionId));
+    if (!cardId) return;
+    const subagent = this.subagentStates.get(cardId);
+    if (!subagent) return;
+    subagent.status = status;
+    subagent.currentTool = undefined;
+    subagent.currentToolInput = undefined;
+    subagent.currentToolTitle = undefined;
+    subagent.terminalMessage = terminalMessage?.trim() || undefined;
+    subagent.updatedAt = Date.now();
+    this.emitSubagentState(this.getSessionKey(subagent.parentSessionId));
   }
 
   private registerSubtaskPart(
