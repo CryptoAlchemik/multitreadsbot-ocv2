@@ -125,6 +125,30 @@ describe("summary/aggregator V2 events", () => {
     expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ tool: "bash", input: { command: "pwd" } }));
   });
 
+  it("does not retain V2 tool calls after a terminal event", () => {
+    const onTool = vi.fn();
+    summaryAggregator.setOnTool(onTool);
+    summaryAggregator.setSession("session-1");
+    const started: EventOf<"session.tool.input.started"> = {
+      id: "tool-start", created: Date.now(), type: "session.tool.input.started", durable,
+      data: { sessionID: "session-1", assistantMessageID: "message", id: "call", name: "bash" },
+    };
+    const succeeded: EventOf<"session.tool.success"> = {
+      id: "tool-success", created: Date.now(), type: "session.tool.success", durable: { ...durable, version: 2 },
+      data: { sessionID: "session-1", assistantMessageID: "message", id: "call", content: [{ type: "text", text: "ok" }], executed: true },
+    };
+    const failed: EventOf<"session.tool.failed"> = {
+      id: "tool-failed", created: Date.now(), type: "session.tool.failed", durable: { ...durable, version: 2 },
+      data: { sessionID: "session-1", assistantMessageID: "message", id: "call", error: { type: "tool_error", message: "late" }, executed: true },
+    };
+
+    summaryAggregator.processEvent(started);
+    summaryAggregator.processEvent(succeeded);
+    summaryAggregator.processEvent(failed);
+
+    expect(onTool.mock.calls.map(([tool]) => tool.state.status)).toEqual(["completed"]);
+  });
+
   it("bridges execution failures, retry scheduling, and idle", () => {
     const onError = vi.fn();
     const onRetry = vi.fn();
