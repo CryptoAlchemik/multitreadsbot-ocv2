@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerConfig } from "../../src/server/types.js";
 
 const mocked = vi.hoisted(() => ({
@@ -10,8 +10,63 @@ vi.mock("../../src/opencode/client.js", () => ({
 }));
 
 describe("server/client-provider", () => {
-  it("reuses the factory client across provider instances for the same server", async () => {
-    // Given: two providers that resolve the same server
+  afterEach(() => {
+    mocked.makeOpenCodeClient.mockReset();
+    vi.unstubAllEnvs();
+  });
+
+  it("uses a custom username with the password environment variable", async () => {
+    // Given: a server with a custom Basic-auth username and configured password
+    const server: ServerConfig = {
+      id: "staging",
+      name: "Staging",
+      enabled: true,
+      api: {
+        url: "https://staging.example.com",
+        username: "deploy",
+        passwordEnv: "OPENCODE_STAGING_PASSWORD",
+      },
+      management: { mode: "external" },
+    };
+    const registry = { getServer: vi.fn(() => server) };
+    const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
+    const provider = new OpenCodeClientProvider({ registry: registry as never });
+    vi.stubEnv("OPENCODE_STAGING_PASSWORD", "secret");
+
+    // When: the provider resolves the server client
+    provider.getClient("staging");
+
+    // Then: it supplies a V2-compatible Basic authorization header
+    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith("https://staging.example.com", {
+      Authorization: `Basic ${Buffer.from("deploy:secret").toString("base64")}`,
+    });
+  });
+
+  it("defaults the Basic-auth username to opencode", async () => {
+    // Given: a server that omits its username but configures a password
+    const server: ServerConfig = {
+      id: "staging",
+      name: "Staging",
+      enabled: true,
+      api: { url: "https://staging.example.com", passwordEnv: "OPENCODE_STAGING_PASSWORD" },
+      management: { mode: "external" },
+    };
+    const registry = { getServer: vi.fn(() => server) };
+    const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
+    const provider = new OpenCodeClientProvider({ registry: registry as never });
+    vi.stubEnv("OPENCODE_STAGING_PASSWORD", "secret");
+
+    // When: the provider resolves the server client
+    provider.getClient("staging");
+
+    // Then: it uses the legacy default username
+    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith("https://staging.example.com", {
+      Authorization: `Basic ${Buffer.from("opencode:secret").toString("base64")}`,
+    });
+  });
+
+  it("omits authorization when no password is configured", async () => {
+    // Given: a server without a password environment variable
     const server: ServerConfig = {
       id: "staging",
       name: "Staging",
@@ -21,17 +76,12 @@ describe("server/client-provider", () => {
     };
     const registry = { getServer: vi.fn(() => server) };
     const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
-    const firstProvider = new OpenCodeClientProvider({ registry: registry as never });
-    const secondProvider = new OpenCodeClientProvider({ registry: registry as never });
-    const client = { marker: "staging-client" };
-    mocked.makeOpenCodeClient.mockReturnValue(client);
+    const provider = new OpenCodeClientProvider({ registry: registry as never });
 
-    // When: each provider resolves the server client
-    const firstClient = firstProvider.getClient("staging");
-    const secondClient = secondProvider.getClient("staging");
+    // When: the provider resolves the server client
+    provider.getClient("staging");
 
-    // Then: both delegate to the URL-keyed client factory
-    expect(firstClient).toBe(secondClient);
-    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith("https://staging.example.com");
+    // Then: it passes no authorization context to the factory
+    expect(mocked.makeOpenCodeClient).toHaveBeenCalledWith("https://staging.example.com", undefined);
   });
 });
