@@ -1,6 +1,5 @@
 import { access } from "node:fs/promises";
 import { Bot, Context } from "grammy";
-import type { FilePartInput, TextPartInput } from "@opencode-ai/sdk/v2";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
 import { resetLastCommandCursors } from "../commands/last-cursors.js";
 import { clearSession, getCurrentSession, setCurrentSession } from "../../session/manager.js";
@@ -43,11 +42,16 @@ let chatIdInstance: number | null = null;
 
 type PromptRequestOptions = {
   sessionID: string;
-  directory: string;
-  parts: Array<TextPartInput | FilePartInput>;
+  text: string;
+  files?: ReadonlyArray<{ uri: string; name?: string; description?: string }>;
   model?: { providerID: string; modelID: string };
   agent?: string;
   variant?: string;
+};
+
+type FileAttachmentInput = {
+  readonly url: string;
+  readonly filename?: string;
 };
 
 export type PromptResponseMode = "text_only" | "text_and_tts";
@@ -147,13 +151,7 @@ function truncateQueuedPromptPreview(text: string): string {
 }
 
 function getQueuedPromptPreview(request: QueuedPromptRequest): string {
-  const textParts = request.promptOptions.parts
-    .filter((part): part is TextPartInput => part.type === "text")
-    .map((part) => part.text.trim())
-    .filter((text) => text.length > 0);
-
-  const firstText = textParts[0] ?? "See attached file";
-  return truncateQueuedPromptPreview(firstText);
+  return truncateQueuedPromptPreview(request.promptOptions.text);
 }
 
 async function sendQueuedPromptStartedNotice(
@@ -178,26 +176,15 @@ function buildPromptRequest(
   currentAgent: string | null,
   storedModel: { providerID?: string | null; modelID?: string | null; variant?: string | null },
   text: string,
-  fileParts: FilePartInput[],
+  fileParts: readonly FileAttachmentInput[],
 ): { promptOptions: PromptRequestOptions; promptErrorLogContext: PromptErrorLogContext } {
-  const parts: Array<TextPartInput | FilePartInput> = [];
-
-  if (text.trim().length > 0) {
-    parts.push({ type: "text", text });
-  }
-
-  parts.push(...fileParts);
-
-  if (parts.length === 0 || (parts.length > 0 && parts.every((part) => part.type === "file"))) {
-    if (fileParts.length > 0) {
-      parts.unshift({ type: "text", text: "See attached file" });
-    }
-  }
+  const promptText = text.trim().length > 0 ? text : fileParts.length > 0 ? "See attached file" : text;
+  const files = fileParts.map((file) => ({ uri: file.url, name: file.filename }));
 
   const promptOptions: PromptRequestOptions = {
     sessionID: currentSession.id,
-    directory: currentSession.directory,
-    parts,
+    text: promptText,
+    ...(files.length > 0 ? { files } : {}),
     agent: currentAgent ?? undefined,
   };
 
@@ -270,64 +257,25 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
   });
 
   logger.info(
-    `[Bot] Calling session.promptAsync (fire-and-forget) with agent=${request.promptOptions.agent}, fileCount=${request.promptErrorLogContext.fileCount}...`,
+    `[Bot] Calling session.prompt (fire-and-forget) with agent=${request.promptOptions.agent}, fileCount=${request.promptErrorLogContext.fileCount}...`,
   );
 
   safeBackgroundTask({
-    taskName: "session.promptAsync",
+    taskName: "session.prompt",
     task: async () => {
       const { client } = await getClientForServer(request.sessionRoute.serverId);
-      return client.session.promptAsync(request.promptOptions);
+      return client.session.prompt(request.promptOptions);
     },
-    onSuccess: ({ error }) => {
-      if (error) {
-        const details = formatErrorDetails(error, 6000);
-        const errorType = classifyPromptSubmitError(error);
-        logger.error(
-          "[Bot] OpenCode API returned an error for session.promptAsync",
-          request.promptErrorLogContext,
-        );
-        logger.error("[Bot] session.promptAsync error details:", details);
-        logger.error("[Bot] session.promptAsync raw API error object:", error);
-
-        if (errorType === "busy") {
-          assistantRunState.clearRun(request.sessionRoute, "prompt_busy_requeued");
-          const position = enqueuePromptRequest({
-            ...request,
-            notifyOnQueue: false,
-          });
-          if (request.notifyOnQueue) {
-            void sendQueuedPromptNotice(bot, request.chatId, request.threadId, position);
-          }
-          return;
-        }
-
-        const errorMessageKey =
-          errorType === "session_not_found"
-            ? "bot.prompt_send_error_session_not_found"
-            : "bot.prompt_send_error";
-
-        assistantRunState.clearRun(request.sessionRoute, "prompt_submit_error");
-
-        void bot.api
-          .sendMessage(request.chatId, t(errorMessageKey), {
-            ...getThreadSendOptions(request.threadId),
-          })
-          .catch(() => {});
-        return;
-      }
-
-      logger.info("[Bot] session.promptAsync accepted");
-    },
+    onSuccess: () => logger.info("[Bot] session.prompt accepted"),
     onError: (error) => {
       const details = formatErrorDetails(error, 6000);
       const errorType = classifyPromptSubmitError(error);
       logger.error(
-        "[Bot] session.promptAsync background task failed",
+        "[Bot] session.prompt background task failed",
         request.promptErrorLogContext,
       );
-      logger.error("[Bot] session.promptAsync background failure details:", details);
-      logger.error("[Bot] session.promptAsync raw background error object:", error);
+      logger.error("[Bot] session.prompt background failure details:", details);
+      logger.error("[Bot] session.prompt raw background error object:", error);
 
       if (errorType === "busy") {
         clearPromptResponseMode(request.sessionRoute);
@@ -380,7 +328,6 @@ export async function dispatchNextQueuedPrompt(sessionRoute: SessionRoute | stri
   try {
     const sessionBusy = await isSessionBusy(
       normalizedRoute.sessionId,
-      nextRequest.promptOptions.directory,
       normalizedRoute.serverId,
     );
     if (sessionBusy) {
@@ -405,23 +352,11 @@ export function __resetQueuedPromptsForTests(): void {
   activePromptResponseModes.clear();
 }
 
-async function isSessionBusy(sessionId: string, directory: string, serverId: string): Promise<boolean> {
+async function isSessionBusy(sessionId: string, serverId: string): Promise<boolean> {
   try {
     const { client } = await getClientForServer(serverId);
-    const { data, error } = await client.session.status({ directory });
-
-    if (error || !data) {
-      logger.warn("[Bot] Failed to check session status before prompt:", error);
-      return false;
-    }
-
-    const sessionStatus = (data as Record<string, { type?: string }>)[sessionId];
-    if (!sessionStatus) {
-      return false;
-    }
-
-    logger.debug(`[Bot] Current session status before prompt: ${sessionStatus.type || "unknown"}`);
-    return sessionStatus.type === "busy";
+    const activeSessions = await client.session.active();
+    return Boolean(activeSessions[sessionId]);
   } catch (err) {
     logger.warn("[Bot] Error checking session status before prompt:", err);
     return false;
@@ -462,7 +397,7 @@ export async function processUserPrompt(
   ctx: Context,
   text: string,
   deps: ProcessPromptDeps,
-  fileParts: FilePartInput[] = [],
+  fileParts: readonly FileAttachmentInput[] = [],
   options: ProcessPromptOptions = {},
 ): Promise<boolean> {
   const { bot, ensureEventSubscription, prepareSessionForPrompt } = deps;
@@ -540,33 +475,29 @@ export async function processUserPrompt(
     await ctx.reply(t("bot.creating_session"));
 
     const { client, serverId } = await getClientForScope(scopeKey);
-    const { data: session, error } = await client.session.create({
-      directory: currentProject.worktree,
+    const session = await client.session.create({
+      location: { directory: currentProject.worktree },
     });
-
-    if (error || !session) {
-      await ctx.reply(t("bot.create_session_error"));
-      return false;
-    }
 
     logger.info(
       `[Bot] Created new session: id=${session.id}, title="${session.title}", project=${currentProject.worktree}`,
     );
 
-    currentSession = {
+    const createdSession = {
       id: session.id,
-      title: session.title,
+      title: session.title ?? "New session",
       directory: currentProject.worktree,
       serverId,
     };
 
-    setCurrentSession(currentSession, scopeKey);
+    currentSession = createdSession;
+    setCurrentSession(createdSession, scopeKey);
     await ingestSessionInfoForCache(session);
 
     // Create pinned message for new session
     if (usePinned) {
       try {
-        await pinnedMessageManager.onSessionChange(session.id, session.title, scopeKey);
+        await pinnedMessageManager.onSessionChange(session.id, createdSession.title, scopeKey);
       } catch (err) {
         logger.error("[Bot] Error creating pinned message for new session:", err);
       }
@@ -592,7 +523,7 @@ export async function processUserPrompt(
       variantName,
     );
 
-    await ctx.reply(t("bot.session_created", { title: session.title }), {
+    await ctx.reply(t("bot.session_created", { title: createdSession.title }), {
       reply_markup: keyboard,
     });
   } else {
@@ -614,9 +545,14 @@ export async function processUserPrompt(
     }
   }
 
+  const activeSession = currentSession;
+  if (!activeSession) {
+    return false;
+  }
+
   const sessionRoute = {
-    serverId: currentSession.serverId ?? "default",
-    sessionId: currentSession.id,
+    serverId: activeSession.serverId ?? "default",
+    sessionId: activeSession.id,
   };
   const confirmedRoute = options.confirmedSessionRoute;
   if (
@@ -644,21 +580,20 @@ export async function processUserPrompt(
     return true;
   }
 
-  await ensureEventSubscription(sessionRoute.serverId, currentSession.directory);
+  await ensureEventSubscription(sessionRoute.serverId, activeSession.directory);
 
   summaryAggregator.setSession(sessionRoute);
 
   const sessionIsBusy = await isSessionBusy(
-    currentSession.id,
-    currentSession.directory,
+    activeSession.id,
     sessionRoute.serverId,
   );
   if (sessionIsBusy) {
     const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
     const storedModel = getStoredModel(scopeKey);
-    resetLastCommandCursors(scopeKey, currentSession.id);
+    resetLastCommandCursors(scopeKey, activeSession.id);
     const queuedRequest = buildPromptRequest(
-      currentSession,
+      activeSession,
       currentAgent,
       storedModel,
       text,
@@ -666,7 +601,7 @@ export async function processUserPrompt(
     );
     const position = enqueuePromptRequest({
       sessionRoute,
-      sessionId: currentSession.id,
+      sessionId: activeSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
       responseMode,
@@ -676,7 +611,7 @@ export async function processUserPrompt(
     });
 
     logger.info(
-      `[Bot] Queued prompt for busy session ${currentSession.id} at position ${position}`,
+      `[Bot] Queued prompt for busy session ${activeSession.id} at position ${position}`,
     );
     await ctx.reply(t("bot.session_queued", { position: String(position) }));
     return true;
@@ -691,13 +626,13 @@ export async function processUserPrompt(
       });
     }
 
-    const request = buildPromptRequest(currentSession, currentAgent, storedModel, text, fileParts);
-    resetLastCommandCursors(scopeKey, currentSession.id);
+    const request = buildPromptRequest(activeSession, currentAgent, storedModel, text, fileParts);
+    resetLastCommandCursors(scopeKey, activeSession.id);
     submitPromptRequest(bot, {
       sessionRoute: {
         ...sessionRoute,
       },
-      sessionId: currentSession.id,
+      sessionId: activeSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
       responseMode,
