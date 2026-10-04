@@ -22,25 +22,37 @@ const BOOLEAN_OPTIONS = [
 
 type FormAnswerValue = SessionFormReplyInput["answer"][string];
 
+function isV2FormQuestion(question: Pick<Question, "protocol">): boolean {
+  return question.protocol === "value";
+}
+
 function parseFormAnswer(question: Question, customAnswer: string | undefined, selectedValues: readonly string[]): FormAnswerValue | undefined {
-  if (question.type === "multiselect" || question.multiple) return selectedValues.length > 0 ? selectedValues : undefined;
+  if (question.type === "multiselect" || question.multiple) {
+    if (selectedValues.length < (question.minItems ?? (question.required ? 1 : 0)) || selectedValues.length > (question.maxItems ?? Infinity)) return undefined;
+    return selectedValues.every((value) => question.options.some((option) => option.value === value)) ? selectedValues : undefined;
+  }
   const rawAnswer = customAnswer ?? selectedValues[0];
   if (rawAnswer === undefined) return undefined;
   switch (question.type) {
     case "number": {
       const value = Number(rawAnswer);
-      return Number.isFinite(value) ? value : undefined;
+      return Number.isFinite(value) && rawAnswer.trim() !== "" && value >= (question.minimum ?? -Infinity) && value <= (question.maximum ?? Infinity) ? value : undefined;
     }
     case "integer": {
       const value = Number(rawAnswer);
-      return Number.isInteger(value) ? value : undefined;
+      return Number.isInteger(value) && rawAnswer.trim() !== "" && value >= (question.minimum ?? -Infinity) && value <= (question.maximum ?? Infinity) ? value : undefined;
     }
     case "boolean":
       return rawAnswer === "true" ? true : rawAnswer === "false" ? false : undefined;
     case "string":
     case "external":
-    case undefined:
-      return rawAnswer.trim() ? rawAnswer : undefined;
+    case undefined: {
+      const value = rawAnswer.trim();
+      if (!value || value.length < (question.minLength ?? 0) || value.length > (question.maxLength ?? Infinity)) return undefined;
+      if (question.pattern && !new RegExp(question.pattern).test(value)) return undefined;
+      if (question.options.length > 0 && question.custom !== true && !question.options.some((option) => option.value === value)) return undefined;
+      return value;
+    }
     default:
       return undefined;
   }
@@ -143,6 +155,11 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
   }
 
   if (action === "custom") {
+    const question = questionManager.getCurrentQuestion(scopeKey);
+    if (!question || (isV2FormQuestion(question) && question.options.length > 0 && question.custom !== true)) {
+      await ctx.answerCallbackQuery({ text: t("question.processing_error_callback"), show_alert: true });
+      return true;
+    }
     questionManager.startCustomInput(questionIndex, scopeKey);
     syncQuestionInteractionState(
       "mixed",
@@ -192,8 +209,22 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
   }
 
   if (action === "submit") {
-    const answer = questionManager.getSelectedAnswer(questionIndex, scopeKey);
-    if (!answer) {
+    const question = questionManager.getCurrentQuestion(scopeKey);
+    if (!question) {
+      await ctx.answerCallbackQuery({ text: t("question.processing_error_callback"), show_alert: true });
+      return true;
+    }
+    if (!isV2FormQuestion(question) && !questionManager.getSelectedAnswer(questionIndex, scopeKey)) {
+      await ctx.answerCallbackQuery({
+        text: t("question.select_one_required_callback"),
+        show_alert: true,
+      });
+      return true;
+    }
+    const selectedValues = Array.from(questionManager.getSelectedOptions(questionIndex, scopeKey))
+      .map((optionIndex) => question.options[optionIndex]?.value)
+      .filter((value): value is string => typeof value === "string");
+    if (isV2FormQuestion(question) && parseFormAnswer(question, undefined, selectedValues) === undefined) {
       await ctx.answerCallbackQuery({
         text: t("question.select_one_required_callback"),
         show_alert: true,
@@ -275,8 +306,7 @@ export async function handleQuestionTextAnswer(
   const question = questionManager.getCurrentQuestion(scopeKey);
   if (!question) return;
 
-  const parsedAnswer = parseFormAnswer(question, text, []);
-  if ((question.type === "number" || question.type === "integer") && parsedAnswer === undefined) {
+  if (isV2FormQuestion(question) && parseFormAnswer(question, text, []) === undefined) {
     await ctx.reply(t("question.processing_error_callback"));
     return;
   }
@@ -406,7 +436,7 @@ function formatQuestionText(
 }
 
 function buildQuestionKeyboard(
-  question: { options: Array<{ label: string; description: string }>; multiple?: boolean; type?: Question["type"] },
+  question: { options: Array<{ label: string; description: string }>; multiple?: boolean; type?: Question["type"]; protocol?: Question["protocol"]; custom?: boolean },
   selectedOptions: Set<number>,
   scopeKey: string,
 ): InlineKeyboard {
@@ -425,7 +455,9 @@ function buildQuestionKeyboard(
     keyboard.text(t("question.button.submit"), `question:submit:${questionIndex}`).row();
   }
 
-  keyboard.text(t("question.button.custom"), `question:custom:${questionIndex}`).row();
+  if (!isV2FormQuestion(question) || question.options.length === 0 || question.custom === true) {
+    keyboard.text(t("question.button.custom"), `question:custom:${questionIndex}`).row();
+  }
   keyboard.text(t("question.button.cancel"), `question:cancel:${questionIndex}`);
   return keyboard;
 }

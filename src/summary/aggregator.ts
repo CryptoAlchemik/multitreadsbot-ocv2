@@ -81,6 +81,7 @@ interface V2ToolCall {
   input?: { readonly [key: string]: unknown };
   inputText: string;
   metadata?: { readonly [key: string]: unknown };
+  taskMetadataApplied: boolean;
 }
 
 interface PreparedToolFileContext {
@@ -621,7 +622,7 @@ class SummaryAggregator {
   private handleV2ToolInputStarted(event: Extract<AggregatorEvent, { type: "session.tool.input.started" }>): void {
     const { sessionID, assistantMessageID, id, name } = event.data;
     if (!this.isTrackedSession(sessionID) && !this.isTrackedChildSession(sessionID)) return;
-    this.v2ToolCalls.set(this.toolCallKey(sessionID, id), { route: this.routeForSessionId(sessionID), sessionId: sessionID, messageId: assistantMessageID, tool: name, inputText: "" });
+    this.v2ToolCalls.set(this.toolCallKey(sessionID, id), { route: this.routeForSessionId(sessionID), sessionId: sessionID, messageId: assistantMessageID, tool: name, inputText: "", taskMetadataApplied: false });
     if (this.isTrackedChildSession(sessionID)) this.updateV2SubagentTool(sessionID, name);
   }
 
@@ -641,7 +642,7 @@ class SummaryAggregator {
     const call = this.v2ToolCalls.get(this.toolCallKey(event.data.sessionID, event.data.id));
     if (!call) return;
     call.input = event.data.input;
-    if (call.tool === "task") this.updateSubagentFromTaskTool(call.sessionId, event.data.input);
+    this.applyV2TaskMetadata(call, event.data.input);
     this.emitV2Tool(call, event.data.id, { status: "running", input: event.data.input });
   }
 
@@ -657,7 +658,7 @@ class SummaryAggregator {
     if (!call) return;
     const input = call.input ?? parseToolInput(call.inputText);
     const metadata = event.data.metadata ?? call.metadata;
-    if (call.tool === "task") this.updateSubagentFromTaskTool(call.sessionId, input);
+    this.applyV2TaskMetadata(call, input);
     this.emitV2Tool(call, event.data.id, { status, input, metadata });
     if (status === "completed") this.emitV2ToolFile(call, event.data.id, input, metadata);
     this.v2ToolCalls.delete(this.toolCallKey(event.data.sessionID, event.data.id));
@@ -808,12 +809,12 @@ class SummaryAggregator {
     const header = field.title ?? field.key;
     const question = field.description ?? header;
     switch (field.type) {
-      case "string": return { key: field.key, protocol: "value", type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom, required: field.required };
+      case "string": return { key: field.key, protocol: "value", type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom, required: field.required, minLength: field.minLength, maxLength: field.maxLength, pattern: field.pattern };
       case "number":
-      case "integer":
+      case "integer": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required, minimum: typeof field.minimum === "number" ? field.minimum : undefined, maximum: typeof field.maximum === "number" ? field.maximum : undefined };
       case "boolean": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required };
-      case "multiselect": return { key: field.key, protocol: "value", type: field.type, question, header, options: field.options.map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), multiple: true, custom: field.custom, required: field.required };
-      case "external": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], url: field.url, required: field.required };
+      case "multiselect": return { key: field.key, protocol: "value", type: field.type, question, header, options: field.options.map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), multiple: true, custom: field.custom, required: field.required, minItems: field.minItems, maxItems: field.maxItems };
+      case "external": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], url: field.url };
       default: return assertNever(field);
     }
   }
@@ -867,17 +868,19 @@ class SummaryAggregator {
       this.clearCompletionTimer(messageKey);
     }
 
+    const descendantRouteKeys = new Set<string>();
     for (const [trackedSessionId, parentSessionId] of Array.from(
       this.trackedSessionParents.entries(),
     )) {
       if (parentSessionId === routeKey) {
+        descendantRouteKeys.add(trackedSessionId);
         this.trackedSessionParents.delete(trackedSessionId);
         this.subagentCardIdBySessionId.delete(trackedSessionId);
       }
     }
 
     this.clearSubagentsForParent(routeKey);
-    this.clearV2ToolCallsForRoute(normalizedRoute);
+    this.clearV2ToolCallsForRoutes(new Set([routeKey, ...descendantRouteKeys]));
   }
 
   clear(): void {
@@ -1116,6 +1119,12 @@ class SummaryAggregator {
     this.emitSubagentState(parentSessionKey);
   }
 
+  private applyV2TaskMetadata(call: V2ToolCall, input: { readonly [key: string]: unknown } | undefined): void {
+    if (call.tool !== "task" || call.taskMetadataApplied) return;
+    this.updateSubagentFromTaskTool(call.sessionId, input);
+    call.taskMetadataApplied = true;
+  }
+
   private getOrCreateSubagentForSession(sessionId: string): SubagentState {
     const sessionKey = this.getSessionKey(sessionId);
     const existingCardId = this.subagentCardIdBySessionId.get(sessionKey);
@@ -1237,9 +1246,12 @@ class SummaryAggregator {
   }
 
   private clearV2ToolCallsForRoute(route: SessionRoute): void {
-    const routeKey = sessionRouteKey(route);
+    this.clearV2ToolCallsForRoutes(new Set([sessionRouteKey(route)]));
+  }
+
+  private clearV2ToolCallsForRoutes(routeKeys: ReadonlySet<string>): void {
     for (const [toolKey, call] of this.v2ToolCalls.entries()) {
-      if (sessionRouteKey(call.route) === routeKey) {
+      if (routeKeys.has(sessionRouteKey(call.route))) {
         this.v2ToolCalls.delete(toolKey);
       }
     }
