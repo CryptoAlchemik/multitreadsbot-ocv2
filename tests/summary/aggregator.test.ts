@@ -112,14 +112,16 @@ describe("summary/aggregator V2 events", () => {
     };
     const failed: EventOf<"session.tool.failed"> = {
       id: "evt-tool-failed", created: Date.now(), type: "session.tool.failed", durable: { ...durable, version: 2 },
-      data: { sessionID: "session-1", assistantMessageID: "message-1", id: "call-1", error: { type: "tool_error", message: "failed" }, executed: true },
+      data: { sessionID: "session-1", assistantMessageID: "message-1", id: "call-2", error: { type: "tool_error", message: "failed" }, executed: true },
     };
     summaryAggregator.processEvent(inputStarted);
     summaryAggregator.processEvent(called);
     summaryAggregator.processEvent(success);
+    summaryAggregator.processEvent({ ...inputStarted, id: "evt-tool-start-2", data: { ...inputStarted.data, id: "call-2" } });
+    summaryAggregator.processEvent({ ...called, id: "evt-tool-called-2", data: { ...called.data, id: "call-2" } });
     summaryAggregator.processEvent(failed);
 
-    expect(onTool.mock.calls.map(([tool]) => tool.state.status)).toEqual(["running", "completed", "error"]);
+    expect(onTool.mock.calls.map(([tool]) => tool.state.status)).toEqual(["running", "completed", "running", "error"]);
     expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ tool: "bash", input: { command: "pwd" } }));
   });
 
@@ -194,13 +196,35 @@ describe("summary/aggregator V2 events", () => {
     summaryAggregator.processEvent(form);
 
     expect(onQuestion).toHaveBeenCalledWith("session-1", [
-      { key: "name", type: "string", question: "Project name", header: "Name", options: [{ label: "Default", description: "Use default", value: "default" }], custom: true },
-      { key: "ratio", type: "number", question: "Decimal value", header: "Ratio", options: [] },
-      { key: "count", type: "integer", question: "Count", header: "Count", options: [] },
-      { key: "enabled", type: "boolean", question: "Enable feature", header: "Enable feature", options: [] },
-      { key: "targets", type: "multiselect", question: "Targets", header: "Targets", options: [{ label: "Linux", description: "Linux target", value: "linux" }, { label: "macOS", description: "", value: "macos" }], multiple: true, custom: true },
-      { key: "docs", type: "external", question: "Read this first", header: "Documentation", options: [], url: "https://example.test/docs" },
+      { key: "name", protocol: "value", type: "string", question: "Project name", header: "Name", options: [{ label: "Default", description: "Use default", value: "default" }], custom: true },
+      { key: "ratio", protocol: "value", type: "number", question: "Decimal value", header: "Ratio", options: [] },
+      { key: "count", protocol: "value", type: "integer", question: "Count", header: "Count", options: [] },
+      { key: "enabled", protocol: "value", type: "boolean", question: "Enable feature", header: "Enable feature", options: [] },
+      { key: "targets", protocol: "value", type: "multiselect", question: "Targets", header: "Targets", options: [{ label: "Linux", description: "Linux target", value: "linux" }, { label: "macOS", description: "", value: "macos" }], multiple: true, custom: true },
+      { key: "docs", protocol: "value", type: "external", question: "Read this first", header: "Documentation", options: [], url: "https://example.test/docs" },
     ], "form-fields");
+  });
+
+  it("marks V2 form questions for value-based reply protocol", () => {
+    const onQuestion = vi.fn();
+    summaryAggregator.setOnQuestion(onQuestion);
+    summaryAggregator.setSession("session-1");
+
+    const form: EventOf<"form.created"> = {
+      id: "evt-form-protocol", created: Date.now(), type: "form.created",
+      data: {
+        form: {
+          id: "form-values", sessionID: "session-1", title: "Choose",
+          fields: [{ type: "multiselect", key: "targets", options: [{ label: "Linux", value: "linux" }, { label: "macOS", value: "macos" }] }],
+        },
+      },
+    };
+
+    summaryAggregator.processEvent(form);
+
+    expect(onQuestion).toHaveBeenCalledWith("session-1", [
+      expect.objectContaining({ key: "targets", protocol: "value", multiple: true }),
+    ], "form-values");
   });
 
   it("routes V2 retries and idle callbacks to the originating non-default server", () => {
@@ -252,6 +276,63 @@ describe("summary/aggregator V2 events", () => {
       { file: "src/edit.ts", additions: 1, deletions: 1 },
       { file: "src/patch.ts", additions: 1, deletions: 1 },
     ]);
+  });
+
+  it("emits separate attachment and pinned change for every apply_patch file section", () => {
+    const onToolFile = vi.fn();
+    const onFileChange = vi.fn();
+    summaryAggregator.setOnToolFile(onToolFile);
+    summaryAggregator.setOnFileChange(onFileChange);
+    summaryAggregator.setSession("session-1");
+    const patchText = "*** Begin Patch\n*** Update File: src/one.ts\n@@\n-oldOne\n+newOne\n*** Add File: src/two.ts\n+newTwo\n*** End Patch";
+
+    summaryAggregator.processEvent({ id: "patch-start", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "session-1", assistantMessageID: "message", id: "patch", name: "apply_patch" } });
+    summaryAggregator.processEvent({ id: "patch-called", created: Date.now(), type: "session.tool.called", durable, data: { sessionID: "session-1", assistantMessageID: "message", id: "patch", input: { patchText }, executed: true } });
+    summaryAggregator.processEvent({ id: "patch-success", created: Date.now(), type: "session.tool.success", durable: { ...durable, version: 2 }, data: { sessionID: "session-1", assistantMessageID: "message", id: "patch", content: [{ type: "text", text: "ok" }], executed: true } });
+
+    expect(onToolFile.mock.calls.map(([info]) => [info.fileData.filename, info.fileData.buffer.toString("utf8")])).toEqual([
+      ["edit_one.ts.txt", expect.stringContaining("- oldOne\n+ newOne")],
+      ["edit_two.ts.txt", expect.stringContaining("+ newTwo")],
+    ]);
+    expect(onFileChange.mock.calls.map(([change]) => change)).toEqual([
+      { file: "src/one.ts", additions: 1, deletions: 1 },
+      { file: "src/two.ts", additions: 1, deletions: 0 },
+    ]);
+  });
+
+  it("enriches V2 task tool subagent metadata", () => {
+    const onSubagent = vi.fn();
+    summaryAggregator.setOnSubagent(onSubagent);
+    summaryAggregator.setSession("parent");
+    summaryAggregator.processEvent({ id: "child-created", created: Date.now(), type: "session.created", durable, data: { sessionID: "child", parentID: "parent", title: "Child" } });
+    summaryAggregator.processEvent({ id: "task-start", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "parent", assistantMessageID: "message", id: "task", name: "task" } });
+    summaryAggregator.processEvent({ id: "task-called", created: Date.now(), type: "session.tool.called", durable, data: { sessionID: "parent", assistantMessageID: "message", id: "task", input: { description: "Review code", prompt: "Inspect the migration", subagent_type: "reviewer" }, executed: true } });
+
+    expect(onSubagent).toHaveBeenLastCalledWith("parent", [
+      expect.objectContaining({ sessionId: "child", description: "Review code", prompt: "Inspect the migration", agent: "reviewer" }),
+    ]);
+  });
+
+  it("interrupts the root without a subsequent typing callback and terminates children", () => {
+    vi.useFakeTimers();
+    const onTyping = vi.fn();
+    const onComplete = vi.fn();
+    const onSubagent = vi.fn();
+    summaryAggregator.setOnTypingIndicator(onTyping);
+    summaryAggregator.setOnComplete(onComplete);
+    summaryAggregator.setOnSubagent(onSubagent);
+    summaryAggregator.setSession("parent");
+    summaryAggregator.processEvent({ id: "child-created", created: Date.now(), type: "session.created", durable, data: { sessionID: "child", parentID: "parent", title: "Child" } });
+    summaryAggregator.processEvent(textDelta("parent", "message", "Working"));
+    summaryAggregator.processEvent(textEnded("parent", "message", "Working"));
+    summaryAggregator.processEvent({ id: "interrupted", created: Date.now(), type: "session.execution.interrupted", durable, data: { sessionID: "parent", reason: "user" } });
+    summaryAggregator.processEvent({ id: "child-interrupted", created: Date.now(), type: "session.execution.interrupted", durable, data: { sessionID: "child", reason: "user" } });
+    vi.advanceTimersByTime(4000);
+
+    expect(onTyping).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onSubagent).toHaveBeenLastCalledWith("parent", [expect.objectContaining({ sessionId: "child", status: "error", terminalMessage: "user" })]);
+    vi.useRealTimers();
   });
 
   it("restores child terminal state and stops typing when V2 execution fails", () => {

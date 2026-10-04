@@ -12,7 +12,7 @@ import type { SessionRoute } from "../../../src/session/route.js";
 import { t } from "../../../src/i18n/index.js";
 
 const mocked = vi.hoisted(() => ({
-  questionReplyMock: vi.fn(() => Promise.resolve({ error: null })),
+  formReplyMock: vi.fn(() => Promise.resolve()),
   getClientForServerMock: vi.fn(),
 }));
 
@@ -25,11 +25,7 @@ vi.mock("../../../src/session/manager.js", () => ({
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
-  opencodeClient: {
-    question: {
-      reply: mocked.questionReplyMock,
-    },
-  },
+  opencodeClient: {},
 }));
 
 vi.mock("../../../src/server/client-scope.js", () => ({
@@ -143,12 +139,12 @@ describe("bot/handlers/question", () => {
   beforeEach(() => {
     questionManager.clear();
     interactionManager.clear("test_setup");
-    mocked.questionReplyMock.mockReset();
-    mocked.questionReplyMock.mockResolvedValue({ error: null });
+    mocked.formReplyMock.mockReset();
+    mocked.formReplyMock.mockResolvedValue(undefined);
     mocked.getClientForServerMock.mockReset();
     mocked.getClientForServerMock.mockResolvedValue({
       serverId: "server-alt",
-      client: { question: { reply: mocked.questionReplyMock } },
+      client: { session: { form: { reply: mocked.formReplyMock } } },
     });
   });
 
@@ -317,14 +313,14 @@ describe("bot/handlers/question", () => {
       { message_thread_id: 777 },
     );
     expect(questionManager.isActive(topicScope)).toBe(false);
-    expect(mocked.getClientForServerMock).toHaveBeenCalledWith("default");
+    expect(mocked.getClientForServerMock).not.toHaveBeenCalled();
   });
 
   it("replies through the question route server when current state points elsewhere", async () => {
     const api = createApi([600, 601]);
     const topicScope = "123:888";
 
-    questionManager.startQuestions([QUESTION_ONE], "req-origin", topicScope, ORIGINATING_ROUTE);
+    questionManager.startQuestions([{ ...QUESTION_ONE, key: "choice", protocol: "value", options: [{ label: "Yes", description: "accept", value: "yes" }, { label: "No", description: "decline", value: "no" }] }], "req-origin", topicScope, ORIGINATING_ROUTE);
     await showCurrentQuestion(api, 123, topicScope, 888);
 
     await handleQuestionCallback(createCallbackContext("question:select:0:0", 600, api, 888));
@@ -332,8 +328,33 @@ describe("bot/handlers/question", () => {
 
     expect(mocked.getClientForServerMock).toHaveBeenCalledWith("server-origin");
     expect(mocked.getClientForServerMock).not.toHaveBeenCalledWith("default");
-    expect(mocked.questionReplyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ requestID: "req-origin" }),
-    );
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "req-origin",
+      answer: { choice: "yes" },
+    });
+  });
+
+  it("replies to V2 forms with field keys and multiselect option values", async () => {
+    const api = createApi([700, 701, 702]);
+    const scopeKey = "123:999";
+    const formQuestions: Question[] = [
+      { key: "environment", protocol: "value", header: "Environment", question: "Choose", options: [{ label: "Production", description: "", value: "prod" }] },
+      { key: "targets", protocol: "value", header: "Targets", question: "Choose all", multiple: true, options: [{ label: "Linux", description: "", value: "linux" }, { label: "macOS", description: "", value: "macos" }] },
+    ];
+    questionManager.startQuestions(formQuestions, "form-1", scopeKey, ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, scopeKey, 999);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 700, api, 999));
+    await handleQuestionCallback(createCallbackContext("question:select:1:0", 701, api, 999));
+    await handleQuestionCallback(createCallbackContext("question:select:1:1", 701, api, 999));
+    await handleQuestionCallback(createCallbackContext("question:submit:1", 701, api, 999));
+    await Promise.resolve();
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-1",
+      answer: { environment: "prod", targets: ["linux", "macos"] },
+    });
   });
 });

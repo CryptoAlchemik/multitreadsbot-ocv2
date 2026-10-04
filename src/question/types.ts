@@ -10,6 +10,7 @@ export interface Question {
   options: QuestionOption[];
   multiple?: boolean;
   key?: string;
+  protocol?: "value";
   type?: "string" | "number" | "integer" | "boolean" | "multiselect" | "external";
   custom?: boolean;
   url?: string;

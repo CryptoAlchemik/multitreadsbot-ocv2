@@ -286,53 +286,56 @@ async function sendAllAnswersToAgent(
   scopeKey: string,
   threadId: number | null,
 ): Promise<void> {
-  const currentProject = getCurrentProject(scopeKey);
   const currentSession = getCurrentSession(scopeKey);
-  const requestID = questionManager.getRequestID(scopeKey);
-  const totalQuestions = questionManager.getTotalQuestions(scopeKey);
-  const directory = currentSession?.directory ?? currentProject?.worktree;
+  const currentProject = getCurrentProject(scopeKey);
+  const formID = questionManager.getRequestID(scopeKey);
   const serverId =
     questionManager.getSessionRoute(scopeKey)?.serverId ??
     currentSession?.serverId ??
     currentProject?.serverId ??
     "default";
 
-  if (!directory) {
-    await bot.sendMessage(chatId, t("question.no_active_project"), getThreadSendOptions(threadId));
-    return;
-  }
-
-  if (!requestID) {
+  if (!formID) {
     await bot.sendMessage(chatId, t("question.no_active_request"), getThreadSendOptions(threadId));
     return;
   }
 
-  const allAnswers: string[][] = [];
-  for (let i = 0; i < totalQuestions; i++) {
-    const answer =
-      questionManager.getCustomAnswer(i, scopeKey) ||
-      questionManager.getSelectedAnswer(i, scopeKey) ||
-      "";
-    allAnswers.push(answer ? answer.split("\n").filter((part) => part.trim()) : []);
+  const sessionID = questionManager.getSessionRoute(scopeKey)?.sessionId ?? currentSession?.id;
+  if (!sessionID) {
+    return;
+  }
+
+  const answer: Record<string, string | readonly string[]> = {};
+  for (const [questionIndex, question] of questionManager.getQuestions(scopeKey).entries()) {
+    if (question.protocol !== "value" || !question.key) continue;
+    const customAnswer = questionManager.getCustomAnswer(questionIndex, scopeKey);
+    if (customAnswer) {
+      answer[question.key] = customAnswer;
+      continue;
+    }
+    const selectedValues = Array.from(questionManager.getSelectedOptions(questionIndex, scopeKey))
+      .map((optionIndex) => question.options[optionIndex]?.value)
+      .filter((value): value is string => typeof value === "string");
+    if (question.multiple) {
+      answer[question.key] = selectedValues;
+    } else if (selectedValues[0]) {
+      answer[question.key] = selectedValues[0];
+    }
   }
 
   safeBackgroundTask({
-    taskName: "question.reply",
+    taskName: "session.form.reply",
     task: async () => {
       const { client } = await getClientForServer(serverId);
-      return client.question.reply({
-        requestID,
-        directory,
-        answers: allAnswers,
+      return client.session.form.reply({
+        sessionID,
+        formID,
+        answer,
       });
     },
-    onSuccess: ({ error }) => {
-      if (error) {
-        logger.error("[QuestionHandler] Failed to send answers via question.reply:", error);
-        void bot
-          .sendMessage(chatId, t("question.send_answers_error"), getThreadSendOptions(threadId))
-          .catch(() => {});
-      }
+    onError: (error) => {
+      logger.error("[QuestionHandler] Failed to send answers via session.form.reply:", error);
+      void bot.sendMessage(chatId, t("question.send_answers_error"), getThreadSendOptions(threadId)).catch(() => {});
     },
   });
 }
