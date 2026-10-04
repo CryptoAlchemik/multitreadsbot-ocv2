@@ -129,7 +129,7 @@ vi.mock("../../../src/utils/safe-background-task.js", () => ({
 type SessionStub = {
   id: string;
   title: string;
-  directory: string;
+  location: { directory: string };
   time: {
     created: number;
     archived?: number;
@@ -140,11 +140,15 @@ function createSession(index: number): SessionStub {
   return {
     id: `session-${index + 1}`,
     title: `Session ${index + 1}`,
-    directory: "/repo",
+    location: { directory: "/repo" },
     time: {
       created: 1700000000000 + index * 1000,
     },
   };
+}
+
+function createSessionPage(sessions: SessionStub[], next: string | null = null) {
+  return { data: sessions, cursor: { next } };
 }
 
 function createCommandContext(): Context {
@@ -271,32 +275,36 @@ describe("bot/commands/sessions", () => {
 
   it("lists sessions through the current scope server client", async () => {
     const ctx = createCommandContext();
-    mocked.scopedSessionListMock.mockResolvedValueOnce({
-      data: [createSession(0)],
-      error: null,
-    });
+    mocked.scopedSessionListMock.mockResolvedValueOnce(createSessionPage([createSession(0)]));
 
     await sessionsCommand(ctx as never);
 
     expect(mocked.scopedSessionListMock).toHaveBeenCalledWith({
       directory: "/repo",
-      limit: expect.any(Number),
-      roots: true,
+      parentID: null,
+      limit: 10,
     });
     expect(mocked.sessionListMock).not.toHaveBeenCalled();
   });
 
   it("shows next-page button when sessions exceed page size", async () => {
-    const sessions = Array.from({ length: 11 }, (_, index) => createSession(index));
-    mocked.sessionListMock.mockResolvedValueOnce({ data: sessions, error: null });
+    mocked.sessionListMock
+      .mockResolvedValueOnce(createSessionPage(Array.from({ length: 10 }, (_, index) => createSession(index)), "opaque-next"))
+      .mockResolvedValueOnce(createSessionPage([createSession(10)]));
 
     const ctx = createCommandContext();
     await sessionsCommand(ctx as never);
 
-    expect(mocked.sessionListMock).toHaveBeenCalledWith({
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(1, {
       directory: "/repo",
-      limit: 11,
-      roots: true,
+      parentID: null,
+      limit: 10,
+    });
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(2, {
+      directory: "/repo",
+      parentID: null,
+      limit: 10,
+      cursor: "opaque-next",
     });
 
     const keyboardRows = getKeyboardButtons(ctx);
@@ -316,10 +324,7 @@ describe("bot/commands/sessions", () => {
         archived: 1700000100000,
       },
     };
-    mocked.sessionListMock.mockResolvedValueOnce({
-      data: [activeSession, archivedSession],
-      error: null,
-    });
+    mocked.sessionListMock.mockResolvedValueOnce(createSessionPage([activeSession, archivedSession]));
 
     const ctx = createCommandContext();
     await sessionsCommand(ctx as never);
@@ -331,15 +336,76 @@ describe("bot/commands/sessions", () => {
     expect(keyboardRows[2]?.[0]?.callback_data).toBe("inline:cancel:session");
   });
 
+  it("continues past an archived-only raw page to show later active sessions", async () => {
+    const archivedSession = {
+      ...createSession(0),
+      time: { ...createSession(0).time, archived: 1700000100000 },
+    };
+    mocked.sessionListMock
+      .mockResolvedValueOnce(createSessionPage([archivedSession], "opaque-active"))
+      .mockResolvedValueOnce(createSessionPage([createSession(1)]));
+    const ctx = createCommandContext();
+
+    await sessionsCommand(ctx as never);
+
+    expect(ctx.reply).toHaveBeenCalledTimes(1);
+    expect(getKeyboardButtons(ctx)[0]?.[0]?.callback_data).toBe("session:session-2");
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(2, {
+      directory: "/repo",
+      parentID: null,
+      limit: 10,
+      cursor: "opaque-active",
+    });
+  });
+
+  it("fills the visible page across mixed raw cursor pages", async () => {
+    const archivedSession = {
+      ...createSession(0),
+      time: { ...createSession(0).time, archived: 1700000100000 },
+    };
+    mocked.sessionListMock
+      .mockResolvedValueOnce(createSessionPage([createSession(1), archivedSession], "opaque-more"))
+      .mockResolvedValueOnce(createSessionPage([createSession(2)]));
+    const ctx = createCommandContext();
+
+    await sessionsCommand(ctx as never);
+
+    const keyboardRows = getKeyboardButtons(ctx);
+    expect(keyboardRows[0]?.[0]?.callback_data).toBe("session:session-2");
+    expect(keyboardRows[1]?.[0]?.callback_data).toBe("session:session-3");
+    expect(keyboardRows.some((row) => row[0]?.callback_data === "session:page:1")).toBe(false);
+  });
+
+  it("removes next navigation when remaining cursor rows are archived", async () => {
+    const archivedSessions = Array.from({ length: 2 }, (_, index) => ({
+      ...createSession(index + 10),
+      time: { ...createSession(index + 10).time, archived: 1700000100000 + index },
+    }));
+    mocked.sessionListMock
+      .mockResolvedValueOnce(
+        createSessionPage(Array.from({ length: 10 }, (_, index) => createSession(index)), "opaque-archived"),
+      )
+      .mockResolvedValueOnce(createSessionPage(archivedSessions));
+    const ctx = createCommandContext();
+
+    await sessionsCommand(ctx as never);
+
+    const keyboardRows = getKeyboardButtons(ctx);
+    expect(keyboardRows[9]?.[0]?.callback_data).toBe("session:session-10");
+    expect(keyboardRows.some((row) => row[0]?.callback_data === "session:page:1")).toBe(false);
+  });
+
   it("handles archived sessions callback and preserves archived mode in pagination", async () => {
-    const sessions = Array.from({ length: 11 }, (_, index) => ({
+    const sessions = Array.from({ length: 10 }, (_, index) => ({
       ...createSession(index),
       time: {
         ...createSession(index).time,
         archived: 1700000100000 + index,
       },
     }));
-    mocked.sessionListMock.mockResolvedValueOnce({ data: sessions, error: null });
+    mocked.sessionListMock
+      .mockResolvedValueOnce(createSessionPage(sessions, "opaque-next"))
+      .mockResolvedValueOnce(createSessionPage([{ ...createSession(10), time: { ...createSession(10).time, archived: 1700000100010 } }]));
 
     startActiveSessionInlineMenu();
 
@@ -347,10 +413,10 @@ describe("bot/commands/sessions", () => {
     const handled = await handleSessionSelect(ctx);
 
     expect(handled).toBe(true);
-    expect(mocked.sessionListMock).toHaveBeenCalledWith({
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(1, {
       directory: "/repo",
-      limit: 11,
-      roots: true,
+      parentID: null,
+      limit: 10,
     });
     expect(ctx.editMessageText).toHaveBeenCalledTimes(1);
 
@@ -369,8 +435,9 @@ describe("bot/commands/sessions", () => {
   });
 
   it("handles next-page callback and renders second page with prev button", async () => {
-    const pageTwoData = Array.from({ length: 12 }, (_, index) => createSession(index));
-    mocked.sessionListMock.mockResolvedValueOnce({ data: pageTwoData, error: null });
+    mocked.sessionListMock
+      .mockResolvedValueOnce(createSessionPage(Array.from({ length: 10 }, (_, index) => createSession(index)), "opaque-next"))
+      .mockResolvedValueOnce(createSessionPage([createSession(10), createSession(11)]));
 
     startActiveSessionInlineMenu();
 
@@ -378,10 +445,10 @@ describe("bot/commands/sessions", () => {
     const handled = await handleSessionSelect(ctx);
 
     expect(handled).toBe(true);
-    expect(mocked.sessionListMock).toHaveBeenCalledWith({
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(1, {
       directory: "/repo",
-      limit: 21,
-      roots: true,
+      parentID: null,
+      limit: 10,
     });
     expect(ctx.editMessageText).toHaveBeenCalledTimes(1);
 
@@ -401,7 +468,7 @@ describe("bot/commands/sessions", () => {
   });
 
   it("returns page-empty callback message when requested page has no sessions", async () => {
-    mocked.sessionListMock.mockResolvedValueOnce({ data: [], error: null });
+    mocked.sessionListMock.mockResolvedValueOnce(createSessionPage([]));
 
     startActiveSessionInlineMenu();
 
@@ -416,10 +483,7 @@ describe("bot/commands/sessions", () => {
   });
 
   it("keeps active menu and interaction state when page load fails", async () => {
-    mocked.sessionListMock.mockResolvedValueOnce({
-      data: null,
-      error: new Error("session list failed"),
-    });
+    mocked.sessionListMock.mockRejectedValueOnce(new Error("session list failed"));
 
     startActiveSessionInlineMenu();
 

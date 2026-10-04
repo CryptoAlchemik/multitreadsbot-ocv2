@@ -43,7 +43,7 @@ function createSession(directory: string, updated: number) {
     id: `ses_${updated}`,
     slug: `slug_${updated}`,
     projectID: "global",
-    directory,
+    location: { directory },
     title: "session",
     version: "1.0.0",
     time: {
@@ -51,6 +51,10 @@ function createSession(directory: string, updated: number) {
       updated,
     },
   };
+}
+
+function createSessionPage(data: ReturnType<typeof createSession>[], next: string | null = null) {
+  return { data, cursor: { next } };
 }
 
 describe("session/cache-manager", () => {
@@ -72,17 +76,16 @@ describe("session/cache-manager", () => {
   });
 
   it("warms up cache from latest sessions with initial limit", async () => {
-    sessionListMock.mockResolvedValueOnce({
-      data: [
+    sessionListMock.mockResolvedValueOnce(
+      createSessionPage([
         createSession("D:/repo-b", 1_700_000_000_200),
         createSession("D:/repo-a", 1_700_000_000_100),
-      ],
-      error: null,
-    });
+      ]),
+    );
 
     await warmupSessionDirectoryCache();
 
-    expect(sessionListMock).toHaveBeenCalledWith({ limit: 1000 });
+    expect(sessionListMock).toHaveBeenCalledWith({ limit: 100 });
 
     const directories = await getCachedSessionDirectories();
     expect(directories).toEqual([
@@ -109,35 +112,23 @@ describe("session/cache-manager", () => {
     ]);
   });
 
-  it("runs incremental sync using start watermark", async () => {
+  it("scans cursor-paginated sessions on each sync", async () => {
     sessionListMock
-      .mockResolvedValueOnce({
-        data: [createSession("D:/repo-a", 1_700_000_000_500)],
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: [createSession("D:/repo-c", 1_700_000_005_000)],
-        error: null,
-      });
+      .mockResolvedValueOnce(createSessionPage([createSession("D:/repo-a", 1_700_000_000_500)]))
+      .mockResolvedValueOnce(createSessionPage([createSession("D:/repo-c", 1_700_000_005_000)]));
 
     await warmupSessionDirectoryCache();
     await syncSessionDirectoryCache({ force: true });
 
-    expect(sessionListMock).toHaveBeenNthCalledWith(1, { limit: 1000 });
-    expect(sessionListMock).toHaveBeenNthCalledWith(2, {
-      limit: 1000,
-      start: 1_700_000_000_500 - 60_000,
-    });
+    expect(sessionListMock).toHaveBeenNthCalledWith(1, { limit: 100 });
+    expect(sessionListMock).toHaveBeenNthCalledWith(2, { limit: 100 });
 
     const directories = await getCachedSessionDirectories();
     expect(directories.map((item) => item.worktree)).toEqual(["D:/repo-c", "D:/repo-a"]);
   });
 
   it("logs friendly message when server is not running during warmup sync", async () => {
-    sessionListMock.mockResolvedValueOnce({
-      data: null,
-      error: new TypeError("fetch failed"),
-    });
+    sessionListMock.mockRejectedValueOnce(new TypeError("fetch failed"));
 
     await warmupSessionDirectoryCache();
 
