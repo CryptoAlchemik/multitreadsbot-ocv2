@@ -316,8 +316,8 @@ async function rejectInteractiveRequest(
 
     await client.permission.reply({
       sessionID: request.request.sessionID,
-      permissionID: request.request.id,
-      reply: "reject",
+      requestID: request.request.id,
+      decision: "reject",
       message: INTERACTIVE_PERMISSION_REJECT_MESSAGE,
     });
   } catch (error) {

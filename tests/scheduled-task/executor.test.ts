@@ -577,8 +577,8 @@ describe("scheduled-task/executor", () => {
     });
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
       sessionID: "session-1",
-      permissionID: "permission-1",
-      reply: "reject",
+      requestID: "permission-1",
+      decision: "reject",
       message: "Scheduled task cannot continue because it requires interactive permission.",
     });
     expect(mocked.abortMock).toHaveBeenCalledWith({
