@@ -589,6 +589,32 @@ describe("scheduled-task/executor", () => {
     expect(mocked.messagesMock).not.toHaveBeenCalled();
   });
 
+  it("continues polling when listing pending permissions fails", async () => {
+    const { executeScheduledTask } = await import("../../src/scheduled-task/executor.js");
+
+    mocked.createMock.mockResolvedValueOnce({
+      data: { id: "session-1", directory: "/repo/app", title: "Scheduled task run" },
+      error: null,
+    });
+    mocked.promptAsyncMock.mockResolvedValueOnce({ data: undefined, error: null });
+    mocked.permissionListMock.mockRejectedValueOnce(new Error("V2 permissions rejected"));
+    mocked.messagesMock.mockResolvedValueOnce({
+      data: [createAssistantMessage("Done", { completed: true })],
+      error: null,
+    });
+
+    await expect(executeScheduledTask(createTask())).resolves.toMatchObject({
+      status: "success",
+      resultText: "Done",
+      errorMessage: null,
+    });
+    expect(mocked.loggerWarnMock).toHaveBeenCalledWith(
+      "[ScheduledTaskExecutor] Failed to list pending permissions: sessionId=session-1",
+      expect.any(Error),
+    );
+    expect(mocked.deleteMock).toHaveBeenCalledWith({ sessionID: "session-1" });
+  });
+
   it("ignores pending interactive requests for other sessions", async () => {
     const { executeScheduledTask } = await import("../../src/scheduled-task/executor.js");
 

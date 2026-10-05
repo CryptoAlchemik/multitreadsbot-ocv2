@@ -292,10 +292,17 @@ async function loadPendingInteractiveRequest(
     );
   }
 
-  const permissions = await client.permission.list({ sessionID: sessionId });
-  const permission = permissions.find((candidate) => candidate.sessionID === sessionId);
-  if (permission) {
-    return { kind: "permission", request: permission };
+  try {
+    const permissions = await client.permission.list({ sessionID: sessionId });
+    const permission = permissions.find((candidate) => candidate.sessionID === sessionId);
+    if (permission) {
+      return { kind: "permission", request: permission };
+    }
+  } catch (error) {
+    logger.warn(
+      `[ScheduledTaskExecutor] Failed to list pending permissions: sessionId=${sessionId}`,
+      error,
+    );
   }
 
   return null;
