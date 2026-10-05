@@ -771,7 +771,7 @@ class SummaryAggregator {
 
   private handleV2SessionCreated(event: Extract<AggregatorEvent, { type: "session.created" }>): void {
     const { sessionID, parentID, title } = event.data;
-    if (!parentID || !this.isTrackedSession(parentID)) return;
+    if (!parentID || (!this.isTrackedSession(parentID) && !this.isTrackedChildSession(parentID))) return;
     if (!this.trackedSessionParents.has(this.getSessionKey(sessionID))) this.trackChildSession(sessionID, parentID);
     const subagent = this.getOrCreateSubagentForSession(sessionID);
     this.enrichSubagentFromSessionTitle(subagent, title);
@@ -809,7 +809,10 @@ class SummaryAggregator {
     const header = field.title ?? field.key;
     const question = field.description ?? header;
     switch (field.type) {
-      case "string": return { key: field.key, protocol: "value", type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom, required: field.required, minLength: field.minLength, maxLength: field.maxLength, pattern: field.pattern };
+      case "string": {
+        const patternInvalid = field.pattern !== undefined && !this.isValidPattern(field.pattern);
+        return { key: field.key, protocol: "value", type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom, required: field.required, minLength: field.minLength, maxLength: field.maxLength, pattern: field.pattern, patternInvalid, format: field.format };
+      }
       case "number":
       case "integer": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required, minimum: typeof field.minimum === "number" ? field.minimum : undefined, maximum: typeof field.maximum === "number" ? field.maximum : undefined };
       case "boolean": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required };
@@ -847,17 +850,20 @@ class SummaryAggregator {
 
   clearSession(route: SessionRoute | string): void {
     const normalizedRoute = this.normalizeRoute(route);
-    const sessionId = normalizedRoute.sessionId;
     const routeKey = sessionRouteKey(normalizedRoute);
-    this.trackedSessionIds.delete(routeKey);
-    this.trackedSessionParents.delete(routeKey);
+    const routeKeys = this.collectDescendantRouteKeys(routeKey);
+    for (const sessionKey of routeKeys) {
+      this.trackedSessionIds.delete(sessionKey);
+      this.trackedSessionParents.delete(sessionKey);
+      this.routesByKey.delete(sessionKey);
+      this.activeTypingSessions.delete(sessionKey);
+      this.subagentCardIdBySessionId.delete(sessionKey);
+      this.clearSubagentsForParent(sessionKey);
+    }
     this.stopTypingIndicator(normalizedRoute);
 
     for (const [messageKey, message] of this.messages.entries()) {
-      if (message.route.serverId !== normalizedRoute.serverId || message.route.sessionId !== sessionId) {
-        continue;
-      }
-
+      if (!routeKeys.has(sessionRouteKey(message.route))) continue;
       this.messages.delete(messageKey);
       this.currentMessageParts.delete(messageKey);
       this.pendingParts.delete(messageKey);
@@ -868,19 +874,32 @@ class SummaryAggregator {
       this.clearCompletionTimer(messageKey);
     }
 
-    const descendantRouteKeys = new Set<string>();
-    for (const [trackedSessionId, parentSessionId] of Array.from(
-      this.trackedSessionParents.entries(),
-    )) {
-      if (parentSessionId === routeKey) {
-        descendantRouteKeys.add(trackedSessionId);
-        this.trackedSessionParents.delete(trackedSessionId);
-        this.subagentCardIdBySessionId.delete(trackedSessionId);
+    this.clearV2ToolCallsForRoutes(routeKeys);
+  }
+
+  private isValidPattern(pattern: string): boolean {
+    try {
+      new RegExp(pattern);
+      return true;
+    } catch (error) {
+      if (error instanceof SyntaxError) return false;
+      throw error;
+    }
+  }
+
+  private collectDescendantRouteKeys(rootRouteKey: string): Set<string> {
+    const routeKeys = new Set([rootRouteKey]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const [sessionKey, parentKey] of this.trackedSessionParents.entries()) {
+        if (parentKey && routeKeys.has(parentKey) && !routeKeys.has(sessionKey)) {
+          routeKeys.add(sessionKey);
+          added = true;
+        }
       }
     }
-
-    this.clearSubagentsForParent(routeKey);
-    this.clearV2ToolCallsForRoutes(new Set([routeKey, ...descendantRouteKeys]));
+    return routeKeys;
   }
 
   clear(): void {

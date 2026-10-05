@@ -220,13 +220,32 @@ describe("summary/aggregator V2 events", () => {
     summaryAggregator.processEvent(form);
 
     expect(onQuestion).toHaveBeenCalledWith("session-1", [
-      { key: "name", protocol: "value", type: "string", question: "Project name", header: "Name", options: [{ label: "Default", description: "Use default", value: "default" }], custom: true },
-      { key: "ratio", protocol: "value", type: "number", question: "Decimal value", header: "Ratio", options: [] },
-      { key: "count", protocol: "value", type: "integer", question: "Count", header: "Count", options: [] },
-      { key: "enabled", protocol: "value", type: "boolean", question: "Enable feature", header: "Enable feature", options: [] },
-      { key: "targets", protocol: "value", type: "multiselect", question: "Targets", header: "Targets", options: [{ label: "Linux", description: "Linux target", value: "linux" }, { label: "macOS", description: "", value: "macos" }], multiple: true, custom: true },
-      { key: "docs", protocol: "value", type: "external", question: "Read this first", header: "Documentation", options: [], url: "https://example.test/docs" },
+      expect.objectContaining({ key: "name", protocol: "value", type: "string", question: "Project name", header: "Name", options: [{ label: "Default", description: "Use default", value: "default" }], custom: true }),
+      expect.objectContaining({ key: "ratio", protocol: "value", type: "number", question: "Decimal value", header: "Ratio", options: [] }),
+      expect.objectContaining({ key: "count", protocol: "value", type: "integer", question: "Count", header: "Count", options: [] }),
+      expect.objectContaining({ key: "enabled", protocol: "value", type: "boolean", question: "Enable feature", header: "Enable feature", options: [] }),
+      expect.objectContaining({ key: "targets", protocol: "value", type: "multiselect", question: "Targets", header: "Targets", options: [{ label: "Linux", description: "Linux target", value: "linux" }, { label: "macOS", description: "", value: "macos" }], multiple: true, custom: true }),
+      expect.objectContaining({ key: "docs", protocol: "value", type: "external", question: "Read this first", header: "Documentation", options: [], url: "https://example.test/docs" }),
     ], "form-fields");
+  });
+
+  it("preserves supported V2 string formats and rejects invalid patterns at the bridge", () => {
+    const onQuestion = vi.fn();
+    summaryAggregator.setOnQuestion(onQuestion);
+    summaryAggregator.setSession("session-1");
+
+    summaryAggregator.processEvent({
+      id: "evt-form-validation", created: Date.now(), type: "form.created",
+      data: { form: { id: "form-validation", sessionID: "session-1", title: "Validation", fields: [
+        { type: "string", key: "email", format: "email" },
+        { type: "string", key: "broken", pattern: "[" },
+      ] } },
+    });
+
+    expect(onQuestion).toHaveBeenCalledWith("session-1", [
+      expect.objectContaining({ key: "email", format: "email" }),
+      expect.objectContaining({ key: "broken", patternInvalid: true }),
+    ], "form-validation");
   });
 
   it("marks V2 form questions for value-based reply protocol", () => {
@@ -397,23 +416,30 @@ describe("summary/aggregator V2 events", () => {
     expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ route: { serverId: "server-b", sessionId: "shared" } }));
   });
 
-  it("clears V2 calls for a parent and its descendants without affecting another server", () => {
+  it("clears V2 calls for every descendant without affecting another server", () => {
     const onTool = vi.fn();
     summaryAggregator.setOnTool(onTool);
     summaryAggregator.setSession({ serverId: "server-a", sessionId: "parent" });
     summaryAggregator.setSession({ serverId: "server-b", sessionId: "parent" });
     summaryAggregator.processEvent({ id: "child-a", created: Date.now(), type: "session.created", durable, data: { sessionID: "child", parentID: "parent", title: "Child" } }, { serverId: "server-a" });
     summaryAggregator.processEvent({ id: "child-b", created: Date.now(), type: "session.created", durable, data: { sessionID: "child", parentID: "parent", title: "Child" } }, { serverId: "server-b" });
+    summaryAggregator.processEvent({ id: "grandchild-a", created: Date.now(), type: "session.created", durable, data: { sessionID: "grandchild", parentID: "child", title: "Grandchild" } }, { serverId: "server-a" });
+    summaryAggregator.processEvent({ id: "grandchild-b", created: Date.now(), type: "session.created", durable, data: { sessionID: "grandchild", parentID: "child", title: "Grandchild" } }, { serverId: "server-b" });
     const started: EventOf<"session.tool.input.started"> = { id: "tool-start", created: Date.now(), type: "session.tool.input.started", durable, data: { sessionID: "child", assistantMessageID: "message", id: "tool", name: "bash" } };
     summaryAggregator.processEvent(started, { serverId: "server-a" });
     summaryAggregator.processEvent(started, { serverId: "server-b" });
+    summaryAggregator.processEvent({ ...started, id: "grandchild-tool-start", data: { ...started.data, sessionID: "grandchild" } }, { serverId: "server-a" });
+    summaryAggregator.processEvent({ ...started, id: "grandchild-tool-start-b", data: { ...started.data, sessionID: "grandchild" } }, { serverId: "server-b" });
 
     summaryAggregator.clearSession({ serverId: "server-a", sessionId: "parent" });
     summaryAggregator.processEvent({ id: "late-a", created: Date.now(), type: "session.tool.success", durable, data: { sessionID: "child", assistantMessageID: "message", id: "tool", content: [{ type: "text", text: "ok" }], executed: true } }, { serverId: "server-a" });
     summaryAggregator.processEvent({ id: "success-b", created: Date.now(), type: "session.tool.success", durable, data: { sessionID: "child", assistantMessageID: "message", id: "tool", content: [{ type: "text", text: "ok" }], executed: true } }, { serverId: "server-b" });
+    summaryAggregator.processEvent({ id: "late-grandchild-a", created: Date.now(), type: "session.tool.success", durable, data: { sessionID: "grandchild", assistantMessageID: "message", id: "tool", content: [{ type: "text", text: "ok" }], executed: true } }, { serverId: "server-a" });
+    summaryAggregator.processEvent({ id: "success-grandchild-b", created: Date.now(), type: "session.tool.success", durable, data: { sessionID: "grandchild", assistantMessageID: "message", id: "tool", content: [{ type: "text", text: "ok" }], executed: true } }, { serverId: "server-b" });
 
-    expect(onTool).toHaveBeenCalledTimes(1);
+    expect(onTool).toHaveBeenCalledTimes(2);
     expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ route: { serverId: "server-b", sessionId: "child" } }));
+    expect(onTool).toHaveBeenCalledWith(expect.objectContaining({ route: { serverId: "server-b", sessionId: "grandchild" } }));
   });
 
   it("interrupts the root without a subsequent typing callback and terminates children", () => {

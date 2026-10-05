@@ -22,6 +22,8 @@ export interface Question {
   minLength?: number;
   maxLength?: number;
   pattern?: string;
+  patternInvalid?: boolean;
+  format?: "email" | "uri" | "date" | "date-time";
 }
 
 export interface QuestionAnswer {
