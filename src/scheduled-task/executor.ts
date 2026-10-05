@@ -1,3 +1,4 @@
+import type { FormInfo } from "@opencode/client";
 import { config } from "../config.js";
 import { t } from "../i18n/index.js";
 import { getClientForServer } from "../server/client-scope.js";
@@ -21,13 +22,7 @@ const EXECUTION_TIMEOUT_ERROR_PREFIX = "Scheduled task exceeded bot execution ti
 const INTERACTIVE_PERMISSION_REJECT_MESSAGE =
   "Scheduled task cannot continue because it requires interactive permission.";
 
-type InteractiveRequestKind = "question" | "permission";
-
-type PendingQuestionRequest = {
-  id: string;
-  sessionID: string;
-  questions?: unknown[];
-};
+type InteractiveRequestKind = "form" | "permission";
 
 type PendingPermissionRequest = {
   id: string;
@@ -37,7 +32,7 @@ type PendingPermissionRequest = {
 };
 
 type PendingInteractiveRequest =
-  | { kind: "question"; request: PendingQuestionRequest }
+  | { kind: "form"; request: FormInfo }
   | { kind: "permission"; request: PendingPermissionRequest };
 
 type MessagePartSnapshot = {
@@ -75,7 +70,7 @@ class ScheduledTaskInteractiveRequestError extends Error {
   constructor(kind: InteractiveRequestKind) {
     super(
       t(
-        kind === "question"
+        kind === "form"
           ? "task.run.error.interactive_question"
           : "task.run.error.interactive_permission",
       ),
@@ -283,33 +278,22 @@ function logEmptyAssistantResponseDiagnostics(
 async function loadPendingInteractiveRequest(
   client: ScheduledTaskClient,
   sessionId: string,
-  directory: string,
 ): Promise<PendingInteractiveRequest | null> {
-  const [questionsResult, permissionsResult] = await Promise.all([
-    client.question.list({ directory }),
-    client.permission.list({ directory }),
-  ]);
-
-  if (questionsResult.error) {
+  try {
+    const forms = await client.session.form.list({ sessionID: sessionId });
+    const form = forms.find((candidate) => candidate.sessionID === sessionId);
+    if (form) {
+      return { kind: "form", request: form };
+    }
+  } catch (error) {
     logger.warn(
-      `[ScheduledTaskExecutor] Failed to list pending questions: sessionId=${sessionId}`,
-      questionsResult.error,
+      `[ScheduledTaskExecutor] Failed to list pending forms: sessionId=${sessionId}`,
+      error,
     );
   }
 
-  const question = questionsResult.data?.find((request) => request.sessionID === sessionId);
-  if (question) {
-    return { kind: "question", request: question };
-  }
-
-  if (permissionsResult.error) {
-    logger.warn(
-      `[ScheduledTaskExecutor] Failed to list pending permissions: sessionId=${sessionId}`,
-      permissionsResult.error,
-    );
-  }
-
-  const permission = permissionsResult.data?.find((request) => request.sessionID === sessionId);
+  const permissions = await client.permission.list({ sessionID: sessionId });
+  const permission = permissions.find((candidate) => candidate.sessionID === sessionId);
   if (permission) {
     return { kind: "permission", request: permission };
   }
@@ -320,38 +304,22 @@ async function loadPendingInteractiveRequest(
 async function rejectInteractiveRequest(
   client: ScheduledTaskClient,
   request: PendingInteractiveRequest,
-  directory: string,
 ): Promise<void> {
   try {
-    if (request.kind === "question") {
-      const { error } = await client.question.reject({
-        requestID: request.request.id,
-        directory,
+    if (request.kind === "form") {
+      await client.session.form.cancel({
+        sessionID: request.request.sessionID,
+        formID: request.request.id,
       });
-
-      if (error) {
-        logger.warn(
-          `[ScheduledTaskExecutor] Failed to reject pending question: requestId=${request.request.id}`,
-          error,
-        );
-      }
-
       return;
     }
 
-    const { error } = await client.permission.reply({
-      requestID: request.request.id,
-      directory,
+    await client.permission.reply({
+      sessionID: request.request.sessionID,
+      permissionID: request.request.id,
       reply: "reject",
       message: INTERACTIVE_PERMISSION_REJECT_MESSAGE,
     });
-
-    if (error) {
-      logger.warn(
-        `[ScheduledTaskExecutor] Failed to reject pending permission: requestId=${request.request.id}`,
-        error,
-      );
-    }
   } catch (error) {
     logger.warn(
       `[ScheduledTaskExecutor] Failed to reject pending interactive request: requestId=${request.request.id}`,
@@ -387,7 +355,7 @@ async function failIfInteractiveRequest(
   sessionId: string,
   directory: string,
 ): Promise<void> {
-  const interactiveRequest = await loadPendingInteractiveRequest(client, sessionId, directory);
+  const interactiveRequest = await loadPendingInteractiveRequest(client, sessionId);
   if (!interactiveRequest) {
     return;
   }
@@ -398,15 +366,15 @@ async function failIfInteractiveRequest(
     directory,
     kind: interactiveRequest.kind,
     requestId: interactiveRequest.request.id,
-    ...(interactiveRequest.kind === "question"
-      ? { questionCount: interactiveRequest.request.questions?.length ?? 0 }
+    ...(interactiveRequest.kind === "form"
+      ? { formFieldCount: interactiveRequest.request.fields.length }
       : {
           permission: interactiveRequest.request.permission,
           patterns: interactiveRequest.request.patterns,
         }),
   });
 
-  await rejectInteractiveRequest(client, interactiveRequest, directory);
+  await rejectInteractiveRequest(client, interactiveRequest);
   await abortScheduledTaskSession(client, sessionId, directory);
   throw new ScheduledTaskInteractiveRequestError(interactiveRequest.kind);
 }
