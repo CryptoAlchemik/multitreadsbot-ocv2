@@ -8,8 +8,8 @@ import { questionManager } from "../../../src/question/manager.js";
 const mocked = vi.hoisted(() => ({
   getCurrentProjectMock: vi.fn(),
   getCurrentSessionMock: vi.fn(),
-  sessionMessagesMock: vi.fn(),
-  remoteSessionMessagesMock: vi.fn(),
+  messageListMock: vi.fn(),
+  remoteMessageListMock: vi.fn(),
   getClientForServerMock: vi.fn(),
   showCurrentQuestionMock: vi.fn(),
 }));
@@ -24,8 +24,8 @@ vi.mock("../../../src/session/manager.js", () => ({
 
 vi.mock("../../../src/opencode/client.js", () => ({
   opencodeClient: {
-    session: {
-      messages: mocked.sessionMessagesMock,
+    message: {
+      list: mocked.messageListMock,
     },
   },
 }));
@@ -44,8 +44,8 @@ describe("bot/commands/last", () => {
     resetLastCommandCursors();
     mocked.getCurrentProjectMock.mockReset();
     mocked.getCurrentSessionMock.mockReset();
-    mocked.sessionMessagesMock.mockReset();
-    mocked.remoteSessionMessagesMock.mockReset();
+    mocked.messageListMock.mockReset();
+    mocked.remoteMessageListMock.mockReset();
     mocked.getClientForServerMock.mockReset();
     mocked.showCurrentQuestionMock.mockReset();
 
@@ -53,26 +53,33 @@ describe("bot/commands/last", () => {
     mocked.getCurrentSessionMock.mockReturnValue({
       id: "session-1",
       title: "Session",
-      directory: "/repo",
       serverId: "default",
     });
-    mocked.sessionMessagesMock.mockResolvedValue({
+    mocked.messageListMock.mockResolvedValue({
       data: [
         {
-          info: { role: "assistant", time: { created: 2 } },
-          parts: [{ type: "text", text: "Latest agent reply" }],
+          id: "message-2",
+          time: { created: 2 },
+          type: "assistant" as const,
+          agent: "build",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          content: [{ type: "text" as const, text: "Latest agent reply" }],
         },
       ],
-      error: null,
+      cursor: {},
     });
-    mocked.remoteSessionMessagesMock.mockResolvedValue({
+    mocked.remoteMessageListMock.mockResolvedValue({
       data: [
         {
-          info: { role: "assistant", time: { created: 2 } },
-          parts: [{ type: "text", text: "Remote agent reply" }],
+          id: "message-2",
+          time: { created: 2 },
+          type: "assistant" as const,
+          agent: "build",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          content: [{ type: "text" as const, text: "Remote agent reply" }],
         },
       ],
-      error: null,
+      cursor: {},
     });
     mocked.getClientForServerMock.mockImplementation((serverId: string) => ({
       serverId,
@@ -80,8 +87,8 @@ describe("bot/commands/last", () => {
         name: serverId === "default" ? "Local" : "Remote",
       },
       client: {
-        session: {
-          messages: serverId === "default" ? mocked.sessionMessagesMock : mocked.remoteSessionMessagesMock,
+        message: {
+          list: serverId === "default" ? mocked.messageListMock : mocked.remoteMessageListMock,
         },
       },
     }));
@@ -89,18 +96,24 @@ describe("bot/commands/last", () => {
 
   it("shows one tail window of the latest assistant reply with the related user request", async () => {
     const latestReply = `${"A".repeat(2600)}${"B".repeat(2600)}`;
-    mocked.sessionMessagesMock.mockResolvedValueOnce({
+    mocked.messageListMock.mockResolvedValueOnce({
       data: [
         {
-          info: { role: "user", time: { created: 1 } },
-          parts: [{ type: "text", text: "Build the feature" }],
+          id: "message-1",
+          time: { created: 1 },
+          type: "user" as const,
+          text: "Build the feature",
         },
         {
-          info: { role: "assistant", time: { created: 2 } },
-          parts: [{ type: "text", text: latestReply }],
+          id: "message-2",
+          time: { created: 2 },
+          type: "assistant" as const,
+          agent: "build",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          content: [{ type: "text" as const, text: latestReply }],
         },
       ],
-      error: null,
+      cursor: {},
     });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
@@ -111,9 +124,8 @@ describe("bot/commands/last", () => {
 
     await lastCommand(ctx as never);
 
-    expect(mocked.sessionMessagesMock).toHaveBeenCalledWith({
+    expect(mocked.messageListMock).toHaveBeenCalledWith({
       sessionID: "session-1",
-      directory: "/repo",
     });
     const [[message, options]] = replyMock.mock.calls;
     expect(options).toEqual({ message_thread_id: 22 });
@@ -125,26 +137,38 @@ describe("bot/commands/last", () => {
 
   it("moves assistant windows upward before switching to the previous assistant reply", async () => {
     const latestReply = `${"A".repeat(2600)}${"B".repeat(2600)}`;
-    mocked.sessionMessagesMock.mockResolvedValue({
+    mocked.messageListMock.mockResolvedValue({
       data: [
         {
-          info: { role: "user", time: { created: 1 } },
-          parts: [{ type: "text", text: "Older request" }],
+          id: "message-1",
+          time: { created: 1 },
+          type: "user" as const,
+          text: "Older request",
         },
         {
-          info: { role: "assistant", time: { created: 2 } },
-          parts: [{ type: "text", text: "Older assistant reply" }],
+          id: "message-2",
+          time: { created: 2 },
+          type: "assistant" as const,
+          agent: "build",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          content: [{ type: "text" as const, text: "Older assistant reply" }],
         },
         {
-          info: { role: "user", time: { created: 3 } },
-          parts: [{ type: "text", text: "Latest request" }],
+          id: "message-3",
+          time: { created: 3 },
+          type: "user" as const,
+          text: "Latest request",
         },
         {
-          info: { role: "assistant", time: { created: 4 } },
-          parts: [{ type: "text", text: latestReply }],
+          id: "message-4",
+          time: { created: 4 },
+          type: "assistant" as const,
+          agent: "build",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          content: [{ type: "text" as const, text: latestReply }],
         },
       ],
-      error: null,
+      cursor: {},
     });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
@@ -165,18 +189,22 @@ describe("bot/commands/last", () => {
 
   it("scrolls user message windows from start to end", async () => {
     const latestUserMessage = `${"X".repeat(3800)}${"Y".repeat(1000)}`;
-    mocked.sessionMessagesMock.mockResolvedValue({
+    mocked.messageListMock.mockResolvedValue({
       data: [
         {
-          info: { role: "user", time: { created: 1 } },
-          parts: [{ type: "text", text: "Older user message" }],
+          id: "message-1",
+          time: { created: 1 },
+          type: "user" as const,
+          text: "Older user message",
         },
         {
-          info: { role: "user", time: { created: 2 } },
-          parts: [{ type: "text", text: latestUserMessage }],
+          id: "message-2",
+          time: { created: 2 },
+          type: "user" as const,
+          text: latestUserMessage,
         },
       ],
-      error: null,
+      cursor: {},
     });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
@@ -196,7 +224,7 @@ describe("bot/commands/last", () => {
   });
 
   it("returns an empty state when there are no visible messages", async () => {
-    mocked.sessionMessagesMock.mockResolvedValue({ data: [], error: null });
+    mocked.messageListMock.mockResolvedValue({ data: [], cursor: {} });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
       chat: { id: 42, type: "private" },
@@ -209,7 +237,7 @@ describe("bot/commands/last", () => {
     expect(replyMock).toHaveBeenCalledWith(t("last.empty"), {});
   });
 
-  it("uses the session directory instead of the current project worktree", async () => {
+  it("loads history with the V2 message list input", async () => {
     mocked.getCurrentProjectMock.mockReturnValue({ id: "project-1", worktree: "/other-repo" });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
@@ -220,9 +248,8 @@ describe("bot/commands/last", () => {
 
     await lastCommand(ctx as never);
 
-    expect(mocked.sessionMessagesMock).toHaveBeenCalledWith({
+    expect(mocked.messageListMock).toHaveBeenCalledWith({
       sessionID: "session-1",
-      directory: "/repo",
     });
   });
 
@@ -231,10 +258,9 @@ describe("bot/commands/last", () => {
     mocked.getCurrentSessionMock.mockReturnValue({
       id: "remote-session-1",
       title: "Remote Session",
-      directory: "/repo",
       serverId: "prod",
     });
-    mocked.sessionMessagesMock.mockResolvedValueOnce({ data: [], error: null });
+    mocked.messageListMock.mockResolvedValueOnce({ data: [], cursor: {} });
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
       chat: { id: -100, type: "supergroup" },
@@ -247,11 +273,10 @@ describe("bot/commands/last", () => {
 
     // Then history is fetched from the session's server and the response stays in the topic.
     expect(mocked.getClientForServerMock).toHaveBeenCalledWith("prod");
-    expect(mocked.remoteSessionMessagesMock).toHaveBeenCalledWith({
+    expect(mocked.remoteMessageListMock).toHaveBeenCalledWith({
       sessionID: "remote-session-1",
-      directory: "/repo",
     });
-    expect(mocked.sessionMessagesMock).not.toHaveBeenCalled();
+    expect(mocked.messageListMock).not.toHaveBeenCalled();
     expect(replyMock.mock.calls[0]?.[0]).toContain("Remote agent reply");
     expect(replyMock.mock.calls[0]?.[1]).toEqual({ message_thread_id: 493 });
   });
@@ -298,6 +323,6 @@ describe("bot/commands/last", () => {
 
     expect(mocked.showCurrentQuestionMock).toHaveBeenCalledWith(ctx.api, -100, "-100:22", 22);
     expect(replyMock).not.toHaveBeenCalled();
-    expect(mocked.sessionMessagesMock).not.toHaveBeenCalled();
+    expect(mocked.messageListMock).not.toHaveBeenCalled();
   });
 });

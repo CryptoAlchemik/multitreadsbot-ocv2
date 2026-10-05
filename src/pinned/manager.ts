@@ -148,37 +148,45 @@ class PinnedMessageManager {
     const context = this.getContext(scopeKey);
     try {
       const { client } = await getClientForScope(scopeKey);
-      const { data: messagesData, error } = await client.session.messages({
-        sessionID: sessionId,
-        directory,
-      });
-      if (error || !messagesData) {
-        return;
-      }
+      const messagesData = (
+        await client.message.list({
+          sessionID: sessionId,
+        })
+      ).data;
 
       let maxContextSize = 0;
       let totalAssistantCost = 0;
-      messagesData.forEach(({ info }) => {
-        if (info.role !== "assistant") {
-          return;
-        }
+      messagesData.forEach((message) => {
+        switch (message.type) {
+          case "assistant": {
+            const contextSize = (message.tokens?.input || 0) + (message.tokens?.cache.read || 0);
+            maxContextSize = Math.max(maxContextSize, contextSize);
+            totalAssistantCost += message.cost || 0;
+            return;
+          }
+          case "compaction": {
+            if (!options.includeSummaries || message.status === "running") {
+              return;
+            }
 
-        const assistantInfo = info as {
-          summary?: boolean;
-          cost?: number;
-          tokens?: { input: number; cache?: { read: number } };
-        };
-        if (assistantInfo.summary && !options.includeSummaries) {
-          return;
+            const contextSize = (message.tokens?.input || 0) + (message.tokens?.cache.read || 0);
+            maxContextSize = Math.max(maxContextSize, contextSize);
+            totalAssistantCost += message.cost || 0;
+            return;
+          }
+          case "agent-switched":
+          case "model-switched":
+          case "location-switched":
+          case "user":
+          case "synthetic":
+          case "system":
+          case "skill":
+          case "shell":
+          case "idle":
+            return;
+          default:
+            return assertNever(message);
         }
-
-        const contextSize =
-          (assistantInfo.tokens?.input || 0) + (assistantInfo.tokens?.cache?.read || 0);
-        if (contextSize > maxContextSize) {
-          maxContextSize = contextSize;
-        }
-
-        totalAssistantCost += assistantInfo.cost || 0;
       });
 
       context.state.tokensUsed = maxContextSize;
@@ -650,6 +658,10 @@ class PinnedMessageManager {
     context.state = this.createDefaultState(scopeKey);
     this.clearPersistedPinnedId(scopeKey);
   }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unexpected message variant: ${JSON.stringify(value)}`);
 }
 
 export const pinnedMessageManager = new PinnedMessageManager();
