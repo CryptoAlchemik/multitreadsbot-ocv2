@@ -13,7 +13,7 @@ const opencodeMocks = vi.hoisted(() => ({
   providers: vi.fn(),
   diff: vi.fn(),
   get: vi.fn(),
-  messages: vi.fn(),
+  messageList: vi.fn(),
 }));
 
 vi.mock("../../src/opencode/client.js", () => ({
@@ -24,9 +24,19 @@ vi.mock("../../src/opencode/client.js", () => ({
     session: {
       diff: opencodeMocks.diff,
       get: opencodeMocks.get,
-      messages: opencodeMocks.messages,
     },
+    message: { list: opencodeMocks.messageList },
   },
+}));
+
+vi.mock("../../src/server/client-scope.js", () => ({
+  getClientForScope: async () => ({
+    client: {
+      config: { providers: opencodeMocks.providers },
+      session: { diff: opencodeMocks.diff, get: opencodeMocks.get },
+      message: { list: opencodeMocks.messageList },
+    },
+  }),
 }));
 
 function createApi() {
@@ -55,7 +65,7 @@ describe("pinned manager scoped state", () => {
     opencodeMocks.providers.mockReset();
     opencodeMocks.diff.mockReset();
     opencodeMocks.get.mockReset();
-    opencodeMocks.messages.mockReset();
+    opencodeMocks.messageList.mockReset();
     opencodeMocks.providers.mockResolvedValue({
       data: {
         providers: [
@@ -71,7 +81,7 @@ describe("pinned manager scoped state", () => {
     });
     opencodeMocks.diff.mockResolvedValue({ data: [], error: null });
     opencodeMocks.get.mockResolvedValue({ data: null, error: null });
-    opencodeMocks.messages.mockResolvedValue({ data: [], error: null });
+    opencodeMocks.messageList.mockResolvedValue({ data: [], cursor: {} });
   });
 
   it("creates separate pinned messages for different thread scopes", async () => {
@@ -130,24 +140,30 @@ describe("pinned manager scoped state", () => {
 
     setCurrentProject({ id: "p1", worktree: "/repo/a" }, "chat:-1:10");
     setCurrentModel({ providerID: "openai", modelID: "gpt-5", variant: "default" }, "chat:-1:10");
-    opencodeMocks.messages.mockResolvedValue({
+    opencodeMocks.messageList.mockResolvedValue({
       data: [
         {
-          info: {
-            role: "assistant",
-            cost: 0.01234,
-            tokens: { input: 1200, cache: { read: 300 } },
-          },
+          id: "assistant-1",
+          time: { created: 1 },
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          content: [],
+          cost: 0.01234,
+          tokens: { input: 1200, output: 0, reasoning: 0, cache: { read: 300, write: 0 } },
         },
         {
-          info: {
-            role: "assistant",
-            cost: 0.00056,
-            tokens: { input: 900, cache: { read: 25 } },
-          },
+          id: "assistant-2",
+          time: { created: 2 },
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          content: [],
+          cost: 0.00056,
+          tokens: { input: 900, output: 0, reasoning: 0, cache: { read: 25, write: 0 } },
         },
       ],
-      error: null,
+      cursor: {},
     });
 
     pinnedMessageManager.initialize(api as never, -1, "chat:-1:10", 10);
@@ -206,17 +222,20 @@ describe("pinned manager scoped state", () => {
     pinnedMessageManager.initialize(api as never, -1, "chat:-1:10", 10);
     await pinnedMessageManager.onSessionChange("s1", "thread 10", "chat:-1:10");
 
-    opencodeMocks.messages.mockResolvedValueOnce({
+    opencodeMocks.messageList.mockResolvedValueOnce({
       data: [
         {
-          info: {
-            role: "assistant",
-            cost: 0.02,
-            tokens: { input: 5000, cache: { read: 250 } },
-          },
+          id: "assistant-1",
+          time: { created: 1 },
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          content: [],
+          cost: 0.02,
+          tokens: { input: 5000, output: 0, reasoning: 0, cache: { read: 250, write: 0 } },
         },
       ],
-      error: null,
+      cursor: {},
     });
 
     await pinnedMessageManager.onSessionCompacted("s1", "/repo/a", "chat:-1:10");
@@ -238,18 +257,22 @@ describe("pinned manager scoped state", () => {
     pinnedMessageManager.initialize(api as never, -1, "chat:-1:10", 10);
     await pinnedMessageManager.onSessionChange("s1", "thread 10", "chat:-1:10");
 
-    opencodeMocks.messages.mockResolvedValueOnce({
+    opencodeMocks.messageList.mockResolvedValueOnce({
       data: [
         {
-          info: {
-            role: "assistant",
-            summary: true,
-            cost: 0.005,
-            tokens: { input: 800, cache: { read: 120 } },
-          },
+          id: "compaction-1",
+          time: { created: 1 },
+          type: "compaction",
+          status: "completed",
+          reason: "auto",
+          model: { providerID: "openai", modelID: "gpt-5" },
+          summary: "Summary",
+          recent: "Recent messages",
+          cost: 0.005,
+          tokens: { input: 800, output: 0, reasoning: 0, cache: { read: 120, write: 0 } },
         },
       ],
-      error: null,
+      cursor: {},
     });
 
     await pinnedMessageManager.onSessionCompacted("s1", "/repo/a", "chat:-1:10");

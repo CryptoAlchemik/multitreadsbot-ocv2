@@ -1,4 +1,5 @@
 import { opencodeClient } from "../opencode/client.js";
+import type { MessageInfo } from "../opencode/types.js";
 import { logger } from "../utils/logger.js";
 
 export type SessionHistoryItem = {
@@ -7,32 +8,50 @@ export type SessionHistoryItem = {
   created: number;
 };
 
-type SessionMessagePart = {
-  type: string;
-  text?: string;
-};
+export type SessionHistoryClient = Pick<typeof opencodeClient, "message">;
 
-type SessionMessageInfo = {
-  role?: string;
-  summary?: boolean;
-  time?: {
-    created?: number;
-  };
-};
+function normalizeText(text: string): string | null {
+  const normalized = text.trim();
+  return normalized.length > 0 ? normalized : null;
+}
 
-export type SessionHistoryClient = Pick<typeof opencodeClient, "session">;
-
-function extractTextParts(parts: SessionMessagePart[]): string | null {
-  const textParts = parts
-    .filter((part) => part.type === "text" && typeof part.text === "string")
-    .map((part) => part.text as string);
-
-  if (textParts.length === 0) {
-    return null;
+export function extractTextFromMessage(message: MessageInfo): string | null {
+  switch (message.type) {
+    case "user":
+      return normalizeText(message.text);
+    case "assistant":
+      return normalizeText(
+        message.content
+          .flatMap((content) => {
+            switch (content.type) {
+              case "text":
+                return [content.text];
+              case "reasoning":
+              case "tool":
+                return [];
+              default:
+                return assertNever(content);
+            }
+          })
+          .join(""),
+      );
+    case "agent-switched":
+    case "model-switched":
+    case "location-switched":
+    case "synthetic":
+    case "system":
+    case "skill":
+    case "shell":
+    case "compaction":
+    case "idle":
+      return null;
+    default:
+      return assertNever(message);
   }
+}
 
-  const text = textParts.join("").trim();
-  return text.length > 0 ? text : null;
+function assertNever(value: never): never {
+  throw new Error(`Unexpected message variant: ${JSON.stringify(value)}`);
 }
 
 export function truncateText(text: string, maxLength: number): string {
@@ -53,30 +72,19 @@ export async function loadSessionHistoryItems(
   try {
     const parameters = {
       sessionID: sessionId,
-      directory,
       ...(typeof limit === "number" ? { limit } : {}),
     };
 
-    const { data: messages, error } = await client.session.messages(parameters);
-
-    if (error || !messages) {
-      logger.warn("[SessionHistory] Failed to fetch session messages:", error);
-      return [];
-    }
+    const messages = (await client.message.list(parameters)).data;
 
     return messages
-      .map(({ info, parts }, index) => {
-        const messageInfo = info as SessionMessageInfo;
-        const role = messageInfo.role as "user" | "assistant" | undefined;
+      .map((message, index) => {
+        const role = message.type;
         if (role !== "user" && role !== "assistant") {
           return null;
         }
 
-        if (role === "assistant" && messageInfo.summary) {
-          return null;
-        }
-
-        const text = extractTextParts(parts as SessionMessagePart[]);
+        const text = extractTextFromMessage(message);
         if (!text) {
           return null;
         }
@@ -84,7 +92,7 @@ export async function loadSessionHistoryItems(
         return {
           role,
           text,
-          created: messageInfo.time?.created ?? 0,
+          created: message.time.created,
           sourceIndex: index,
         } satisfies SessionHistoryItem & { sourceIndex: number };
       })

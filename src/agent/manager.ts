@@ -56,17 +56,18 @@ export async function fetchCurrentAgent(scopeKey: string = "global"): Promise<st
 
   try {
     const { client } = await getClientForServer(session.serverId ?? project.serverId ?? "default");
-    const { data: messages, error } = await client.session.messages({
+    const response = await client.message.list({
       sessionID: session.id,
-      directory: project.worktree,
       limit: 1,
+      type: "assistant",
     });
 
-    if (error || !messages || messages.length === 0) {
+    const lastMessage = response.data[0];
+    if (!lastMessage || lastMessage.type !== "assistant") {
       return resolveProjectAgent(storedAgent ?? DEFAULT_AGENT, scopeKey);
     }
 
-    const lastAgent = messages[0].info.agent;
+    const lastAgent = lastMessage.agent;
     if (storedAgent && lastAgent !== storedAgent) {
       return resolveProjectAgent(storedAgent, scopeKey);
     }
