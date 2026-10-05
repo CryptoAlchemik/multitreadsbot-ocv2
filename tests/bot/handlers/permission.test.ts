@@ -155,7 +155,7 @@ describe("bot/handlers/permission", () => {
     interactionManager.clear("test_setup");
 
     mocked.permissionReplyMock.mockReset();
-    mocked.permissionReplyMock.mockResolvedValue({ error: null });
+    mocked.permissionReplyMock.mockResolvedValue(undefined);
     mocked.getClientForServerMock.mockReset();
     mocked.getClientForServerMock.mockResolvedValue({
       serverId: "server-alt",
@@ -322,9 +322,9 @@ describe("bot/handlers/permission", () => {
     await flushMicrotasks();
 
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
       requestID: "perm-valid",
-      directory: "D:/repo",
-      reply: "always",
+      decision: "always",
     });
     expect(mocked.getClientForServerMock).toHaveBeenCalledWith("default");
 
@@ -349,11 +349,15 @@ describe("bot/handlers/permission", () => {
     expect(mocked.getClientForServerMock).toHaveBeenCalledWith("server-origin");
     expect(mocked.getClientForServerMock).not.toHaveBeenCalledWith("default");
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ requestID: "perm-origin", reply: "once" }),
+      expect.objectContaining({
+        sessionID: "session-origin",
+        requestID: "perm-origin",
+        decision: "once",
+      }),
     );
   });
 
-  it("clears stale permission request when reply submission fails", async () => {
+  it("keeps the permission request active when the V2 reply throws", async () => {
     const botApi = createBotApi(610);
     await showPermissionRequest(
       botApi,
@@ -363,22 +367,24 @@ describe("bot/handlers/permission", () => {
       null,
     );
 
-    mocked.permissionReplyMock.mockResolvedValueOnce({ error: new Error("reply failed") });
+    mocked.permissionReplyMock.mockRejectedValueOnce(new Error("reply failed"));
 
     const ctx = createPermissionCallbackContext("permission:always:perm-failed-reply", 610);
     const handled = await handlePermissionCallback(ctx);
 
     expect(handled).toBe(true);
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
       requestID: "perm-failed-reply",
-      directory: "D:/repo",
-      reply: "always",
+      decision: "always",
     });
 
-    expect(ctx.deleteMessage).toHaveBeenCalledTimes(1);
-    expect(permissionManager.isActive()).toBe(false);
-    expect(permissionManager.getRequestID(610)).toBeNull();
-    expect(interactionManager.getSnapshot()).toBeNull();
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({
+      text: t("permission.processing_error_callback"),
+      show_alert: true,
+    });
+    expect(ctx.deleteMessage).not.toHaveBeenCalled();
+    expect(permissionManager.getRequestID(610)).toBe("perm-failed-reply");
   });
 
   it("keeps permission interaction active until all requests are replied", async () => {
@@ -399,9 +405,9 @@ describe("bot/handlers/permission", () => {
     await flushMicrotasks();
 
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
       requestID: "perm-1",
-      directory: "D:/repo",
-      reply: "once",
+      decision: "once",
     });
 
     expect(permissionManager.isActive()).toBe(true);
@@ -424,9 +430,9 @@ describe("bot/handlers/permission", () => {
     await flushMicrotasks();
 
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
       requestID: "perm-2",
-      directory: "D:/repo",
-      reply: "reject",
+      decision: "reject",
     });
 
     expect(permissionManager.isActive()).toBe(false);
@@ -450,9 +456,9 @@ describe("bot/handlers/permission", () => {
     await flushMicrotasks();
 
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
       requestID: "perm-fallback-id",
-      directory: "D:/repo",
-      reply: "once",
+      decision: "once",
     });
     expect(permissionManager.isActive()).toBe(false);
   });
@@ -474,9 +480,9 @@ describe("bot/handlers/permission", () => {
     await flushMicrotasks();
 
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
       requestID: "perm-cross-scope",
-      directory: "D:/repo",
-      reply: "once",
+      decision: "once",
     });
     expect(permissionManager.isActive("stored-scope")).toBe(false);
     expect(ctx.deleteMessage).toHaveBeenCalledTimes(1);
