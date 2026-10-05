@@ -45,16 +45,42 @@ function parseFormAnswer(question: Question, customAnswer: string | undefined, s
     case "boolean":
       return rawAnswer === "true" ? true : rawAnswer === "false" ? false : undefined;
     case "string":
-    case "external":
     case undefined: {
       const value = rawAnswer.trim();
       if (!value || value.length < (question.minLength ?? 0) || value.length > (question.maxLength ?? Infinity)) return undefined;
-      if (question.pattern && !new RegExp(question.pattern).test(value)) return undefined;
+      if (question.patternInvalid || (question.pattern && !matchesPattern(question.pattern, value)) || !matchesFormat(question.format, value)) return undefined;
       if (question.options.length > 0 && question.custom !== true && !question.options.some((option) => option.value === value)) return undefined;
       return value;
     }
     default:
       return undefined;
+  }
+}
+
+function matchesPattern(pattern: string, value: string): boolean {
+  try {
+    return new RegExp(pattern).test(value);
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
+
+function matchesFormat(format: Question["format"] | undefined, value: string): boolean {
+  switch (format) {
+    case undefined: return true;
+    case "email": return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    case "uri": {
+      try {
+        new URL(value);
+        return true;
+      } catch (error) {
+        if (error instanceof TypeError) return false;
+        throw error;
+      }
+    }
+    case "date": return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+    case "date-time": return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
   }
 }
 
@@ -156,7 +182,7 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
 
   if (action === "custom") {
     const question = questionManager.getCurrentQuestion(scopeKey);
-    if (!question || (isV2FormQuestion(question) && question.options.length > 0 && question.custom !== true)) {
+    if (!question || (isV2FormQuestion(question) && (question.multiple || (question.options.length > 0 && question.custom !== true)))) {
       await ctx.answerCallbackQuery({ text: t("question.processing_error_callback"), show_alert: true });
       return true;
     }
@@ -273,6 +299,11 @@ export async function showCurrentQuestion(
     await showPollSummary(bot, chatId, scopeKey, threadId);
     return;
   }
+  if (question.type === "external" && isV2FormQuestion(question)) {
+    questionManager.nextQuestion(scopeKey);
+    await showCurrentQuestion(bot, chatId, scopeKey, threadId);
+    return;
+  }
 
   const message = await bot.sendMessage(chatId, formatQuestionText(question, scopeKey), {
     reply_markup: buildQuestionKeyboard(
@@ -386,7 +417,7 @@ async function sendAllAnswersToAgent(
 
   const answer: Record<string, FormAnswerValue> = {};
   for (const [questionIndex, question] of questionManager.getQuestions(scopeKey).entries()) {
-    if (question.protocol !== "value" || !question.key) continue;
+    if (question.protocol !== "value" || !question.key || question.type === "external") continue;
     const customAnswer = questionManager.getCustomAnswer(questionIndex, scopeKey);
     const selectedValues = Array.from(questionManager.getSelectedOptions(questionIndex, scopeKey))
       .map((optionIndex) => question.options[optionIndex]?.value)
@@ -455,7 +486,7 @@ function buildQuestionKeyboard(
     keyboard.text(t("question.button.submit"), `question:submit:${questionIndex}`).row();
   }
 
-  if (!isV2FormQuestion(question) || question.options.length === 0 || question.custom === true) {
+  if (!isV2FormQuestion(question) || (!question.multiple && (question.options.length === 0 || question.custom === true))) {
     keyboard.text(t("question.button.custom"), `question:custom:${questionIndex}`).row();
   }
   keyboard.text(t("question.button.cancel"), `question:cancel:${questionIndex}`);

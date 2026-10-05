@@ -460,4 +460,66 @@ describe("bot/handlers/question", () => {
     expect(questionManager.isWaitingForCustomInput(0)).toBe(false);
     expect(interactionManager.getSnapshot()?.expectedInput).toBe("callback");
   });
+
+  it("does not offer a custom answer for a V2 multiselect", async () => {
+    const api = createApi([921]);
+    questionManager.startQuestions([
+      { key: "targets", protocol: "value", type: "multiselect", header: "Targets", question: "Choose", multiple: true, options: [{ label: "Linux", description: "", value: "linux" }], custom: true },
+    ], "form-multiselect-custom", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:custom:0", 921, api));
+
+    expect(questionManager.isWaitingForCustomInput(0)).toBe(false);
+  });
+
+  it("skips informational V2 external fields and omits them from the reply", async () => {
+    const api = createApi([931]);
+    questionManager.startQuestions([
+      { key: "docs", protocol: "value", type: "external", header: "Docs", question: "Read this", options: [], url: "https://example.test/docs" },
+      { key: "choice", protocol: "value", type: "string", header: "Choice", question: "Choose", options: [{ label: "One", description: "", value: "one" }], required: true },
+    ], "form-external", "global", ORIGINATING_ROUTE);
+
+    await showCurrentQuestion(api, 123, "global", null);
+    await handleQuestionCallback(createCallbackContext("question:select:1:0", 931, api));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-external",
+      answer: { choice: "one" },
+    });
+  });
+
+  it("keeps an invalid V2 pattern active and validates supported string formats", async () => {
+    const api = createApi([940]);
+    questionManager.startQuestions([
+      { key: "broken", protocol: "value", type: "string", header: "Broken", question: "Enter", options: [], required: true, patternInvalid: true },
+    ], "form-pattern", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionTextAnswer(createTextContext("valid", api));
+    expect(questionManager.getCurrentIndex()).toBe(0);
+    expect(questionManager.getCustomAnswer(0)).toBeUndefined();
+
+    questionManager.startQuestions([
+      { key: "email", protocol: "value", type: "string", header: "Email", question: "Enter", options: [], required: true, format: "email" },
+    ], "form-email", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+    await handleQuestionTextAnswer(createTextContext("not-an-email", api));
+
+    expect(questionManager.getCurrentIndex()).toBe(0);
+    expect(questionManager.getCustomAnswer(0)).toBeUndefined();
+
+    await handleQuestionTextAnswer(createTextContext("user@example.test", api));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-email",
+      answer: { email: "user@example.test" },
+    });
+  });
 });
