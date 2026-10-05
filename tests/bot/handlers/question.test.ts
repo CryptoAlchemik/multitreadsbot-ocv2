@@ -522,4 +522,61 @@ describe("bot/handlers/question", () => {
       answer: { email: "user@example.test" },
     });
   });
+
+  it("preserves raw safe-pattern strings and retains unsafe-pattern corrections", async () => {
+    const api = createApi([941, 942]);
+    questionManager.startQuestions([
+      { key: "safe", protocol: "value", type: "string", header: "Safe", question: "Enter", options: [], required: true, pattern: "^[a-z]+$", patternInvalid: false },
+      { key: "unsafe", protocol: "value", type: "string", header: "Unsafe", question: "Enter", options: [], required: true, pattern: "^(a+)+$", patternInvalid: true },
+    ], "form-pattern-safety", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionTextAnswer(createTextContext(" raw ", api));
+    expect(questionManager.getCurrentIndex()).toBe(0);
+
+    await handleQuestionTextAnswer(createTextContext("valid", api));
+    expect(questionManager.getCustomAnswer(0)).toBe("valid");
+    expect(questionManager.getCurrentIndex()).toBe(1);
+
+    await handleQuestionTextAnswer(createTextContext("aaaaaaaaaaaaaaaa", api));
+    expect(questionManager.getCurrentIndex()).toBe(1);
+    expect(questionManager.getCustomAnswer(1)).toBeUndefined();
+  });
+
+  it("sends V2 custom string values without trimming", async () => {
+    const api = createApi([945]);
+    questionManager.startQuestions([
+      { key: "label", protocol: "value", type: "string", header: "Label", question: "Enter", options: [], required: true },
+    ], "form-raw-string", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionTextAnswer(createTextContext("  keep spaces  ", api));
+    await Promise.resolve();
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-raw-string",
+      answer: { label: "  keep spaces  " },
+    });
+  });
+
+  it("submits active typed defaults while skipping hidden and inactive V2 fields", async () => {
+    const api = createApi([950]);
+    questionManager.startQuestions([
+      { key: "enabled", protocol: "value", type: "boolean", header: "Enabled", question: "Enable?", options: [], required: true },
+      { key: "ratio", protocol: "value", type: "number", header: "Ratio", question: "Ratio", options: [], default: 1.5, when: [{ key: "enabled", op: "eq", value: true }] },
+      { key: "hidden", protocol: "value", type: "integer", header: "Hidden", question: "Hidden", options: [], hidden: true, default: 2 },
+      { key: "skipped", protocol: "value", type: "string", header: "Skipped", question: "Skipped", options: [], required: true, default: "no", when: [{ key: "enabled", op: "neq", value: true }] },
+    ], "form-defaults", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 950, api));
+    await Promise.resolve();
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-defaults",
+      answer: { enabled: true, ratio: 1.5, hidden: 2 },
+    });
+  });
 });

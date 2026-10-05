@@ -19,6 +19,7 @@ const BOOLEAN_OPTIONS = [
   { label: "✅ True", description: "", value: "true" },
   { label: "❌ False", description: "", value: "false" },
 ] as const;
+const SAFE_STRING_PATTERNS = new Map<string, RegExp>([["^[a-z]+$", /^[a-z]+$/]]);
 
 type FormAnswerValue = SessionFormReplyInput["answer"][string];
 
@@ -46,11 +47,10 @@ function parseFormAnswer(question: Question, customAnswer: string | undefined, s
       return rawAnswer === "true" ? true : rawAnswer === "false" ? false : undefined;
     case "string":
     case undefined: {
-      const value = rawAnswer.trim();
-      if (!value || value.length < (question.minLength ?? 0) || value.length > (question.maxLength ?? Infinity)) return undefined;
-      if (question.patternInvalid || (question.pattern && !matchesPattern(question.pattern, value)) || !matchesFormat(question.format, value)) return undefined;
-      if (question.options.length > 0 && question.custom !== true && !question.options.some((option) => option.value === value)) return undefined;
-      return value;
+      if (rawAnswer.trim() === "" || rawAnswer.length < (question.minLength ?? 0) || rawAnswer.length > (question.maxLength ?? Infinity)) return undefined;
+      if (question.patternInvalid || (question.pattern && !matchesPattern(question.pattern, rawAnswer)) || !matchesFormat(question.format, rawAnswer)) return undefined;
+      if (question.options.length > 0 && question.custom !== true && !question.options.some((option) => option.value === rawAnswer)) return undefined;
+      return rawAnswer;
     }
     default:
       return undefined;
@@ -58,12 +58,7 @@ function parseFormAnswer(question: Question, customAnswer: string | undefined, s
 }
 
 function matchesPattern(pattern: string, value: string): boolean {
-  try {
-    return new RegExp(pattern).test(value);
-  } catch (error) {
-    if (error instanceof SyntaxError) return false;
-    throw error;
-  }
+  return SAFE_STRING_PATTERNS.get(pattern)?.test(value) ?? false;
 }
 
 function matchesFormat(format: Question["format"] | undefined, value: string): boolean {
@@ -222,6 +217,18 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
       questionManager.setCustomAnswer(questionIndex, value, scopeKey);
     }
 
+    if (isV2FormQuestion(question) && !question.multiple) {
+      const selectedValues = Array.from(questionManager.getSelectedOptions(questionIndex, scopeKey))
+        .map((selectedOptionIndex) => (question.type === "boolean" ? BOOLEAN_OPTIONS[selectedOptionIndex]?.value : question.options[selectedOptionIndex]?.value))
+        .filter((value): value is string => typeof value === "string");
+      const parsedAnswer = parseFormAnswer(
+        question,
+        questionManager.getCustomAnswer(questionIndex, scopeKey),
+        selectedValues,
+      );
+      if (parsedAnswer !== undefined) questionManager.setFormAnswer(questionIndex, parsedAnswer, scopeKey);
+    }
+
     if (question.multiple) {
       await updateQuestionMessage(ctx, scopeKey);
       await ctx.answerCallbackQuery();
@@ -256,6 +263,15 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
         show_alert: true,
       });
       return true;
+    }
+
+    if (isV2FormQuestion(question)) {
+      const parsedAnswer = parseFormAnswer(
+        question,
+        questionManager.getCustomAnswer(questionIndex, scopeKey),
+        selectedValues,
+      );
+      if (parsedAnswer !== undefined) questionManager.setFormAnswer(questionIndex, parsedAnswer, scopeKey);
     }
 
     await ctx.answerCallbackQuery();
@@ -294,17 +310,18 @@ export async function showCurrentQuestion(
   scopeKey: string,
   threadId: number | null,
 ): Promise<void> {
-  const question = questionManager.getCurrentQuestion(scopeKey);
+  let question = questionManager.getCurrentQuestion(scopeKey);
+  while (question && isV2FormQuestion(question) && (question.type === "external" || !isActiveFormQuestion(question, scopeKey) || question.hidden || question.default !== undefined)) {
+    if (isActiveFormQuestion(question, scopeKey) && question.default !== undefined) {
+      questionManager.setFormAnswer(questionManager.getCurrentIndex(scopeKey), question.default, scopeKey);
+    }
+    questionManager.nextQuestion(scopeKey);
+    question = questionManager.getCurrentQuestion(scopeKey);
+  }
   if (!question) {
     await showPollSummary(bot, chatId, scopeKey, threadId);
     return;
   }
-  if (question.type === "external" && isV2FormQuestion(question)) {
-    questionManager.nextQuestion(scopeKey);
-    await showCurrentQuestion(bot, chatId, scopeKey, threadId);
-    return;
-  }
-
   const message = await bot.sendMessage(chatId, formatQuestionText(question, scopeKey), {
     reply_markup: buildQuestionKeyboard(
       question,
@@ -340,6 +357,11 @@ export async function handleQuestionTextAnswer(
   if (isV2FormQuestion(question) && parseFormAnswer(question, text, []) === undefined) {
     await ctx.reply(t("question.processing_error_callback"));
     return;
+  }
+
+  if (isV2FormQuestion(question)) {
+    const parsedAnswer = parseFormAnswer(question, text, []);
+    if (parsedAnswer !== undefined) questionManager.setFormAnswer(currentIndex, parsedAnswer, scopeKey);
   }
 
   questionManager.setCustomAnswer(currentIndex, text, scopeKey);
@@ -417,7 +439,12 @@ async function sendAllAnswersToAgent(
 
   const answer: Record<string, FormAnswerValue> = {};
   for (const [questionIndex, question] of questionManager.getQuestions(scopeKey).entries()) {
-    if (question.protocol !== "value" || !question.key || question.type === "external") continue;
+    if (question.protocol !== "value" || !question.key || question.type === "external" || !isActiveFormQuestion(question, scopeKey)) continue;
+    const storedAnswer = questionManager.getFormAnswer(questionIndex, scopeKey);
+    if (storedAnswer !== undefined) {
+      answer[question.key] = storedAnswer;
+      continue;
+    }
     const customAnswer = questionManager.getCustomAnswer(questionIndex, scopeKey);
     const selectedValues = Array.from(questionManager.getSelectedOptions(questionIndex, scopeKey))
       .map((optionIndex) => question.options[optionIndex]?.value)
@@ -446,6 +473,14 @@ async function sendAllAnswersToAgent(
       void bot.sendMessage(chatId, t("question.send_answers_error"), getThreadSendOptions(threadId)).catch(() => {});
     },
   });
+}
+
+function isActiveFormQuestion(question: Question, scopeKey: string): boolean {
+  return question.when?.every((condition) => {
+    const dependency = questionManager.getQuestions(scopeKey).findIndex((candidate) => candidate.key === condition.key);
+    const answer = dependency < 0 ? undefined : questionManager.getFormAnswer(dependency, scopeKey);
+    return condition.op === "eq" ? answer === condition.value : answer !== condition.value;
+  }) ?? true;
 }
 
 function formatQuestionText(

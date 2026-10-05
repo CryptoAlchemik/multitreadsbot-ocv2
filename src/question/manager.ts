@@ -1,4 +1,4 @@
-import { Question, QuestionState, QuestionAnswer } from "./types.js";
+import { Question, QuestionState, QuestionAnswer, FormAnswerValue } from "./types.js";
 import { logger } from "../utils/logger.js";
 import type { SessionRoute } from "../session/route.js";
 
@@ -11,6 +11,7 @@ class QuestionManager {
       currentIndex: 0,
       selectedOptions: new Map(),
       customAnswers: new Map(),
+      formAnswers: new Map(),
       customInputQuestionIndex: null,
       activeMessageId: null,
       messageIds: [],
@@ -57,6 +58,7 @@ class QuestionManager {
       currentIndex: 0,
       selectedOptions: new Map(),
       customAnswers: new Map(),
+      formAnswers: new Map(),
       customInputQuestionIndex: null,
       activeMessageId: null,
       messageIds: [],
@@ -147,6 +149,14 @@ class QuestionManager {
 
   hasCustomAnswer(questionIndex: number, scopeKey: string = "global"): boolean {
     return this.getState(scopeKey).customAnswers.has(questionIndex);
+  }
+
+  setFormAnswer(questionIndex: number, answer: FormAnswerValue, scopeKey: string = "global"): void {
+    this.getState(scopeKey).formAnswers.set(questionIndex, answer);
+  }
+
+  getFormAnswer(questionIndex: number, scopeKey: string = "global"): FormAnswerValue | undefined {
+    return this.getState(scopeKey).formAnswers.get(questionIndex);
   }
 
   nextQuestion(scopeKey: string = "global"): void {

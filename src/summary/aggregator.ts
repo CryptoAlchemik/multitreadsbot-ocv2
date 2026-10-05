@@ -13,6 +13,12 @@ import {
   type SessionRoute,
 } from "../session/route.js";
 
+const SAFE_STRING_PATTERNS = new Set(["^[a-z]+$"]);
+
+function isSafePattern(pattern: string): boolean {
+  return SAFE_STRING_PATTERNS.has(pattern);
+}
+
 export interface SummaryInfo {
   sessionId: string;
   text: string;
@@ -810,13 +816,13 @@ class SummaryAggregator {
     const question = field.description ?? header;
     switch (field.type) {
       case "string": {
-        const patternInvalid = field.pattern !== undefined && !this.isValidPattern(field.pattern);
-        return { key: field.key, protocol: "value", type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom, required: field.required, minLength: field.minLength, maxLength: field.maxLength, pattern: field.pattern, patternInvalid, format: field.format };
+        const patternInvalid = field.pattern !== undefined && !isSafePattern(field.pattern);
+        return { key: field.key, protocol: "value", type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom, required: field.required, minLength: field.minLength, maxLength: field.maxLength, pattern: field.pattern, patternInvalid, format: field.format, hidden: field.hidden, when: field.when ? [...field.when] : undefined, default: field.default };
       }
       case "number":
-      case "integer": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required, minimum: typeof field.minimum === "number" ? field.minimum : undefined, maximum: typeof field.maximum === "number" ? field.maximum : undefined };
-      case "boolean": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required };
-      case "multiselect": return { key: field.key, protocol: "value", type: field.type, question, header, options: field.options.map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), multiple: true, custom: field.custom, required: field.required, minItems: field.minItems, maxItems: field.maxItems };
+      case "integer": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required, minimum: typeof field.minimum === "number" ? field.minimum : undefined, maximum: typeof field.maximum === "number" ? field.maximum : undefined, hidden: field.hidden, when: field.when ? [...field.when] : undefined, default: field.default };
+      case "boolean": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required, hidden: field.hidden, when: field.when ? [...field.when] : undefined, default: field.default };
+      case "multiselect": return { key: field.key, protocol: "value", type: field.type, question, header, options: field.options.map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), multiple: true, custom: field.custom, required: field.required, minItems: field.minItems, maxItems: field.maxItems, hidden: field.hidden, when: field.when ? [...field.when] : undefined, default: [...(field.default ?? [])] };
       case "external": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], url: field.url };
       default: return assertNever(field);
     }
@@ -875,16 +881,6 @@ class SummaryAggregator {
     }
 
     this.clearV2ToolCallsForRoutes(routeKeys);
-  }
-
-  private isValidPattern(pattern: string): boolean {
-    try {
-      new RegExp(pattern);
-      return true;
-    } catch (error) {
-      if (error instanceof SyntaxError) return false;
-      throw error;
-    }
   }
 
   private collectDescendantRouteKeys(rootRouteKey: string): Set<string> {

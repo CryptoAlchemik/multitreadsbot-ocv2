@@ -229,7 +229,7 @@ describe("summary/aggregator V2 events", () => {
     ], "form-fields");
   });
 
-  it("preserves supported V2 string formats and rejects invalid patterns at the bridge", () => {
+  it("preserves V2 field visibility, conditions, and typed defaults at the bridge", () => {
     const onQuestion = vi.fn();
     summaryAggregator.setOnQuestion(onQuestion);
     summaryAggregator.setSession("session-1");
@@ -237,14 +237,18 @@ describe("summary/aggregator V2 events", () => {
     summaryAggregator.processEvent({
       id: "evt-form-validation", created: Date.now(), type: "form.created",
       data: { form: { id: "form-validation", sessionID: "session-1", title: "Validation", fields: [
-        { type: "string", key: "email", format: "email" },
-        { type: "string", key: "broken", pattern: "[" },
+        { type: "string", key: "email", format: "email", default: "user@example.test", hidden: true },
+        { type: "integer", key: "count", default: 2, when: [{ key: "enabled", op: "eq", value: true }] },
+        { type: "string", key: "safe", pattern: "^[a-z]+$" },
+        { type: "string", key: "unsafe", pattern: "^(a+)+$" },
       ] } },
     });
 
     expect(onQuestion).toHaveBeenCalledWith("session-1", [
-      expect.objectContaining({ key: "email", format: "email" }),
-      expect.objectContaining({ key: "broken", patternInvalid: true }),
+      expect.objectContaining({ key: "email", format: "email", default: "user@example.test", hidden: true }),
+      expect.objectContaining({ key: "count", default: 2, when: [{ key: "enabled", op: "eq", value: true }] }),
+      expect.objectContaining({ key: "safe", pattern: "^[a-z]+$", patternInvalid: false }),
+      expect.objectContaining({ key: "unsafe", pattern: "^(a+)+$", patternInvalid: true }),
     ], "form-validation");
   });
 
