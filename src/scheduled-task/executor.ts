@@ -27,8 +27,9 @@ type InteractiveRequestKind = "form" | "permission";
 type PendingPermissionRequest = {
   id: string;
   sessionID: string;
-  permission?: string;
-  patterns?: string[];
+  action: string;
+  resources: string[];
+  save?: string[];
 };
 
 type PendingInteractiveRequest =
@@ -293,8 +294,8 @@ async function loadPendingInteractiveRequest(
   }
 
   try {
-    const permissions = await client.permission.list({ sessionID: sessionId });
-    const permission = permissions.find((candidate) => candidate.sessionID === sessionId);
+    const permissions = await client.permission.request.list();
+    const permission = permissions.data.find((candidate) => candidate.sessionID === sessionId);
     if (permission) {
       return { kind: "permission", request: permission };
     }
@@ -376,8 +377,9 @@ async function failIfInteractiveRequest(
     ...(interactiveRequest.kind === "form"
       ? { formFieldCount: interactiveRequest.request.fields.length }
       : {
-          permission: interactiveRequest.request.permission,
-          patterns: interactiveRequest.request.patterns,
+          action: interactiveRequest.request.action,
+          resources: interactiveRequest.request.resources,
+          save: interactiveRequest.request.save,
         }),
   });
 

@@ -29,7 +29,7 @@ vi.mock("../../src/opencode/client.js", () => ({
       delete: mocked.deleteMock,
     },
     permission: {
-      list: mocked.permissionListMock,
+      request: { list: mocked.permissionListMock },
       reply: mocked.permissionReplyMock,
     },
   },
@@ -186,12 +186,15 @@ describe("scheduled-task/executor", () => {
           delete: mocked.deleteMock,
           form: { list: mocked.formListMock, cancel: mocked.formCancelMock },
         },
-        permission: { list: mocked.permissionListMock, reply: mocked.permissionReplyMock },
+        permission: {
+          request: { list: mocked.permissionListMock },
+          reply: mocked.permissionReplyMock,
+        },
       },
     });
     mocked.formListMock.mockResolvedValue([]);
     mocked.formCancelMock.mockResolvedValue(undefined);
-    mocked.permissionListMock.mockResolvedValue([]);
+    mocked.permissionListMock.mockResolvedValue({ data: [] });
     mocked.permissionReplyMock.mockResolvedValue(undefined);
     mocked.abortMock.mockResolvedValue({ data: true, error: null });
     mocked.deleteMock.mockResolvedValue(undefined);
@@ -558,16 +561,16 @@ describe("scheduled-task/executor", () => {
       error: null,
     });
     mocked.promptAsyncMock.mockResolvedValueOnce({ data: undefined, error: null });
-    mocked.permissionListMock.mockResolvedValueOnce([
+    mocked.permissionListMock.mockResolvedValueOnce({ data: [
         {
           id: "permission-1",
           sessionID: "session-1",
-          permission: "edit",
-          patterns: ["src/index.ts"],
+          action: "edit",
+          resources: ["src/index.ts"],
           metadata: {},
-          always: [],
+          save: [],
         },
-    ]);
+    ] });
 
     await expect(executeScheduledTask(createTask())).resolves.toMatchObject({
       status: "error",
@@ -581,6 +584,7 @@ describe("scheduled-task/executor", () => {
       decision: "reject",
       message: "Scheduled task cannot continue because it requires interactive permission.",
     });
+    expect(mocked.permissionListMock).toHaveBeenCalledWith();
     expect(mocked.abortMock).toHaveBeenCalledWith({
       sessionID: "session-1",
       directory: "/repo/app",
@@ -630,16 +634,16 @@ describe("scheduled-task/executor", () => {
           fields: [],
         },
     ]);
-    mocked.permissionListMock.mockResolvedValueOnce([
+    mocked.permissionListMock.mockResolvedValueOnce({ data: [
         {
           id: "permission-1",
           sessionID: "other-session",
-          permission: "edit",
-          patterns: ["src/index.ts"],
+          action: "edit",
+          resources: ["src/index.ts"],
           metadata: {},
-          always: [],
+          save: [],
         },
-    ]);
+    ] });
     mocked.messagesMock.mockResolvedValueOnce({
       data: [createAssistantMessage("Done", { completed: true })],
       error: null,

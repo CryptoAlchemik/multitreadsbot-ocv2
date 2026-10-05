@@ -1,8 +1,7 @@
 import { Context, InlineKeyboard } from "grammy";
 import { permissionManager } from "../../permission/manager.js";
 import { getClientForServer } from "../../server/client-scope.js";
-import { getCurrentProject, getTopicSessionBinding } from "../../settings/manager.js";
-import { getCurrentSession, getSessionById } from "../../session/manager.js";
+import { getTopicSessionBinding } from "../../settings/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
 import { interactionManager } from "../../interaction/manager.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
@@ -11,7 +10,7 @@ import { PermissionRequest, PermissionReply } from "../../permission/types.js";
 import type { I18nKey } from "../../i18n/en.js";
 import { t } from "../../i18n/index.js";
 import { sendBotText } from "../utils/telegram-text.js";
-import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+import { getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import type { SessionRoute } from "../../session/route.js";
 
 const PERMISSION_CALLBACK = {
@@ -261,23 +260,10 @@ async function handlePermissionReply(
 ): Promise<void> {
   const { request, messageId: callbackMessageId, sessionRoute, scopeKey } = resolvedRequest;
   const requestID = request.id;
-  const currentProject = getCurrentProject(scopeKey);
-  const currentSession = getCurrentSession(scopeKey);
-  const cachedSession = getSessionById(request.sessionID);
   const chatId = ctx.chat?.id;
-  const threadId = getScopeFromContext(ctx)?.threadId ?? null;
-  const directory =
-    (currentSession?.id === request.sessionID ? currentSession.directory : null) ??
-    cachedSession?.directory ??
-    currentProject?.worktree;
-  const inferredServerId =
-    (currentSession?.id === request.sessionID ? currentSession.serverId : undefined) ??
-    cachedSession?.serverId ??
-    currentProject?.serverId ??
-    "default";
-  const serverId = sessionRoute?.serverId ?? inferredServerId;
+  const serverId = sessionRoute?.serverId ?? "default";
 
-  if (!directory || !chatId) {
+  if (!chatId) {
     permissionManager.clear(scopeKey);
     clearPermissionInteraction(
       INTERACTION_CLEAR_REASON.PERMISSION_INVALID_RUNTIME_CONTEXT,
@@ -306,27 +292,11 @@ async function handlePermissionReply(
   logger.info(`[PermissionHandler] Sending permission reply: ${reply}, requestID=${requestID}`);
 
   const { client } = await getClientForServer(serverId);
-  const { error } = await client.permission.reply({
+  await client.permission.reply({
+    sessionID: request.sessionID,
     requestID,
-    directory,
-    reply,
+    decision: reply,
   });
-
-  if (error) {
-    logger.error("[PermissionHandler] Failed to send permission reply:", error);
-    if (ctx.api) {
-      await ctx.api
-        .sendMessage(chatId, t("permission.send_reply_error"), getThreadSendOptions(threadId))
-        .catch(() => {});
-    }
-
-    await ctx.deleteMessage().catch(() => {});
-    permissionManager.removeByMessageId(callbackMessageId, scopeKey);
-    syncPermissionInteractionState(scopeKey, {
-      failedRequestID: requestID,
-    });
-    return;
-  }
 
   logger.info("[PermissionHandler] Permission reply sent successfully");
 
