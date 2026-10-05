@@ -817,7 +817,7 @@ class SummaryAggregator {
     switch (field.type) {
       case "string": {
         const patternInvalid = field.pattern !== undefined && !isSafePattern(field.pattern);
-        return { key: field.key, protocol: "value", type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom, required: field.required, minLength: field.minLength, maxLength: field.maxLength, pattern: field.pattern, patternInvalid, format: field.format, hidden: field.hidden, when: field.when ? [...field.when] : undefined, default: field.default };
+        return { key: field.key, protocol: "value", type: field.type, question, header, options: (field.options ?? []).map((option) => ({ label: option.label, description: option.description ?? "", value: option.value })), custom: field.custom, required: field.required, minLength: field.minLength, maxLength: field.maxLength, pattern: field.pattern, placeholder: field.placeholder, patternInvalid, format: field.format, hidden: field.hidden, when: field.when ? [...field.when] : undefined, default: field.default };
       }
       case "number":
       case "integer": return { key: field.key, protocol: "value", type: field.type, question, header, options: [], required: field.required, minimum: typeof field.minimum === "number" ? field.minimum : undefined, maximum: typeof field.maximum === "number" ? field.maximum : undefined, hidden: field.hidden, when: field.when ? [...field.when] : undefined, default: field.default };

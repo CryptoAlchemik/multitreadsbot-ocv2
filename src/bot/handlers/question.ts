@@ -27,6 +27,10 @@ function isV2FormQuestion(question: Pick<Question, "protocol">): boolean {
   return question.protocol === "value";
 }
 
+function isOptionalV2Scalar(question: Pick<Question, "protocol" | "required" | "multiple" | "type">): boolean {
+  return isV2FormQuestion(question) && question.required !== true && !question.multiple && (question.type === "string" || question.type === "number" || question.type === "integer" || question.type === "boolean");
+}
+
 function parseFormAnswer(question: Question, customAnswer: string | undefined, selectedValues: readonly string[]): FormAnswerValue | undefined {
   if (question.type === "multiselect" || question.multiple) {
     if (selectedValues.length < (question.minItems ?? (question.required ? 1 : 0)) || selectedValues.length > (question.maxItems ?? Infinity)) return undefined;
@@ -189,6 +193,18 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
       scopeKey,
     );
     await ctx.answerCallbackQuery({ text: t("question.enter_custom_callback"), show_alert: true });
+    return true;
+  }
+
+  if (action === "skip") {
+    const question = questionManager.getCurrentQuestion(scopeKey);
+    if (!question || !isOptionalV2Scalar(question)) {
+      await ctx.answerCallbackQuery({ text: t("question.processing_error_callback"), show_alert: true });
+      return true;
+    }
+    await ctx.answerCallbackQuery();
+    await ctx.deleteMessage().catch(() => {});
+    await showNextQuestion(ctx, scopeKey);
     return true;
   }
 
@@ -396,7 +412,10 @@ async function showPollSummary(
   threadId: number | null,
 ): Promise<void> {
   const answers = questionManager.getAllAnswers(scopeKey);
-  await sendAllAnswersToAgent(bot, chatId, scopeKey, threadId);
+  const completed = await sendAllAnswersToAgent(bot, chatId, scopeKey, threadId);
+  if (!completed) {
+    return;
+  }
 
   if (answers.length === 0) {
     await bot.sendMessage(
@@ -417,10 +436,11 @@ async function sendAllAnswersToAgent(
   chatId: number,
   scopeKey: string,
   threadId: number | null,
-): Promise<void> {
+): Promise<boolean> {
   const currentSession = getCurrentSession(scopeKey);
   const currentProject = getCurrentProject(scopeKey);
   const formID = questionManager.getRequestID(scopeKey);
+  const isV2Form = questionManager.getQuestions(scopeKey).some(isV2FormQuestion);
   const serverId =
     questionManager.getSessionRoute(scopeKey)?.serverId ??
     currentSession?.serverId ??
@@ -428,13 +448,20 @@ async function sendAllAnswersToAgent(
     "default";
 
   if (!formID) {
-    await bot.sendMessage(chatId, t("question.no_active_request"), getThreadSendOptions(threadId));
-    return;
+    if (isV2Form) {
+      await bot.sendMessage(chatId, t("question.no_active_request"), getThreadSendOptions(threadId));
+      return false;
+    }
+    return true;
   }
 
   const sessionID = questionManager.getSessionRoute(scopeKey)?.sessionId ?? currentSession?.id;
   if (!sessionID) {
-    return;
+    if (isV2Form) {
+      await bot.sendMessage(chatId, t("question.no_active_request"), getThreadSendOptions(threadId));
+      return false;
+    }
+    return true;
   }
 
   const answer: Record<string, FormAnswerValue> = {};
@@ -454,7 +481,7 @@ async function sendAllAnswersToAgent(
       answer[question.key] = parsedAnswer;
     } else if (question.required) {
       await bot.sendMessage(chatId, t("question.processing_error_callback"), getThreadSendOptions(threadId));
-      return;
+      return false;
     }
   }
 
@@ -473,6 +500,7 @@ async function sendAllAnswersToAgent(
       void bot.sendMessage(chatId, t("question.send_answers_error"), getThreadSendOptions(threadId)).catch(() => {});
     },
   });
+  return true;
 }
 
 function isActiveFormQuestion(question: Question, scopeKey: string): boolean {
@@ -488,6 +516,7 @@ function formatQuestionText(
     header: string;
     question: string;
     multiple?: boolean;
+    placeholder?: string;
   },
   scopeKey: string,
 ): string {
@@ -498,11 +527,12 @@ function formatQuestionText(
   const headerTitle = [progressText, question.header].filter(Boolean).join(" ");
   const header = headerTitle ? `${headerTitle}\n\n` : "";
   const multiple = question.multiple ? t("question.multi_hint") : "";
-  return `${header}${question.question}${multiple}`;
+  const placeholder = question.placeholder ? `\n\n${question.placeholder}` : "";
+  return `${header}${question.question}${placeholder}${multiple}`;
 }
 
 function buildQuestionKeyboard(
-  question: { options: Array<{ label: string; description: string }>; multiple?: boolean; type?: Question["type"]; protocol?: Question["protocol"]; custom?: boolean },
+  question: { options: Array<{ label: string; description: string }>; multiple?: boolean; type?: Question["type"]; protocol?: Question["protocol"]; required?: boolean; custom?: boolean },
   selectedOptions: Set<number>,
   scopeKey: string,
 ): InlineKeyboard {
@@ -519,6 +549,10 @@ function buildQuestionKeyboard(
 
   if (question.multiple) {
     keyboard.text(t("question.button.submit"), `question:submit:${questionIndex}`).row();
+  }
+
+  if (isOptionalV2Scalar(question)) {
+    keyboard.text(t("question.button.skip"), `question:skip:${questionIndex}`).row();
   }
 
   if (!isV2FormQuestion(question) || (!question.multiple && (question.options.length === 0 || question.custom === true))) {

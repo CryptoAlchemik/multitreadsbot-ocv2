@@ -560,6 +560,62 @@ describe("bot/handlers/question", () => {
     });
   });
 
+  it("omits an optional V2 scalar field when skipped", async () => {
+    const api = createApi([946]);
+    questionManager.startQuestions([
+      { key: "ratio", protocol: "value", type: "number", header: "Ratio", question: "Enter a ratio", options: [] },
+    ], "form-optional", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:skip:0", 946, api));
+    await Promise.resolve();
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "form-optional",
+      answer: {},
+    });
+  });
+
+  it("does not skip a required V2 scalar field", async () => {
+    const api = createApi([948]);
+    questionManager.startQuestions([
+      { key: "ratio", protocol: "value", type: "number", header: "Ratio", question: "Enter a ratio", options: [], required: true },
+    ], "form-required", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:skip:0", 948, api));
+
+    expect(questionManager.getCurrentIndex()).toBe(0);
+    expect(questionManager.isActive()).toBe(true);
+    expect(mocked.formReplyMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps an active hidden required V2 field open when it cannot be answered", async () => {
+    const api = createApi([]);
+    questionManager.startQuestions([
+      { key: "secret", protocol: "value", type: "string", header: "Secret", question: "Secret", options: [], hidden: true, required: true },
+    ], "form-hidden-required", "global", ORIGINATING_ROUTE);
+
+    await showCurrentQuestion(api, 123, "global", null);
+
+    expect(questionManager.isActive()).toBe(true);
+    expect(questionManager.getCurrentIndex()).toBe(1);
+    expect(mocked.formReplyMock).not.toHaveBeenCalled();
+    expect(api.sendMessage).toHaveBeenCalledWith(123, t("question.processing_error_callback"), {});
+  });
+
+  it("shows the V2 string placeholder as input guidance", async () => {
+    const api = createApi([947]);
+    questionManager.startQuestions([
+      { key: "name", protocol: "value", type: "string", header: "Name", question: "Enter a name", placeholder: "my-project", options: [] },
+    ], "form-placeholder", "global", ORIGINATING_ROUTE);
+
+    await showCurrentQuestion(api, 123, "global", null);
+
+    expect(api.sendMessage).toHaveBeenCalledWith(123, expect.stringContaining("my-project"), expect.any(Object));
+  });
+
   it("submits active typed defaults while skipping hidden and inactive V2 fields", async () => {
     const api = createApi([950]);
     questionManager.startQuestions([

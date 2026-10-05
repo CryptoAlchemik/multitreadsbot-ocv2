@@ -416,6 +416,7 @@ export const zh: I18nDictionary = {
   "question.button.submit": "✅ 完成",
   "question.button.custom": "🔤 自定义回答",
   "question.button.cancel": "❌ 取消",
+  "question.button.skip": "⏭ 跳过",
   "question.use_custom_button_first": '⚠️ 要发送文本，请先点击当前问题的 "自定义回答" 按钮。',
   "question.summary.title": "✅ 投票已完成！\n\n",
   "question.summary.question": "问题 {index}：\n{question}\n\n",

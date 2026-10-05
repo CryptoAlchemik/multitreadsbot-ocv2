@@ -583,6 +583,7 @@ export const en = {
   "question.button.submit": "✅ Done",
   "question.button.custom": "🔤 Custom answer",
   "question.button.cancel": "❌ Cancel",
+  "question.button.skip": "⏭ Skip",
   "question.use_custom_button_first":
     '⚠️ To send text, tap "Custom answer" for the current question first.',
   "question.summary.title": "✅ Poll completed!\n\n",
