@@ -8,8 +8,8 @@ const mocked = vi.hoisted(() => ({
   statusMock: vi.fn(),
   abortMock: vi.fn(),
   deleteMock: vi.fn(),
-  questionListMock: vi.fn(),
-  questionRejectMock: vi.fn(),
+  formListMock: vi.fn(),
+  formCancelMock: vi.fn(),
   permissionListMock: vi.fn(),
   permissionReplyMock: vi.fn(),
   cleanupIgnoresMock: vi.fn(),
@@ -27,10 +27,6 @@ vi.mock("../../src/opencode/client.js", () => ({
       status: mocked.statusMock,
       abort: mocked.abortMock,
       delete: mocked.deleteMock,
-    },
-    question: {
-      list: mocked.questionListMock,
-      reject: mocked.questionRejectMock,
     },
     permission: {
       list: mocked.permissionListMock,
@@ -170,8 +166,8 @@ describe("scheduled-task/executor", () => {
     mocked.statusMock.mockReset();
     mocked.abortMock.mockReset();
     mocked.deleteMock.mockReset();
-    mocked.questionListMock.mockReset();
-    mocked.questionRejectMock.mockReset();
+    mocked.formListMock.mockReset();
+    mocked.formCancelMock.mockReset();
     mocked.permissionListMock.mockReset();
     mocked.permissionReplyMock.mockReset();
     mocked.cleanupIgnoresMock.mockReset();
@@ -188,15 +184,15 @@ describe("scheduled-task/executor", () => {
           status: mocked.statusMock,
           abort: mocked.abortMock,
           delete: mocked.deleteMock,
+          form: { list: mocked.formListMock, cancel: mocked.formCancelMock },
         },
-        question: { list: mocked.questionListMock, reject: mocked.questionRejectMock },
         permission: { list: mocked.permissionListMock, reply: mocked.permissionReplyMock },
       },
     });
-    mocked.questionListMock.mockResolvedValue({ data: [], error: null });
-    mocked.questionRejectMock.mockResolvedValue({ data: true, error: null });
-    mocked.permissionListMock.mockResolvedValue({ data: [], error: null });
-    mocked.permissionReplyMock.mockResolvedValue({ data: true, error: null });
+    mocked.formListMock.mockResolvedValue([]);
+    mocked.formCancelMock.mockResolvedValue(undefined);
+    mocked.permissionListMock.mockResolvedValue([]);
+    mocked.permissionReplyMock.mockResolvedValue(undefined);
     mocked.abortMock.mockResolvedValue({ data: true, error: null });
     mocked.deleteMock.mockResolvedValue(undefined);
     mocked.cleanupIgnoresMock.mockResolvedValue(0);
@@ -519,7 +515,7 @@ describe("scheduled-task/executor", () => {
     expect(mocked.deleteMock).toHaveBeenCalledWith({ sessionID: "session-1" });
   });
 
-  it("fails, rejects, aborts, and cleans up when scheduled task asks a question", async () => {
+  it("fails, cancels, aborts, and cleans up when scheduled task requests a form", async () => {
     const { executeScheduledTask } = await import("../../src/scheduled-task/executor.js");
 
     mocked.createMock.mockResolvedValueOnce({
@@ -527,16 +523,13 @@ describe("scheduled-task/executor", () => {
       error: null,
     });
     mocked.promptAsyncMock.mockResolvedValueOnce({ data: undefined, error: null });
-    mocked.questionListMock.mockResolvedValueOnce({
-      data: [
+    mocked.formListMock.mockResolvedValueOnce([
         {
-          id: "question-1",
+          id: "form-1",
           sessionID: "session-1",
-          questions: [{ header: "Choice", question: "Continue?", options: [] }],
+          fields: [],
         },
-      ],
-      error: null,
-    });
+    ]);
 
     await expect(executeScheduledTask(createTask())).resolves.toMatchObject({
       status: "error",
@@ -544,9 +537,10 @@ describe("scheduled-task/executor", () => {
       errorMessage:
         "Scheduled task requested an interactive question and cannot continue unattended.",
     });
-    expect(mocked.questionRejectMock).toHaveBeenCalledWith({
-      requestID: "question-1",
-      directory: "/repo/app",
+    expect(mocked.formListMock).toHaveBeenCalledWith({ sessionID: "session-1" });
+    expect(mocked.formCancelMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      formID: "form-1",
     });
     expect(mocked.abortMock).toHaveBeenCalledWith({
       sessionID: "session-1",
@@ -564,8 +558,7 @@ describe("scheduled-task/executor", () => {
       error: null,
     });
     mocked.promptAsyncMock.mockResolvedValueOnce({ data: undefined, error: null });
-    mocked.permissionListMock.mockResolvedValueOnce({
-      data: [
+    mocked.permissionListMock.mockResolvedValueOnce([
         {
           id: "permission-1",
           sessionID: "session-1",
@@ -574,9 +567,7 @@ describe("scheduled-task/executor", () => {
           metadata: {},
           always: [],
         },
-      ],
-      error: null,
-    });
+    ]);
 
     await expect(executeScheduledTask(createTask())).resolves.toMatchObject({
       status: "error",
@@ -585,8 +576,8 @@ describe("scheduled-task/executor", () => {
         "Scheduled task requested interactive permission and cannot continue unattended.",
     });
     expect(mocked.permissionReplyMock).toHaveBeenCalledWith({
-      requestID: "permission-1",
-      directory: "/repo/app",
+      sessionID: "session-1",
+      permissionID: "permission-1",
       reply: "reject",
       message: "Scheduled task cannot continue because it requires interactive permission.",
     });
@@ -606,18 +597,14 @@ describe("scheduled-task/executor", () => {
       error: null,
     });
     mocked.promptAsyncMock.mockResolvedValueOnce({ data: undefined, error: null });
-    mocked.questionListMock.mockResolvedValueOnce({
-      data: [
+    mocked.formListMock.mockResolvedValueOnce([
         {
-          id: "question-1",
+          id: "form-1",
           sessionID: "other-session",
-          questions: [{ header: "Choice", question: "Continue?", options: [] }],
+          fields: [],
         },
-      ],
-      error: null,
-    });
-    mocked.permissionListMock.mockResolvedValueOnce({
-      data: [
+    ]);
+    mocked.permissionListMock.mockResolvedValueOnce([
         {
           id: "permission-1",
           sessionID: "other-session",
@@ -626,9 +613,7 @@ describe("scheduled-task/executor", () => {
           metadata: {},
           always: [],
         },
-      ],
-      error: null,
-    });
+    ]);
     mocked.messagesMock.mockResolvedValueOnce({
       data: [createAssistantMessage("Done", { completed: true })],
       error: null,
@@ -639,7 +624,7 @@ describe("scheduled-task/executor", () => {
       resultText: "Done",
       errorMessage: null,
     });
-    expect(mocked.questionRejectMock).not.toHaveBeenCalled();
+    expect(mocked.formCancelMock).not.toHaveBeenCalled();
     expect(mocked.permissionReplyMock).not.toHaveBeenCalled();
     expect(mocked.abortMock).not.toHaveBeenCalled();
     expect(mocked.deleteMock).toHaveBeenCalledWith({ sessionID: "session-1" });
