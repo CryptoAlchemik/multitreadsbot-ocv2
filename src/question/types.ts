@@ -30,6 +30,7 @@ export interface Question {
   minLength?: number;
   maxLength?: number;
   pattern?: string;
+  placeholder?: string;
   patternInvalid?: boolean;
   format?: "email" | "uri" | "date" | "date-time";
   hidden?: boolean;

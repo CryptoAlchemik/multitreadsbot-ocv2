@@ -468,6 +468,7 @@ export const es: I18nDictionary = {
   "question.button.submit": "✅ Listo",
   "question.button.custom": "🔤 Respuesta personalizada",
   "question.button.cancel": "❌ Cancelar",
+  "question.button.skip": "⏭ Omitir",
   "question.use_custom_button_first":
     '⚠️ Para enviar texto, primero toca "Respuesta personalizada" para la pregunta actual.',
   "question.summary.title": "✅ ¡Encuesta completada!\n\n",

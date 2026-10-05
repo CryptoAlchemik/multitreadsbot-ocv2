@@ -206,7 +206,7 @@ describe("summary/aggregator V2 events", () => {
         form: {
           id: "form-fields", sessionID: "session-1", title: "Configuration",
           fields: [
-            { type: "string", key: "name", title: "Name", description: "Project name", options: [{ label: "Default", value: "default", description: "Use default" }], custom: true },
+            { type: "string", key: "name", title: "Name", description: "Project name", placeholder: "my-project", options: [{ label: "Default", value: "default", description: "Use default" }], custom: true },
             { type: "number", key: "ratio", title: "Ratio", description: "Decimal value" },
             { type: "integer", key: "count", title: "Count" },
             { type: "boolean", key: "enabled", title: "Enable feature" },
@@ -220,7 +220,7 @@ describe("summary/aggregator V2 events", () => {
     summaryAggregator.processEvent(form);
 
     expect(onQuestion).toHaveBeenCalledWith("session-1", [
-      expect.objectContaining({ key: "name", protocol: "value", type: "string", question: "Project name", header: "Name", options: [{ label: "Default", description: "Use default", value: "default" }], custom: true }),
+      expect.objectContaining({ key: "name", protocol: "value", type: "string", question: "Project name", header: "Name", placeholder: "my-project", options: [{ label: "Default", description: "Use default", value: "default" }], custom: true }),
       expect.objectContaining({ key: "ratio", protocol: "value", type: "number", question: "Decimal value", header: "Ratio", options: [] }),
       expect.objectContaining({ key: "count", protocol: "value", type: "integer", question: "Count", header: "Count", options: [] }),
       expect.objectContaining({ key: "enabled", protocol: "value", type: "boolean", question: "Enable feature", header: "Enable feature", options: [] }),

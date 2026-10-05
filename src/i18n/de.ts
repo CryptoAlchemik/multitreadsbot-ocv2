@@ -470,6 +470,7 @@ export const de: I18nDictionary = {
   "question.button.submit": "✅ Fertig",
   "question.button.custom": "🔤 Eigene Antwort",
   "question.button.cancel": "❌ Abbrechen",
+  "question.button.skip": "⏭ Überspringen",
   "question.use_custom_button_first":
     '⚠️ Um Text zu senden, tippe zuerst bei der aktuellen Frage auf "Eigene Antwort".',
   "question.summary.title": "✅ Umfrage abgeschlossen!\n\n",
