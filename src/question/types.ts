@@ -4,6 +4,14 @@ export interface QuestionOption {
   value?: string;
 }
 
+export type FormAnswerValue = string | number | boolean | readonly string[];
+
+export interface FormCondition {
+  key: string;
+  op: "eq" | "neq";
+  value: string | number | boolean;
+}
+
 export interface Question {
   question: string;
   header: string;
@@ -24,6 +32,9 @@ export interface Question {
   pattern?: string;
   patternInvalid?: boolean;
   format?: "email" | "uri" | "date" | "date-time";
+  hidden?: boolean;
+  when?: FormCondition[];
+  default?: FormAnswerValue;
 }
 
 export interface QuestionAnswer {
@@ -36,6 +47,7 @@ export interface QuestionState {
   currentIndex: number;
   selectedOptions: Map<number, Set<number>>;
   customAnswers: Map<number, string>;
+  formAnswers: Map<number, FormAnswerValue>;
   customInputQuestionIndex: number | null;
   activeMessageId: number | null;
   messageIds: number[];
