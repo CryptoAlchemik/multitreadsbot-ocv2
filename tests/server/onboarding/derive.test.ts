@@ -29,6 +29,12 @@ describe("server onboarding derivation", () => {
     });
   });
 
+  test("rejects SSH aliases outside the safe character set", () => {
+    expect(() => deriveServerOnboardingDefaults({ ip: "203.0.113.10", alias: "a;id" })).toThrow(
+      "Invalid SSH alias: a;id",
+    );
+  });
+
   test("allows explicit server id and name overrides", () => {
     const defaults = deriveServerOnboardingDefaults({
       ip: "203.0.113.10",

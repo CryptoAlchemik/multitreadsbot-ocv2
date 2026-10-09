@@ -1,5 +1,6 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { assertValidSshAlias, quoteShellArg } from "./shell.js";
 import type { ServerConfig } from "./types.js";
 
 const execFileAsync = promisify(execFile);
@@ -97,9 +98,14 @@ export class ServerManagementManager {
 
     const shellCommand = `cd ${quoteShellArg(restoreKitRoot)} && ${wizardArgs.map(quoteShellArg).join(" ")}`;
 
+    const sshAlias = server.management.sshAlias;
+    if (sshAlias !== undefined) {
+      assertValidSshAlias(sshAlias);
+    }
+
     try {
-      const result = server.management.sshAlias
-        ? await this.execFile("ssh", [server.management.sshAlias, "bash", "-lc", shellCommand], {
+      const result = sshAlias
+        ? await this.execFile("ssh", [sshAlias, `bash -lc ${quoteShellArg(shellCommand)}`], {
             timeout: this.timeoutMs,
           })
         : await this.execFile("bash", ["-lc", shellCommand], { timeout: this.timeoutMs });
@@ -108,10 +114,6 @@ export class ServerManagementManager {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
-}
-
-function quoteShellArg(value: string): string {
-  return value.includes("'") ? `'${value.replaceAll("'", `'\\''`)}'` : value;
 }
 
 export const serverManagementManager = new ServerManagementManager();

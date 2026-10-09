@@ -1,3 +1,4 @@
+import { assertValidSshAlias } from "../shell.js";
 import type { ServerConfig } from "../types.js";
 import type {
   ServerIp,
@@ -43,6 +44,7 @@ export function deriveServerOnboardingDefaults(
   }
 
   const sshAlias = input.alias?.trim() || `opencode-${ip.replace(/\./g, "-")}`;
+  assertValidSshAlias(sshAlias);
   const defaultServerId = input.alias?.trim() ? `server-${sanitizeIdentifier(input.alias.trim())}` : `server-${ip.replace(/\./g, "-")}`;
   const serverId = sanitizeIdentifier(input.serverId?.trim() || defaultServerId);
   const lastOctet = Number.parseInt(ip.split(".").at(-1) ?? "0", 10);

@@ -127,7 +127,7 @@ describe("server/client-provider", () => {
     const registry = { getServer: vi.fn(() => server) };
     const fetchMock = vi
       .fn()
-      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockRejectedValueOnce(new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }))
       .mockResolvedValueOnce(new Response("ok"));
     vi.stubGlobal("fetch", fetchMock);
     const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
@@ -140,6 +140,59 @@ describe("server/client-provider", () => {
     // Then: it retries the same path on the fallback origin
     expect(await response.text()).toBe("ok");
     expect(String(fetchMock.mock.calls[1]?.[0])).toBe("https://fallback.example.com:4443/api/session?limit=1");
+    vi.unstubAllGlobals();
+  });
+
+  it("rethrows non-connect transport errors without replaying the request on fallback", async () => {
+    // Given: a primary request that failed after it may have reached the server
+    const server: ServerConfig = {
+      id: "her",
+      name: "Her",
+      enabled: true,
+      api: { url: "http://127.0.0.1:14417", fallbackUrl: "https://fallback.example.com:4443" },
+      management: { mode: "external" },
+    };
+    const registry = { getServer: vi.fn(() => server) };
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
+    new OpenCodeClientProvider({ registry: registry as never }).getClient("her");
+    const options = mocked.makeOpenCodeClient.mock.calls[0]?.[2] as { fetch: typeof fetch };
+
+    // When / Then: the error propagates and no fallback request is sent
+    await expect(
+      options.fetch("http://127.0.0.1:14417/api/session/prompt", { method: "POST", body: "{}" }),
+    ).rejects.toThrow("fetch failed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("http://127.0.0.1:14417/api/session/prompt");
+    vi.unstubAllGlobals();
+  });
+
+  it("uses the fallback origin for connect errors reported directly on the error code", async () => {
+    // Given: a primary connect failure exposing the code on the error itself
+    const server: ServerConfig = {
+      id: "her",
+      name: "Her",
+      enabled: true,
+      api: { url: "http://127.0.0.1:14417", fallbackUrl: "https://fallback.example.com:4443" },
+      management: { mode: "external" },
+    };
+    const registry = { getServer: vi.fn(() => server) };
+    const connectError = Object.assign(new Error("connect failed"), { code: "ETIMEDOUT" });
+    const fetchMock = vi.fn().mockRejectedValueOnce(connectError).mockResolvedValueOnce(new Response("ok"));
+    vi.stubGlobal("fetch", fetchMock);
+    const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
+    new OpenCodeClientProvider({ registry: registry as never }).getClient("her");
+    const options = mocked.makeOpenCodeClient.mock.calls[0]?.[2] as { fetch: typeof fetch };
+
+    // When: the request goes through the fallback fetch
+    const response = await options.fetch("http://127.0.0.1:14417/api/session");
+
+    // Then: the request is replayed on the fallback origin
+    expect(await response.text()).toBe("ok");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });
 });

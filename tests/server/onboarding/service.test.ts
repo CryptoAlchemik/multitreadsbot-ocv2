@@ -1,10 +1,27 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CommandExecutor } from "../../../src/server/onboarding/executor.js";
 import type { OnboardingKitProvider } from "../../../src/server/onboarding/kit-provider.js";
 import { addServer } from "../../../src/server/onboarding/service.js";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+async function makeRestoreKit(dir: string, withFollowUpScript: boolean): Promise<string> {
+  const restoreDir = path.join(dir, "restore-kit");
+  const followUpScript = path.join(restoreDir, "scripts", "configure-remote-opencode-access.sh");
+  await fs.mkdir(path.join(restoreDir, "scripts"), { recursive: true });
+  if (withFollowUpScript) {
+    await fs.writeFile(followUpScript, "", "utf-8");
+  } else {
+    await fs.rm(followUpScript, { force: true });
+  }
+  vi.stubEnv("SERVER_ONBOARDING_RESTORE_DIR", restoreDir);
+  return restoreDir;
+}
 
 async function makeFixture(): Promise<{
   readonly dir: string;
@@ -14,6 +31,7 @@ async function makeFixture(): Promise<{
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "server-onboarding-service-"));
   const sshKeyPath = path.join(dir, "id_ed25519");
   await fs.writeFile(sshKeyPath, "fake-key", "utf-8");
+  await makeRestoreKit(dir, true);
   return { dir, serversFilePath: path.join(dir, "servers.json"), sshKeyPath };
 }
 
@@ -25,6 +43,43 @@ describe("addServer", () => {
 
     expect(result).toEqual({ success: false, stage: "invalid_input", error: "Invalid server IP: bad" });
     await expect(fs.readFile(serversFilePath, "utf-8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  test("returns invalid_input for an SSH alias with shell metacharacters", async () => {
+    const { serversFilePath } = await makeFixture();
+
+    const result = await addServer({ alias: "a;id", ip: "203.0.113.10" }, { serversFilePath });
+
+    expect(result).toEqual({ success: false, stage: "invalid_input", error: "Invalid SSH alias: a;id" });
+  });
+
+  test("fails before restore when the follow-up script is missing", async () => {
+    const { dir, serversFilePath, sshKeyPath } = await makeFixture();
+    const restoreDir = await makeRestoreKit(dir, false);
+    const calls: string[] = [];
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async () => ({ ok: true, events: [] })),
+    };
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (file, args) => {
+        calls.push([file, ...args].join(" "));
+        return { stdout: "{}", stderr: "" };
+      }),
+    };
+
+    const result = await addServer(
+      { ip: "203.0.113.10", sshKeyPath, remoteBotMode: "disable" },
+      { serversFilePath, executor, sshConfigPath: path.join(dir, "ssh_config"), kitProvider },
+    );
+
+    expect(result).toEqual({
+      success: false,
+      stage: "restore_failed",
+      error: `Restore kit follow-up script is missing: ${restoreDir}/scripts/configure-remote-opencode-access.sh`,
+    });
+    expect(kitProvider.runWizard).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("true");
   });
 
   test("returns ssh_key_missing when key path does not exist", async () => {
