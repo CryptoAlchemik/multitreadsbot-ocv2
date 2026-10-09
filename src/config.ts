@@ -72,6 +72,32 @@ function getOptionalLocaleEnvVar(key: string, defaultValue: Locale): Locale {
   return normalizeLocale(value, defaultValue);
 }
 
+function getOptionalPositiveIntListEnvVar(key: string): number[] {
+  const value = getEnvVar(key, false);
+  if (!value) {
+    return [];
+  }
+
+  return value
+    .split(",")
+    .map((item) => Number.parseInt(item.trim(), 10))
+    .filter((item) => Number.isInteger(item) && item > 0);
+}
+
+function getOptionalIntEnvVar(key: string): number | undefined {
+  const value = getEnvVar(key, false);
+  if (!value) {
+    return undefined;
+  }
+
+  const parsedValue = Number.parseInt(value, 10);
+  if (Number.isNaN(parsedValue)) {
+    return undefined;
+  }
+
+  return parsedValue;
+}
+
 function getOptionalBooleanEnvVar(key: string, defaultValue: boolean): boolean {
   const value = getEnvVar(key, false);
 
@@ -114,6 +140,13 @@ export const config = {
   telegram: {
     token: getEnvVar("TELEGRAM_BOT_TOKEN"),
     allowedUserId: parseInt(getEnvVar("TELEGRAM_ALLOWED_USER_ID"), 10),
+    allowedUserIds: [
+      ...new Set([
+        parseInt(getEnvVar("TELEGRAM_ALLOWED_USER_ID"), 10),
+        ...getOptionalPositiveIntListEnvVar("TELEGRAM_ALLOWED_USER_IDS"),
+      ]),
+    ],
+    primaryChatId: getOptionalIntEnvVar("TELEGRAM_PRIMARY_CHAT_ID"),
     proxyUrl: getEnvVar("TELEGRAM_PROXY_URL", false),
   },
   opencode: {
@@ -177,5 +210,12 @@ export const config = {
     gcloudApiKey: getEnvVar("TTS_GCLOUD_API_KEY", false),
     gcloudVoice: getEnvVar("TTS_GCLOUD_VOICE", false) || "ru-RU-Wavenet-A",
     gcloudLanguageCode: getEnvVar("TTS_GCLOUD_LANGUAGE_CODE", false) || "ru-RU",
+  },
+  serverMonitor: {
+    enabled: getOptionalBooleanEnvVar("SERVER_MONITOR_ENABLED", false),
+    intervalMs: getOptionalPositiveIntEnvVar("SERVER_MONITOR_INTERVAL_MS", 3600000),
+    biohackingServerId: getEnvVar("BIOHACKING_SERVER_ID", false) || "server-her",
+    failoverScriptPath:
+      getEnvVar("BIOHACKING_FAILOVER_SCRIPT_PATH", false) || "/usr/local/bin/biohacking-failover.sh",
   },
 };

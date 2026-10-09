@@ -1,8 +1,10 @@
 import { InlineKeyboard, type CommandContext, type Context } from "grammy";
 import { loadServerRegistry } from "../../server/registry.js";
+import { clearProject } from "../../settings/manager.js";
+import { clearSession } from "../../session/manager.js";
 import { resolveCurrentServerId, setCurrentServerId } from "../../server/scope.js";
 import { t } from "../../i18n/index.js";
-import { getScopeFromKey, getScopeKeyFromContext, SCOPE_CONTEXT } from "../scope.js";
+import { getScopeFromContext, getScopeFromKey, getScopeKeyFromContext, SCOPE_CONTEXT } from "../scope.js";
 
 const CALLBACK_PREFIX = "server:select:";
 
@@ -61,8 +63,14 @@ export async function handleServersCallback(ctx: Context): Promise<boolean> {
   const registry = await loadServerRegistry();
   const server = registry.getServer(serverId);
   const scopeKey = getScopeKeyFromContext(ctx);
+  const scope = getScopeFromContext(ctx);
+  const currentServerId = await resolveCurrentServerId(scopeKey, registry);
 
   setCurrentServerId(server.id, scopeKey);
+  if (scope?.context === SCOPE_CONTEXT.GROUP_GENERAL && currentServerId !== server.id) {
+    clearProject(scopeKey);
+    clearSession(scopeKey);
+  }
   const { text, keyboard } = await renderServersMessage(scopeKey);
 
   await ctx.answerCallbackQuery({ text: t("servers.selected_callback", { name: server.name }) });

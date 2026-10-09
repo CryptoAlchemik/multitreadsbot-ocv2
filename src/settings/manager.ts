@@ -1733,6 +1733,16 @@ export function clearSessionDirectoryCache(): void {
   void writeSettingsFile(currentSettings);
 }
 
+export function getKnownGroupChatIds(): number[] {
+  if (!currentSettings.groups) {
+    return [];
+  }
+
+  return Object.keys(currentSettings.groups)
+    .map((key) => Number.parseInt(key, 10))
+    .filter((id) => Number.isInteger(id));
+}
+
 export function __resetSettingsForTests(): void {
   currentSettings = createEmptySettings();
   currentIndexes = createEmptyIndexes();

@@ -701,4 +701,11 @@ export const es: I18nDictionary = {
   "ls.file.header": "Detalles del archivo",
   "ls.file.download": "📥 Descargar",
   "ls.file.back": "⬅️ Volver",
+
+  "server_monitor.down_title": "🔴 El servidor remoto {server} no está disponible",
+  "server_monitor.up_title": "🟢 El servidor remoto {server} vuelve a estar disponible",
+  "server_monitor.url": "URL: {url}",
+  "server_monitor.transition": "Transición: {from} ➔ {to}",
+  "server_monitor.failover_header": "🔄 Informe de failover de biohacking.biz:",
+  "server_monitor.failover_failed": "⚠️ Falló la comprobación/conmutación de failover",
 };

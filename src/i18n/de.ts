@@ -702,4 +702,11 @@ export const de: I18nDictionary = {
   "ls.file.header": "Dateidetails",
   "ls.file.download": "📥 Herunterladen",
   "ls.file.back": "⬅️ Zurück",
+
+  "server_monitor.down_title": "🔴 Remote-Server {server} ist nicht erreichbar",
+  "server_monitor.up_title": "🟢 Remote-Server {server} ist wieder erreichbar",
+  "server_monitor.url": "URL: {url}",
+  "server_monitor.transition": "Statuswechsel: {from} ➔ {to}",
+  "server_monitor.failover_header": "🔄 biohacking.biz Failover-Bericht:",
+  "server_monitor.failover_failed": "⚠️ Failover-Prüfung/Umschaltung fehlgeschlagen",
 };
