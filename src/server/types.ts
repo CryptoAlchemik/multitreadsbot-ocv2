@@ -2,6 +2,8 @@ export type ServerStage = "dev" | "staging" | "prod" | "custom";
 
 export interface ServerApiConfig {
   url: string;
+  fallbackUrl?: string;
+  tlsCaFile?: string;
   username?: string;
   passwordEnv?: string;
 }
