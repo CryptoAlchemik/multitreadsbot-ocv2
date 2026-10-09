@@ -27,7 +27,7 @@ export interface DocumentHandlerDeps extends ProcessPromptDeps {
     modelId: string,
     client?: OpenCodeClient,
   ) => Promise<OpenCodeModelCapabilities | null>;
-  getStoredModel?: () => { providerID: string; modelID: string };
+  getStoredModel?: (scopeKey: string) => { providerID: string; modelID: string };
   processPrompt?: (
     ctx: Context,
     text: string,
@@ -82,8 +82,9 @@ export async function handleDocumentMessage(
     }
 
     if (mimeType === "application/pdf") {
-      const storedModel = getStored();
-      const { client } = await getClientForScope(getScopeKeyFromContext(ctx));
+      const scopeKey = getScopeKeyFromContext(ctx);
+      const storedModel = getStored(scopeKey);
+      const { client } = await getClientForScope(scopeKey);
       const capabilities = await getCapabilities(storedModel.providerID, storedModel.modelID, client);
 
       if (!supportsInput(capabilities, "pdf")) {
