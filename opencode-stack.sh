@@ -131,6 +131,9 @@ LEGACY_BOT_OCSINGLE_MARKER="${APP_NAME}.telegram-bot-ocsingle"
 RESTART_LIMIT="${RESTART_LIMIT:-5}"
 RESTART_WINDOW="${RESTART_WINDOW:-60}"
 
+STACK_PROCESS_SERVICES="${STACK_PROCESS_SERVICES:-}"
+STACK_SYSTEMD_SERVICES="${STACK_SYSTEMD_SERVICES:-}"
+
 # The services config is loaded AFTER the env file and the caller snapshot, so
 # opencode-stack.services.conf is the single source of truth for service
 # variables (BOT_DIR, BOT_CMD, OPENCODE_CMD, ...). Do NOT re-apply caller
@@ -155,6 +158,13 @@ Environment:
   BOT_CMD                    default: env NODE_OPTIONS=--dns-result-order=ipv4first npm start
   CLI_TG_CMD                 default: python3 -u tg_bot.py
   CLI_TG_ENABLED             default: 0 (external supervisor owns cli-tg-bot)
+  STACK_PROCESS_SERVICES     optional space-separated ids of extra supervised processes
+                             (<PREFIX>_ENABLED/DIR/CMD/NAME/ALIASES/VERSION_CMD/PORT/MARKER/UNSET_ENV)
+                             UNSET_ENV: space-separated env vars removed from the child
+                             (e.g. OCV2_BOT_UNSET_ENV="OPENCODE_SERVER_PASSWORD")
+  STACK_SYSTEMD_SERVICES     optional space-separated ids of extra systemd-owned services
+                             (<PREFIX>_UNIT/NAME/ALIASES/VERSION_CMD/PORT/ENABLED, default enabled);
+                             only status and *-service actions touch them
 EOF
 }
 
@@ -211,6 +221,10 @@ resume_enabled_services() {
   [[ "$REWIND_ENABLED" != "1" ]] || resume_service "opencode-rewind"
   [[ "$TELEGRAM_BOT_ENABLED" != "1" ]] || resume_service "telegram-bot"
   [[ "$CLI_TG_ENABLED" != "1" ]] || resume_service "cli-tg-bot"
+  local id
+  for id in "${GENERIC_PROC_IDS[@]}"; do
+    ! generic_enabled "$id" || resume_service "$id"
+  done
 }
 
 pid_marker() {
@@ -423,22 +437,34 @@ telegram_api_edit_message() {
 }
 
 start_shell_service() {
-  local name="$1" marker="$2" dir="$3" cmd="$4" logfile="$5"
+  local name="$1" marker="$2" dir="$3" cmd="$4" logfile="$5" unset_env="${6:-}"
+  local var
+  local -a unset_args=() pass_args=()
 
   if is_running "$marker"; then
     log INFO "$name already running"
     return 0
   fi
 
+  # Empty or excluded password variables are removed, not exported as "":
+  # an empty value would override the child's own .env (dotenv never overrides).
+  for var in OPENCODE_SERVER_PASSWORD OPENCHAMBER_UI_PASSWORD; do
+    if [[ -n "${!var:-}" && " $unset_env " != *" $var "* ]]; then
+      pass_args+=("$var=${!var}")
+    else
+      unset_args+=(-u "$var")
+    fi
+  done
+
   log INFO "starting $name"
 
   (
     cd "$dir"
     exec env \
+      "${unset_args[@]}" \
       OPENCODE_STACK_MARKER="$marker" \
       OPENCODE_STACK_SERVICES_CONFIG="$OPENCODE_STACK_SERVICES_CONFIG" \
-      OPENCODE_SERVER_PASSWORD="${OPENCODE_SERVER_PASSWORD:-}" \
-      OPENCHAMBER_UI_PASSWORD="${OPENCHAMBER_UI_PASSWORD:-}" \
+      "${pass_args[@]}" \
       bash -lc "exec $cmd"
   ) >>"$logfile" 2>&1 &
 
@@ -619,7 +645,262 @@ ensure_agentmemory() {
   systemctl restart "$AGENTMEMORY_SYSTEMD_SERVICE" >>"$LOG_DIR/agentmemory.log" 2>&1
 }
 
+# Generic services declared in the services config (STACK_PROCESS_SERVICES,
+# STACK_SYSTEMD_SERVICES). PREFIX is the upper-cased id with '-' replaced by '_'.
+# Variables: <PREFIX>_{ENABLED,NAME,ALIASES,VERSION_CMD,PORT} plus DIR,CMD,MARKER
+# for process services and UNIT for systemd services.
+declare -A GENERIC_KIND=() GENERIC_PREFIX=() GENERIC_ENABLED=()
+GENERIC_IDS=()
+GENERIC_PROC_IDS=()
+GENERIC_SYSTEMD_IDS=()
+
+register_generic_services() {
+  local kind list entry id prefix key
+  local -a entries
+  local -A seen=()
+  # Built-in services with an enable flag are taken over by a generic id of the
+  # same name (see below). The supervisor has no flag, so it cannot be shared.
+  local reserved=" supervisor "
+  for kind in proc systemd; do
+    if [[ "$kind" == proc ]]; then list="$STACK_PROCESS_SERVICES"; else list="$STACK_SYSTEMD_SERVICES"; fi
+    read -ra entries <<<"${list//,/ }"
+    for entry in "${entries[@]}"; do
+      id="$entry"
+      key="${id,,}"
+      prefix="${id^^}"
+      prefix="${prefix//-/_}"
+      if [[ ! "$id" =~ ^[A-Za-z][A-Za-z0-9-]*$ || -n "${seen[$key]:-}" || "$reserved" == *" $key "* ]]; then
+        log WARN "ignoring invalid, reserved or duplicate generic service entry: $entry" >&2
+        continue
+      fi
+      seen["$key"]=1
+      GENERIC_KIND["$id"]="$kind"
+      GENERIC_PREFIX["$id"]="$prefix"
+      GENERIC_IDS+=("$id")
+      # A generic id may share its <PREFIX>_ENABLED flag with a built-in service
+      # (agentmemory, telegram-bot, ...). The generic definition takes over:
+      # snapshot the flag, then switch the built-in off.
+      local flag="${prefix}_ENABLED" default=0
+      [[ "$kind" != systemd ]] || default=1
+      GENERIC_ENABLED["$id"]="${!flag:-$default}"
+      case "$flag" in
+        OPENCODE_ENABLED|OPENCHAMBER_ENABLED|AGENTMEMORY_ENABLED|TELEGRAM_BOT_ENABLED|CLI_PROXY_ENABLED|REWIND_ENABLED|CLI_TG_ENABLED)
+          printf -v "$flag" '%s' 0 ;;
+      esac
+      if [[ "$kind" == proc ]]; then GENERIC_PROC_IDS+=("$id"); else GENERIC_SYSTEMD_IDS+=("$id"); fi
+    done
+  done
+}
+
+generic_known() {
+  [[ -n "${1:-}" && -n "${GENERIC_KIND[$1]:-}" ]]
+}
+
+generic_var() {
+  local var="${GENERIC_PREFIX[$1]}_$2"
+  printf '%s' "${!var:-}"
+}
+
+generic_enabled() {
+  [[ "${GENERIC_ENABLED[$1]:-0}" == "1" ]]
+}
+
+generic_name() {
+  local value
+  value="$(generic_var "$1" NAME)"
+  printf '%s' "${value:-$1}"
+}
+
+generic_marker() {
+  local value
+  value="$(generic_var "$1" MARKER)"
+  printf '%s' "${value:-${APP_NAME}.$1}"
+}
+
+generic_unit() {
+  local value
+  value="$(generic_var "$1" UNIT)"
+  printf '%s' "${value:-$1.service}"
+}
+
+generic_resolve() {
+  local query="${1:-}" id aliases candidate
+  [[ -n "$query" ]] || return 1
+  for id in "${GENERIC_IDS[@]}"; do
+    if [[ "$query" == "$id" ]]; then
+      printf '%s\n' "$id"
+      return 0
+    fi
+    aliases="$(generic_var "$id" ALIASES)"
+    for candidate in ${aliases//,/ }; do
+      if [[ "$query" == "$candidate" ]]; then
+        printf '%s\n' "$id"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+ensure_generic_process() {
+  local id="$1" cmd dir unset_env
+  cmd="$(generic_var "$id" CMD)"
+  dir="$(generic_var "$id" DIR)"
+  unset_env="$(generic_var "$id" UNSET_ENV)"
+  [[ -n "$cmd" ]] || {
+    log ERROR "${GENERIC_PREFIX[$id]}_CMD is not set for $id" >&2
+    return 1
+  }
+  start_shell_service "$(generic_name "$id")" "$(generic_marker "$id")" "${dir:-/}" "$cmd" "$LOG_DIR/${id}.log" "$unset_env"
+}
+
+start_generic_service() {
+  local id="$1"
+  generic_enabled "$id" || {
+    echo "$id is disabled in stack config" >&2
+    return 1
+  }
+  if [[ "${GENERIC_KIND[$id]}" == systemd ]]; then
+    systemctl start "$(generic_unit "$id")"
+    return 0
+  fi
+  resume_service "$id"
+  ensure_generic_process "$id"
+}
+
+stop_generic_service() {
+  local id="$1"
+  if [[ "${GENERIC_KIND[$id]}" == systemd ]]; then
+    systemctl stop "$(generic_unit "$id")"
+    return 0
+  fi
+  pause_service "$id"
+  stop_marker "$(generic_marker "$id")"
+}
+
+restart_generic_service() {
+  local id="$1"
+  generic_enabled "$id" || {
+    echo "$id is disabled in stack config" >&2
+    return 1
+  }
+  if [[ "${GENERIC_KIND[$id]}" == systemd ]]; then
+    systemctl restart "$(generic_unit "$id")"
+    return 0
+  fi
+  restart_service_detached "$id"
+}
+
+# Detached: the caller may be the service being restarted (e.g. a bot).
+restart_service_detached() {
+  local id="$1"
+  setsid nohup env \
+    OPENCODE_STACK_SERVICES_CONFIG="$OPENCODE_STACK_SERVICES_CONFIG" \
+    STATE_DIR="$STATE_DIR" \
+    LOG_DIR="$LOG_DIR" \
+    "$SCRIPT_PATH" restart-service-worker "$id" \
+    >>"$LOG_DIR/service-restart.log" 2>&1 </dev/null &
+  echo "$id restart scheduled (detached)"
+}
+
+# Version probes run concurrently (one background job per service) and write
+# their result to $VERSION_PROBE_DIR/<key>, so a slow *_VERSION_CMD costs at most
+# VERSION_PROBE_TIMEOUT seconds in total and stays inside the bot's status budget.
+VERSION_PROBE_TIMEOUT="${VERSION_PROBE_TIMEOUT:-2}"
+VERSION_PROBE_DIR=""
+
+clean_version() {
+  local value
+  value="$(printf '%s' "$1" | LC_ALL=C tr -cd '\040-\176')"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  printf '%.64s' "$value"
+}
+
+# Login shells are avoided (bash -c, not -lc) so profile banners are not captured.
+version_probe_start() {
+  local key="$1" cmd="${2:-}" dir="${3:-}"
+  [[ -n "$VERSION_PROBE_DIR" ]] || return 0
+  (
+    local raw="$VERSION_PROBE_DIR/$key.raw" out=""
+    if [[ -n "$cmd" ]]; then
+      { cd "${dir:-/}" 2>/dev/null || true; timeout -k 1 "$VERSION_PROBE_TIMEOUT" bash -c "$cmd" </dev/null >"$raw" 2>/dev/null; } || true
+      out="$(head -c 512 "$raw" 2>/dev/null | head -n1)" || true
+    fi
+    out="$(clean_version "$out")"
+    if [[ -z "$out" && -n "$dir" && -r "$dir/package.json" ]]; then
+      out="$(sed -n 's/^\(  \|\t\)"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\2/p' "$dir/package.json" | head -n1)" || true
+      out="$(clean_version "$out")"
+    fi
+    printf '%s' "$out" >"$VERSION_PROBE_DIR/$key"
+  ) &
+}
+
+version_probes_start_all() {
+  [[ "$OPENCODE_ENABLED" != "1" ]] || version_probe_start opencode-server "${OPENCODE_VERSION_CMD:-}" "$OPENCODE_DIR"
+  [[ "$OPENCHAMBER_ENABLED" != "1" ]] || version_probe_start openchamber "${OPENCHAMBER_VERSION_CMD:-}" ""
+  [[ "$AGENTMEMORY_ENABLED" != "1" ]] || version_probe_start agentmemory "${AGENTMEMORY_VERSION_CMD:-}" ""
+  [[ "$CLI_PROXY_ENABLED" != "1" ]] || version_probe_start cli-proxy-api "${CLI_PROXY_VERSION_CMD:-}" "$CLI_PROXY_DIR"
+  [[ "$REWIND_ENABLED" != "1" ]] || version_probe_start opencode-rewind "${REWIND_VERSION_CMD:-}" "$REWIND_DIR"
+  [[ "$TELEGRAM_BOT_ENABLED" != "1" ]] || version_probe_start telegram-bot "${TELEGRAM_BOT_VERSION_CMD:-}" "$BOT_DIR"
+  [[ "$CLI_TG_ENABLED" != "1" ]] || version_probe_start cli-tg-bot "${CLI_TG_VERSION_CMD:-}" "$CLI_TG_DIR"
+  local id
+  for id in "${GENERIC_IDS[@]}"; do
+    if generic_enabled "$id"; then
+      version_probe_start "generic-$id" "$(generic_var "$id" VERSION_CMD)" "$(generic_var "$id" DIR)"
+    fi
+  done
+  return 0
+}
+
+service_version_json() {
+  local key="$1" out=""
+  if [[ -n "$VERSION_PROBE_DIR" && -r "$VERSION_PROBE_DIR/$key" ]]; then
+    out="$(cat "$VERSION_PROBE_DIR/$key")"
+  fi
+  if [[ -n "$out" ]]; then
+    printf '"%s"' "$(json_escape "$out")"
+  else
+    printf 'null'
+  fi
+}
+
+status_generic_json() {
+  local id="$1" kind running="false" healthy="null" pid="" port extra=""
+  local version_key="generic-$id"
+  kind="${GENERIC_KIND[$id]}"
+  port="$(generic_var "$id" PORT)"
+  if [[ "$kind" == systemd ]]; then
+    systemd_service_active "$(generic_unit "$id")" && running="true"
+  else
+    pid="$(pid_marker "$(generic_marker "$id")" 2>/dev/null || true)"
+    [[ -z "$pid" ]] || running="true"
+    extra=",\"pid\":${pid:-null}"
+  fi
+  if [[ -n "$port" && "$running" == "true" ]]; then
+    if port_listening "$port"; then healthy="true"; else healthy="false"; fi
+  fi
+  printf '{"id":"%s","name":"%s","enabled":true,"running":%s,"healthy":%s%s,"version":%s}' \
+    "$(json_escape "$id")" "$(json_escape "$(generic_name "$id")")" "$running" "$healthy" "$extra" \
+    "$(service_version_json "$version_key")"
+}
+
+status_generic() {
+  local id
+  for id in "${GENERIC_PROC_IDS[@]}"; do
+    generic_enabled "$id" || continue
+    echo "$(generic_name "$id"):"
+    echo "  $(pid_marker "$(generic_marker "$id")" >/dev/null 2>&1 && echo running || echo stopped)"
+  done
+  for id in "${GENERIC_SYSTEMD_IDS[@]}"; do
+    generic_enabled "$id" || continue
+    echo "$(generic_name "$id"):"
+    echo "  $(systemd_service_active "$(generic_unit "$id")" && echo running || echo stopped)"
+  done
+}
+
 normalize_service_name() {
+  generic_resolve "${1:-}" && return 0
   case "${1:-}" in
     opencode|opencode-server|server) echo "opencode-server" ;;
     openchamber|chamber) echo "openchamber" ;;
@@ -648,6 +929,10 @@ ensure_service_enabled() {
 start_named_service() {
   local service
   service="$(normalize_service_name "$1")" || return 2
+  if generic_known "$service"; then
+    start_generic_service "$service"
+    return
+  fi
   ensure_service_enabled "$service" || return 1
   resume_service "$service"
   case "$service" in
@@ -664,6 +949,10 @@ start_named_service() {
 stop_named_service() {
   local service
   service="$(normalize_service_name "$1")" || return 2
+  if generic_known "$service"; then
+    stop_generic_service "$service"
+    return
+  fi
   pause_service "$service"
   case "$service" in
     opencode-server) stop_marker "$SERVER_MARKER" ;;
@@ -677,6 +966,12 @@ stop_named_service() {
 }
 
 restart_named_service() {
+  local service
+  service="$(normalize_service_name "$1")" || return 2
+  if generic_known "$service"; then
+    restart_generic_service "$service"
+    return
+  fi
   stop_named_service "$1"
   start_named_service "$1"
 }
@@ -684,7 +979,7 @@ restart_named_service() {
 stop_child_services() {
   log INFO "stopping services"
 
-  local stop_pids=()
+  local stop_pids=() id
 
   stop_marker "$CLI_TG_MARKER" &
   stop_pids+=("$!")
@@ -698,6 +993,10 @@ stop_child_services() {
   stop_pids+=("$!")
   stop_marker "$SERVER_MARKER" &
   stop_pids+=("$!")
+  for id in "${GENERIC_PROC_IDS[@]}"; do
+    stop_marker "$(generic_marker "$id")" &
+    stop_pids+=("$!")
+  done
 
   for pid in "${stop_pids[@]}"; do
     wait "$pid" || true
@@ -755,7 +1054,7 @@ status_all() {
   [[ "$OPENCHAMBER_ENABLED" != "1" ]] || status_marker "openchamber" "$OPENCHAMBER_MARKER"
   if [[ "$AGENTMEMORY_ENABLED" == "1" ]]; then
     echo "agentmemory:"
-    echo "  systemd: $(systemd_service_active "$AGENTMEMORY_SYSTEMD_SERVICE" && echo active || echo inactive)"
+    echo "  $(systemd_service_active "$AGENTMEMORY_SYSTEMD_SERVICE" && echo running || echo stopped)"
   fi
   [[ "$REWIND_ENABLED" != "1" ]] || status_marker "opencode-rewind" "$REWIND_MARKER"
   [[ "$TELEGRAM_BOT_ENABLED" != "1" ]] || status_marker "telegram bot (group-topics)" "$BOT_MARKER"
@@ -765,6 +1064,7 @@ status_all() {
     echo "telegram bot (cli-tg-bot):"
     echo "  disabled in stack (external supervisor owns it)"
   fi
+  status_generic
 }
 
 json_escape() {
@@ -774,6 +1074,8 @@ json_escape() {
   value="${value//$'\n'/\\n}"
   value="${value//$'\r'/\\r}"
   value="${value//$'\t'/\\t}"
+  # Any remaining control character would make the JSON invalid.
+  value="$(printf '%s' "$value" | LC_ALL=C tr -d '\000-\037\177')"
   printf '%s' "$value"
 }
 
@@ -782,7 +1084,7 @@ status_shell_service_json() {
   local pid running="false" healthy="null"
 
   if [[ "$enabled" != "true" ]]; then
-    printf '{"id":"%s","name":"%s","enabled":false,"running":false,"healthy":null,"disabledReason":"%s"}' \
+    printf '{"id":"%s","name":"%s","enabled":false,"running":false,"healthy":null,"disabledReason":"%s","version":null}' \
       "$(json_escape "$id")" "$(json_escape "$name")" "$(json_escape "$disabled_reason")"
     return 0
   fi
@@ -802,8 +1104,9 @@ status_shell_service_json() {
     fi
   fi
 
-  printf '{"id":"%s","name":"%s","enabled":true,"running":%s,"healthy":%s,"pid":%s}' \
-    "$(json_escape "$id")" "$(json_escape "$name")" "$running" "$healthy" "${pid:-null}"
+  printf '{"id":"%s","name":"%s","enabled":true,"running":%s,"healthy":%s,"pid":%s,"version":%s}' \
+    "$(json_escape "$id")" "$(json_escape "$name")" "$running" "$healthy" "${pid:-null}" \
+    "$(service_version_json "$id")"
 }
 
 status_docker_json() {
@@ -817,23 +1120,29 @@ status_docker_json() {
     fi
   fi
 
-  printf '{"id":"cli-proxy-api","name":"cli-proxy-api","enabled":true,"running":%s,"healthy":%s}' \
-    "$running" "$healthy"
+  printf '{"id":"cli-proxy-api","name":"cli-proxy-api","enabled":true,"running":%s,"healthy":%s,"version":%s}' \
+    "$running" "$healthy" "$(service_version_json "cli-proxy-api")"
 }
 
 status_systemd_json() {
   local running="false"
   systemd_service_active "$AGENTMEMORY_SYSTEMD_SERVICE" && running="true"
-  printf '{"id":"agentmemory","name":"agentmemory","enabled":true,"running":%s,"healthy":null}' "$running"
+  printf '{"id":"agentmemory","name":"agentmemory","enabled":true,"running":%s,"healthy":null,"version":%s}' \
+    "$running" "$(service_version_json "agentmemory")"
 }
 
 status_all_json() {
+  VERSION_PROBE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/opencode-stack-version.XXXXXX")"
+  trap 'rm -rf "$VERSION_PROBE_DIR"' EXIT
+  version_probes_start_all
+  wait || true
+
   printf '{"appName":"%s","stateDir":"%s","services":[' \
     "$(json_escape "$APP_NAME")" "$(json_escape "$STATE_DIR")"
   status_shell_service_json "supervisor" "supervisor" true "$SUPERVISOR_MARKER"
   [[ "$CLI_PROXY_ENABLED" != "1" ]] || { printf ','; status_docker_json; }
   [[ "$OPENCODE_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "opencode-server" "opencode-server" true "$SERVER_MARKER" "http://127.0.0.1:4416/healthz" "" true; }
-  [[ "$OPENCHAMBER_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "openchamber" "openchamber" true "$OPENCHAMBER_MARKER" "http://127.0.0.1:${OPENCHAMBER_PORT}/health"; }
+  [[ "$OPENCHAMBER_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "openchamber" "openchamber" true "$OPENCHAMBER_MARKER" "http://127.0.0.1:${OPENCHAMBER_PORT}/health" "" false; }
   [[ "$AGENTMEMORY_ENABLED" != "1" ]] || { printf ','; status_systemd_json; }
   [[ "$REWIND_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "opencode-rewind" "opencode-rewind" true "$REWIND_MARKER"; }
   [[ "$TELEGRAM_BOT_ENABLED" != "1" ]] || { printf ','; status_shell_service_json "telegram-bot" "telegram-bot" true "$BOT_MARKER"; }
@@ -841,6 +1150,10 @@ status_all_json() {
     printf ','
     status_shell_service_json "cli-tg-bot" "cli-tg-bot" true "$CLI_TG_MARKER"
   fi
+  local id
+  for id in "${GENERIC_IDS[@]}"; do
+    ! generic_enabled "$id" || { printf ','; status_generic_json "$id"; }
+  done
   printf ']}'
   printf '\n'
 }
@@ -950,6 +1263,10 @@ supervisor() {
   local bot_restarts=()
   local cli_tg_restarts=()
   local proxy_restarts=()
+  local generic_id generic_restarts_var
+  for generic_id in "${GENERIC_PROC_IDS[@]}"; do
+    declare -a "generic_restarts_${generic_id//-/_}=()"
+  done
 
   trap 'log INFO "received stop signal"; trap - INT TERM; stop_child_services; exit 0' INT TERM
 
@@ -1004,6 +1321,16 @@ supervisor() {
       fi
     fi
 
+    for generic_id in "${GENERIC_PROC_IDS[@]}"; do
+      generic_enabled "$generic_id" && ! service_paused "$generic_id" && ! is_running "$(generic_marker "$generic_id")" || continue
+      generic_restarts_var="generic_restarts_${generic_id//-/_}"
+      if can_restart "$generic_restarts_var"; then
+        ensure_generic_process "$generic_id" || log ERROR "$generic_id restart failed"
+      else
+        log ERROR "$generic_id restart limit reached"
+      fi
+    done
+
     sleep 5 &
     wait $! || true
   done
@@ -1051,6 +1378,8 @@ EOF
 
 cmd="${1:-start}"
 
+register_generic_services
+
 case "$cmd" in
   start) start_detached ;;
   stop) stop_all ;;
@@ -1059,6 +1388,12 @@ case "$cmd" in
   stop-service|stop-svc) ensure_dirs; stop_named_service "${2:-}" ;;
   restart-service|restart-svc) ensure_dirs; restart_named_service "${2:-}" ;;
   restart-worker) restart_worker ;;
+  restart-service-worker)
+    ensure_dirs
+    sleep 2
+    stop_named_service "${2:-}"
+    start_named_service "${2:-}"
+    ;;
   status)
     if [[ "${2:-}" == "--json" ]]; then
       status_all_json
