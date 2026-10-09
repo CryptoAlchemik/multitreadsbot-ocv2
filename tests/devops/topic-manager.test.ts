@@ -69,8 +69,10 @@ describe("DevopsTopicManager", () => {
 
   it("renderStatusCard returns non-empty string", () => {
     const status: DevopsStatusResult = {
-      trackedRepositoriesCount: 3,
-      watchdogActive: true,
+      projects: 3,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
       rawOutput: "ok",
     };
     const card = topicManager.renderStatusCard(status);
@@ -80,29 +82,32 @@ describe("DevopsTopicManager", () => {
 
   it("renderStatusCard includes watchdog info from lastCheck", () => {
     const status: DevopsStatusResult = {
-      trackedRepositoriesCount: 2,
-      watchdogActive: true,
+      projects: 2,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
       rawOutput: "ok",
     };
     const lastCheck: WatchdogCheckResult = {
       healthy: false,
       timestamp: "2026-09-16T00:00:00.000Z",
-      hungProcesses: [
-        { pid: 1234, comm: "node", rssMb: 500, cpuPercent: 99.9, hungReason: "hung 300s" },
-      ],
-      stalledPrompts: [],
-      rawOutput: "PID 1234: node (RSS: 500MB, CPU: 99.9%) - hung 300s",
+      checked: 10,
+      targets: 2,
+      events: [{ action: "degraded", kind: "node", pid: 1234, reasons: ["cpu", "rss"] }],
+      rawOutput: "degraded: node pid=1234 reasons=cpu,rss",
     };
     const card = topicManager.renderStatusCard(status, lastCheck);
-    expect(card).toContain("node");
+    expect(card).toContain("<code>node</code>");
+    expect(card).toContain("cpu, rss");
   });
 
   it("renderStatusCard truncates to 4000 chars", () => {
     const status: DevopsStatusResult = {
-      trackedRepositoriesCount: 0,
-      watchdogActive: false,
+      projects: 0,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: false,
       rawOutput: "x".repeat(10000),
-      lastReportTimestamp: new Date().toISOString(),
     };
     const card = topicManager.renderStatusCard(status);
     expect(card.length).toBeLessThanOrEqual(4000);
@@ -112,8 +117,10 @@ describe("DevopsTopicManager", () => {
 
   it("updatePinnedCard sends message and pins it when no existing pin", async () => {
     const status: DevopsStatusResult = {
-      trackedRepositoriesCount: 1,
-      watchdogActive: true,
+      projects: 1,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
       rawOutput: "ok",
     };
     await topicManager.updatePinnedCard(CHAT_ID, 888, status);
@@ -128,8 +135,10 @@ describe("DevopsTopicManager", () => {
       pinnedMessageId: 200,
     });
     const status: DevopsStatusResult = {
-      trackedRepositoriesCount: 1,
-      watchdogActive: true,
+      projects: 1,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
       rawOutput: "ok",
     };
     await topicManager.updatePinnedCard(CHAT_ID, 888, status);
@@ -144,8 +153,10 @@ describe("DevopsTopicManager", () => {
     });
     mockApi.editMessageText.mockRejectedValueOnce(new Error("Bad Request: message to edit not found"));
     const status: DevopsStatusResult = {
-      trackedRepositoriesCount: 1,
-      watchdogActive: true,
+      projects: 1,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
       rawOutput: "ok",
     };
     await topicManager.updatePinnedCard(CHAT_ID, 888, status);
@@ -161,13 +172,21 @@ describe("DevopsTopicManager", () => {
     });
     mockApi.sendMessage.mockRejectedValueOnce(new Error("Bad Request: message thread not found"));
     const status: DevopsStatusResult = {
-      trackedRepositoriesCount: 1,
-      watchdogActive: true,
+      projects: 1,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
       rawOutput: "ok",
     };
     await topicManager.updatePinnedDashboard(status);
     expect(mockApi.createForumTopic).toHaveBeenCalledTimes(1);
     expect(mockSettingsManager.setDevopsThreadId).toHaveBeenCalledWith(888);
+  });
+
+  it("sendAlert keeps pre-formatted HTML for short alerts", async () => {
+    mockSettingsManager.getDevopsSettings.mockReturnValue({ threadId: 888 });
+    await topicManager.sendAlert("<b>Alert</b>");
+    expect(mockApi.sendMessage.mock.calls[0][1]).toBe("<b>Alert</b>");
   });
 
   it("sendAlert escapes HTML and truncates long text", async () => {

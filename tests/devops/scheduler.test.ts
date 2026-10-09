@@ -9,16 +9,14 @@ describe("DevopsScheduler", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mockClient = {
-      watchdogCheck: vi.fn().mockResolvedValue({ healthy: true, hungProcesses: [] }),
-      runWatchdogCheck: vi.fn().mockResolvedValue({ healthy: true, hungProcesses: [] }),
-      status: vi.fn().mockResolvedValue({ trackedRepositoriesCount: 9, watchdogActive: true }),
-      getStatus: vi.fn().mockResolvedValue({ trackedRepositoriesCount: 9, watchdogActive: true }),
+      watchdogCheck: vi.fn().mockResolvedValue({ healthy: true, events: [] }),
+      status: vi.fn().mockResolvedValue({ projects: 9, watchdogConfigPresent: true }),
     };
     mockTopicManager = {
       updatePinnedDashboard: vi.fn().mockResolvedValue(true),
       sendAlert: vi.fn().mockResolvedValue(true),
     };
-    scheduler = new DevopsScheduler(mockClient, mockTopicManager, { intervalMinutes: 10 });
+    scheduler = new DevopsScheduler(mockClient, mockTopicManager, { checkIntervalMinutes: 10 });
   });
 
   afterEach(() => {
@@ -35,7 +33,7 @@ describe("DevopsScheduler", () => {
   it("triggers alert when watchdog reports hung processes", async () => {
     mockClient.watchdogCheck.mockResolvedValueOnce({
       healthy: false,
-      hungProcesses: [{ pid: 123, comm: "codegraph" }],
+      events: [{ action: "degraded", kind: "codegraph", pid: 123, reasons: ["cpu"] }],
     });
 
     await scheduler.triggerCheckNow();
@@ -45,19 +43,35 @@ describe("DevopsScheduler", () => {
   it("triggers recovery alert when condition clears", async () => {
     mockClient.watchdogCheck.mockResolvedValueOnce({
       healthy: false,
-      hungProcesses: [{ pid: 123, comm: "codegraph" }],
+      events: [{ action: "degraded", kind: "codegraph", pid: 123, reasons: ["cpu"] }],
     });
     await scheduler.triggerCheckNow();
     expect(mockTopicManager.sendAlert).toHaveBeenCalledTimes(1);
 
     mockClient.watchdogCheck.mockResolvedValueOnce({
       healthy: true,
-      hungProcesses: [],
+      events: [],
     });
     await scheduler.triggerCheckNow();
     expect(mockTopicManager.sendAlert).toHaveBeenCalledTimes(2);
     expect(mockTopicManager.sendAlert).toHaveBeenLastCalledWith(
-      expect.stringContaining("Recovered"),
+      expect.stringContaining("recovered"),
+    );
+  });
+
+  it("does not repeat alerts while findings stay the same", async () => {
+    const finding = {
+      healthy: false,
+      events: [{ action: "log", kind: "opencode-serve", pid: 1, reasons: ["age"] }],
+    };
+    mockClient.watchdogCheck.mockResolvedValueOnce(finding).mockResolvedValueOnce(finding);
+
+    await scheduler.triggerCheckNow();
+    await scheduler.triggerCheckNow();
+
+    expect(mockTopicManager.sendAlert).toHaveBeenCalledTimes(1);
+    expect(mockTopicManager.sendAlert).toHaveBeenCalledWith(
+      expect.stringContaining("<code>opencode-serve</code>"),
     );
   });
 
@@ -84,7 +98,7 @@ describe("DevopsScheduler", () => {
     const firstPromise = scheduler.triggerCheckNow();
     const secondPromise = scheduler.triggerCheckNow();
 
-    resolveFirstCheck!({ healthy: true, hungProcesses: [] });
+    resolveFirstCheck!({ healthy: true, events: [] });
     await firstPromise;
     await secondPromise;
 

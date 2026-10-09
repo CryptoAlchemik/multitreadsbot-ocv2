@@ -7,37 +7,43 @@ export interface DevopsSettings {
   cwd?: string;
 }
 
-export interface WatchdogProcessInfo {
+/** One `watchdog-check` event line: `<action>: <kind> pid=<pid> reasons=<a,b>`. */
+export interface WatchdogEvent {
+  action: string;
+  kind: string;
   pid: number;
-  comm: string;
-  rssMb: number;
-  cpuPercent: number;
-  hungReason?: string;
+  reasons: string[];
 }
 
 export interface WatchdogCheckResult {
   healthy: boolean;
   timestamp: string;
-  hungProcesses: WatchdogProcessInfo[];
-  stalledPrompts: string[];
+  checked: number;
+  targets: number;
+  events: WatchdogEvent[];
   rawOutput: string;
 }
 
 export interface DevopsStatusResult {
-  trackedRepositoriesCount: number;
-  watchdogActive: boolean;
-  lastReportTimestamp?: string;
+  projects: number;
+  tasks: number;
+  blocked: number;
+  watchdogConfigPresent: boolean;
+  systemdUnits?: string;
   rawOutput: string;
 }
 
 export interface TaskExtractResult {
-  totalTasksFound: number;
-  repositories: Record<string, number>;
+  extractedTasks: number;
+  outputPath?: string;
   rawOutput: string;
 }
 
 export interface GithubSyncResult {
-  syncedTasksCount: number;
-  errors: string[];
+  dryRun: boolean;
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: number;
   rawOutput: string;
 }

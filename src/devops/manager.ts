@@ -15,7 +15,7 @@ export class DevopsManager {
     settingsManager: DevopsSettingsManager,
     settings?: Partial<DevopsSettings>,
   ) {
-    this.client = new DevopsCliClient();
+    this.client = new DevopsCliClient({ cliPath: settings?.cliPath, cwd: settings?.cwd });
     this.topicManager = new DevopsTopicManager(api, chatId, settingsManager);
     this.scheduler = new DevopsScheduler(this.client, this.topicManager, settings);
   }

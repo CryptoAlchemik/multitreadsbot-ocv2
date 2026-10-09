@@ -36,7 +36,7 @@ export async function handleDevopsCheckCommand(
       if (result.healthy) {
         await ctx.reply("✅ All services and processes are healthy.");
       } else {
-        await ctx.reply(`⚠️ Watchdog detected ${result.hungProcesses.length} hung process(es). Details posted in DevOps topic.`);
+        await ctx.reply(`⚠️ Watchdog reported ${result.events.length} finding(s). Details are in the DevOps topic.`);
       }
     } else {
       await ctx.reply("⏳ A watchdog check is already in progress.");
@@ -52,10 +52,14 @@ export async function handleDevopsSyncCommand(
   client: DevopsCliClient,
   topicManager: DevopsTopicManager,
 ): Promise<void> {
-  await ctx.reply("🔄 Syncing tasks with GitHub...");
+  await ctx.reply("🔄 Extracting tasks and previewing GitHub sync (dry run)...");
   try {
-    const result = await client.syncGithub();
-    const msg = `<b>GitHub Task Sync Completed</b>\nSynced tasks: ${result.syncedTasksCount} | Errors: ${result.errors.length}`;
+    const extracted = await client.extractTasks();
+    const result = await client.syncGithubPreview();
+    const msg =
+      `<b>GitHub task sync preview (dry run)</b>\n` +
+      `Extracted tasks: ${extracted.extractedTasks}\n` +
+      `Would create: ${result.created} | update: ${result.updated} | skip: ${result.skipped} | errors: ${result.errors}`;
     await ctx.reply(msg, { parse_mode: "HTML" });
     await topicManager.sendAlert(`🔄 ${msg}`);
   } catch (err) {
@@ -106,7 +110,7 @@ export async function handleDevopsCallback(
       await ctx.reply(
         res.healthy
           ? "✅ All systems healthy!"
-          : `⚠️ Watchdog detected ${res.hungProcesses.length} hung process(es).`,
+          : `⚠️ Watchdog reported ${res.events.length} finding(s).`,
       );
     } else {
       await ctx.reply("⏳ Check already in progress.");
