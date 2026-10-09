@@ -4,6 +4,7 @@ import type { DevopsCliClient } from "../../devops/client.js";
 import type { DevopsScheduler } from "../../devops/scheduler.js";
 import { buildDevopsKeyboard } from "../../devops/keyboard.js";
 import { logger } from "../../utils/logger.js";
+import { t } from "../../i18n/index.js";
 
 export async function handleDevopsCommand(
   ctx: Context,
@@ -12,16 +13,13 @@ export async function handleDevopsCommand(
   try {
     const threadId = await topicManager.ensureTopicExists();
     const keyboard = buildDevopsKeyboard();
-    await ctx.reply(
-      `🛠 <b>DevOps &amp; System Health</b>\n\nForum topic active (thread ID: <code>${threadId}</code>).\nUse buttons below to run checks, sync tasks, or view reports:`,
-      {
-        parse_mode: "HTML",
-        reply_markup: keyboard,
-      },
-    );
+    await ctx.reply(t("devops.command.topic_active", { threadId }), {
+      parse_mode: "HTML",
+      reply_markup: keyboard,
+    });
   } catch (err) {
     logger.error("[DevopsCommand] Failed to open topic:", err);
-    await ctx.reply("❌ Failed to access DevOps topic.");
+    await ctx.reply(t("devops.command.topic_failed"));
   }
 }
 
@@ -29,21 +27,21 @@ export async function handleDevopsCheckCommand(
   ctx: Context,
   scheduler: DevopsScheduler,
 ): Promise<void> {
-  await ctx.reply("🔍 Running watchdog health check...");
+  await ctx.reply(t("devops.check.running"));
   try {
     const result = await scheduler.triggerCheckNow();
     if (result) {
       if (result.healthy) {
-        await ctx.reply("✅ All services and processes are healthy.");
+        await ctx.reply(t("devops.check.healthy"));
       } else {
-        await ctx.reply(`⚠️ Watchdog reported ${result.events.length} finding(s). Details are in the DevOps topic.`);
+        await ctx.reply(t("devops.check.findings", { count: result.events.length }));
       }
     } else {
-      await ctx.reply("⏳ A watchdog check is already in progress.");
+      await ctx.reply(t("devops.check.in_progress"));
     }
   } catch (err) {
     logger.error("[DevopsCheckCommand] Error running check:", err);
-    await ctx.reply("❌ Error running watchdog check.");
+    await ctx.reply(t("devops.check.failed"));
   }
 }
 
@@ -52,20 +50,23 @@ export async function handleDevopsSyncCommand(
   client: DevopsCliClient,
   topicManager: DevopsTopicManager,
 ): Promise<void> {
-  await ctx.reply("🔄 Extracting tasks and previewing GitHub sync (dry run)...");
+  await ctx.reply(t("devops.sync.running"));
   try {
     // extractTasks runs `extract-tasks`, which refreshes state/tasks.json; the systemd sync also reads that file.
     const extracted = await client.extractTasks();
     const result = await client.syncGithubPreview();
-    const msg =
-      `<b>GitHub task sync preview (dry run)</b>\n` +
-      `Extracted tasks: ${extracted.extractedTasks}\n` +
-      `Would create: ${result.created} | update: ${result.updated} | skip: ${result.skipped} | errors: ${result.errors}`;
+    const msg = t("devops.sync.preview", {
+      extracted: extracted.extractedTasks,
+      created: result.created,
+      updated: result.updated,
+      skipped: result.skipped,
+      errors: result.errors,
+    });
     await ctx.reply(msg, { parse_mode: "HTML" });
     await topicManager.sendAlert(`🔄 ${msg}`);
   } catch (err) {
     logger.error("[DevopsSyncCommand] Error syncing tasks:", err);
-    await ctx.reply("❌ Error syncing tasks with GitHub.");
+    await ctx.reply(t("devops.sync.failed"));
   }
 }
 
@@ -73,17 +74,17 @@ export async function handleDevopsReportCommand(
   ctx: Context,
   client: DevopsCliClient,
 ): Promise<void> {
-  await ctx.reply("📊 Fetching latest operations report...");
+  await ctx.reply(t("devops.report.running"));
   try {
     const reportText = await client.generateReport();
     let text = reportText;
     if (text.length > 4000) {
-      text = text.slice(0, 3950) + "\n\n...[truncated]";
+      text = text.slice(0, 3950) + "\n\n" + t("devops.truncated");
     }
     await ctx.reply(text);
   } catch (err) {
     logger.error("[DevopsReportCommand] Error generating report:", err);
-    await ctx.reply("❌ Error generating DevOps report.");
+    await ctx.reply(t("devops.report.failed"));
   }
 }
 
@@ -108,20 +109,20 @@ export async function handleDevopsCallback(
 
   if (data === "devops:check") {
     try {
-      await ctx.reply("🔍 Running watchdog health check...");
+      await ctx.reply(t("devops.check.running"));
       const res = await deps.scheduler.triggerCheckNow();
       if (res) {
         await ctx.reply(
           res.healthy
-            ? "✅ All systems healthy!"
-            : `⚠️ Watchdog reported ${res.events.length} finding(s).`,
+            ? t("devops.callback.check_healthy")
+            : t("devops.callback.check_findings", { count: res.events.length }),
         );
       } else {
-        await ctx.reply("⏳ Check already in progress.");
+        await ctx.reply(t("devops.callback.check_in_progress"));
       }
     } catch (err) {
       logger.error("[DevopsCallback] Error running check:", err);
-      await ctx.reply("❌ Error running watchdog check.").catch((replyError: unknown) => {
+      await ctx.reply(t("devops.check.failed")).catch((replyError: unknown) => {
         logger.debug("[DevopsCallback] Failed to send check error reply:", replyError);
       });
     }
@@ -142,10 +143,10 @@ export async function handleDevopsCallback(
     try {
       const status = await deps.client.status();
       await deps.topicManager.updatePinnedDashboard(status);
-      await ctx.reply("♻️ Dashboard refreshed.");
+      await ctx.reply(t("devops.refresh.done"));
     } catch (err) {
       logger.error("[DevopsCallback] Error refreshing dashboard:", err);
-      await ctx.reply("❌ Failed to refresh dashboard.");
+      await ctx.reply(t("devops.refresh.failed"));
     }
     return true;
   }

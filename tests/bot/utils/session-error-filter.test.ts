@@ -8,6 +8,7 @@ describe("bot/utils/session-error-filter", () => {
   it("detects operation aborted messages", () => {
     expect(isOperationAbortedSessionError("The operation was aborted.")).toBe(true);
     expect(isOperationAbortedSessionError("AbortError: stream closed")).toBe(true);
+    expect(isOperationAbortedSessionError("Step interrupted")).toBe(true);
     expect(isOperationAbortedSessionError("Network timeout")).toBe(false);
   });
 

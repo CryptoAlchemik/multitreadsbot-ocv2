@@ -1,8 +1,8 @@
 import type { DevopsStatusResult, WatchdogCheckResult } from "./types.js";
 import { renderStatusCard, esc } from "./formatter.js";
 import { logger } from "../utils/logger.js";
+import { t } from "../i18n/index.js";
 
-const TOPIC_NAME = "🛠 DevOps & System Health";
 const TOPIC_ICON_COLOR = 0x6fb9f0;
 const MAX_MESSAGE_LENGTH = 4000;
 const MISSING_PINNED_MESSAGE_MARKERS = [
@@ -65,7 +65,7 @@ export class DevopsTopicManager {
   }
 
   private async createAndPersistTopic(): Promise<number> {
-    const topic = await this.api.createForumTopic(this.chatId, TOPIC_NAME, {
+    const topic = await this.api.createForumTopic(this.chatId, t("devops.topic_name"), {
       icon_color: TOPIC_ICON_COLOR,
     });
     const threadId = topic.message_thread_id;
@@ -168,7 +168,7 @@ export class DevopsTopicManager {
     // Truncating HTML can break tags, so oversized alerts fall back to escaped plain text.
     const safeText =
       html.length > MAX_MESSAGE_LENGTH
-        ? esc(html.slice(0, MAX_MESSAGE_LENGTH / 2)) + "\n...[truncated]"
+        ? esc(html.slice(0, MAX_MESSAGE_LENGTH / 2)) + "\n" + t("devops.truncated")
         : html;
 
     try {

@@ -1,4 +1,5 @@
 import { InlineKeyboard } from "grammy";
+import { t } from "../i18n/index.js";
 
 export const DEVOPS_CALLBACKS = {
   CHECK: "devops:check",
@@ -9,9 +10,9 @@ export const DEVOPS_CALLBACKS = {
 
 export function buildDevopsKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
-    .text("🔍 Check Watchdog", DEVOPS_CALLBACKS.CHECK)
-    .text("🔄 Sync Tasks", DEVOPS_CALLBACKS.SYNC)
+    .text(t("devops.button.check"), DEVOPS_CALLBACKS.CHECK)
+    .text(t("devops.button.sync"), DEVOPS_CALLBACKS.SYNC)
     .row()
-    .text("📊 View Report", DEVOPS_CALLBACKS.REPORT)
-    .text("♻️ Refresh Dashboard", DEVOPS_CALLBACKS.REFRESH);
+    .text(t("devops.button.report"), DEVOPS_CALLBACKS.REPORT)
+    .text(t("devops.button.refresh"), DEVOPS_CALLBACKS.REFRESH);
 }

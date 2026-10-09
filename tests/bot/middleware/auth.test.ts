@@ -77,3 +77,64 @@ describe("authMiddleware remote sessions", () => {
     expect(next).not.toHaveBeenCalled();
   });
 });
+
+describe("authMiddleware allowed user list", () => {
+  beforeEach(() => {
+    mocked.getTopicSessionBindings.mockReset();
+    mocked.getTopicSessionBindings.mockReturnValue({});
+  });
+
+  function createPrivateContext(userId: number, chatId: number): Context {
+    return {
+      from: { id: userId, is_bot: false, first_name: "User" },
+      chat: { id: chatId, type: "private" },
+      message: { text: "hello" },
+      api: { setMyCommands: vi.fn().mockResolvedValue(true) },
+    } as unknown as Context;
+  }
+
+  it("allows the primary user", async () => {
+    const ctx = createPrivateContext(7413135543, 7413135543);
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+
+    await authMiddleware(ctx, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows an additional globally approved user in a private chat", async () => {
+    const ctx = createPrivateContext(222333444, 222333444);
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+
+    await authMiddleware(ctx, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.api.setMyCommands).not.toHaveBeenCalled();
+  });
+
+  it("does not clear commands in the private chat of an allowed user", async () => {
+    const ctx = createPrivateContext(999999999, 222333444);
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+
+    await authMiddleware(ctx, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.api.setMyCommands).not.toHaveBeenCalled();
+  });
+
+  it("clears commands for an unauthorized user in their own chat", async () => {
+    const ctx = createPrivateContext(999999999, 999999999);
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+
+    await authMiddleware(ctx, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.api.setMyCommands).toHaveBeenCalledWith([], {
+      scope: { type: "chat", chat_id: 999999999 },
+    });
+  });
+});

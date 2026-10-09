@@ -2,6 +2,8 @@ const OPERATION_ABORTED_MARKERS = [
   "the operation was aborted",
   "operation was aborted",
   "aborterror",
+  // V2 reports a user-initiated interrupt (abort, rejected permission) this way.
+  "step interrupted",
 ];
 
 export function isOperationAbortedSessionError(message: string): boolean {

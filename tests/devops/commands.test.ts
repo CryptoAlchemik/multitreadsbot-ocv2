@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { COMMAND_DEFINITIONS } from "../../src/bot/commands/definitions.js";
 import { buildDevopsKeyboard, DEVOPS_CALLBACKS } from "../../src/devops/keyboard.js";
 import { handleDevopsCommand } from "../../src/bot/commands/devops.js";
+import { resetRuntimeLocale, setRuntimeLocale } from "../../src/i18n/index.js";
 
 describe("Devops Commands Definitions", () => {
   it("registers devops commands in definitions", () => {
@@ -29,6 +30,7 @@ describe("handleDevopsCommand", () => {
   let mockTopicManager: any;
 
   beforeEach(() => {
+    setRuntimeLocale("en");
     mockCtx = {
       chat: { id: 123456 },
       reply: vi.fn().mockResolvedValue(true),
@@ -37,6 +39,10 @@ describe("handleDevopsCommand", () => {
       ensureTopicExists: vi.fn().mockResolvedValue(888),
       updatePinnedDashboard: vi.fn().mockResolvedValue(true),
     };
+  });
+
+  afterEach(() => {
+    resetRuntimeLocale();
   });
 
   it("ensures topic and responds with navigation link/message", async () => {
