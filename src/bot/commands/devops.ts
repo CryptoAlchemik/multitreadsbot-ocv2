@@ -54,6 +54,7 @@ export async function handleDevopsSyncCommand(
 ): Promise<void> {
   await ctx.reply("🔄 Extracting tasks and previewing GitHub sync (dry run)...");
   try {
+    // extractTasks runs `extract-tasks`, which refreshes state/tasks.json; the systemd sync also reads that file.
     const extracted = await client.extractTasks();
     const result = await client.syncGithubPreview();
     const msg =
@@ -101,19 +102,28 @@ export async function handleDevopsCallback(
 
   try {
     await ctx.answerCallbackQuery();
-  } catch {}
+  } catch (err) {
+    logger.debug("[DevopsCallback] answerCallbackQuery failed:", err);
+  }
 
   if (data === "devops:check") {
-    await ctx.reply("🔍 Running watchdog health check...");
-    const res = await deps.scheduler.triggerCheckNow();
-    if (res) {
-      await ctx.reply(
-        res.healthy
-          ? "✅ All systems healthy!"
-          : `⚠️ Watchdog reported ${res.events.length} finding(s).`,
-      );
-    } else {
-      await ctx.reply("⏳ Check already in progress.");
+    try {
+      await ctx.reply("🔍 Running watchdog health check...");
+      const res = await deps.scheduler.triggerCheckNow();
+      if (res) {
+        await ctx.reply(
+          res.healthy
+            ? "✅ All systems healthy!"
+            : `⚠️ Watchdog reported ${res.events.length} finding(s).`,
+        );
+      } else {
+        await ctx.reply("⏳ Check already in progress.");
+      }
+    } catch (err) {
+      logger.error("[DevopsCallback] Error running check:", err);
+      await ctx.reply("❌ Error running watchdog check.").catch((replyError: unknown) => {
+        logger.debug("[DevopsCallback] Failed to send check error reply:", replyError);
+      });
     }
     return true;
   }

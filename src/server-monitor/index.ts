@@ -8,6 +8,7 @@ import { notifyServerHealthTransition } from "./notifier.js";
 import { createServerMonitorRuntime } from "./runtime.js";
 import type { ServerMonitorRuntime } from "./types.js";
 import type { ServerConfig } from "../server/types.js";
+import { logger } from "../utils/logger.js";
 
 export function resolvePrimaryNotificationChatId(): number | null {
   if (config.telegram.primaryChatId !== undefined) {
@@ -15,15 +16,24 @@ export function resolvePrimaryNotificationChatId(): number | null {
   }
 
   const knownChats = getKnownGroupChatIds();
-  return knownChats[0] ?? null;
+  const fallbackChatId = knownChats[0] ?? null;
+  if (fallbackChatId !== null) {
+    logger.debug(
+      `[ServerMonitor] TELEGRAM_PRIMARY_CHAT_ID not set, using first known group ${fallbackChatId}`,
+    );
+  }
+  return fallbackChatId;
 }
+
+const HEALTH_CHECK_TIMEOUT_MS = 10_000;
 
 export async function checkServerHealth(server: ServerConfig): Promise<boolean> {
   try {
     const scoped = await getClientForServer(server.id);
-    await scoped.client.server.info();
+    await scoped.client.server.info({ signal: AbortSignal.timeout(HEALTH_CHECK_TIMEOUT_MS) });
     return true;
-  } catch {
+  } catch (err) {
+    logger.debug(`[ServerMonitor] Health check failed for ${server.id}`, err);
     return false;
   }
 }

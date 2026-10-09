@@ -1,9 +1,16 @@
 import type { DevopsStatusResult, WatchdogCheckResult } from "./types.js";
 import { renderStatusCard, esc } from "./formatter.js";
+import { logger } from "../utils/logger.js";
 
 const TOPIC_NAME = "🛠 DevOps & System Health";
 const TOPIC_ICON_COLOR = 0x6fb9f0;
 const MAX_MESSAGE_LENGTH = 4000;
+const MISSING_PINNED_MESSAGE_MARKERS = [
+  "message to edit not found",
+  "message not found",
+  "thread not found",
+  "message_id_invalid",
+];
 
 /** Minimal API surface consumed by DevopsTopicManager (subset of grammY Api). */
 export interface DevopsApi {
@@ -93,7 +100,15 @@ export class DevopsTopicManager {
       try {
         await this.api.editMessageText(chatId, stored, text, { parse_mode: "HTML" });
         return;
-      } catch {
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes("message is not modified")) {
+          return;
+        }
+        if (!MISSING_PINNED_MESSAGE_MARKERS.some((marker) => msg.toLowerCase().includes(marker))) {
+          logger.warn("[DevopsTopic] Failed to edit pinned card, keeping pinned message id:", err);
+          return;
+        }
         await this.settings.setDevopsPinnedMessageId(undefined);
       }
     }

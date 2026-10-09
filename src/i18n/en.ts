@@ -129,6 +129,8 @@ export const en = {
   "bot.create_session_error":
     "🔴 Failed to create session. Try /new or check server status with /status.",
   "bot.session_created": "✅ Session created: {title}",
+  "session.default_title": "New session",
+  "session.untitled_title": "Untitled session",
   "bot.session_busy":
     "⏳ Your last request is still running, so this new one was not started.\n\nWhy this happened: OpenCode accepts one active run per session.\nWhat to do: wait for the current reply, or use /abort if it seems stuck, then send your message again.",
   "bot.session_queued":

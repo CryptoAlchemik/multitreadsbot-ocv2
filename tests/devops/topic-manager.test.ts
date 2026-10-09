@@ -176,6 +176,63 @@ describe("DevopsTopicManager", () => {
     expect(mockSettingsManager.setDevopsPinnedMessageId).toHaveBeenCalledWith(101);
   });
 
+  it("updatePinnedCard treats 'message is not modified' as success", async () => {
+    mockSettingsManager.getDevopsSettings.mockReturnValue({
+      threadId: 888,
+      pinnedMessageId: 200,
+    });
+    mockApi.editMessageText.mockRejectedValueOnce(
+      new Error("Bad Request: message is not modified"),
+    );
+    const status: DevopsStatusResult = {
+      projects: 1,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
+      rawOutput: "ok",
+    };
+    await topicManager.updatePinnedCard(CHAT_ID, 888, status);
+    expect(mockApi.sendMessage).not.toHaveBeenCalled();
+    expect(mockSettingsManager.setDevopsPinnedMessageId).not.toHaveBeenCalled();
+  });
+
+  it("updatePinnedCard keeps pinned message id on unrelated edit errors", async () => {
+    mockSettingsManager.getDevopsSettings.mockReturnValue({
+      threadId: 888,
+      pinnedMessageId: 200,
+    });
+    mockApi.editMessageText.mockRejectedValueOnce(new Error("Too Many Requests: retry later"));
+    const status: DevopsStatusResult = {
+      projects: 1,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
+      rawOutput: "ok",
+    };
+    await topicManager.updatePinnedCard(CHAT_ID, 888, status);
+    expect(mockSettingsManager.setDevopsPinnedMessageId).not.toHaveBeenCalled();
+    expect(mockApi.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("updatePinnedCard recreates card on MESSAGE_ID_INVALID", async () => {
+    mockSettingsManager.getDevopsSettings.mockReturnValue({
+      threadId: 888,
+      pinnedMessageId: 200,
+    });
+    mockApi.editMessageText.mockRejectedValueOnce(new Error("Bad Request: MESSAGE_ID_INVALID"));
+    const status: DevopsStatusResult = {
+      projects: 1,
+      tasks: 0,
+      blocked: 0,
+      watchdogConfigPresent: true,
+      rawOutput: "ok",
+    };
+    await topicManager.updatePinnedCard(CHAT_ID, 888, status);
+    expect(mockSettingsManager.setDevopsPinnedMessageId).toHaveBeenCalledWith(undefined);
+    expect(mockApi.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mockSettingsManager.setDevopsPinnedMessageId).toHaveBeenCalledWith(101);
+  });
+
   it("recovers topic when message thread not found error occurs", async () => {
     mockSettingsManager.getDevopsSettings.mockReturnValue({
       threadId: 888,

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { logger } from "./logger.js";
@@ -39,6 +40,8 @@ async function readPackageJsonVersion(): Promise<string | null> {
 
 async function readGitBranch(): Promise<string | null> {
   try {
+    // Only trust git when the bot itself is a checkout, not a package nested in another repo.
+    await access(path.join(PROJECT_ROOT, ".git"));
     const { stdout } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: PROJECT_ROOT,
       timeout: 2000,

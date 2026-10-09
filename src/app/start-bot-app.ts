@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 
-import { cleanupBotRuntime, createBot } from "../bot/index.js";
+import { cleanupBotRuntime, createBot, startDevopsRuntime } from "../bot/index.js";
 import { config } from "../config.js";
 import { reconcileStoredModelSelection } from "../model/manager.js";
 import { loadSettings } from "../settings/manager.js";
@@ -24,7 +24,7 @@ export async function startBotApp(): Promise<void> {
 
   logger.info(`Starting OpenCode Telegram Group Topics Bot v${version}...`);
   logger.info(`Config loaded from ${runtimePaths.envFilePath}`);
-  logger.info(`Allowed User ID: ${config.telegram.allowedUserId}`);
+  logger.info(`Allowed User IDs: ${config.telegram.allowedUserIds.join(", ")}`);
   logger.debug(`[Runtime] Application start mode: ${mode}`);
 
   await loadSettings();
@@ -35,6 +35,7 @@ export async function startBotApp(): Promise<void> {
   const bot = createBot();
   const scheduledTaskRuntime = createScheduledTaskRuntime(bot);
   scheduledTaskRuntime.start();
+  startDevopsRuntime();
 
   const serverMonitorRuntime = config.serverMonitor.enabled
     ? createAppServerMonitorRuntime(bot)

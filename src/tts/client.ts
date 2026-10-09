@@ -10,7 +10,10 @@ export interface TtsResult {
 }
 
 const GEMINI_DEFAULT_API_URL = "https://generativelanguage.googleapis.com/v1beta";
-const GCLOUD_DEFAULT_API_URL = "https://textspeech.googleapis.com/v1";
+const GCLOUD_DEFAULT_API_URL = "https://texttospeech.googleapis.com/v1";
+
+const GEMINI_DEFAULT_SAMPLE_RATE = 24000;
+const WAV_HEADER_SIZE = 44;
 
 /**
  * Returns true if the active TTS provider has its credentials configured.
@@ -70,39 +73,43 @@ async function synthesizeWithOpenAi(input: string): Promise<TtsResult> {
     `[TTS] Sending speech synthesis request: url=${url}, model=${config.tts.model}, voice=${config.tts.voice}, chars=${input.length}`,
   );
 
-  const response = await fetchWithTimeout(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.tts.apiKey}`,
-      "Content-Type": "application/json",
+  return fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.tts.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: config.tts.model,
+        voice: config.tts.voice,
+        input,
+        response_format: "mp3",
+      }),
     },
-    body: JSON.stringify({
-      model: config.tts.model,
-      voice: config.tts.voice,
-      input,
-      response_format: "mp3",
-    }),
-  });
+    async (response) => {
+      if (!response.ok) {
+        throw new Error(
+          `TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
+        );
+      }
 
-  if (!response.ok) {
-    throw new Error(
-      `TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
-    );
-  }
+      const buffer = Buffer.from(await response.arrayBuffer());
 
-  const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length === 0) {
+        throw new Error("TTS API returned an empty audio response");
+      }
 
-  if (buffer.length === 0) {
-    throw new Error("TTS API returned an empty audio response");
-  }
+      logger.debug(`[TTS] Generated speech audio: ${buffer.length} bytes`);
 
-  logger.debug(`[TTS] Generated speech audio: ${buffer.length} bytes`);
-
-  return {
-    buffer,
-    filename: "assistant-reply.mp3",
-    mimeType: "audio/mpeg",
-  };
+      return {
+        buffer,
+        filename: "assistant-reply.mp3",
+        mimeType: "audio/mpeg",
+      };
+    },
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -116,69 +123,123 @@ async function synthesizeWithGemini(input: string): Promise<TtsResult> {
 
   // Gemini TTS models require an explicit prompt instruction to read the text
   // aloud, avoiding 400 Bad Request ("Model tried to generate text...").
-  const promptText = input.toLowerCase().startsWith("read") ? input : `Read out loud: ${input}`;
+  const promptText = /^read\b/i.test(input) ? input : `Read out loud: ${input}`;
 
   logger.debug(
     `[TTS] Gemini speech synthesis: url=${url}, model=${model}, voice=${config.tts.geminiVoice}, chars=${input.length}`,
   );
 
-  const response = await fetchWithTimeout(url, {
-    method: "POST",
-    headers: {
-      "x-goog-api-key": config.tts.geminiApiKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: promptText }] }],
-      generationConfig: {
-        responseModalities: ["AUDIO"],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: config.tts.geminiVoice },
+  return fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: {
+        "x-goog-api-key": config.tts.geminiApiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: promptText }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: config.tts.geminiVoice },
+            },
           },
         },
-      },
-    }),
-  });
+      }),
+    },
+    async (response) => {
+      if (!response.ok) {
+        throw new Error(
+          `Gemini TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
+        );
+      }
 
-  if (!response.ok) {
-    throw new Error(
-      `Gemini TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
-    );
-  }
-
-  const data = (await response.json()) as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{
-          inlineData?: { mimeType?: string; data?: string };
+      const data = (await response.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{
+              inlineData?: { mimeType?: string; data?: string };
+            }>;
+          };
         }>;
       };
-    }>;
-  };
 
-  const audioPart = data.candidates?.[0]?.content?.parts?.find(
-    (part) => part.inlineData?.data,
+      const audioPart = data.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data);
+
+      if (!audioPart?.inlineData?.data) {
+        throw new Error("Gemini TTS API response does not contain audio data");
+      }
+
+      const rawBuffer = Buffer.from(audioPart.inlineData.data, "base64");
+      const mimeType = audioPart.inlineData.mimeType || "audio/mpeg";
+
+      if (rawBuffer.length === 0) {
+        throw new Error("Gemini TTS API returned an empty audio response");
+      }
+
+      logger.debug(`[TTS] Gemini generated speech audio: ${rawBuffer.length} bytes, ${mimeType}`);
+
+      if (isPcmMimeType(mimeType)) {
+        const sampleRate = parseSampleRate(mimeType);
+        return {
+          buffer: pcmToWav(rawBuffer, sampleRate),
+          filename: "assistant-reply.wav",
+          mimeType: "audio/wav",
+        };
+      }
+
+      return {
+        buffer: rawBuffer,
+        filename: mimeType === "audio/mpeg" ? "assistant-reply.mp3" : "assistant-reply.audio",
+        mimeType,
+      };
+    },
   );
+}
 
-  if (!audioPart?.inlineData?.data) {
-    throw new Error("Gemini TTS API response does not contain audio data");
-  }
+/**
+ * Returns true for raw PCM MIME types such as `audio/L16;codec=pcm;rate=24000`.
+ */
+function isPcmMimeType(mimeType: string): boolean {
+  const normalized = mimeType.toLowerCase();
+  return normalized.startsWith("audio/l16") || normalized.includes("pcm");
+}
 
-  const buffer = Buffer.from(audioPart.inlineData.data, "base64");
-  const mimeType = audioPart.inlineData.mimeType || "audio/mpeg";
+function parseSampleRate(mimeType: string): number {
+  const match = /rate=(\d+)/i.exec(mimeType);
+  return match ? Number(match[1]) : GEMINI_DEFAULT_SAMPLE_RATE;
+}
 
-  if (buffer.length === 0) {
-    throw new Error("Gemini TTS API returned an empty audio response");
-  }
+/**
+ * Wraps raw 16-bit mono little-endian PCM in a 44-byte RIFF/WAVE header.
+ *
+ * @param pcm - Raw PCM samples
+ * @param sampleRate - Sample rate in Hz
+ * @returns WAV file bytes
+ */
+export function pcmToWav(pcm: Buffer, sampleRate: number): Buffer {
+  const channels = 1;
+  const bitsPerSample = 16;
+  const bytesPerSample = bitsPerSample / 8;
+  const header = Buffer.alloc(WAV_HEADER_SIZE);
 
-  logger.debug(`[TTS] Gemini generated speech audio: ${buffer.length} bytes, ${mimeType}`);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(WAV_HEADER_SIZE - 8 + pcm.length, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * channels * bytesPerSample, 28);
+  header.writeUInt16LE(channels * bytesPerSample, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(pcm.length, 40);
 
-  return {
-    buffer,
-    filename: mimeType === "audio/mpeg" ? "assistant-reply.mp3" : "assistant-reply.audio",
-    mimeType,
-  };
+  return Buffer.concat([header, pcm]);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -193,61 +254,74 @@ async function synthesizeWithGcloud(input: string): Promise<TtsResult> {
     `[TTS] Google Cloud speech synthesis: url=${url}, voice=${config.tts.gcloudVoice}, language=${config.tts.gcloudLanguageCode}, chars=${input.length}`,
   );
 
-  const response = await fetchWithTimeout(url, {
-    method: "POST",
-    headers: {
-      "x-goog-api-key": config.tts.gcloudApiKey,
-      "Content-Type": "application/json",
+  return fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: {
+        "x-goog-api-key": config.tts.gcloudApiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        input: { text: input },
+        voice: {
+          languageCode: config.tts.gcloudLanguageCode,
+          name: config.tts.gcloudVoice,
+        },
+        audioConfig: {
+          audioEncoding: "MP3",
+        },
+      }),
     },
-    body: JSON.stringify({
-      input: { text: input },
-      voice: {
-        languageCode: config.tts.gcloudLanguageCode,
-        name: config.tts.gcloudVoice,
-      },
-      audioConfig: {
-        audioEncoding: "MP3",
-      },
-    }),
-  });
+    async (response) => {
+      if (!response.ok) {
+        throw new Error(
+          `Google Cloud TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
+        );
+      }
 
-  if (!response.ok) {
-    throw new Error(
-      `Google Cloud TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
-    );
-  }
+      const data = (await response.json()) as { audioContent?: string };
 
-  const data = (await response.json()) as { audioContent?: string };
+      if (!data.audioContent) {
+        throw new Error("Google Cloud TTS API response does not contain audio content");
+      }
 
-  if (!data.audioContent) {
-    throw new Error("Google Cloud TTS API response does not contain audio content");
-  }
+      const buffer = Buffer.from(data.audioContent, "base64");
 
-  const buffer = Buffer.from(data.audioContent, "base64");
+      if (buffer.length === 0) {
+        throw new Error("Google Cloud TTS API returned an empty audio response");
+      }
 
-  if (buffer.length === 0) {
-    throw new Error("Google Cloud TTS API returned an empty audio response");
-  }
+      logger.debug(`[TTS] Google Cloud generated speech audio: ${buffer.length} bytes`);
 
-  logger.debug(`[TTS] Google Cloud generated speech audio: ${buffer.length} bytes`);
-
-  return {
-    buffer,
-    filename: "assistant-reply.mp3",
-    mimeType: "audio/mpeg",
-  };
+      return {
+        buffer,
+        filename: "assistant-reply.mp3",
+        mimeType: "audio/mpeg",
+      };
+    },
+  );
 }
 
 /* -------------------------------------------------------------------------- */
 /* Shared helpers                                                              */
 /* -------------------------------------------------------------------------- */
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+/**
+ * Performs the request and runs `readResponse` while the abort timer is still
+ * active, so slow response bodies are also bounded by the timeout.
+ */
+async function fetchWithTimeout<T>(
+  url: string,
+  init: RequestInit,
+  readResponse: (response: Response) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TTS_REQUEST_TIMEOUT_MS);
 
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    return await readResponse(response);
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new Error(`TTS request timed out after ${TTS_REQUEST_TIMEOUT_MS}ms`);

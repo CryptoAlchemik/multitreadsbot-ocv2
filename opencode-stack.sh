@@ -413,12 +413,13 @@ telegram_api_edit_message() {
 
   [[ -n "$token" && -n "$chat_id" && -n "$message_id" ]] || return 0
 
-  curl -fsS --max-time 10 \
-    -X POST "https://api.telegram.org/bot${token}/editMessageText" \
-    -d "chat_id=${chat_id}" \
-    -d "message_id=${message_id}" \
-    -d "text=${text}" \
-    >/dev/null 2>&1 || log WARN "telegram restart notification failed"
+  # Pass the URL via stdin config so the bot token never appears in the process list.
+  printf 'url = "https://api.telegram.org/bot%s/editMessageText"\n' "$token" |
+    curl -fsS --max-time 10 -K - \
+      --data-urlencode "chat_id=${chat_id}" \
+      --data-urlencode "message_id=${message_id}" \
+      --data-urlencode "text=${text}" \
+      >/dev/null 2>&1 || log WARN "telegram restart notification failed"
 }
 
 start_shell_service() {
