@@ -7,7 +7,7 @@ const mocked = vi.hoisted(() => ({
 
 vi.mock("../../../src/config.js", () => ({
   config: {
-    telegram: { allowedUserId: 7413135543 },
+    telegram: { allowedUserId: 7413135543, allowedUserIds: [7413135543, 222333444] },
     opencode: { apiUrl: "http://127.0.0.1:4096", username: "opencode", password: "" },
     server: { logLevel: "error" },
   },
@@ -49,6 +49,16 @@ describe("authMiddleware remote sessions", () => {
 
   it("allows an approved remote user in the bound topic", async () => {
     const ctx = createContext(12345, 2, "hello agent");
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+
+    await authMiddleware(ctx, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows an additional globally approved user", async () => {
+    const ctx = createContext(222333444, 3, "hello agent");
     const next: NextFunction = vi.fn().mockResolvedValue(undefined);
     const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
 

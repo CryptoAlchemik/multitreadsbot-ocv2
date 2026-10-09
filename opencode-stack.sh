@@ -395,7 +395,7 @@ wait_for_marker() {
       return 0
     fi
 
-    ((count++))
+    ((++count))
     if [ "$count" -ge "$max_retries" ]; then
       log ERROR "$label did not start in time"
       return 1
@@ -403,6 +403,22 @@ wait_for_marker() {
 
     sleep "$retry_delay"
   done
+}
+
+telegram_api_edit_message() {
+  local text="$1"
+  local token="${TELEGRAM_BOT_TOKEN:-}"
+  local chat_id="${TELEGRAM_NOTIFY_CHAT_ID:-}"
+  local message_id="${TELEGRAM_NOTIFY_MESSAGE_ID:-}"
+
+  [[ -n "$token" && -n "$chat_id" && -n "$message_id" ]] || return 0
+
+  curl -fsS --max-time 10 \
+    -X POST "https://api.telegram.org/bot${token}/editMessageText" \
+    -d "chat_id=${chat_id}" \
+    -d "message_id=${message_id}" \
+    -d "text=${text}" \
+    >/dev/null 2>&1 || log WARN "telegram restart notification failed"
 }
 
 start_shell_service() {
@@ -880,10 +896,12 @@ restart_worker() {
   sleep 2
   if stop_all && resume_enabled_services && start_detached && wait_for_stack_ready_after_restart; then
     log INFO "restart worker finished"
+    telegram_api_edit_message "${TELEGRAM_NOTIFY_SUCCESS_TEXT:-OpenCode stack restart completed. The bot is back online.}"
     return 0
   fi
 
   log ERROR "restart worker failed"
+  telegram_api_edit_message "${TELEGRAM_NOTIFY_FAILURE_TEXT:-OpenCode stack restart failed. Check logs: /var/log/opencode-stack/restart.log}"
   return 1
 }
 
@@ -905,6 +923,12 @@ restart_detached() {
     CLI_TG_CMD="$CLI_TG_CMD" \
     CLI_TG_ENABLED="$CLI_TG_ENABLED" \
     OPENCODE_STACK_SERVICES_CONFIG="$OPENCODE_STACK_SERVICES_CONFIG" \
+    TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}" \
+    TELEGRAM_NOTIFY_CHAT_ID="${TELEGRAM_NOTIFY_CHAT_ID:-}" \
+    TELEGRAM_NOTIFY_MESSAGE_ID="${TELEGRAM_NOTIFY_MESSAGE_ID:-}" \
+    TELEGRAM_NOTIFY_THREAD_ID="${TELEGRAM_NOTIFY_THREAD_ID:-}" \
+    TELEGRAM_NOTIFY_SUCCESS_TEXT="${TELEGRAM_NOTIFY_SUCCESS_TEXT:-}" \
+    TELEGRAM_NOTIFY_FAILURE_TEXT="${TELEGRAM_NOTIFY_FAILURE_TEXT:-}" \
     "$SCRIPT_PATH" restart-worker \
     >>"$LOG_DIR/restart.log" 2>&1 < /dev/null &
 

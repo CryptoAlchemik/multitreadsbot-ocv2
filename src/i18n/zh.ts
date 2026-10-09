@@ -633,4 +633,11 @@ export const zh: I18nDictionary = {
   "ls.file.header": "文件详情",
   "ls.file.download": "📥 下载",
   "ls.file.back": "⬅️ 返回",
+
+  "server_monitor.down_title": "🔴 远程服务器 {server} 不可用",
+  "server_monitor.up_title": "🟢 远程服务器 {server} 已恢复",
+  "server_monitor.url": "URL: {url}",
+  "server_monitor.transition": "状态切换: {from} ➔ {to}",
+  "server_monitor.failover_header": "🔄 biohacking.biz 故障切换报告:",
+  "server_monitor.failover_failed": "⚠️ 故障切换检查/切换失败",
 };

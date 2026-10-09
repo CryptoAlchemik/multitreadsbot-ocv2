@@ -760,4 +760,11 @@ export const ru: I18nDictionary = {
   "ls.file.header": "Сведения о файле",
   "ls.file.download": "📥 Скачать",
   "ls.file.back": "⬅️ Назад",
+
+  "server_monitor.down_title": "🔴 Удаленный сервер {server} недоступен",
+  "server_monitor.up_title": "🟢 Удаленный сервер {server} снова доступен",
+  "server_monitor.url": "URL: {url}",
+  "server_monitor.transition": "Состояние: {from} ➔ {to}",
+  "server_monitor.failover_header": "🔄 Отчет о переключении biohacking.biz:",
+  "server_monitor.failover_failed": "⚠️ Ошибка при проверке/переключении failover",
 };

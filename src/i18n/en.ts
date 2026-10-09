@@ -759,6 +759,13 @@ export const en = {
   "ls.file.header": "File Details",
   "ls.file.download": "📥 Download",
   "ls.file.back": "⬅️ Back",
+
+  "server_monitor.down_title": "🔴 Remote server {server} is down",
+  "server_monitor.up_title": "🟢 Remote server {server} is back up",
+  "server_monitor.url": "URL: {url}",
+  "server_monitor.transition": "Transition: {from} ➔ {to}",
+  "server_monitor.failover_header": "🔄 biohacking.biz failover report:",
+  "server_monitor.failover_failed": "⚠️ Failover check/switch failed",
 } as const;
 
 export type I18nKey = keyof typeof en;
