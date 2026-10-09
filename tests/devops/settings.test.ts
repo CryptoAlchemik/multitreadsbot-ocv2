@@ -30,4 +30,16 @@ describe("Devops Settings", () => {
     await manager.setDevopsThreadId(12345);
     expect(manager.getDevopsSettings().threadId).toBe(12345);
   });
+
+  it("keeps devops topic and pinned message across reloads", async () => {
+    const manager = new SettingsManager(testSettingsPath);
+    await manager.load();
+    await manager.setDevopsThreadId(12345);
+    await manager.setDevopsPinnedMessageId(678);
+
+    const reloaded = new SettingsManager(testSettingsPath);
+    await reloaded.load();
+
+    expect(reloaded.getDevopsSettings()).toMatchObject({ threadId: 12345, pinnedMessageId: 678 });
+  });
 });

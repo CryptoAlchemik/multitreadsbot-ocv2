@@ -957,6 +957,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
     sessionDirectoryCache: sanitizeSessionDirectoryCacheInfo(value.sessionDirectoryCache),
     unavailableServers:
       unavailableServers && Object.keys(unavailableServers).length > 0 ? unavailableServers : undefined,
+    devops: sanitizeDevopsSettings(value.devops),
   };
 }
 
