@@ -40,3 +40,4 @@ servers.json
 
 # Packaging artifacts
 *.tgz
+newtoken.md

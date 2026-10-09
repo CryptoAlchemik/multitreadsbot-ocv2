@@ -22,7 +22,7 @@ This repo is a fork of `grinev/opencode-telegram-bot` with group-topics support 
 
 - `grammy` - Telegram Bot API framework (https://grammy.dev/)
 - `@grammyjs/menu` - inline keyboards and menus
-- `@opencode-ai/sdk` - official OpenCode Server SDK
+- `@opencode/client` - official OpenCode V2 client
 - `dotenv` - environment variable loading
 
 ### Test dependencies
@@ -178,29 +178,44 @@ Important:
 
 ## OpenCode SDK quick reference
 
+The bot targets OpenCode V2 only (`@opencode/client`). There is no V1 fallback.
+Create clients through `makeOpenCodeClient` in `src/opencode/client.ts` or
+`getClientForServer` / `getClientForScope` in `src/server/`.
+
+V2 methods take flat parameters, return data directly, and throw on errors
+(there is no `{ data, error }` envelope).
+
 ```typescript
-import { createOpencodeClient } from "@opencode-ai/sdk";
+import { OpenCode } from "@opencode/client";
 
-const client = createOpencodeClient({ baseUrl: "http://localhost:4096" });
+const client = OpenCode.make({ baseUrl: "http://localhost:4097", headers: { Authorization: "Basic ..." } });
 
-await client.global.health();
+const location = { directory: "/path/to/project" };
 
-await client.project.list();
-await client.project.current();
+await client.session.list({ directory: location.directory, limit: 50 });
+const session = await client.session.create({ location, title: "My session" });
+await client.session.switchAgent({ sessionID: session.id, agent: "build" });
+await client.session.switchModel({ sessionID: session.id, model: { id: "gpt-5.5", providerID: "cliproxy" } });
+await client.session.prompt({ sessionID: session.id, text: "Implement feature X" });
+await client.session.interrupt({ sessionID: session.id });
+await client.session.remove({ sessionID: session.id });
 
-await client.session.list();
-await client.session.create({ body: { title: "My session" } });
-await client.session.prompt({
-  path: { id: "session-id" },
-  body: { parts: [{ type: "text", text: "Implement feature X" }] },
-});
-await client.session.abort({ path: { id: "session-id" } });
+await client.message.list({ sessionID: session.id, limit: 1, order: "desc", type: "assistant" });
+await client.model.list({ location }); // { data: ModelInfo[] }
+await client.agent.list({ location });
+await client.command.list({ location });
+await client.skill.list({ location });
+await client.mcp.list({ location });
+await client.permission.reply({ sessionID: session.id, requestID: "...", decision: "once" });
 
-const events = await client.event.subscribe();
-for await (const event of events.stream) {
-  // handle SSE event
+for await (const event of client.event.subscribe({ signal })) {
+  // handle global V2 event; event.location?.directory scopes it
 }
 ```
+
+Helpers: `src/opencode/models.ts` (model lookup), `src/opencode/session/selection.ts`
+(apply agent/model/variant to a session before prompting), `src/opencode/events.ts`
+(global SSE stream with reconnects).
 
 Full docs: https://opencode.ai/docs/sdk
 
