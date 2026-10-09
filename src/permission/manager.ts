@@ -1,4 +1,4 @@
-import { PermissionRequest, PermissionState } from "./types.js";
+import { PendingPermissionRequest, PermissionRequest, PermissionState } from "./types.js";
 import { logger } from "../utils/logger.js";
 import type { SessionRoute } from "../session/route.js";
 
@@ -56,7 +56,7 @@ class PermissionManager {
       logger.warn(`[PermissionManager] Message ID already tracked, replacing: ${messageId}`);
     }
 
-    state.requestsByMessageId.set(messageId, { request, sessionRoute });
+    state.requestsByMessageId.set(messageId, { request, sessionRoute, shownAt: Date.now() });
 
     logger.info(
       `[PermissionManager] New permission request: type=${request.permission}, patterns=${request.patterns.join(", ")}, pending=${state.requestsByMessageId.size}`,
@@ -105,6 +105,17 @@ class PermissionManager {
     }
 
     return null;
+  }
+
+  listAll(): Array<{ scopeKey: string; messageId: number } & PendingPermissionRequest> {
+    const entries: Array<{ scopeKey: string; messageId: number } & PendingPermissionRequest> = [];
+    for (const [scopeKey, state] of this.stateByScope.entries()) {
+      for (const [messageId, pendingRequest] of state.requestsByMessageId.entries()) {
+        entries.push({ scopeKey, messageId, ...pendingRequest });
+      }
+    }
+
+    return entries;
   }
 
   hasRequestID(requestID: string, scopeKey: string = "global"): boolean {

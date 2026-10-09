@@ -10,8 +10,28 @@ import { PermissionRequest, PermissionReply } from "../../permission/types.js";
 import type { I18nKey } from "../../i18n/en.js";
 import { t } from "../../i18n/index.js";
 import { sendBotText } from "../utils/telegram-text.js";
-import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+import {
+  getScopeFromContext,
+  getScopeFromKey,
+  getScopeKeyFromContext,
+  getThreadSendOptions,
+} from "../scope.js";
 import type { SessionRoute } from "../../session/route.js";
+
+const MAX_TRACKED_REPLIED_REQUEST_IDS = 500;
+const inFlightRequestIDs = new Set<string>();
+const repliedRequestIDs = new Set<string>();
+
+function rememberRepliedRequestID(requestID: string): void {
+  repliedRequestIDs.delete(requestID);
+  repliedRequestIDs.add(requestID);
+  if (repliedRequestIDs.size > MAX_TRACKED_REPLIED_REQUEST_IDS) {
+    const oldest = repliedRequestIDs.values().next().value;
+    if (oldest !== undefined) {
+      repliedRequestIDs.delete(oldest);
+    }
+  }
+}
 
 const PERMISSION_CALLBACK = {
   PREFIX: "permission:",
@@ -344,6 +364,81 @@ export async function showPermissionRequest(
 ): Promise<void> {
   logger.debug(`[PermissionHandler] Showing permission request: ${request.permission}`);
 
+  if (inFlightRequestIDs.has(request.id)) {
+    logger.debug(`[PermissionHandler] Permission request already being shown: requestID=${request.id}`);
+    return;
+  }
+
+  inFlightRequestIDs.add(request.id);
+  try {
+    await sendPermissionRequest(bot, chatId, request, scopeKey, threadId, sessionRoute);
+  } finally {
+    inFlightRequestIDs.delete(request.id);
+  }
+}
+
+/**
+ * Remove a permission prompt that was answered elsewhere (or is no longer pending on the server):
+ * drop the local request, delete the Telegram message and unblock the scope.
+ */
+export async function dismissPermissionRequest(
+  api: Context["api"],
+  requestID: string,
+  {
+    reason = "replied_elsewhere",
+    remember = true,
+    serverId,
+  }: { reason?: string; remember?: boolean; serverId?: string } = {},
+): Promise<boolean> {
+  if (serverId) {
+    const local = permissionManager.listAll().find((entry) => entry.request.id === requestID);
+    if (local?.sessionRoute && (local.sessionRoute.serverId || "default") !== serverId) {
+      return false;
+    }
+  }
+
+  if (remember) {
+    rememberRepliedRequestID(requestID);
+  }
+
+  const match = permissionManager.getRequestByIDAcrossScopes(requestID);
+  if (!match) {
+    return false;
+  }
+
+  permissionManager.removeByMessageId(match.messageId, match.scopeKey);
+  syncPermissionInteractionState(match.scopeKey, { dismissedRequestID: requestID });
+  logger.info(
+    `[PermissionHandler] Dismissed permission prompt: requestID=${requestID}, scope=${match.scopeKey}, reason=${reason}`,
+  );
+
+  const chatId = getScopeFromKey(match.scopeKey)?.chatId;
+  if (chatId !== undefined) {
+    await api.deleteMessage(chatId, match.messageId).catch((error) => {
+      logger.debug("[PermissionHandler] Failed to delete dismissed permission message", {
+        requestID,
+        messageId: match.messageId,
+        error,
+      });
+    });
+  }
+
+  return true;
+}
+
+async function sendPermissionRequest(
+  bot: Context["api"],
+  chatId: number,
+  request: PermissionRequest,
+  scopeKey: string,
+  threadId: number | null,
+  sessionRoute: SessionRoute | null,
+): Promise<void> {
+  if (repliedRequestIDs.has(request.id)) {
+    logger.debug(`[PermissionHandler] Skipping already replied permission request: requestID=${request.id}`);
+    return;
+  }
+
   if (permissionManager.hasRequestID(request.id, scopeKey)) {
     logger.info(
       `[PermissionHandler] Skipping duplicate permission request by id: requestID=${request.id}, scope=${scopeKey}`,
@@ -424,6 +519,10 @@ export async function showPermissionRequest(
     });
 
     summaryAggregator.stopTypingIndicator(request.sessionID);
+
+    if (repliedRequestIDs.has(request.id)) {
+      await dismissPermissionRequest(bot, request.id, { reason: "replied_while_sending" });
+    }
   } catch (err) {
     logger.error("[PermissionHandler] Failed to send permission message:", err);
     throw err;
