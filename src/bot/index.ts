@@ -65,7 +65,17 @@ import {
   showCurrentQuestion,
   handleQuestionTextAnswer,
 } from "./handlers/question.js";
-import { handlePermissionCallback, showPermissionRequest } from "./handlers/permission.js";
+import {
+  dismissPermissionRequest,
+  handlePermissionCallback,
+  showPermissionRequest,
+} from "./handlers/permission.js";
+import {
+  notePermissionDirectory,
+  recoverPendingPermissions,
+  startPermissionRecovery,
+  stopPermissionRecovery,
+} from "./permission-recovery.js";
 import { handleAgentSelect, showAgentSelectionMenu } from "./handlers/agent.js";
 import {
   handleModelSelect,
@@ -1115,6 +1125,21 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     });
   });
 
+  summaryAggregator.setOnPermissionReplied(({ sessionID, requestID }, route) => {
+    if (!botInstance) {
+      return;
+    }
+
+    logger.info(
+      `[Bot] Permission answered elsewhere: requestID=${requestID}, sessionId=${sessionID}, serverId=${route?.serverId ?? "default"}`,
+    );
+    void dismissPermissionRequest(botInstance.api, requestID, {
+      serverId: route?.serverId ?? "default",
+    }).catch((error) => {
+      logger.warn("[Bot] Failed to dismiss answered permission prompt", { requestID, error });
+    });
+  });
+
   summaryAggregator.setOnTypingIndicator((sessionId, route) => {
     if (!botInstance) {
       return;
@@ -1314,6 +1339,14 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
         });
       }
 
+      if (event.type === "permission.asked") {
+        notePermissionDirectory(serverId, event.location?.directory);
+      }
+
+      if (event.type === "server.connected" && botInstance) {
+        void recoverPendingPermissions(botInstance.api, { serverId });
+      }
+
       summaryAggregator.processEvent(event, { serverId });
     };
 
@@ -1359,6 +1392,7 @@ export function createBot(): Bot<Context> {
   const bot = new Bot(config.telegram.token, botOptions);
   bindBotInstance(bot);
   configureRemoteServerAvailability(bot);
+  startPermissionRecovery(() => botInstance?.api ?? null);
 
   bot.api.config.use((prev, method, payload, signal) => {
     return telegramRateLimiter.enqueue(method, payload, () => prev(method, payload, signal));
@@ -2016,6 +2050,7 @@ export function createBot(): Bot<Context> {
 }
 
 export function cleanupBotRuntime(reason: string): void {
+  stopPermissionRecovery();
   devopsManager?.stop();
   devopsManager = null;
   summaryAggregator.clear();

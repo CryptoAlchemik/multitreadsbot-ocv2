@@ -4,6 +4,7 @@ import type { PermissionRequest } from "../../../src/permission/types.js";
 import { permissionManager } from "../../../src/permission/manager.js";
 import { interactionManager } from "../../../src/interaction/manager.js";
 import {
+  dismissPermissionRequest,
   showPermissionRequest,
   handlePermissionCallback,
 } from "../../../src/bot/handlers/permission.js";
@@ -586,5 +587,74 @@ describe("bot/handlers/permission", () => {
     );
     expect(permissionManager.isActive("chat:-100999")).toBe(true);
     expect(permissionManager.isActive("-100123:2")).toBe(false);
+  });
+
+  describe("dismissPermissionRequest", () => {
+    beforeEach(() => {
+      permissionManager.clear("-100123:2");
+      interactionManager.clear("test_setup", "-100123:2");
+    });
+
+    it("deletes the prompt, removes the request and unblocks the scope", async () => {
+      const botApi = createBotApi(610);
+      await showPermissionRequest(botApi, -100123, createPermissionRequest("perm-gone"), "-100123:2", 2);
+      expect(interactionManager.getSnapshot("-100123:2")?.kind).toBe("permission");
+
+      const dismissed = await dismissPermissionRequest(botApi, "perm-gone");
+
+      expect(dismissed).toBe(true);
+      expect(botApi.deleteMessage).toHaveBeenCalledWith(-100123, 610);
+      expect(permissionManager.isActive("-100123:2")).toBe(false);
+      expect(interactionManager.getSnapshot("-100123:2")).toBeNull();
+    });
+
+    it("is idempotent and keeps the scope blocked while other prompts are pending", async () => {
+      const botApi = createBotApi(620);
+      (botApi.sendMessage as unknown as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({ message_id: 620 })
+        .mockResolvedValueOnce({ message_id: 621 });
+      await showPermissionRequest(botApi, -100123, createPermissionRequest("perm-a"), "-100123:2", 2);
+      await showPermissionRequest(botApi, -100123, createPermissionRequest("perm-b"), "-100123:2", 2);
+
+      expect(await dismissPermissionRequest(botApi, "perm-a")).toBe(true);
+      expect(await dismissPermissionRequest(botApi, "perm-a")).toBe(false);
+
+      expect(permissionManager.getMessageIds("-100123:2")).toEqual([621]);
+      expect(interactionManager.getSnapshot("-100123:2")?.kind).toBe("permission");
+    });
+
+    it("keeps the prompt when the replied event comes from another server", async () => {
+      const botApi = createBotApi(650);
+      await showPermissionRequest(botApi, -100123, createPermissionRequest("perm-srv"), "-100123:2", 2, {
+        serverId: "server-a",
+        sessionId: "ses-1",
+      });
+
+      expect(await dismissPermissionRequest(botApi, "perm-srv", { serverId: "server-b" })).toBe(false);
+      expect(permissionManager.isActive("-100123:2")).toBe(true);
+      expect(await dismissPermissionRequest(botApi, "perm-srv", { serverId: "server-a" })).toBe(true);
+      expect(permissionManager.isActive("-100123:2")).toBe(false);
+    });
+
+    it("ignores Telegram delete failures", async () => {
+      const botApi = createBotApi(630);
+      (botApi.deleteMessage as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(
+        new Error("message to delete not found"),
+      );
+      await showPermissionRequest(botApi, -100123, createPermissionRequest("perm-nf"), "-100123:2", 2);
+
+      await expect(dismissPermissionRequest(botApi, "perm-nf")).resolves.toBe(true);
+      expect(permissionManager.isActive("-100123:2")).toBe(false);
+    });
+
+    it("does not show a request that was already answered elsewhere", async () => {
+      const botApi = createBotApi(640);
+      await dismissPermissionRequest(botApi, "perm-late");
+
+      await showPermissionRequest(botApi, -100123, createPermissionRequest("perm-late"), "-100123:2", 2);
+
+      expect(botApi.sendMessage).not.toHaveBeenCalled();
+      expect(permissionManager.isActive("-100123:2")).toBe(false);
+    });
   });
 });

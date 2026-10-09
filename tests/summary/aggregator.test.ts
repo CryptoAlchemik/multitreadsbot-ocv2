@@ -196,6 +196,25 @@ describe("summary/aggregator V2 events", () => {
     expect(onPermission).toHaveBeenCalledWith(expect.objectContaining({ id: "permission-1", permission: "bash", patterns: ["npm test"] }));
   });
 
+  it("dispatches V2 permission.replied with session and request ids", () => {
+    const onReplied = vi.fn();
+    summaryAggregator.setOnPermissionReplied(onReplied);
+    const replied: EventOf<"permission.replied"> = {
+      id: "evt-replied", created: Date.now(), type: "permission.replied",
+      data: { sessionID: "session-1", requestID: "permission-1", reply: "once" },
+    };
+
+    summaryAggregator.processEvent(replied);
+    summaryAggregator.processEvent(replied, { serverId: "server-2" });
+
+    expect(onReplied).toHaveBeenNthCalledWith(1, { sessionID: "session-1", requestID: "permission-1" });
+    expect(onReplied).toHaveBeenNthCalledWith(
+      2,
+      { sessionID: "session-1", requestID: "permission-1" },
+      { serverId: "server-2", sessionId: "session-1" },
+    );
+  });
+
   it("preserves every V2 form field and option for the question bridge", () => {
     const onQuestion = vi.fn();
     summaryAggregator.setOnQuestion(onQuestion);

@@ -14,6 +14,26 @@ export interface PermissionRequest {
   };
 }
 
+export interface V2PermissionRequestData {
+  id: string;
+  sessionID: string;
+  action: string;
+  resources: ReadonlyArray<string>;
+  save?: ReadonlyArray<string>;
+  metadata?: { readonly [key: string]: unknown };
+}
+
+export function fromV2PermissionRequest(data: V2PermissionRequestData): PermissionRequest {
+  return {
+    id: data.id,
+    sessionID: data.sessionID,
+    permission: data.action,
+    patterns: [...data.resources],
+    metadata: data.metadata ?? {},
+    always: [...(data.save ?? [])],
+  };
+}
+
 /**
  * Possible permission responses
  */
@@ -29,5 +49,6 @@ export interface PermissionState {
 export interface PendingPermissionRequest {
   request: PermissionRequest;
   sessionRoute: SessionRoute | null;
+  shownAt?: number;
 }
 import type { SessionRoute } from "../session/route.js";

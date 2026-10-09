@@ -2,7 +2,7 @@ import type { FormField, V2Event } from "@opencode/client";
 import type { CodeFileData } from "./formatter.js";
 import { normalizePathForDisplay, prepareCodeFile } from "./formatter.js";
 import type { Question } from "../question/types.js";
-import type { PermissionRequest } from "../permission/types.js";
+import { fromV2PermissionRequest, type PermissionRequest } from "../permission/types.js";
 import type { FileChange } from "../pinned/types.js";
 import { logger } from "../utils/logger.js";
 import { getSessionById } from "../session/manager.js";
@@ -76,7 +76,8 @@ type AggregatorEventType =
   | "session.idle"
   | "session.compaction.ended"
   | "form.created"
-  | "permission.asked";
+  | "permission.asked"
+  | "permission.replied";
 type AggregatorEvent = Extract<V2Event, { type: AggregatorEventType }>;
 
 interface V2ToolCall {
@@ -166,6 +167,7 @@ function isAggregatorEvent(event: V2Event): event is AggregatorEvent {
     case "session.compaction.ended":
     case "form.created":
     case "permission.asked":
+    case "permission.replied":
       return true;
     default:
       return false;
@@ -248,6 +250,11 @@ type SubagentCallback = (sessionId: string, subagents: SubagentInfo[], route?: S
 
 type PermissionCallback = (request: PermissionRequest, route?: SessionRoute) => void;
 
+type PermissionRepliedCallback = (
+  info: { sessionID: string; requestID: string },
+  route?: SessionRoute,
+) => void;
+
 type SessionDiffCallback = (sessionId: string, diffs: FileChange[], route?: SessionRoute) => void;
 
 type FileChangeCallback = (change: FileChange, sessionId: string, route?: SessionRoute) => void;
@@ -302,6 +309,7 @@ class SummaryAggregator {
   private onSessionRetryCallback: SessionRetryCallback | null = null;
   private onSubagentCallback: SubagentCallback | null = null;
   private onPermissionCallback: PermissionCallback | null = null;
+  private onPermissionRepliedCallback: PermissionRepliedCallback | null = null;
   private onSessionDiffCallback: SessionDiffCallback | null = null;
   private onFileChangeCallback: FileChangeCallback | null = null;
   private onClearedCallback: ClearedCallback | null = null;
@@ -458,6 +466,10 @@ class SummaryAggregator {
     this.onPermissionCallback = callback;
   }
 
+  setOnPermissionReplied(callback: PermissionRepliedCallback): void {
+    this.onPermissionRepliedCallback = callback;
+  }
+
   setOnSessionDiff(callback: SessionDiffCallback): void {
     this.onSessionDiffCallback = callback;
   }
@@ -578,6 +590,7 @@ class SummaryAggregator {
       case "session.compaction.ended": return this.handleV2Compaction(event);
       case "form.created": return this.handleV2Form(event);
       case "permission.asked": return this.handleV2Permission(event);
+      case "permission.replied": return this.handleV2PermissionReplied(event);
       default: return assertNever(event);
     }
   }
@@ -831,18 +844,22 @@ class SummaryAggregator {
   private handleV2Permission(event: Extract<AggregatorEvent, { type: "permission.asked" }>): void {
     const request = event.data;
     if (!this.isTrackedSession(request.sessionID) || !this.onPermissionCallback) return;
-    const permission: PermissionRequest = {
-      id: request.id,
-      sessionID: request.sessionID,
-      permission: request.action,
-      patterns: request.resources,
-      metadata: request.metadata ?? {},
-      always: request.save ?? [],
-    };
+    const permission = fromV2PermissionRequest(request);
     const route = this.routeForSessionId(request.sessionID);
     invokeCallback(
       () => this.isDefaultRoute(route) ? this.onPermissionCallback!(permission) : this.onPermissionCallback!(permission, route),
       "[Aggregator] Error in permission callback:",
+    );
+  }
+
+  private handleV2PermissionReplied(event: Extract<AggregatorEvent, { type: "permission.replied" }>): void {
+    if (!this.onPermissionRepliedCallback) return;
+    const { sessionID, requestID } = event.data;
+    const info = { sessionID, requestID };
+    const route = this.routeForSessionId(sessionID);
+    invokeCallback(
+      () => this.isDefaultRoute(route) ? this.onPermissionRepliedCallback!(info) : this.onPermissionRepliedCallback!(info, route),
+      "[Aggregator] Error in permission replied callback:",
     );
   }
 
