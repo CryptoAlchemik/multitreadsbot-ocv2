@@ -37,6 +37,8 @@ export interface DevopsSettingsManager {
  * Manages the DevOps forum topic and its pinned status card.
  */
 export class DevopsTopicManager {
+  private pendingTopicCreation: Promise<number> | null = null;
+
   constructor(
     private readonly api: DevopsApi,
     private readonly chatId: number,
@@ -48,7 +50,11 @@ export class DevopsTopicManager {
     if (stored !== undefined) {
       return stored;
     }
-    return this.createAndPersistTopic();
+    // Concurrent callers (manager start + command) must share one topic creation.
+    this.pendingTopicCreation ??= this.createAndPersistTopic().finally(() => {
+      this.pendingTopicCreation = null;
+    });
+    return this.pendingTopicCreation;
   }
 
   private async createAndPersistTopic(): Promise<number> {
