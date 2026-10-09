@@ -1768,7 +1768,9 @@ function sanitizeDevopsSettings(value: unknown): DevopsSettings | undefined {
   return {
     enabled: typeof value.enabled === "boolean" ? value.enabled : DEFAULT_DEVOPS_SETTINGS.enabled,
     checkIntervalMinutes:
-      typeof value.checkIntervalMinutes === "number"
+      typeof value.checkIntervalMinutes === "number" &&
+      Number.isFinite(value.checkIntervalMinutes) &&
+      value.checkIntervalMinutes >= 1
         ? value.checkIntervalMinutes
         : DEFAULT_DEVOPS_SETTINGS.checkIntervalMinutes,
     threadId: typeof value.threadId === "number" ? value.threadId : undefined,

@@ -24,6 +24,18 @@ describe("Devops Settings", () => {
     expect(settings.threadId).toBeUndefined();
   });
 
+  it("falls back to default check interval for invalid values", async () => {
+    for (const invalid of [0, -5, Number.NaN, "10", null]) {
+      await fs.writeFile(
+        testSettingsPath,
+        JSON.stringify({ settingsVersion: 2, devops: { checkIntervalMinutes: invalid } }),
+      );
+      const manager = new SettingsManager(testSettingsPath);
+      await manager.load();
+      expect(manager.getDevopsSettings().checkIntervalMinutes).toBe(10);
+    }
+  });
+
   it("updates devops thread ID", async () => {
     const manager = new SettingsManager(testSettingsPath);
     await manager.load();

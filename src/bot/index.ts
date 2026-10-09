@@ -215,16 +215,26 @@ function getDevopsManager(chatId?: number, api?: Api): DevopsManager | null {
     return null;
   }
 
-  devopsManager = new DevopsManager(
-    targetApi,
-    targetChatId,
-    devopsSettingsManager,
-    devopsSettings,
-  );
-  void devopsManager.start().catch((err) => {
-    logger.error("[DevopsManager] Error starting:", err);
+  const manager = new DevopsManager(targetApi, targetChatId, devopsSettingsManager, devopsSettings);
+  devopsManager = manager;
+  void manager.start().catch((err) => {
+    logger.error("[DevopsManager] Error starting, run /devops to retry:", err);
+    manager.stop();
+    if (devopsManager === manager) {
+      devopsManager = null;
+    }
   });
-  return devopsManager;
+  return manager;
+}
+
+/** Starts the DevOps watchdog at boot when a primary forum chat is configured. */
+export function startDevopsRuntime(): void {
+  const chatId = config.telegram.primaryChatId;
+  if (chatId === undefined) {
+    logger.debug("[DevopsManager] TELEGRAM_PRIMARY_CHAT_ID not set, devops starts on first /devops");
+    return;
+  }
+  getDevopsManager(chatId);
 }
 
 function configureRemoteServerAvailability(bot: Bot<Context>): void {
@@ -960,7 +970,7 @@ const liveStream = new LiveStream({
 });
 
 async function ensureCommandsInitialized(ctx: Context, next: NextFunction): Promise<void> {
-  if (!ctx.from || ctx.from.id !== config.telegram.allowedUserId) {
+  if (!ctx.from || !config.telegram.allowedUserIds.includes(ctx.from.id)) {
     await next();
     return;
   }

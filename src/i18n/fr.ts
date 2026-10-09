@@ -187,4 +187,10 @@ export const fr: I18nDictionary = {
   "skills.button.next_page": "Next ➡️",
   "skills.page_empty_callback": "No skills on this page",
   "skills.page_load_error_callback": "Cannot load this page. Please try again.",
+  "server_monitor.down_title": "🔴 Le serveur distant {server} est hors service",
+  "server_monitor.up_title": "🟢 Le serveur distant {server} est de nouveau disponible",
+  "server_monitor.url": "URL : {url}",
+  "server_monitor.transition": "Transition : {from} ➔ {to}",
+  "server_monitor.failover_header": "🔄 Rapport de basculement biohacking.biz :",
+  "server_monitor.failover_failed": "⚠️ Échec de la vérification/du basculement",
 };

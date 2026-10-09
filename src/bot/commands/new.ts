@@ -195,7 +195,7 @@ export function createNewCommand(deps: NewCommandDeps) {
         "session create",
       );
 
-      const sessionTitle = session.title ?? "New session";
+      const sessionTitle = session.title ?? t("session.default_title");
       const initialPrompt = parseNewCommandPrompt(ctx);
       const topicTitle = formatTopicTitle(sessionTitle, sessionTitle);
 

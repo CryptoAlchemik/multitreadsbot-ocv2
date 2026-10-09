@@ -504,7 +504,7 @@ export async function processUserPrompt(
 
     const createdSession = {
       id: session.id,
-      title: session.title ?? "New session",
+      title: session.title ?? t("session.default_title"),
       directory: currentProject.worktree,
       serverId,
     };

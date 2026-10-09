@@ -126,6 +126,8 @@ export const de: I18nDictionary = {
   "bot.create_session_error":
     "🔴 Sitzung konnte nicht erstellt werden. Versuche /new oder prüfe den Serverstatus mit /status.",
   "bot.session_created": "✅ Sitzung erstellt: {title}",
+  "session.default_title": "Neue Sitzung",
+  "session.untitled_title": "Unbenannte Sitzung",
   "bot.session_busy":
     "⏳ Deine letzte Anfrage wird noch verarbeitet, deshalb wurde diese neue nicht gestartet.\n\nWarum das passiert ist: OpenCode erlaubt pro Sitzung nur einen aktiven Lauf gleichzeitig.\nWas du tun kannst: warte auf die aktuelle Antwort oder nutze /abort, wenn es festhängt, und sende die Nachricht dann erneut.",
   "bot.session_queued":

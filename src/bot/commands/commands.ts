@@ -403,7 +403,7 @@ async function ensureSessionForProject(
   const sessionInfo: SessionInfo = {
     serverId,
     id: session.id,
-    title: session.title ?? "New session",
+    title: session.title ?? t("session.default_title"),
     directory: projectDirectory,
   };
 
@@ -411,7 +411,7 @@ async function ensureSessionForProject(
   summaryAggregator.setSession({ serverId: sessionInfo.serverId ?? "default", sessionId: sessionInfo.id });
   await ingestSessionInfoForCache(session);
   await ctx.reply(
-    `${t("bot.session_created", { title: session.title ?? "New session" })}\n${formatServerLabel(server)}`,
+    `${t("bot.session_created", { title: session.title ?? t("session.default_title") })}\n${formatServerLabel(server)}`,
     getThreadSendOptions(threadId),
   );
 

@@ -26,8 +26,12 @@ export class DevopsScheduler {
     if (this.timer) {
       return;
     }
-    const intervalMinutes = this.settings.checkIntervalMinutes ?? 10;
-    const intervalMs = Math.max(1, intervalMinutes) * 60 * 1000;
+    const configuredMinutes = this.settings.checkIntervalMinutes;
+    const intervalMinutes =
+      configuredMinutes !== undefined && Number.isFinite(configuredMinutes) && configuredMinutes >= 1
+        ? configuredMinutes
+        : 10;
+    const intervalMs = intervalMinutes * 60 * 1000;
 
     this.timer = setInterval(() => {
       void this.triggerCheckNow().catch((err: unknown) => {

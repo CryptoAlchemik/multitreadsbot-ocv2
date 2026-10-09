@@ -59,3 +59,14 @@ forms, lifecycle commands (start_oc/stop_oc/restart_oc — intentionally not run
 - runRestore/alias onboarding (archive/old-github-main), devops topic (archive/test/feat/devops),
   TTS improvements (archive/test/feature/tts-multi-provider), server-monitor/failover (archive/bundles),
   fallbackUrl (archive/test-wip-prod-worktree), versions in status.
+
+## 2026-10-09 — porting missing functionality (branch port/missing-features)
+- [x] runRestore / alias onboarding (5 commits from archive/old-github-main)
+- [x] fallbackUrl tunnel-first API (a15ef52, from archive/test-wip-prod-worktree; tlsCaFile not enforced)
+- [x] TTS: SessionRoute to consumer, Gemini read prefix; branch-aware bot version in /status
+- [x] DevOps topic (9 commits from archive/test/feat/devops) + fa5efcd realigned to real opencode-devops CLI
+      (watchdog-check --dry-run, sync-github --dry-run only), b3a6d21 topic creation race, 2196d58 settings persistence
+- [x] server-monitor/failover (ecf6e2c; opt-in SERVER_MONITOR_ENABLED, health via server.info())
+- Live smoke (harness): /status, /devops, /devops_check, /devops_report, /servers, /new->prompt->/end OK.
+- Backlog: devops texts not i18n; failover script only exists on host `test`;
+  configure-remote-opencode-access.sh absent from local restore kit; review minors from Task 14.

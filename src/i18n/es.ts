@@ -126,6 +126,8 @@ export const es: I18nDictionary = {
   "bot.create_session_error":
     "🔴 No se pudo crear la sesión. Prueba /new o revisa el estado del servidor con /status.",
   "bot.session_created": "✅ Sesión creada: {title}",
+  "session.default_title": "Nueva sesión",
+  "session.untitled_title": "Sesión sin título",
   "bot.session_busy":
     "⏳ Tu solicitud anterior todavía está en ejecución, por eso esta nueva no se inició.\n\nPor qué pasó: OpenCode acepta solo una ejecución activa por sesión.\nQué hacer: espera la respuesta actual, o usa /abort si parece bloqueada, y luego envía el mensaje de nuevo.",
   "bot.session_queued":
