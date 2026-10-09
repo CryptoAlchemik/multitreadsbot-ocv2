@@ -41,10 +41,21 @@ Task 9: implemented (commit 48f06d5..d6139cd; focused tests 51/51 pass; independ
   against @opencode/client types (Task 9 showed flat params, not path/body).
 
 ## Remaining
-- [ ] Task 9 review
-- [ ] Task 10: models/providers/agents/variants
-- [ ] Task 11: commands/skills/MCP
-- [ ] Task 12: compact/rename/end/diff (+ remote_se_session)
-- [ ] Task 13: scheduled-task executor + schedule-parser
-- [ ] Task 14: full build/lint/test, AGENTS.md V2 reference, final review
-- [ ] Old repo: move notice on feat/opencode-v2-migration
+- [x] Task 9 review: APPROVE WITH NITS (oracle); nit test added (permission.reply rejects during auto-reject)
+- [x] Task 10: models/providers/agents/variants (src/opencode/models.ts, session/selection.ts; model.list/agent.list; switchAgent/switchModel before prompt)
+- [x] Task 11: commands/skills/MCP (command.list, skill.list, mcp.list/connect/disconnect, needs_auth/pending statuses)
+- [x] Task 12: compact/rename/end/diff + remote_se_session (session.compact/update/diff/get; /end archives via metadata)
+- [x] Task 13: scheduled-task executor (create/prompt/message.list/active/interrupt/remove) + schedule-parser (generate.text)
+- [~] Task 14: build/lint/tests green (122 files / 780 tests), AGENTS.md V2 reference, graceful SIGTERM exit fix; final review pending
+- [x] Old repo: move notice on feat/opencode-v2-migration (e07df43)
+
+## 2026-10-08 — live E2E against V2 server :4097 (bot @opekbot, home /root/.config/multitreadsbot-ocv2)
+Verified: /help /status /projects /sessions /new /end /abort /last /last_u /rename /commands /skills /mcps /ls
+/worktree /task (+ scheduled run delivered) /tasklist /servers /server /service /start, prompt->reply via SSE,
+topic auto-rename, agent/model/variant/context keyboard. Not verified live: photo/document/voice, permission/question
+forms, lifecycle commands (start_oc/stop_oc/restart_oc — intentionally not run).
+
+## Next: port missing functionality (after V2 migration)
+- runRestore/alias onboarding (archive/old-github-main), devops topic (archive/test/feat/devops),
+  TTS improvements (archive/test/feature/tts-multi-provider), server-monitor/failover (archive/bundles),
+  fallbackUrl (archive/test-wip-prod-worktree), versions in status.
