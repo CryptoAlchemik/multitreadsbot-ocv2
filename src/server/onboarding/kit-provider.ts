@@ -1,3 +1,4 @@
+import { quoteShellArg } from "../shell.js";
 import type { CommandExecutor } from "./executor.js";
 
 const DEFAULT_KIT_DIR = "/var/opt/opencode-stack-backup";
@@ -106,7 +107,7 @@ function buildWizardCommand(kitDir: string, options: RunWizardOptions): string {
     args.push("--dry-run");
   }
 
-  return `cd ${kitDir} && ${args.join(" ")}`;
+  return `cd ${quoteShellArg(kitDir)} && ${args.map(quoteShellArg).join(" ")}`;
 }
 
 export function formatWizardEvent(event: WizardEvent): string {

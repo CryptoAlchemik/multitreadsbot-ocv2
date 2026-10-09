@@ -11,6 +11,7 @@ import {
   formatWizardEvent,
   type OnboardingKitProvider,
 } from "./kit-provider.js";
+import { isValidSshAlias } from "../shell.js";
 import { upsertServerConfig } from "./registry-writer.js";
 import {
   findSshAlias,
@@ -129,6 +130,10 @@ export async function addServer(
   const alias = request.alias?.trim();
   const sshConfigPath = deps.sshConfigPath ?? getDefaultSshConfigPath();
 
+  if (alias && !isValidSshAlias(alias)) {
+    return failure("invalid_input", `Invalid SSH alias: ${alias}`);
+  }
+
   if (alias) {
     const aliasDetails = await findSshAlias(alias, sshConfigPath);
     if (aliasDetails.found) {
@@ -188,6 +193,12 @@ export async function addServer(
     await executor.execFile("ssh", sshTargetArgs(defaults.sshAlias, "true", sshKeyPath, ip));
   } catch (error) {
     return failure("ssh_connection_failed", error instanceof Error ? error.message : String(error));
+  }
+
+  const restoreDir = process.env.SERVER_ONBOARDING_RESTORE_DIR ?? DEFAULT_RESTORE_DIR;
+  const followUpScript = `${restoreDir}/scripts/configure-remote-opencode-access.sh`;
+  if (!dryRun && !(await canAccessFile(followUpScript))) {
+    return failure("restore_failed", `Restore kit follow-up script is missing: ${followUpScript}`);
   }
 
     try {
@@ -261,9 +272,8 @@ export async function addServer(
         message: "Checking remote stack status",
       });
       await executor.execFile("ssh", sshTargetArgs(defaults.sshAlias, `${defaults.stackScript} status --json`, sshKeyPath, ip));
-      const restoreDir = process.env.SERVER_ONBOARDING_RESTORE_DIR ?? DEFAULT_RESTORE_DIR;
       await executor.execFile("bash", [
-        `${restoreDir}/scripts/configure-remote-opencode-access.sh`,
+        followUpScript,
         "--id",
         defaults.serverId,
         "--name",

@@ -1,5 +1,6 @@
 import { makeOpenCodeClient } from "../opencode/client.js";
 import type { OpenCodeClientV2 } from "../opencode/client.js";
+import { logger } from "../utils/logger.js";
 import type { ServerRegistry } from "./registry.js";
 import type { ServerConfig } from "./types.js";
 
@@ -21,6 +22,28 @@ function getAuthorizationHeaders(server: ServerConfig): Record<string, string> |
   return { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}` };
 }
 
+const CONNECT_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "EAI_AGAIN",
+]);
+
+function getErrorCode(value: unknown): unknown {
+  return typeof value === "object" && value !== null && "code" in value ? value.code : undefined;
+}
+
+// Only connect-phase failures are replayed, so a request that may have reached the server (e.g. POST session.prompt) is never sent twice.
+// Private CAs for fallbackUrl must be supplied via NODE_EXTRA_CA_CERTS; api.tlsCaFile is not read.
+function isConnectError(error: unknown): boolean {
+  const cause = typeof error === "object" && error !== null && "cause" in error ? error.cause : undefined;
+  const codes = [getErrorCode(error), getErrorCode(cause)];
+  return codes.some((code) => typeof code === "string" && CONNECT_ERROR_CODES.has(code));
+}
+
 function createFallbackFetch(server: ServerConfig): typeof fetch | undefined {
   if (!server.api.fallbackUrl) {
     return undefined;
@@ -35,9 +58,13 @@ function createFallbackFetch(server: ServerConfig): typeof fetch | undefined {
     } catch (error) {
       const primaryUrl =
         typeof input === "string" || input instanceof URL ? new URL(input) : new URL(input.url);
-      if (primaryUrl.origin !== primaryOrigin) {
+      if (!isConnectError(error) || primaryUrl.origin !== primaryOrigin) {
         throw error;
       }
+      logger.debug("[ServerClient] Primary connect failed; retrying on fallback origin", {
+        serverId: server.id,
+        path: primaryUrl.pathname,
+      });
       const fallbackUrl = new URL(`${primaryUrl.pathname}${primaryUrl.search}`, fallbackOrigin);
       return await fetch(fallbackUrl, init);
     }

@@ -45,8 +45,34 @@ describe("DefaultOnboardingKitProvider", () => {
     expect(calls[0]?.file).toBe("ssh");
     expect(calls[0]?.args).toEqual([
       "her",
-      "cd /opt/kit && node scripts/server-restore-wizard.mjs --jsonl-stdout --yes --selection /opt/kit/restore-selection.json --credentials /var/opt/opencode-stack-configs.tar.age --alias her --identity /root/key.txt --git --dry-run",
+      "cd '/opt/kit' && 'node' 'scripts/server-restore-wizard.mjs' '--jsonl-stdout' '--yes' '--selection' '/opt/kit/restore-selection.json' '--credentials' '/var/opt/opencode-stack-configs.tar.age' '--alias' 'her' '--identity' '/root/key.txt' '--git' '--dry-run'",
     ]);
+  });
+
+  test("quotes paths containing spaces and shell metacharacters in the wizard command", async () => {
+    const calls: Array<readonly string[]> = [];
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (_file, args) => {
+        calls.push(args);
+        return { stdout: "", stderr: "" };
+      }),
+    };
+    const provider = new DefaultOnboardingKitProvider({ kitDir: "/opt/my kit" });
+
+    await provider.runWizard(
+      executor,
+      {
+        sshAlias: "her",
+        selectionPath: "/opt/sel'$(id).json",
+        credentialsPath: "/var/creds.tar.age",
+        dryRun: false,
+      },
+      () => undefined,
+    );
+
+    expect(calls[0]?.[1]).toBe(
+      "cd '/opt/my kit' && 'node' 'scripts/server-restore-wizard.mjs' '--jsonl-stdout' '--yes' '--selection' '/opt/sel'\\''$(id).json' '--credentials' '/var/creds.tar.age'",
+    );
   });
 
   test("returns failed result when wizard command rejects", async () => {

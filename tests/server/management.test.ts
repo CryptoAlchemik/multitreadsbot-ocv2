@@ -91,12 +91,50 @@ describe("server/management", () => {
       "ssh",
       [
         "staging-box",
-        "bash",
-        "-lc",
-        "cd /var/opt/opencode-stack-backup && node scripts/server-restore-wizard.mjs --yes --alias=blue-server",
+        "bash -lc 'cd '\\''/var/opt/opencode-stack-backup'\\'' && '\\''node'\\'' '\\''scripts/server-restore-wizard.mjs'\\'' '\\''--yes'\\'' '\\''--alias=blue-server'\\'''",
       ],
       expect.objectContaining({ timeout: 30000 }),
     );
+  });
+
+  it("quotes a restore kit root containing spaces for local execution", async () => {
+    const execFile = vi.fn().mockResolvedValue({ stdout: "", stderr: "" });
+    const { ServerManagementManager } = await import("../../src/server/management.js");
+    const manager = new ServerManagementManager({ execFile });
+    const server: ServerConfig = {
+      id: "local",
+      name: "Local",
+      enabled: true,
+      api: { url: "http://127.0.0.1:4416" },
+      management: { mode: "stack", restoreKitRoot: "/srv/my kit" },
+    };
+
+    await manager.runRestore(server, "blue-server");
+
+    expect(execFile).toHaveBeenCalledWith(
+      "bash",
+      [
+        "-lc",
+        "cd '/srv/my kit' && 'node' 'scripts/server-restore-wizard.mjs' '--yes' '--alias=blue-server'",
+      ],
+      expect.objectContaining({ timeout: 30000 }),
+    );
+  });
+
+  it("rejects an SSH alias with shell metacharacters without running ssh", async () => {
+    const execFile = vi.fn();
+    const { ServerManagementManager } = await import("../../src/server/management.js");
+    const manager = new ServerManagementManager({ execFile });
+    const server: ServerConfig = {
+      id: "evil",
+      name: "Evil",
+      enabled: true,
+      api: { url: "https://evil.example.com" },
+      management: { mode: "stack", sshAlias: "a;id", stackScript: "/opt/stack.sh" },
+    };
+
+    await expect(manager.runRestore(server, "blue-server")).rejects.toThrow("Invalid SSH alias: a;id");
+    expect(execFile).not.toHaveBeenCalled();
   });
 
   it("rejects external-managed lifecycle commands", async () => {
