@@ -1,8 +1,19 @@
 import dotenv from "dotenv";
+import { removeEmptyEnvVars } from "./runtime/env.js";
 import { getRuntimePaths } from "./runtime/paths.js";
 import { normalizeLocale, type Locale } from "./i18n/index.js";
 
 const runtimePaths = getRuntimePaths();
+removeEmptyEnvVars([
+  "OPENCODE_SERVER_PASSWORD",
+  "OPENCODE_SERVER_USERNAME",
+  "OPENCHAMBER_UI_PASSWORD",
+  "TELEGRAM_BOT_TOKEN",
+  "STT_API_KEY",
+  "TTS_API_KEY",
+  "TTS_GEMINI_API_KEY",
+  "TTS_GCLOUD_API_KEY",
+]);
 dotenv.config({ path: runtimePaths.envFilePath, quiet: true });
 
 export type MessageFormatMode = "raw" | "markdown";
