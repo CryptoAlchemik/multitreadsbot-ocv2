@@ -8,6 +8,8 @@ export interface OpenCodeClientProviderDeps {
   readonly registry: ServerRegistry;
 }
 
+const serverIdsWithEmptyPassword = new Set<string>();
+
 function getAuthorizationHeaders(server: ServerConfig): Record<string, string> | undefined {
   if (!server.api.passwordEnv) {
     return undefined;
@@ -15,6 +17,13 @@ function getAuthorizationHeaders(server: ServerConfig): Record<string, string> |
 
   const password = process.env[server.api.passwordEnv];
   if (!password) {
+    if (!serverIdsWithEmptyPassword.has(server.id)) {
+      serverIdsWithEmptyPassword.add(server.id);
+      logger.warn(
+        "[ServerClient] Password env var is empty or unset; requests will be unauthenticated",
+        { serverId: server.id, passwordEnv: server.api.passwordEnv },
+      );
+    }
     return undefined;
   }
 

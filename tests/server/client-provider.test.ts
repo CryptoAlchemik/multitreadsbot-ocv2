@@ -42,6 +42,40 @@ describe("server/client-provider", () => {
     });
   });
 
+  it("warns once and omits authorization when the password env var is empty", async () => {
+    // Given: a server whose password env var is set but empty
+    const server: ServerConfig = {
+      id: "empty-pass",
+      name: "Empty",
+      enabled: true,
+      api: { url: "https://empty.example.com", passwordEnv: "OPENCODE_EMPTY_PASSWORD" },
+      management: { mode: "external" },
+    };
+    const registry = { getServer: vi.fn(() => server) };
+    const { logger } = await import("../../src/utils/logger.js");
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const { OpenCodeClientProvider } = await import("../../src/server/client-provider.js");
+    const provider = new OpenCodeClientProvider({ registry: registry as never });
+    vi.stubEnv("OPENCODE_EMPTY_PASSWORD", "");
+
+    // When: the provider resolves the server client twice
+    provider.getClient("empty-pass");
+    provider.getClient("empty-pass");
+
+    // Then: no authorization is sent and the warning is logged only once without the secret
+    expect(mocked.makeOpenCodeClient).toHaveBeenNthCalledWith(
+      1,
+      "https://empty.example.com",
+      undefined,
+    );
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0]).toContainEqual({
+      serverId: "empty-pass",
+      passwordEnv: "OPENCODE_EMPTY_PASSWORD",
+    });
+    warnSpy.mockRestore();
+  });
+
   it("defaults the Basic-auth username to opencode", async () => {
     // Given: a server that omits its username but configures a password
     const server: ServerConfig = {

@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 async function loadConfig() {
   vi.resetModules();
@@ -7,11 +10,44 @@ async function loadConfig() {
 }
 
 describe("config boolean env parsing", () => {
+  let homeDir: string;
+
   beforeEach(() => {
+    homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "bot-config-env-"));
+    vi.stubEnv("OPENCODE_TELEGRAM_HOME", homeDir);
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "test-telegram-token");
     vi.stubEnv("TELEGRAM_ALLOWED_USER_ID", "123456789");
     vi.stubEnv("OPENCODE_MODEL_PROVIDER", "test-provider");
     vi.stubEnv("OPENCODE_MODEL_ID", "test-model");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  it("fills an empty inherited env var from the .env file", async () => {
+    // Given: an empty OPENCODE_SERVER_PASSWORD inherited from the launcher and a .env file with a real value
+    fs.writeFileSync(path.join(homeDir, ".env"), "OPENCODE_SERVER_PASSWORD=from-dotenv\n");
+    vi.stubEnv("OPENCODE_SERVER_PASSWORD", "");
+
+    // When: the config is loaded
+    const config = await loadConfig();
+
+    // Then: the password comes from the .env file
+    expect(config.opencode.password).toBe("from-dotenv");
+  });
+
+  it("keeps a non-empty inherited env var over the .env file", async () => {
+    // Given: a non-empty OPENCODE_SERVER_PASSWORD and a conflicting .env value
+    fs.writeFileSync(path.join(homeDir, ".env"), "OPENCODE_SERVER_PASSWORD=from-dotenv\n");
+    vi.stubEnv("OPENCODE_SERVER_PASSWORD", "from-process");
+
+    // When: the config is loaded
+    const config = await loadConfig();
+
+    // Then: the process env value wins
+    expect(config.opencode.password).toBe("from-process");
   });
 
   it("uses false defaults for hide service message flags", async () => {
