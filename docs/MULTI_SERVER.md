@@ -192,10 +192,11 @@ A high-security production server. Confirms prompts, stack stop/restart, and nam
 ## User Interaction and Scoped Routing
 
 1. **Selection (`/servers`):** Run the `/servers` command in the **General** topic (or DM) to list and select the active server.
-2. **General Scope Inheritance:** When you switch the active server in General, all subsequent topics (created with `/new`) inherit that server connection.
-3. **Session Locked Topics:** Once a topic is created, it is bound to the server configured at its creation. You cannot change a topic's target server after creation.
-4. **Scoped Routing:** Projects, sessions, tasks, and event subscriptions are scoped to the server. If two servers have a project at `/srv/repos/app`, the bot routes commands and listens to SSE signals independently based on the thread's inherited server id.
-5. **Confirmation Policy:** Production environments use `prompt`, `stop`, `restart`, and `service` as the default protected actions. Inline confirmation is currently registered for those four actions. Although the schema accepts `start`, `commands`, and `scheduledTask`, those actions do not currently have confirmation call sites.
+2. **Onboarding (`/server <alias>`):** Run `/server <alias>` to onboard a new server through the selected stack restore kit. The command accepts only the alias after `/server`; `restore` and `preview` are not subcommands.
+3. **General Scope Inheritance:** When you switch the active server in General, all subsequent topics (created with `/new`) inherit that server connection.
+4. **Session Locked Topics:** Once a topic is created, it is bound to the server configured at its creation. You cannot change a topic's target server after creation.
+5. **Scoped Routing:** Projects, sessions, tasks, and event subscriptions are scoped to the server. If two servers have a project at `/srv/repos/app`, the bot routes commands and listens to SSE signals independently based on the thread's inherited server id.
+6. **Confirmation Policy:** Production environments use `prompt`, `stop`, `restart`, and `service` as the default protected actions. Inline confirmation is currently registered for those four actions. Although the schema accepts `start`, `commands`, and `scheduledTask`, those actions do not currently have confirmation call sites.
 
 ## Remote Server Availability
 

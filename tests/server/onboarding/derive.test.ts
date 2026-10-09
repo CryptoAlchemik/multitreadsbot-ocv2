@@ -21,10 +21,18 @@ describe("server onboarding derivation", () => {
       serverId: "server-203-0-113-10",
       serverName: "OpenCode 203.0.113.10",
       sshAlias: "opencode-203-0-113-10",
-      apiUrl: "https://203.0.113.10",
+      apiUrl: "http://127.0.0.1:14410",
+      fallbackUrl: "https://203.0.113.10:4443",
+      localPort: 14410,
       passwordEnv: "OPENCODE_SERVER_SERVER_203_0_113_10_PASSWORD",
       stackScript: "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh",
     });
+  });
+
+  test("rejects SSH aliases outside the safe character set", () => {
+    expect(() => deriveServerOnboardingDefaults({ ip: "203.0.113.10", alias: "a;id" })).toThrow(
+      "Invalid SSH alias: a;id",
+    );
   });
 
   test("allows explicit server id and name overrides", () => {
@@ -49,7 +57,9 @@ describe("server onboarding derivation", () => {
       name: "OpenCode 203.0.113.10",
       enabled: true,
       api: {
-        url: "https://203.0.113.10",
+        url: "http://127.0.0.1:14410",
+        fallbackUrl: "https://203.0.113.10:4443",
+        tlsCaFile: "/etc/opencode/tls/server-203-0-113-10-ca.crt",
         username: "opencode",
         passwordEnv: "OPENCODE_SERVER_SERVER_203_0_113_10_PASSWORD",
       },
@@ -65,5 +75,13 @@ describe("server onboarding derivation", () => {
       },
     });
     expect(JSON.stringify(config)).not.toContain("fake-key");
+  });
+
+  test("allows explicit tunnel port override", () => {
+    const defaults = deriveServerOnboardingDefaults({ ip: "89.167.23.99", alias: "her", localPort: 14417 });
+
+    expect(defaults.apiUrl).toBe("http://127.0.0.1:14417");
+    expect(defaults.fallbackUrl).toBe("https://89.167.23.99:4443");
+    expect(defaults.localPort).toBe(14417);
   });
 });

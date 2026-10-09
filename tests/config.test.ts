@@ -166,6 +166,14 @@ describe("config boolean env parsing", () => {
     expect(config.bot.openBrowserRoots).toBe("~/projects,/srv/repos");
   });
 
+  it("parses additional allowed Telegram user IDs", async () => {
+    vi.stubEnv("TELEGRAM_ALLOWED_USER_IDS", "123456789, 7413135543");
+
+    const config = await loadConfig();
+
+    expect(config.telegram.allowedUserIds).toEqual([123456789, 7413135543]);
+  });
+
   it("parses response stream throttle", async () => {
     vi.stubEnv("RESPONSE_STREAM_THROTTLE_MS", "750");
 
@@ -235,5 +243,41 @@ describe("config boolean env parsing", () => {
     const config = await loadConfig();
 
     expect(config.stt.notePrompt).toBe("Infer intended meaning from context.");
+  });
+
+  it("parses primary Telegram chat ID (including negative supergroup IDs)", async () => {
+    vi.stubEnv("TELEGRAM_PRIMARY_CHAT_ID", "-1003651303787");
+
+    const config = await loadConfig();
+
+    expect(config.telegram.primaryChatId).toBe(-1003651303787);
+  });
+
+  it("provides sensible defaults for remote server monitoring", async () => {
+    vi.stubEnv("SERVER_MONITOR_ENABLED", "");
+    vi.stubEnv("SERVER_MONITOR_INTERVAL_MS", "");
+    vi.stubEnv("BIOHACKING_SERVER_ID", "");
+    vi.stubEnv("BIOHACKING_FAILOVER_SCRIPT_PATH", "");
+
+    const config = await loadConfig();
+
+    expect(config.serverMonitor.enabled).toBe(false);
+    expect(config.serverMonitor.intervalMs).toBe(3600000);
+    expect(config.serverMonitor.biohackingServerId).toBe("server-her");
+    expect(config.serverMonitor.failoverScriptPath).toBe("/usr/local/bin/biohacking-failover.sh");
+  });
+
+  it("parses custom server monitoring settings", async () => {
+    vi.stubEnv("SERVER_MONITOR_ENABLED", "false");
+    vi.stubEnv("SERVER_MONITOR_INTERVAL_MS", "1800000");
+    vi.stubEnv("BIOHACKING_SERVER_ID", "custom-her");
+    vi.stubEnv("BIOHACKING_FAILOVER_SCRIPT_PATH", "/custom/failover.sh");
+
+    const config = await loadConfig();
+
+    expect(config.serverMonitor.enabled).toBe(false);
+    expect(config.serverMonitor.intervalMs).toBe(1800000);
+    expect(config.serverMonitor.biohackingServerId).toBe("custom-her");
+    expect(config.serverMonitor.failoverScriptPath).toBe("/custom/failover.sh");
   });
 });

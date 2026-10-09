@@ -27,6 +27,10 @@ export const BOT_COMMAND = {
   OPENCODE_RESTART: "restart_oc",
   SERVICE: "service",
   REMOTE_SE: "remote_se",
+  DEVOPS: "devops",
+  DEVOPS_CHECK: "devops_check",
+  DEVOPS_SYNC: "devops_sync",
+  DEVOPS_REPORT: "devops_report",
 } as const;
 
 export type BotCommandName = (typeof BOT_COMMAND)[keyof typeof BOT_COMMAND];

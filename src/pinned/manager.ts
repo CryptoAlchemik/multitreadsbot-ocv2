@@ -15,7 +15,10 @@ import type { FileChange, PinnedMessageState, TokensInfo } from "./types.js";
 import { t } from "../i18n/index.js";
 import { getThreadIdFromScopeKey, getThreadSendOptions } from "../bot/scope.js";
 import { contextStateManager } from "../context/manager.js";
-import { getTelegramRetryAfterMs } from "../bot/utils/send-with-markdown-fallback.js";
+import {
+  getTelegramRetryAfterMs,
+  isTelegramMessageNotModifiedError,
+} from "../bot/utils/send-with-markdown-fallback.js";
 
 interface ScopeContext {
   api: Api | null;
@@ -574,7 +577,8 @@ class PinnedMessageManager {
       );
       context.state.lastUpdated = Date.now();
     } catch (err) {
-      if (err instanceof Error && err.message.includes("message is not modified")) {
+      if (isTelegramMessageNotModifiedError(err)) {
+        logger.debug("[PinnedManager] Pinned message already up to date");
         return;
       }
 

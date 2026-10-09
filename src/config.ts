@@ -7,6 +7,42 @@ dotenv.config({ path: runtimePaths.envFilePath, quiet: true });
 
 export type MessageFormatMode = "raw" | "markdown";
 
+export type TtsProvider = "openai" | "gemini" | "gcloud";
+
+export type TtsAudioFormat = "mp3" | "m4a" | "ogg";
+
+function resolveTtsAudioFormat(value: string): {
+  format: TtsAudioFormat;
+  invalidValue: string | null;
+} {
+  const normalized = value.trim().toLowerCase();
+
+  if (!normalized) {
+    return { format: "mp3", invalidValue: null };
+  }
+
+  if (normalized === "mp3" || normalized === "m4a" || normalized === "ogg") {
+    return { format: normalized, invalidValue: null };
+  }
+
+  return { format: "mp3", invalidValue: value };
+}
+
+function getOptionalTtsProviderEnvVar(key: string, defaultValue: TtsProvider): TtsProvider {
+  const value = getEnvVar(key, false);
+
+  if (!value) {
+    return defaultValue;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "openai" || normalized === "gemini" || normalized === "gcloud") {
+    return normalized;
+  }
+
+  return defaultValue;
+}
+
 function getEnvVar(key: string, required: boolean = true): string {
   const value = process.env[key];
   if (required && !value) {
@@ -55,6 +91,32 @@ function getOptionalLocaleEnvVar(key: string, defaultValue: Locale): Locale {
   return normalizeLocale(value, defaultValue);
 }
 
+function getOptionalPositiveIntListEnvVar(key: string): number[] {
+  const value = getEnvVar(key, false);
+  if (!value) {
+    return [];
+  }
+
+  return value
+    .split(",")
+    .map((item) => Number.parseInt(item.trim(), 10))
+    .filter((item) => Number.isInteger(item) && item > 0);
+}
+
+function getOptionalIntEnvVar(key: string): number | undefined {
+  const value = getEnvVar(key, false);
+  if (!value) {
+    return undefined;
+  }
+
+  const parsedValue = Number.parseInt(value, 10);
+  if (Number.isNaN(parsedValue)) {
+    return undefined;
+  }
+
+  return parsedValue;
+}
+
 function getOptionalBooleanEnvVar(key: string, defaultValue: boolean): boolean {
   const value = getEnvVar(key, false);
 
@@ -93,10 +155,19 @@ function getOptionalMessageFormatModeEnvVar(
   return defaultValue;
 }
 
+const ttsAudioFormat = resolveTtsAudioFormat(getEnvVar("TTS_AUDIO_FORMAT", false));
+
 export const config = {
   telegram: {
     token: getEnvVar("TELEGRAM_BOT_TOKEN"),
     allowedUserId: parseInt(getEnvVar("TELEGRAM_ALLOWED_USER_ID"), 10),
+    allowedUserIds: [
+      ...new Set([
+        parseInt(getEnvVar("TELEGRAM_ALLOWED_USER_ID"), 10),
+        ...getOptionalPositiveIntListEnvVar("TELEGRAM_ALLOWED_USER_IDS"),
+      ]),
+    ],
+    primaryChatId: getOptionalIntEnvVar("TELEGRAM_PRIMARY_CHAT_ID"),
     proxyUrl: getEnvVar("TELEGRAM_PROXY_URL", false),
   },
   opencode: {
@@ -147,9 +218,28 @@ export const config = {
     notePrompt: getEnvVar("STT_NOTE_PROMPT", false),
   },
   tts: {
+    provider: getOptionalTtsProviderEnvVar("TTS_PROVIDER", "openai"),
     apiUrl: getEnvVar("TTS_API_URL", false),
     apiKey: getEnvVar("TTS_API_KEY", false),
     model: getEnvVar("TTS_MODEL", false) || "gpt-4o-mini-tts",
     voice: getEnvVar("TTS_VOICE", false) || "alloy",
+    geminiApiUrl: getEnvVar("TTS_GEMINI_API_URL", false),
+    geminiApiKey: getEnvVar("TTS_GEMINI_API_KEY", false),
+    geminiModel: getEnvVar("TTS_GEMINI_MODEL", false) || "gemini-2.5-flash-preview-tts",
+    geminiVoice: getEnvVar("TTS_GEMINI_VOICE", false) || "Kore",
+    gcloudApiUrl: getEnvVar("TTS_GCLOUD_API_URL", false),
+    gcloudApiKey: getEnvVar("TTS_GCLOUD_API_KEY", false),
+    gcloudVoice: getEnvVar("TTS_GCLOUD_VOICE", false) || "ru-RU-Wavenet-A",
+    gcloudLanguageCode: getEnvVar("TTS_GCLOUD_LANGUAGE_CODE", false) || "ru-RU",
+    audioFormat: ttsAudioFormat.format,
+    audioFormatInvalidValue: ttsAudioFormat.invalidValue,
+    ffmpegPath: getEnvVar("FFMPEG_PATH", false) || "ffmpeg",
+  },
+  serverMonitor: {
+    enabled: getOptionalBooleanEnvVar("SERVER_MONITOR_ENABLED", false),
+    intervalMs: getOptionalPositiveIntEnvVar("SERVER_MONITOR_INTERVAL_MS", 3600000),
+    biohackingServerId: getEnvVar("BIOHACKING_SERVER_ID", false) || "server-her",
+    failoverScriptPath:
+      getEnvVar("BIOHACKING_FAILOVER_SCRIPT_PATH", false) || "/usr/local/bin/biohacking-failover.sh",
   },
 };

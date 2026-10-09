@@ -1,6 +1,15 @@
 import type { Context } from "grammy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { __resetSettingsForTests } from "../../../src/settings/manager.js";
+import {
+  __resetSettingsForTests,
+  getCurrentProject,
+  setCurrentProject,
+} from "../../../src/settings/manager.js";
+import {
+  clearSession,
+  getCurrentSession,
+  setCurrentSession,
+} from "../../../src/session/manager.js";
 
 const mocked = vi.hoisted(() => ({
   getEnabledServers: vi.fn(),
@@ -37,6 +46,7 @@ const stagingServer = {
 
 describe("bot/commands/servers", () => {
   beforeEach(() => {
+    clearSession("chat:-100");
     __resetSettingsForTests();
     mocked.getEnabledServers.mockReset();
     mocked.getDefaultServer.mockReset();
@@ -102,5 +112,28 @@ describe("bot/commands/servers", () => {
     expect(getCurrentServerId("chat:-100")).toBe("staging");
     expect(answerCallbackQuery).toHaveBeenCalledWith({ text: "Server selected: Staging" });
     expect(editMessageText).toHaveBeenCalledWith(expect.stringContaining("Current server: Staging"), expect.any(Object));
+  });
+
+  it("clears the General project and control session when selecting another server", async () => {
+    const answerCallbackQuery = vi.fn();
+    const editMessageText = vi.fn();
+    const scopeKey = "chat:-100";
+    const { handleServersCallback } = await import("../../../src/bot/commands/servers.js");
+
+    setCurrentProject({ id: "project-default", worktree: "/repo", serverId: "default" }, scopeKey);
+    setCurrentSession(
+      { id: "session-default", title: "Default session", directory: "/repo", serverId: "default" },
+      scopeKey,
+    );
+
+    await handleServersCallback({
+      callbackQuery: { data: "server:select:staging" },
+      chat: { id: -100, type: "supergroup" },
+      answerCallbackQuery,
+      editMessageText,
+    } as unknown as Context);
+
+    expect(getCurrentProject(scopeKey)).toBeUndefined();
+    expect(getCurrentSession(scopeKey)).toBeNull();
   });
 });

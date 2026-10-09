@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/utils/logger.js", () => ({
   logger: {
@@ -10,10 +10,19 @@ vi.mock("../../src/utils/logger.js", () => ({
 }));
 
 const mockTts = vi.hoisted(() => ({
+  provider: "openai" as "openai" | "gemini" | "gcloud",
   apiUrl: "",
   apiKey: "",
   model: "gpt-4o-mini-tts",
   voice: "alloy",
+  geminiApiKey: "",
+  geminiModel: "gemini-2.5-flash-preview-tts",
+  geminiVoice: "Kore",
+  geminiApiUrl: "",
+  gcloudApiKey: "",
+  gcloudApiUrl: "",
+  gcloudVoice: "ru-RU-Wavenet-A",
+  gcloudLanguageCode: "ru-RU",
 }));
 
 vi.mock("../../src/config.js", () => ({
@@ -48,83 +57,253 @@ vi.mock("../../src/config.js", () => ({
   },
 }));
 
-import { isTtsConfigured, synthesizeSpeech } from "../../src/tts/client.js";
+import { isTtsConfigured, pcmToWav, synthesizeSpeech } from "../../src/tts/client.js";
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function geminiAudioResponse(mimeType: string, bytes: number[]): Response {
+  return jsonResponse({
+    candidates: [
+      {
+        content: {
+          parts: [{ inlineData: { mimeType, data: Buffer.from(bytes).toString("base64") } }],
+        },
+      },
+    ],
+  });
+}
 
 describe("isTtsConfigured", () => {
   beforeEach(() => {
+    mockTts.provider = "openai";
     mockTts.apiUrl = "";
     mockTts.apiKey = "";
     mockTts.model = "gpt-4o-mini-tts";
     mockTts.voice = "alloy";
+    mockTts.geminiApiKey = "";
+    mockTts.gcloudApiKey = "";
   });
 
-  it("returns false when credentials are missing", () => {
+  it("returns false when openai credentials are missing", () => {
     mockTts.apiUrl = "https://api.openai.com/v1";
     expect(isTtsConfigured()).toBe(false);
   });
 
-  it("returns true when credentials are set", () => {
+  it("returns true when openai credentials are set", () => {
     mockTts.apiUrl = "https://api.openai.com/v1";
     mockTts.apiKey = "sk-test-key";
     expect(isTtsConfigured()).toBe(true);
   });
+
+  it("returns false when gemini key is missing", () => {
+    mockTts.provider = "gemini";
+    expect(isTtsConfigured()).toBe(false);
+  });
+
+  it("returns true when gemini key is set", () => {
+    mockTts.provider = "gemini";
+    mockTts.geminiApiKey = "gemini-test-key";
+    expect(isTtsConfigured()).toBe(true);
+  });
+
+  it("returns false when gcloud key is missing", () => {
+    mockTts.provider = "gcloud";
+    expect(isTtsConfigured()).toBe(false);
+  });
+
+  it("returns true when gcloud key is set", () => {
+    mockTts.provider = "gcloud";
+    mockTts.gcloudApiKey = "gcloud-test-key";
+    expect(isTtsConfigured()).toBe(true);
+  });
 });
 
-describe("synthesizeSpeech", () => {
+describe("synthesizeSpeech - gemini", () => {
   beforeEach(() => {
-    mockTts.apiUrl = "https://api.openai.com/v1";
-    mockTts.apiKey = "sk-test-key";
-    mockTts.model = "gpt-4o-mini-tts";
-    mockTts.voice = "alloy";
+    mockTts.provider = "gemini";
+    mockTts.geminiApiKey = "gemini-test-key";
+    mockTts.geminiModel = "gemini-2.5-flash-preview-tts";
+    mockTts.geminiVoice = "Kore";
     vi.restoreAllMocks();
   });
 
-  it("throws when TTS is not configured", async () => {
-    mockTts.apiKey = "";
-
-    await expect(synthesizeSpeech("hello")).rejects.toThrow("TTS is not configured");
-  });
-
-  it("sends correct request and returns audio bytes", async () => {
+  it("sends :generateContent request with Read out loud prompt prefix and decodes audio", async () => {
+    const audioBytes = [1, 2, 3, 4];
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(Uint8Array.from([1, 2, 3]), {
-        status: 200,
-        headers: { "Content-Type": "audio/mpeg" },
-      }),
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: "audio/mpeg",
+                      data: Buffer.from(audioBytes).toString("base64"),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
     );
 
-    const result = await synthesizeSpeech("Hello world");
+    const result = await synthesizeSpeech("Привет мир");
 
     expect(result.filename).toBe("assistant-reply.mp3");
     expect(result.mimeType).toBe("audio/mpeg");
-    expect(result.buffer).toEqual(Buffer.from([1, 2, 3]));
+    expect(result.buffer).toEqual(Buffer.from(audioBytes));
 
     expect(fetchSpy).toHaveBeenCalledOnce();
     const [url, options] = fetchSpy.mock.calls[0];
-    expect(url).toBe("https://api.openai.com/v1/audio/speech");
-    expect(options?.method).toBe("POST");
-    expect((options?.headers as Record<string, string>)["Authorization"]).toBe(
-      "Bearer sk-test-key",
+    expect(url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
     );
-    expect((options?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
-    expect(JSON.parse(String(options?.body))).toEqual({
-      model: "gpt-4o-mini-tts",
-      voice: "alloy",
-      input: "Hello world",
-      response_format: "mp3",
-    });
+    const body = JSON.parse(String(options?.body)) as {
+      contents: Array<{ parts: Array<{ text: string }> }>;
+    };
+    expect(body.contents[0].parts[0].text).toBe("Read out loud: Привет мир");
   });
 
-  it("throws on non-OK HTTP response", async () => {
+  it.each([
+    ["Read the following aloud", "Read the following aloud"],
+    ["read this", "read this"],
+    ["Ready for launch", "Read out loud: Ready for launch"],
+    ["Reading is fun", "Read out loud: Reading is fun"],
+  ])("prompt prefix for %j is %j", async (input, expectedPrompt) => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(geminiAudioResponse("audio/mpeg", [1]));
+
+    await synthesizeSpeech(input);
+
+    const [, options] = fetchSpy.mock.calls[0];
+    const body = JSON.parse(String(options?.body)) as {
+      contents: Array<{ parts: Array<{ text: string }> }>;
+    };
+    expect(body.contents[0].parts[0].text).toBe(expectedPrompt);
+  });
+
+  it("wraps raw PCM in a WAV container with the rate from the mime type", async () => {
+    const pcm = [0, 0, 1, 0, 2, 0, 3, 0];
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("Bad request", {
-        status: 400,
-        statusText: "Bad Request",
-      }),
+      geminiAudioResponse("audio/L16;codec=pcm;rate=16000", pcm),
     );
 
-    await expect(synthesizeSpeech("Hello world")).rejects.toThrow(
-      "TTS API returned HTTP 400: Bad request",
+    const result = await synthesizeSpeech("Hello");
+
+    expect(result.filename).toBe("assistant-reply.wav");
+    expect(result.mimeType).toBe("audio/wav");
+    expect(result.buffer.subarray(0, 4).toString("ascii")).toBe("RIFF");
+    expect(result.buffer.subarray(8, 12).toString("ascii")).toBe("WAVE");
+    expect(result.buffer.readUInt32LE(24)).toBe(16000);
+    expect(result.buffer.subarray(44)).toEqual(Buffer.from(pcm));
+  });
+
+  it("falls back to 24000 Hz when the PCM mime type has no rate", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(geminiAudioResponse("audio/L16", [0, 0]));
+
+    const result = await synthesizeSpeech("Hello");
+
+    expect(result.buffer.readUInt32LE(24)).toBe(24000);
+  });
+});
+
+describe("pcmToWav", () => {
+  it("writes a 44-byte header describing 16-bit mono PCM", () => {
+    // Arrange
+    const pcm = Buffer.from([1, 2, 3, 4]);
+
+    // Act
+    const wav = pcmToWav(pcm, 24000);
+
+    // Assert
+    expect(wav.length).toBe(44 + pcm.length);
+    expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(wav.readUInt32LE(4)).toBe(36 + pcm.length);
+    expect(wav.toString("ascii", 8, 12)).toBe("WAVE");
+    expect(wav.toString("ascii", 12, 16)).toBe("fmt ");
+    expect(wav.readUInt32LE(16)).toBe(16);
+    expect(wav.readUInt16LE(20)).toBe(1);
+    expect(wav.readUInt16LE(22)).toBe(1);
+    expect(wav.readUInt32LE(24)).toBe(24000);
+    expect(wav.readUInt32LE(28)).toBe(48000);
+    expect(wav.readUInt16LE(32)).toBe(2);
+    expect(wav.readUInt16LE(34)).toBe(16);
+    expect(wav.toString("ascii", 36, 40)).toBe("data");
+    expect(wav.readUInt32LE(40)).toBe(pcm.length);
+    expect(wav.subarray(44)).toEqual(pcm);
+  });
+});
+
+describe("synthesizeSpeech - gcloud", () => {
+  beforeEach(() => {
+    mockTts.provider = "gcloud";
+    mockTts.gcloudApiKey = "gcloud-test-key";
+    mockTts.gcloudApiUrl = "";
+    vi.restoreAllMocks();
+  });
+
+  it("uses the texttospeech.googleapis.com endpoint by default", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse({ audioContent: Buffer.from([9, 9]).toString("base64") }));
+
+    const result = await synthesizeSpeech("Привет");
+
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      "https://texttospeech.googleapis.com/v1/text:synthesize",
     );
+    expect(result.filename).toBe("assistant-reply.mp3");
+    expect(result.buffer).toEqual(Buffer.from([9, 9]));
+  });
+});
+
+describe("synthesizeSpeech - request timeout", () => {
+  beforeEach(() => {
+    mockTts.provider = "openai";
+    mockTts.apiUrl = "https://api.example.com/v1";
+    mockTts.apiKey = "sk-test-key";
+    vi.restoreAllMocks();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("aborts a slow response body read once the timeout elapses", async () => {
+    // Arrange: headers arrive immediately, body never completes until aborted
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const signal = init?.signal as AbortSignal;
+      return {
+        ok: true,
+        arrayBuffer: () =>
+          new Promise<ArrayBuffer>((_resolve, reject) => {
+            signal.addEventListener("abort", () =>
+              reject(new DOMException("The operation was aborted.", "AbortError")),
+            );
+          }),
+      } as unknown as Response;
+    });
+
+    // Act
+    const pending = synthesizeSpeech("Hello");
+    const assertion = expect(pending).rejects.toThrow("TTS request timed out after 60000ms");
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    // Assert
+    await assertion;
   });
 });

@@ -1,5 +1,6 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { assertValidSshAlias, quoteShellArg } from "./shell.js";
 import type { ServerConfig } from "./types.js";
 
 const execFileAsync = promisify(execFile);
@@ -82,6 +83,32 @@ export class ServerManagementManager {
         : await this.execFile(server.management.stackScript ?? "", [stackAction, serviceName], {
             timeout: this.timeoutMs,
           });
+      return { success: true, stdout: result.stdout, stderr: result.stderr };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  async runRestore(server: ServerConfig, serverAlias: string = server.id): Promise<ServerManagementResult> {
+    if (server.management.mode !== "stack") {
+      return { success: false, error: `Server ${server.id} is not stack-managed` };
+    }
+
+    const restoreKitRoot = server.management.restoreKitRoot ?? "/var/opt/opencode-stack-backup";
+    const wizardArgs = ["node", "scripts/server-restore-wizard.mjs", "--yes", `--alias=${serverAlias}`];
+
+    const shellCommand = `cd ${quoteShellArg(restoreKitRoot)} && ${wizardArgs.map(quoteShellArg).join(" ")}`;
+
+    const sshAlias = server.management.sshAlias;
+    if (sshAlias !== undefined) {
+      assertValidSshAlias(sshAlias);
+    }
+
+    try {
+      const result = sshAlias
+        ? await this.execFile("ssh", [sshAlias, `bash -lc ${quoteShellArg(shellCommand)}`], {
+            timeout: this.timeoutMs,
+          })
+        : await this.execFile("bash", ["-lc", shellCommand], { timeout: this.timeoutMs });
       return { success: true, stdout: result.stdout, stderr: result.stderr };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };

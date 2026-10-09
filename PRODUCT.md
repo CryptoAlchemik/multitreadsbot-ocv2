@@ -159,6 +159,11 @@ Model picker behavior:
 - [x] Localization structure via dedicated i18n files
 - [x] Interactive project file browsing and file download from Telegram (`/ls`)
 - [x] MCP server browsing and toggle from Telegram (`/mcps`)
+- [x] DevOps & System Health integration with `/var/opt/opencode-devops`:
+  - Dedicated forum topic (`🛠 DevOps & System Health`) with live pinned status card
+  - Periodic background watchdog check (default 10m) with alert and recovery notifications
+  - Interactive bot commands (`/devops`, `/devops_check`, `/devops_sync`, `/devops_report`)
+  - Interactive inline keyboard with quick actions (Check Now, Sync Tasks, View Report, Refresh)
 
 ## Current Task List
 
@@ -166,8 +171,8 @@ Open tasks for upcoming iterations:
 
 - [x] Display MCP servers, formatters, and plugins in bot status/details
 - [x] Configure visibility level for thinking and intermediate steps
-- [ ] Add server crash notifications in Telegram
-- [ ] Add periodic health checks and optional auto-restart for OpenCode server
+- [x] Add server crash notifications in Telegram
+- [x] Add periodic health checks and optional auto-restart for OpenCode server (hourly remote server health monitoring and failover transition reports)
 - [x] Improve Telegram-compatible message formatting for richer outputs
 - [x] Support sending photos from Telegram to OpenCode (screenshots, images)
 - [x] Support sending PDF documents from Telegram to OpenCode

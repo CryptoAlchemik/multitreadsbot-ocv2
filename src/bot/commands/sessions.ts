@@ -208,7 +208,7 @@ async function loadSessionPage(
         .filter(({ archived }) => includeArchived || archived === undefined)
         .map(({ session, archived }) => ({
           id: session.id,
-          title: session.title ?? "Untitled session",
+          title: session.title ?? t("session.untitled_title"),
           directory: session.location.directory,
           time: {
             created: session.time.created,
@@ -391,7 +391,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
 
     const { client, serverId, server } = await getClientForScope(scopeKey);
     const session = await client.session.get({ sessionID: sessionId });
-    const sessionTitle = session.title ?? "Untitled session";
+    const sessionTitle = session.title ?? t("session.untitled_title");
 
     const inGeneralForum = Boolean(ctx.chat && isGeneralForumScope(ctx));
     if (inGeneralForum && ctx.chat) {
