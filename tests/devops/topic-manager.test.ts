@@ -48,6 +48,16 @@ describe("DevopsTopicManager", () => {
     expect(mockSettingsManager.setDevopsThreadId).toHaveBeenCalledWith(888);
   });
 
+  it("creates only one topic for concurrent callers", async () => {
+    const [first, second] = await Promise.all([
+      topicManager.ensureTopicExists(),
+      topicManager.ensureTopicExists(),
+    ]);
+    expect(first).toBe(888);
+    expect(second).toBe(888);
+    expect(mockApi.createForumTopic).toHaveBeenCalledTimes(1);
+  });
+
   it("reuses existing threadId from settings", async () => {
     mockSettingsManager.getDevopsSettings.mockReturnValue({
       threadId: 999,
