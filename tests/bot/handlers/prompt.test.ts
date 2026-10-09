@@ -431,6 +431,44 @@ describe("bot/handlers/prompt", () => {
     );
   });
 
+  it("applies a model override to a single prompt without changing the stored model", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+
+    await processUserPrompt(
+      createContext(),
+      "Read this",
+      { bot: {} as Bot<Context>, ensureEventSubscription: vi.fn() },
+      [{ url: "data:application/pdf;base64,cGRm", filename: "report.pdf" }],
+      { modelOverride: { providerID: "opencode", modelID: "muse-spark-1.3-contributor-free" } },
+    );
+
+    await flushBackgroundTasks();
+    expect(mocked.switchModelMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      model: { id: "muse-spark-1.3-contributor-free", providerID: "opencode" },
+    });
+    expect(mocked.switchModelMock.mock.invocationCallOrder[0]).toBeLessThan(
+      mocked.sessionPromptMock.mock.invocationCallOrder[0],
+    );
+    expect(mocked.getStoredModelMock).toHaveBeenCalled();
+    expect(mocked.switchModelMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ model: expect.objectContaining({ id: "gpt-5" }) }),
+    );
+
+    mocked.switchModelMock.mockClear();
+    mocked.sessionPromptMock.mockClear();
+    await processUserPrompt(createContext(), "Next question", {
+      bot: {} as Bot<Context>,
+      ensureEventSubscription: vi.fn(),
+    });
+
+    await flushBackgroundTasks();
+    expect(mocked.switchModelMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      model: { id: "gpt-5", providerID: "openai", variant: "fast" },
+    });
+  });
+
   it("defers a production prompt until the user confirms it", async () => {
     // Given an active session pinned to production.
     mocked.getCurrentSessionMock.mockReturnValue({

@@ -5,6 +5,9 @@ import {
   type DocumentHandlerDeps,
 } from "../../../src/bot/handlers/document.js";
 import { t } from "../../../src/i18n/index.js";
+import { config } from "../../../src/config.js";
+
+const TEST_PDF_FALLBACK_MODEL = { providerID: "opencode", modelID: "muse-spark-1.3-contributor-free" };
 
 const { getClientForScopeMock, scopedClient } = vi.hoisted(() => {
   const scopedClient = { id: "scoped-client" };
@@ -87,6 +90,7 @@ function createDocumentDeps(overrides: Partial<DocumentHandlerDeps> = {}): {
 describe("bot/handlers/document", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    config.pdf.fallbackModel = { ...TEST_PDF_FALLBACK_MODEL };
   });
 
   describe("text files", () => {
@@ -267,6 +271,128 @@ describe("bot/handlers/document", () => {
       await handleDocumentMessage(ctx, deps);
 
       expect(processPromptMock).toHaveBeenCalledWith(ctx, "Summarize this document", deps);
+    });
+
+    it("reads PDF with the fallback model for this prompt when the current model lacks PDF support", async () => {
+      const { ctx, replyMock } = createDocumentContext({
+        document: {
+          file_id: "pdf-file-id",
+          file_unique_id: "pdf-unique-id",
+          file_name: "document.pdf",
+          mime_type: "application/pdf",
+          file_size: 5000,
+        },
+        caption: "Summarize",
+      });
+      const getCapabilitiesMock = vi
+        .fn()
+        .mockResolvedValueOnce({ tools: true, input: ["text"], output: ["text"] })
+        .mockResolvedValueOnce({ tools: true, input: ["text", "pdf"], output: ["text"] });
+      const { deps, processPromptMock } = createDocumentDeps({
+        getModelCapabilities: getCapabilitiesMock,
+      });
+
+      await handleDocumentMessage(ctx, deps);
+
+      expect(getCapabilitiesMock).toHaveBeenNthCalledWith(
+        2,
+        "opencode",
+        "muse-spark-1.3-contributor-free",
+        scopedClient,
+      );
+      expect(replyMock).toHaveBeenCalledWith(
+        t("bot.pdf_model_fallback", { model: "opencode/muse-spark-1.3-contributor-free" }),
+      );
+      expect(replyMock).not.toHaveBeenCalledWith(t("bot.model_no_pdf"));
+      expect(processPromptMock).toHaveBeenCalledWith(
+        ctx,
+        "Summarize",
+        deps,
+        [expect.objectContaining({ mime: "application/pdf", filename: "document.pdf" })],
+        { modelOverride: { providerID: "opencode", modelID: "muse-spark-1.3-contributor-free" } },
+      );
+    });
+
+    it("keeps the no-PDF message when the fallback model also lacks PDF support", async () => {
+      const { ctx, replyMock } = createDocumentContext({
+        document: {
+          file_id: "pdf-file-id",
+          file_unique_id: "pdf-unique-id",
+          file_name: "document.pdf",
+          mime_type: "application/pdf",
+          file_size: 5000,
+        },
+      });
+      const getCapabilitiesMock = vi.fn().mockResolvedValue({
+        tools: true,
+        input: ["text"],
+        output: ["text"],
+      });
+      const { deps, processPromptMock, downloadMock } = createDocumentDeps({
+        getModelCapabilities: getCapabilitiesMock,
+      });
+
+      await handleDocumentMessage(ctx, deps);
+
+      expect(getCapabilitiesMock).toHaveBeenCalledTimes(2);
+      expect(replyMock).toHaveBeenCalledWith(t("bot.model_no_pdf"));
+      expect(replyMock).not.toHaveBeenCalledWith(expect.stringContaining("📄"));
+      expect(downloadMock).not.toHaveBeenCalled();
+      expect(processPromptMock).not.toHaveBeenCalled();
+    });
+
+    it("shows the no-PDF message without trying a fallback when fallback is disabled", async () => {
+      config.pdf.fallbackModel = null;
+      const { ctx, replyMock } = createDocumentContext({
+        document: {
+          file_id: "pdf-file-id",
+          file_unique_id: "pdf-unique-id",
+          file_name: "document.pdf",
+          mime_type: "application/pdf",
+          file_size: 5000,
+        },
+      });
+      const getCapabilitiesMock = vi.fn().mockResolvedValue({
+        tools: true,
+        input: ["text"],
+        output: ["text"],
+      });
+      const { deps, processPromptMock, downloadMock } = createDocumentDeps({
+        getModelCapabilities: getCapabilitiesMock,
+      });
+
+      await handleDocumentMessage(ctx, deps);
+
+      expect(getCapabilitiesMock).toHaveBeenCalledTimes(1);
+      expect(replyMock).toHaveBeenCalledWith(t("bot.model_no_pdf"));
+      expect(replyMock).not.toHaveBeenCalledWith(expect.stringContaining("📄"));
+      expect(downloadMock).not.toHaveBeenCalled();
+      expect(processPromptMock).not.toHaveBeenCalled();
+    });
+
+    it("does not send the fallback notice when the prompt was not submitted", async () => {
+      const { ctx, replyMock } = createDocumentContext({
+        document: {
+          file_id: "pdf-file-id",
+          file_unique_id: "pdf-unique-id",
+          file_name: "document.pdf",
+          mime_type: "application/pdf",
+          file_size: 5000,
+        },
+      });
+      const getCapabilitiesMock = vi
+        .fn()
+        .mockResolvedValueOnce({ tools: true, input: ["text"], output: ["text"] })
+        .mockResolvedValueOnce({ tools: true, input: ["text", "pdf"], output: ["text"] });
+      const { deps, processPromptMock } = createDocumentDeps({
+        getModelCapabilities: getCapabilitiesMock,
+      });
+      processPromptMock.mockResolvedValue(false);
+
+      await handleDocumentMessage(ctx, deps);
+
+      expect(processPromptMock).toHaveBeenCalledTimes(1);
+      expect(replyMock).not.toHaveBeenCalledWith(expect.stringContaining("📄"));
     });
   });
 

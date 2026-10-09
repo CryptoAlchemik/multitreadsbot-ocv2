@@ -280,4 +280,34 @@ describe("config boolean env parsing", () => {
     expect(config.serverMonitor.biohackingServerId).toBe("custom-her");
     expect(config.serverMonitor.failoverScriptPath).toBe("/custom/failover.sh");
   });
+
+  it("parses PDF_MODEL into provider and model ID, keeping slashes in the model ID", async () => {
+    vi.stubEnv("PDF_MODEL", "openrouter/vendor/model-x");
+
+    const config = await loadConfig();
+
+    expect(config.pdf.fallbackModel).toEqual({
+      providerID: "openrouter",
+      modelID: "vendor/model-x",
+    });
+  });
+
+  it("disables the PDF fallback when PDF_MODEL is empty", async () => {
+    vi.stubEnv("PDF_MODEL", "");
+
+    const config = await loadConfig();
+
+    expect(config.pdf.fallbackModel).toBeNull();
+  });
+
+  it.each(["no-separator", "/model-only", "provider/", "  "])(
+    "disables the PDF fallback when PDF_MODEL is invalid (%j)",
+    async (value) => {
+      vi.stubEnv("PDF_MODEL", value);
+
+      const config = await loadConfig();
+
+      expect(config.pdf.fallbackModel).toBeNull();
+    },
+  );
 });
