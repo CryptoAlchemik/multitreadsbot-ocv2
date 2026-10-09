@@ -1,6 +1,7 @@
 import { Context, InlineKeyboard } from "grammy";
 import { getCurrentSession } from "../../session/manager.js";
 import { getClientForServer } from "../../server/client-scope.js";
+import { applySessionSelection } from "../../opencode/session/selection.js";
 import { getStoredModel } from "../../model/manager.js";
 import {
   clearActiveInlineMenu,
@@ -144,17 +145,22 @@ export async function handleCompactConfirm(ctx: Context): Promise<boolean> {
     const storedModel = getStoredModel(scopeKey);
 
     logger.debug(
-      `[ContextHandler] Calling summarize with sessionID=${session.id}, directory=${session.directory}, model=${storedModel.providerID}/${storedModel.modelID}`,
+      `[ContextHandler] Calling compact with sessionID=${session.id}, directory=${session.directory}, model=${storedModel.providerID}/${storedModel.modelID}`,
     );
 
     // Call summarize API (AI compaction)
     const { client } = await getClientForServer(session.serverId ?? "default");
-    const { error } = await client.session.summarize({
-      sessionID: session.id,
-      directory: session.directory,
-      providerID: storedModel.providerID,
-      modelID: storedModel.modelID,
-    });
+    let error: unknown = null;
+    try {
+      await applySessionSelection(client, session.id, {
+        providerID: storedModel.providerID,
+        modelID: storedModel.modelID,
+        variant: storedModel.variant,
+      });
+      await client.session.compact({ sessionID: session.id });
+    } catch (compactError) {
+      error = compactError;
+    }
 
     if (error) {
       logger.error("[ContextHandler] Compact failed:", error);
@@ -165,13 +171,9 @@ export async function handleCompactConfirm(ctx: Context): Promise<boolean> {
       return true;
     }
 
-    logger.info(`[ContextHandler] Session compacted: ${session.id}`);
+    // V2 compact only queues the compaction; the result notice is sent on session.compaction.ended.
+    logger.info(`[ContextHandler] Session compaction queued: ${session.id}`);
     markPendingCompactionNotice(session.id);
-
-    // Update progress message to show success
-    await ctx.api
-      .editMessageText(ctx.chat!.id, progressMessage.message_id, t("context.success"))
-      .catch(() => {});
 
     return true;
   } catch (err) {

@@ -22,12 +22,8 @@ const mocked = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
-  opencodeClient: {
-    session: {
-      get: mocked.getSessionMock,
-      update: mocked.updateSessionMock,
-    },
-  },
+  opencodeClient: {},
+  makeOpenCodeClient: vi.fn(),
 }));
 
 vi.mock("../../../src/session/manager.js", () => ({
@@ -109,13 +105,11 @@ describe("bot/commands/rename", () => {
     mocked.updateSessionMock.mockReset();
     mocked.getSessionMock.mockReset();
     mocked.getSessionMock.mockResolvedValue({
-      data: { id: "session-1", title: "Latest title from server" },
-      error: null,
+      id: "session-1",
+      title: "Latest title from server",
+      location: { directory: "D:/repo" },
     });
-    mocked.updateSessionMock.mockResolvedValue({
-      data: { id: "session-1", title: "New title" },
-      error: null,
-    });
+    mocked.updateSessionMock.mockResolvedValue(undefined);
     mocked.setCurrentSessionMock.mockReset();
     mocked.pinnedOnSessionChangeMock.mockReset();
     mocked.pinnedOnSessionChangeMock.mockResolvedValue(undefined);
@@ -126,11 +120,20 @@ describe("bot/commands/rename", () => {
 
     await renameCommand(ctx as never);
 
-    expect(mocked.getSessionMock).toHaveBeenCalledWith({
-      sessionID: "session-1",
-      directory: "D:/repo",
-    });
-    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Default OpenCode"), expect.any(Object));
+    expect(mocked.getSessionMock).toHaveBeenCalledWith({ sessionID: "session-1" });
+    expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(
+      {
+        serverId: "default",
+        id: "session-1",
+        title: "Latest title from server",
+        directory: "D:/repo",
+      },
+      "global",
+    );
+    expect(ctx.reply).toHaveBeenCalledWith(
+      expect.stringContaining("Default OpenCode"),
+      expect.any(Object),
+    );
 
     expect(renameManager.isWaitingForName()).toBe(true);
     expect(renameManager.getMessageId()).toBe(555);
@@ -157,7 +160,6 @@ describe("bot/commands/rename", () => {
     expect(handled).toBe(true);
     expect(mocked.updateSessionMock).toHaveBeenCalledWith({
       sessionID: "session-1",
-      directory: "D:/repo",
       title: "New title",
     });
     expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(

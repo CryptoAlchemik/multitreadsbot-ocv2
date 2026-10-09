@@ -12,8 +12,8 @@ const mocked = vi.hoisted(() => ({
   sessionListMock: vi.fn(),
   scopedSessionListMock: vi.fn(),
   sessionGetMock: vi.fn(),
-  sessionMessagesMock: vi.fn(),
-  scopedSessionMessagesMock: vi.fn(),
+  messageListMock: vi.fn(),
+  scopedMessageListMock: vi.fn(),
   setCurrentProjectMock: vi.fn(),
   registerTopicSessionBindingMock: vi.fn(),
   setCurrentSessionMock: vi.fn(),
@@ -35,33 +35,30 @@ const mocked = vi.hoisted(() => ({
   safeBackgroundTaskMock: vi.fn(),
 }));
 
-vi.mock("../../../src/server/client-scope.js", () => ({
-  getClientForScope: vi.fn(async () => ({
-    serverId: "staging",
-    client: {
-      session: {
-        list: mocked.scopedSessionListMock,
-        get: mocked.sessionGetMock,
-        messages: mocked.scopedSessionMessagesMock,
-      },
+vi.mock("../../../src/server/client-scope.js", () => {
+  const scopedClient = {
+    session: {
+      list: mocked.scopedSessionListMock,
+      get: mocked.sessionGetMock,
     },
-  })),
-  getClientForServer: vi.fn(async () => ({
-    serverId: "staging",
-    client: {
-      session: {
-        messages: mocked.scopedSessionMessagesMock,
-      },
+    message: {
+      list: mocked.scopedMessageListMock,
     },
-  })),
-}));
+  };
+  return {
+    getClientForScope: vi.fn(async () => ({ serverId: "staging", client: scopedClient })),
+    getClientForServer: vi.fn(async () => ({ serverId: "staging", client: scopedClient })),
+  };
+});
 
 vi.mock("../../../src/opencode/client.js", () => ({
   opencodeClient: {
     session: {
       list: mocked.sessionListMock,
       get: mocked.sessionGetMock,
-      messages: mocked.sessionMessagesMock,
+    },
+    message: {
+      list: mocked.messageListMock,
     },
   },
 }));
@@ -147,6 +144,23 @@ function createSession(index: number): SessionStub {
   };
 }
 
+function assistantMessage(text: string, created: number) {
+  return {
+    type: "assistant",
+    content: [{ type: "text", text }],
+    model: { id: "gpt-5", providerID: "openai" },
+    time: { created },
+  };
+}
+
+function userMessage(text: string, created: number) {
+  return { type: "user", text, time: { created } };
+}
+
+function sessionInfo(title: string, extra: Record<string, unknown> = {}) {
+  return { id: "session-1", title, location: { directory: "/repo" }, ...extra };
+}
+
 function createSessionPage(sessions: SessionStub[], next: string | null = null) {
   return { data: sessions, cursor: { next } };
 }
@@ -224,27 +238,16 @@ describe("bot/commands/sessions", () => {
     mocked.scopedSessionListMock.mockReset();
     mocked.scopedSessionListMock.mockImplementation((...args) => mocked.sessionListMock(...args));
     mocked.sessionGetMock.mockReset();
-    mocked.sessionMessagesMock.mockReset();
-    mocked.scopedSessionMessagesMock.mockReset();
+    mocked.sessionGetMock.mockResolvedValue(sessionInfo("Default Session"));
+    mocked.messageListMock.mockReset();
+    mocked.scopedMessageListMock.mockReset();
     mocked.setCurrentProjectMock.mockReset();
     mocked.registerTopicSessionBindingMock.mockReset();
-    mocked.sessionMessagesMock.mockResolvedValue({
-      data: [
-        {
-          info: { role: "assistant", time: { created: 2 } },
-          parts: [{ type: "text", text: "Latest agent reply" }],
-        },
-      ],
-      error: null,
+    mocked.messageListMock.mockResolvedValue({
+      data: [assistantMessage("Latest agent reply", 2)],
     });
-    mocked.scopedSessionMessagesMock.mockResolvedValue({
-      data: [
-        {
-          info: { role: "assistant", time: { created: 2 } },
-          parts: [{ type: "text", text: "Scoped agent reply" }],
-        },
-      ],
-      error: null,
+    mocked.scopedMessageListMock.mockResolvedValue({
+      data: [assistantMessage("Scoped agent reply", 2)],
     });
     mocked.setCurrentSessionMock.mockReset();
     mocked.setCurrentModelMock.mockReset();
@@ -334,6 +337,22 @@ describe("bot/commands/sessions", () => {
     expect(keyboardRows[1]?.[0]?.callback_data).toBe("session:archived:0");
     expect(keyboardRows[1]?.[0]?.text).toBe(t("sessions.button.show_archived"));
     expect(keyboardRows[2]?.[0]?.callback_data).toBe("inline:cancel:session");
+  });
+
+  it("treats sessions archived via metadata by /end as archived", async () => {
+    const activeSession = createSession(0);
+    const endedSession = {
+      ...createSession(1),
+      metadata: { archived: 1700000100000, archivedBy: "telegram-end" },
+    };
+    mocked.sessionListMock.mockResolvedValueOnce(createSessionPage([activeSession, endedSession]));
+
+    const ctx = createCommandContext();
+    await sessionsCommand(ctx as never);
+
+    const keyboardRows = getKeyboardButtons(ctx);
+    expect(keyboardRows[0]?.[0]?.callback_data).toBe("session:session-1");
+    expect(keyboardRows[1]?.[0]?.callback_data).toBe("session:archived:0");
   });
 
   it("continues past an archived-only raw page to show later active sessions", async () => {
@@ -500,10 +519,7 @@ describe("bot/commands/sessions", () => {
   });
 
   it("keeps generic selection error flow when session details fetch fails", async () => {
-    mocked.sessionGetMock.mockResolvedValueOnce({
-      data: null,
-      error: new Error("session get failed"),
-    });
+    mocked.sessionGetMock.mockRejectedValueOnce(new Error("session get failed"));
 
     startActiveSessionInlineMenu();
 
@@ -519,13 +535,7 @@ describe("bot/commands/sessions", () => {
   });
 
   it("routes selected session confirmation and preview to current thread", async () => {
-    mocked.sessionGetMock.mockResolvedValueOnce({
-      data: {
-        id: "session-1",
-        title: "Thread Session",
-      },
-      error: null,
-    });
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Thread Session"));
 
     mocked.pinnedGetContextLimitMock.mockReturnValue(200000);
 
@@ -557,19 +567,7 @@ describe("bot/commands/sessions", () => {
   });
 
   it("loads preview history from the scoped client", async () => {
-    mocked.sessionGetMock.mockResolvedValueOnce({
-      data: { id: "session-1", title: "Thread Session" },
-      error: null,
-    });
-    mocked.sessionMessagesMock.mockResolvedValue({
-      data: [
-        {
-          info: { role: "assistant", time: { created: 3 } },
-          parts: [{ type: "text", text: "Default agent reply" }],
-        },
-      ],
-      error: null,
-    });
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Thread Session"));
     startActiveSessionInlineMenu();
 
     await handleSessionSelect(createCallbackContext("session:session-1", 456));
@@ -579,18 +577,12 @@ describe("bot/commands/sessions", () => {
     };
     await queued.task();
 
-    expect(mocked.scopedSessionMessagesMock).toHaveBeenCalledWith({
-      sessionID: "session-1",
-      directory: "/repo",
-    });
-    expect(mocked.sessionMessagesMock).not.toHaveBeenCalled();
+    expect(mocked.scopedMessageListMock).toHaveBeenCalledWith({ sessionID: "session-1" });
+    expect(mocked.messageListMock).not.toHaveBeenCalled();
   });
 
   it("copies the resolved server into a legacy General project when creating a topic", async () => {
-    mocked.sessionGetMock.mockResolvedValueOnce({
-      data: { id: "session-1", title: "Topic Session" },
-      error: null,
-    });
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Topic Session"));
     const ctx = createCallbackContext("session:session-1", 456, true);
     startActiveSessionInlineMenu("111:1");
 
@@ -603,19 +595,10 @@ describe("bot/commands/sessions", () => {
   });
 
   it("syncs the session model into the created topic scope", async () => {
-    mocked.sessionGetMock.mockResolvedValueOnce({
-      data: { id: "session-1", title: "Topic Session" },
-      error: null,
-    });
-    mocked.scopedSessionMessagesMock.mockResolvedValue({
-      data: [
-        {
-          info: { role: "user", model: { providerID: "cliproxy", modelID: "gpt-5.5" } },
-          parts: [{ type: "text", text: "request" }],
-        },
-      ],
-      error: null,
-    });
+    mocked.sessionGetMock.mockResolvedValue(
+      sessionInfo("Topic Session", { model: { id: "gpt-5.5", providerID: "cliproxy" } }),
+    );
+    mocked.scopedMessageListMock.mockResolvedValue({ data: [] });
 
     const ctx = createCallbackContext("session:session-1", 456, true);
     startActiveSessionInlineMenu("111:1");
@@ -629,41 +612,10 @@ describe("bot/commands/sessions", () => {
   });
 
   it("falls back to the last visible turn when no assistant reply exists", async () => {
-    mocked.sessionGetMock.mockResolvedValueOnce({
-      data: {
-        id: "session-1",
-        title: "Thread Session",
-      },
-      error: null,
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Thread Session"));
+    mocked.scopedMessageListMock.mockResolvedValue({
+      data: [userMessage("Latest user note", 1)],
     });
-    mocked.scopedSessionMessagesMock
-      .mockResolvedValueOnce({
-        data: [
-          {
-            info: { role: "user", time: { created: 1 } },
-            parts: [{ type: "text", text: "Latest user note" }],
-          },
-        ],
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: [
-          {
-            info: { role: "user", time: { created: 1 } },
-            parts: [{ type: "text", text: "Latest user note" }],
-          },
-        ],
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: [
-          {
-            info: { role: "user", time: { created: 1 } },
-            parts: [{ type: "text", text: "Latest user note" }],
-          },
-        ],
-        error: null,
-      });
 
     mocked.pinnedGetContextLimitMock.mockReturnValue(200000);
 
@@ -683,13 +635,7 @@ describe("bot/commands/sessions", () => {
   });
 
   it("does not convert a successful selection into an error when menu deletion fails", async () => {
-    mocked.sessionGetMock.mockResolvedValueOnce({
-      data: {
-        id: "session-1",
-        title: "Thread Session",
-      },
-      error: null,
-    });
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Thread Session"));
 
     mocked.pinnedGetContextLimitMock.mockReturnValue(200000);
 

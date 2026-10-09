@@ -11,7 +11,8 @@ const mocked = vi.hoisted(() => ({
   replyWithInlineMenuMock: vi.fn(),
   ensureActiveInlineMenuMock: vi.fn(),
   clearActiveInlineMenuMock: vi.fn(),
-  summarizeMock: vi.fn(),
+  compactMock: vi.fn(),
+  applySessionSelectionMock: vi.fn(),
   getStoredModelMock: vi.fn(),
   onSessionCompactedMock: vi.fn(),
   markPendingCompactionNoticeMock: vi.fn(),
@@ -28,11 +29,24 @@ vi.mock("../../../src/bot/handlers/inline-menu.js", () => ({
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
-  opencodeClient: {
-    session: {
-      summarize: mocked.summarizeMock,
+  opencodeClient: {},
+  makeOpenCodeClient: vi.fn(),
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForServer: vi.fn(async (serverId: string) => ({
+    serverId,
+    server: { id: serverId, name: serverId },
+    client: {
+      session: {
+        compact: mocked.compactMock,
+      },
     },
-  },
+  })),
+}));
+
+vi.mock("../../../src/opencode/session/selection.js", () => ({
+  applySessionSelection: mocked.applySessionSelectionMock,
 }));
 
 vi.mock("../../../src/model/manager.js", () => ({
@@ -68,11 +82,13 @@ function createMessageContext(options: { threadId?: number; isForum?: boolean })
 
 describe("bot/handlers/context", () => {
   beforeEach(() => {
+    mocked.applySessionSelectionMock.mockReset();
+    mocked.applySessionSelectionMock.mockResolvedValue(undefined);
     mocked.getCurrentSessionMock.mockReset();
     mocked.replyWithInlineMenuMock.mockReset();
     mocked.ensureActiveInlineMenuMock.mockReset();
     mocked.clearActiveInlineMenuMock.mockReset();
-    mocked.summarizeMock.mockReset();
+    mocked.compactMock.mockReset();
     mocked.getStoredModelMock.mockReset();
     mocked.onSessionCompactedMock.mockReset();
     mocked.markPendingCompactionNoticeMock.mockReset();
@@ -104,7 +120,7 @@ describe("bot/handlers/context", () => {
     expect(mocked.replyWithInlineMenuMock).not.toHaveBeenCalled();
   });
 
-  it("refreshes pinned state immediately after successful compaction", async () => {
+  it("applies the stored model and queues compaction without claiming success early", async () => {
     mocked.ensureActiveInlineMenuMock.mockResolvedValue(true);
     mocked.getCurrentSessionMock.mockReturnValue({
       id: "s1",
@@ -112,7 +128,7 @@ describe("bot/handlers/context", () => {
       directory: "/repo",
     });
     mocked.getStoredModelMock.mockReturnValue({ providerID: "openai", modelID: "gpt-5" });
-    mocked.summarizeMock.mockResolvedValue({ error: null });
+    mocked.compactMock.mockResolvedValue(undefined);
     mocked.onSessionCompactedMock.mockResolvedValue(undefined);
 
     const ctx = {
@@ -129,6 +145,42 @@ describe("bot/handlers/context", () => {
 
     await handleCompactConfirm(ctx);
 
+    expect(mocked.applySessionSelectionMock).toHaveBeenCalledWith(expect.anything(), "s1", {
+      providerID: "openai",
+      modelID: "gpt-5",
+      variant: undefined,
+    });
+    expect(mocked.compactMock).toHaveBeenCalledWith({ sessionID: "s1" });
     expect(mocked.markPendingCompactionNoticeMock).toHaveBeenCalledWith("s1");
+    expect(ctx.api.editMessageText).not.toHaveBeenCalledWith(-1001, 10, t("context.success"));
+  });
+
+  it("reports compaction failure when compact throws", async () => {
+    mocked.ensureActiveInlineMenuMock.mockResolvedValue(true);
+    mocked.getCurrentSessionMock.mockReturnValue({
+      id: "s1",
+      title: "Session",
+      directory: "/repo",
+    });
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "openai", modelID: "gpt-5" });
+    mocked.compactMock.mockRejectedValue(new Error("compact failed"));
+
+    const ctx = {
+      callbackQuery: { data: "compact:confirm", message: { message_thread_id: 77 } },
+      chat: { id: -1001, type: "supergroup", is_forum: true },
+      api: {
+        sendChatAction: vi.fn().mockResolvedValue(true),
+        editMessageText: vi.fn().mockResolvedValue(true),
+      },
+      answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
+      deleteMessage: vi.fn().mockResolvedValue(undefined),
+      reply: vi.fn().mockResolvedValue({ message_id: 10 }),
+    } as unknown as Context;
+
+    await handleCompactConfirm(ctx);
+
+    expect(mocked.compactMock).toHaveBeenCalledWith({ sessionID: "s1" });
+    expect(mocked.markPendingCompactionNoticeMock).not.toHaveBeenCalled();
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(-1001, 10, t("context.error"));
   });
 });

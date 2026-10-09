@@ -27,6 +27,13 @@ export const zh: I18nDictionary = {
   "cmd.description.ls": "列出目录内容",
   "cmd.description.mcps": "MCP servers",
   "cmd.description.servers": "Select OpenCode server",
+  "servers.message":
+    "当前服务器：{server}\n范围：{scope}\n\n为此范围选择一个 OpenCode 服务器。",
+  "servers.scope.global": "全局范围",
+  "servers.scope.dm": "此私聊",
+  "servers.scope.general": "此 General 话题",
+  "servers.scope.topic": "此话题 #{thread}",
+  "servers.selected_callback": "已选择服务器：{name}",
   "cmd.description.service": "管理堆栈服务",
   "cmd.description.remote_se": "配置远程会话",
 
@@ -609,7 +616,7 @@ export const zh: I18nDictionary = {
   "mcps.status.disabled": "🔴 Disabled",
   "mcps.status.failed": "⚠️ Failed",
   "mcps.status.needs_auth": "🔒 Needs auth",
-  "mcps.status.needs_client_registration": "🔒 Needs registration",
+  "mcps.status.pending": "⏳ Pending",
   "mcps.detail.title": "Server: {name}",
   "mcps.detail.status": "Status: {status}",
   "mcps.detail.error": "Error: {error}",

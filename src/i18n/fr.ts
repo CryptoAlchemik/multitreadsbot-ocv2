@@ -49,6 +49,13 @@ export const fr: I18nDictionary = {
   "last.request_label": "Demande :",
   "last.request_unknown": "inconnue",
   "cmd.description.servers": "Select OpenCode server",
+  "servers.message":
+    "Serveur actuel : {server}\nPortée : {scope}\n\nChoisissez un serveur OpenCode pour cette portée.",
+  "servers.scope.global": "portée globale",
+  "servers.scope.dm": "ce DM",
+  "servers.scope.general": "ce sujet General",
+  "servers.scope.topic": "ce sujet #{thread}",
+  "servers.selected_callback": "Serveur sélectionné : {name}",
   "common.unknown": "inconnu",
   "common.unknown_error": "erreur inconnue",
   "common.server_label": "Routed to server: {server}",

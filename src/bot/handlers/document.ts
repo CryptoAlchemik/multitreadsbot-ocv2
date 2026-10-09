@@ -11,7 +11,9 @@ import { getModelCapabilities, supportsInput } from "../../model/capabilities.js
 import { getStoredModel } from "../../model/manager.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
-import type { FilePartInput, Model } from "@opencode-ai/sdk/v2";
+import type { OpenCodeModelCapabilities } from "../../opencode/models.js";
+
+type FilePartInput = { mime: string; filename?: string; url: string };
 import { getScopeKeyFromContext } from "../scope.js";
 import { getClientForScope, type OpenCodeClient } from "../../server/client-scope.js";
 
@@ -24,7 +26,7 @@ export interface DocumentHandlerDeps extends ProcessPromptDeps {
     providerId: string,
     modelId: string,
     client?: OpenCodeClient,
-  ) => Promise<Model["capabilities"] | null>;
+  ) => Promise<OpenCodeModelCapabilities | null>;
   getStoredModel?: () => { providerID: string; modelID: string };
   processPrompt?: (
     ctx: Context,
@@ -102,7 +104,6 @@ export async function handleDocumentMessage(
       const dataUri = toDataUri(downloadedFile.buffer, mimeType);
 
       const filePart: FilePartInput = {
-        type: "file",
         mime: mimeType,
         filename: filename,
         url: dataUri,

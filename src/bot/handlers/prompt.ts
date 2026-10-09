@@ -1,3 +1,4 @@
+import { applySessionSelection } from "../../opencode/session/selection.js";
 import { access } from "node:fs/promises";
 import { Bot, Context } from "grammy";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
@@ -264,7 +265,14 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
     taskName: "session.prompt",
     task: async () => {
       const { client } = await getClientForServer(request.sessionRoute.serverId);
-      return client.session.prompt(request.promptOptions);
+      const { agent, model, variant, ...promptInput } = request.promptOptions;
+      await applySessionSelection(client, promptInput.sessionID, {
+        agent,
+        providerID: model?.providerID,
+        modelID: model?.modelID,
+        variant,
+      });
+      return client.session.prompt(promptInput);
     },
     onSuccess: () => logger.info("[Bot] session.prompt accepted"),
     onError: (error) => {

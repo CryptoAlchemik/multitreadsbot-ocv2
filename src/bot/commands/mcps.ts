@@ -6,8 +6,10 @@ import { interactionManager } from "../../interaction/manager.js";
 import type { InteractionState } from "../../interaction/types.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
-import type { McpStatus } from "@opencode-ai/sdk/v2";
+import type { McpServer } from "@opencode/client";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+
+type McpStatus = McpServer["status"];
 
 const MCPS_CALLBACK_PREFIX = "mcps:";
 const MCPS_CALLBACK_SELECT_PREFIX = `${MCPS_CALLBACK_PREFIX}select:`;
@@ -64,8 +66,8 @@ function getStatusLabel(status: McpStatus): string {
       return t("mcps.status.failed");
     case "needs_auth":
       return t("mcps.status.needs_auth");
-    case "needs_client_registration":
-      return t("mcps.status.needs_client_registration");
+    case "pending":
+      return t("mcps.status.pending");
     default:
       return t("common.unknown");
   }
@@ -81,8 +83,8 @@ function getStatusEmoji(status: McpStatus): string {
       return "⚠️";
     case "needs_auth":
       return "🔒";
-    case "needs_client_registration":
-      return "🔒";
+    case "pending":
+      return "⏳";
     default:
       return "❓";
   }
@@ -139,11 +141,11 @@ function buildMcpsDetailText(server: McpServerItem): string {
   lines.push("");
   lines.push(t("mcps.detail.status", { status: getStatusLabel(server.status) }));
 
-  if (server.status.status === "failed" || server.status.status === "needs_client_registration") {
+  if (server.status.status === "failed" || server.status.status === "needs_auth") {
     lines.push(t("mcps.detail.error", { error: server.status.error }));
   }
 
-  if (server.status.status === "needs_auth" || server.status.status === "needs_client_registration") {
+  if (server.status.status === "needs_auth") {
     lines.push("");
     lines.push(t("mcps.auth_required"));
   }
@@ -279,13 +281,9 @@ function parseSelectIndex(data: string): number | null {
 
 async function getMcpServerList(scopeKey: string, projectDirectory: string): Promise<McpServerItem[]> {
   const { client } = await getClientForScope(scopeKey);
-  const { data, error } = await client.mcp.status({
-    directory: normalizeDirectoryForApi(projectDirectory),
+  const { data } = await client.mcp.list({
+    location: { directory: normalizeDirectoryForApi(projectDirectory) },
   });
-
-  if (error || !data) {
-    throw error || new Error("No MCP status data received");
-  }
 
   const servers = parseMcpsServers(data);
   if (!servers) {
@@ -302,21 +300,15 @@ async function toggleMcpServer(
   enable: boolean,
 ): Promise<void> {
   const params = {
-    name: serverName,
-    directory: normalizeDirectoryForApi(projectDirectory),
+    server: serverName,
+    location: { directory: normalizeDirectoryForApi(projectDirectory) },
   };
 
   const { client } = await getClientForScope(scopeKey);
   if (enable) {
-    const { error } = await client.mcp.connect(params);
-    if (error) {
-      throw error;
-    }
+    await client.mcp.connect(params);
   } else {
-    const { error } = await client.mcp.disconnect(params);
-    if (error) {
-      throw error;
-    }
+    await client.mcp.disconnect(params);
   }
 }
 

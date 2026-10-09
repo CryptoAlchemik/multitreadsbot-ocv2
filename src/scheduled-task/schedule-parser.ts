@@ -2,8 +2,6 @@ import { getClientForServer } from "../server/client-scope.js";
 import { logger } from "../utils/logger.js";
 import type { ParsedTaskSchedule } from "./types.js";
 
-const SCHEDULE_PARSE_SESSION_TITLE = "Scheduled task schedule parser";
-
 function getLocalTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
@@ -121,16 +119,6 @@ function parseSchedulePayload(rawText: string): ParsedTaskSchedule {
   return validateParsedSchedule(payload);
 }
 
-function collectResponseText(
-  parts: Array<{ type?: string; text?: string; ignored?: boolean }>,
-): string {
-  return parts
-    .filter((part) => part.type === "text" && typeof part.text === "string" && !part.ignored)
-    .map((part) => part.text)
-    .join("")
-    .trim();
-}
-
 function buildSchedulePrompt(scheduleText: string, timezone: string): string {
   const now = new Date().toISOString();
 
@@ -166,49 +154,29 @@ export async function parseTaskSchedule(
   }
 
   const timezone = getLocalTimezone();
-  let sessionId: string | null = null;
   const { client } = await getClientForServer(serverId);
 
+  let responseText: string;
   try {
-    const { data: session, error: createError } = await client.session.create({
-      directory: trimmedDirectory,
-      title: SCHEDULE_PARSE_SESSION_TITLE,
-    });
-
-    if (createError || !session) {
-      throw createError || new Error("Failed to create temporary schedule parser session");
-    }
-
-    sessionId = session.id;
-
-    const { data: response, error: promptError } = await client.session.prompt({
-      sessionID: session.id,
-      directory: session.directory,
-      system:
+    const response = await client.generate.text({
+      prompt: [
         "You are a schedule parser. Your only job is to convert user schedule text into strict JSON output.",
-      parts: [{ type: "text", text: buildSchedulePrompt(trimmedScheduleText, timezone) }],
+        "",
+        buildSchedulePrompt(trimmedScheduleText, timezone),
+      ].join("\n"),
     });
-
-    if (promptError || !response) {
-      throw promptError || new Error("Failed to parse schedule");
-    }
-
-    const responseText = collectResponseText(response.parts);
-    if (!responseText) {
-      throw new Error("Schedule parser returned an empty response");
-    }
-
-    return parseSchedulePayload(responseText);
-  } finally {
-    if (sessionId) {
-      try {
-        await client.session.delete({ sessionID: sessionId });
-      } catch (error) {
-        logger.warn(
-          `[ScheduledTaskScheduleParser] Failed to delete temporary session: sessionId=${sessionId}`,
-          error,
-        );
-      }
-    }
+    responseText = response.text.trim();
+  } catch (error) {
+    logger.warn(
+      `[ScheduledTaskScheduleParser] Failed to generate schedule: directory=${trimmedDirectory}`,
+      error,
+    );
+    throw error instanceof Error ? error : new Error("Failed to parse schedule");
   }
+
+  if (!responseText) {
+    throw new Error("Schedule parser returned an empty response");
+  }
+
+  return parseSchedulePayload(responseText);
 }

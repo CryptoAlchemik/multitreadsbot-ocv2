@@ -9,7 +9,7 @@ const mocked = vi.hoisted(() => ({
     id: "project-1",
     worktree: "D:\\Projects\\Repo",
   } as { id: string; worktree: string } | null,
-  mcpStatusMock: vi.fn(),
+  mcpListMock: vi.fn(),
   mcpConnectMock: vi.fn(),
   mcpDisconnectMock: vi.fn(),
   getClientForScopeMock: vi.fn(),
@@ -20,13 +20,8 @@ vi.mock("../../../src/settings/manager.js", () => ({
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
-  opencodeClient: {
-    mcp: {
-      status: mocked.mcpStatusMock,
-      connect: mocked.mcpConnectMock,
-      disconnect: mocked.mcpDisconnectMock,
-    },
-  },
+  opencodeClient: {},
+  makeOpenCodeClient: vi.fn(),
 }));
 
 vi.mock("../../../src/server/client-scope.js", () => ({
@@ -93,7 +88,7 @@ describe("bot/commands/mcps", () => {
       worktree: "D:\\Projects\\Repo",
     };
 
-    mocked.mcpStatusMock.mockReset();
+    mocked.mcpListMock.mockReset();
     mocked.mcpConnectMock.mockReset();
     mocked.mcpDisconnectMock.mockReset();
     mocked.getClientForScopeMock.mockReset();
@@ -101,7 +96,7 @@ describe("bot/commands/mcps", () => {
       serverId: "server-alt",
       client: {
         mcp: {
-          status: mocked.mcpStatusMock,
+          list: mocked.mcpListMock,
           connect: mocked.mcpConnectMock,
           disconnect: mocked.mcpDisconnectMock,
         },
@@ -119,7 +114,7 @@ describe("bot/commands/mcps", () => {
   });
 
   it("shows empty message when no MCP servers configured", async () => {
-    mocked.mcpStatusMock.mockResolvedValue({ data: {}, error: null });
+    mocked.mcpListMock.mockResolvedValue({ data: [] });
 
     const ctx = createCommandContext(101);
     await mcpsCommand(ctx as never);
@@ -128,18 +123,19 @@ describe("bot/commands/mcps", () => {
   });
 
   it("shows MCP servers list and starts custom interaction", async () => {
-    mocked.mcpStatusMock.mockResolvedValue({
-      data: {
-        filesystem: { status: "connected" },
-        github: { status: "disabled" },
-      },
-      error: null,
+    mocked.mcpListMock.mockResolvedValue({
+      data: [
+        { name: "filesystem", status: { status: "connected" } },
+        { name: "github", status: { status: "disabled" } },
+      ],
     });
 
     const ctx = createCommandContext(102);
     await mcpsCommand(ctx as never);
 
-    expect(mocked.mcpStatusMock).toHaveBeenCalledWith({ directory: "D:/Projects/Repo" });
+    expect(mocked.mcpListMock).toHaveBeenCalledWith({
+      location: { directory: "D:/Projects/Repo" },
+    });
     expect(mocked.getClientForScopeMock).toHaveBeenCalledWith(SCOPE_KEY);
     expect(ctx.reply).toHaveBeenCalledTimes(1);
 
@@ -161,7 +157,7 @@ describe("bot/commands/mcps", () => {
   });
 
   it("shows fetch error when API fails", async () => {
-    mocked.mcpStatusMock.mockRejectedValue(new Error("API error"));
+    mocked.mcpListMock.mockRejectedValue(new Error("API error"));
 
     const ctx = createCommandContext(103);
     await mcpsCommand(ctx as never);
@@ -204,12 +200,9 @@ describe("bot/commands/mcps", () => {
   });
 
   it("disables a connected server", async () => {
-    mocked.mcpDisconnectMock.mockResolvedValue({ error: null });
-    mocked.mcpStatusMock.mockResolvedValue({
-      data: {
-        filesystem: { status: "disabled" },
-      },
-      error: null,
+    mocked.mcpDisconnectMock.mockResolvedValue(undefined);
+    mocked.mcpListMock.mockResolvedValue({
+      data: [{ name: "filesystem", status: { status: "disabled" } }],
     });
 
     interactionManager.start(
@@ -233,8 +226,8 @@ describe("bot/commands/mcps", () => {
 
     expect(handled).toBe(true);
     expect(mocked.mcpDisconnectMock).toHaveBeenCalledWith({
-      name: "filesystem",
-      directory: "D:/Projects/Repo",
+      server: "filesystem",
+      location: { directory: "D:/Projects/Repo" },
     });
 
     const state = interactionManager.getSnapshot(SCOPE_KEY);
@@ -243,12 +236,9 @@ describe("bot/commands/mcps", () => {
   });
 
   it("enables a disabled server", async () => {
-    mocked.mcpConnectMock.mockResolvedValue({ error: null });
-    mocked.mcpStatusMock.mockResolvedValue({
-      data: {
-        github: { status: "connected" },
-      },
-      error: null,
+    mocked.mcpConnectMock.mockResolvedValue(undefined);
+    mocked.mcpListMock.mockResolvedValue({
+      data: [{ name: "github", status: { status: "connected" } }],
     });
 
     interactionManager.start(
@@ -272,8 +262,8 @@ describe("bot/commands/mcps", () => {
 
     expect(handled).toBe(true);
     expect(mocked.mcpConnectMock).toHaveBeenCalledWith({
-      name: "github",
-      directory: "D:/Projects/Repo",
+      server: "github",
+      location: { directory: "D:/Projects/Repo" },
     });
 
     const state = interactionManager.getSnapshot(SCOPE_KEY);
@@ -282,11 +272,8 @@ describe("bot/commands/mcps", () => {
   });
 
   it("returns to list view on back button", async () => {
-    mocked.mcpStatusMock.mockResolvedValue({
-      data: {
-        filesystem: { status: "connected" },
-      },
-      error: null,
+    mocked.mcpListMock.mockResolvedValue({
+      data: [{ name: "filesystem", status: { status: "connected" } }],
     });
 
     interactionManager.start(
@@ -409,11 +396,8 @@ describe("bot/commands/mcps", () => {
 
   it("keeps callback data short for long MCP server names", async () => {
     const longServerName = "very-long-mcp-server-name-".repeat(5);
-    mocked.mcpStatusMock.mockResolvedValue({
-      data: {
-        [longServerName]: { status: "connected" },
-      },
-      error: null,
+    mocked.mcpListMock.mockResolvedValue({
+      data: [{ name: longServerName, status: { status: "connected" } }],
     });
 
     const ctx = createCommandContext(850);

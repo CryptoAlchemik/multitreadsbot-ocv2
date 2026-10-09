@@ -7,7 +7,6 @@ import { SocksProxyAgent } from "socks-proxy-agent";
 import { config } from "../../config.js";
 import { isSttConfigured, transcribeAudio, type SttResult } from "../../stt/client.js";
 import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
-import type { FilePartInput } from "@opencode-ai/sdk/v2";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
 
@@ -101,7 +100,7 @@ export interface VoiceMessageDeps extends ProcessPromptDeps {
     ctx: Context,
     text: string,
     deps: ProcessPromptDeps,
-    fileParts?: FilePartInput[],
+    fileParts?: ReadonlyArray<{ readonly url: string; readonly filename?: string }>,
     options?: { responseMode?: "text_only" | "text_and_tts" },
   ) => Promise<boolean>;
 }

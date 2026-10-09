@@ -35,12 +35,9 @@ export async function renameCommand(ctx: CommandContext<Context>): Promise<void>
     let displayedTitle = currentSession.title;
     try {
       const { client } = await getClientForServer(currentSession.serverId ?? "default");
-      const { data: latestSession, error: latestSessionError } = await client.session.get({
-        sessionID: currentSession.id,
-        directory: currentSession.directory,
-      });
+      const latestSession = await client.session.get({ sessionID: currentSession.id });
 
-      if (!latestSessionError && latestSession?.title) {
+      if (latestSession.title) {
         displayedTitle = latestSession.title;
         setCurrentSession(
           {
@@ -179,15 +176,10 @@ export async function handleRenameTextAnswer(ctx: Context): Promise<boolean> {
   try {
     const currentSession = getCurrentSession(scopeKey);
     const { client, server } = await getClientForServer(currentSession?.serverId ?? "default");
-    const { data: updatedSession, error } = await client.session.update({
+    await client.session.update({
       sessionID: sessionInfo.sessionId,
-      directory: sessionInfo.directory,
       title: newTitle,
     });
-
-    if (error || !updatedSession) {
-      throw error || new Error("Failed to update session");
-    }
 
     const nextSession = {
       serverId: currentSession?.serverId ?? "default",

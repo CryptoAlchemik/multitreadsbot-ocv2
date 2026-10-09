@@ -39,8 +39,8 @@ const mocked = vi.hoisted(() => ({
 
 vi.mock("../../../src/opencode/client.js", () => ({
   opencodeClient: {
-    global: {
-      health: mocked.healthMock,
+    server: {
+      info: mocked.healthMock,
     },
     project: {
       list: mocked.projectListMock,
@@ -112,7 +112,10 @@ vi.mock("../../../src/server/registry.js", () => ({
 }));
 
 vi.mock("../../../src/server/client-provider.js", () => ({
-  OpenCodeClientProvider: vi.fn(() => ({ getClient: mocked.getClientMock })),
+  OpenCodeClientProvider: vi.fn(() => ({
+    getClient: mocked.getClientMock,
+    getClientForServer: (server: { id: string }) => mocked.getClientMock(server.id),
+  })),
 }));
 
 vi.mock("../../../src/server/management.js", () => ({
@@ -154,9 +157,9 @@ describe("bot/commands/status", () => {
     mocked.scopedSessionListMock.mockReset();
     mocked.managementRunMock.mockReset();
 
-    mocked.healthMock.mockResolvedValue({ data: { healthy: true, version: "1.0.0" }, error: null });
-    mocked.projectListMock.mockResolvedValue({ data: [{ id: "p1" }], error: null });
-    mocked.sessionListMock.mockResolvedValue({ data: [{ id: "s1" }], error: null });
+    mocked.healthMock.mockResolvedValue({ version: "1.0.0" });
+    mocked.projectListMock.mockResolvedValue([{ id: "p1" }]);
+    mocked.sessionListMock.mockResolvedValue({ data: [{ id: "s1" }], cursor: { next: null } });
     mocked.getCurrentSessionMock.mockReturnValue({ id: "s1", title: "S", directory: "/repo" });
     mocked.getCurrentProjectMock.mockReturnValue({ id: "p1", worktree: "/repo", name: "Repo" });
     mocked.isTtsEnabledMock.mockReturnValue(true);
@@ -191,13 +194,13 @@ describe("bot/commands/status", () => {
       })),
     });
     mocked.getClientMock.mockReturnValue({
-      global: { health: mocked.scopedHealthMock },
+      server: { info: mocked.scopedHealthMock },
       project: { list: mocked.scopedProjectListMock },
       session: { list: mocked.scopedSessionListMock },
     });
-    mocked.scopedHealthMock.mockResolvedValue({ data: { healthy: true, version: "2.0.0" }, error: null });
-    mocked.scopedProjectListMock.mockResolvedValue({ data: [{ id: "p1" }], error: null });
-    mocked.scopedSessionListMock.mockResolvedValue({ data: [{ id: "s1" }], error: null });
+    mocked.scopedHealthMock.mockResolvedValue({ version: "2.0.0" });
+    mocked.scopedProjectListMock.mockResolvedValue([{ id: "p1" }]);
+    mocked.scopedSessionListMock.mockResolvedValue({ data: [{ id: "s1" }], cursor: { next: null } });
     mocked.managementRunMock.mockResolvedValue({
       success: true,
       stdout: JSON.stringify({

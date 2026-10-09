@@ -64,12 +64,21 @@ const mocked = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
-  opencodeClient: {
-    session: {
-      update: mocked.sessionUpdateMock,
-      delete: mocked.sessionDeleteMock,
+  opencodeClient: {},
+  makeOpenCodeClient: vi.fn(),
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForServer: vi.fn(async (serverId: string) => ({
+    serverId,
+    server: { id: serverId, name: serverId },
+    client: {
+      session: {
+        update: mocked.sessionUpdateMock,
+        delete: mocked.sessionDeleteMock,
+      },
     },
-  },
+  })),
 }));
 
 vi.mock("../../../src/session/manager.js", () => ({
@@ -181,10 +190,7 @@ describe("bot/commands/end", () => {
     };
 
     mocked.sessionUpdateMock.mockReset();
-    mocked.sessionUpdateMock.mockResolvedValue({
-      data: { id: "ses_123", time: { archived: 1700000000000 } },
-      error: null,
-    });
+    mocked.sessionUpdateMock.mockResolvedValue(undefined);
     mocked.sessionDeleteMock.mockReset();
     mocked.clearSessionMock.mockReset();
     mocked.clearProjectMock.mockReset();
@@ -207,8 +213,7 @@ describe("bot/commands/end", () => {
 
     expect(mocked.sessionUpdateMock).toHaveBeenCalledWith({
       sessionID: "ses_123",
-      directory: "/repo",
-      time: { archived: expect.any(Number) as number },
+      metadata: { archived: expect.any(Number) as number, archivedBy: "telegram-end" },
     });
     expect(mocked.sessionDeleteMock).not.toHaveBeenCalled();
     expect(ctx.api.sendMessage).toHaveBeenCalledWith(
@@ -251,18 +256,14 @@ describe("bot/commands/end", () => {
   });
 
   it("keeps the topic when OpenCode archive fails", async () => {
-    mocked.sessionUpdateMock.mockResolvedValueOnce({
-      data: null,
-      error: { message: "server down" },
-    });
+    mocked.sessionUpdateMock.mockRejectedValueOnce(new Error("server down"));
     const ctx = createContext();
 
     await endCommand(ctx as never);
 
-    expect(ctx.reply).toHaveBeenCalledWith(
-      expect.stringContaining("end.archive_error"),
-      { message_thread_id: 777 },
-    );
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("end.archive_error"), {
+      message_thread_id: 777,
+    });
     expect(ctx.api.sendMessage).not.toHaveBeenCalled();
     expect(ctx.api.deleteForumTopic).not.toHaveBeenCalled();
     expect(mocked.removeTopicBindingMock).not.toHaveBeenCalled();
@@ -270,7 +271,9 @@ describe("bot/commands/end", () => {
 
   it("reports deletion-rights errors to General and clears archived session state", async () => {
     const ctx = createContext();
-    ctx.api.deleteForumTopic = vi.fn().mockRejectedValue(new Error("not enough rights to delete forum topic"));
+    ctx.api.deleteForumTopic = vi
+      .fn()
+      .mockRejectedValue(new Error("not enough rights to delete forum topic"));
 
     await endCommand(ctx as never);
 

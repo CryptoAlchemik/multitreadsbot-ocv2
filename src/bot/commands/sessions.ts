@@ -172,6 +172,18 @@ function clearInteractionWithScope(reason: string, scopeKey: string): void {
   clearAllInteractionState(reason, scopeKey);
 }
 
+// V2 has no archive API; /end marks sessions via metadata.archived instead.
+function getSessionArchivedAt(session: {
+  time: { archived?: number };
+  metadata?: { [key: string]: unknown };
+}): number | undefined {
+  if (session.time.archived !== undefined) {
+    return session.time.archived;
+  }
+  const archived = session.metadata?.archived;
+  return typeof archived === "number" ? archived : undefined;
+}
+
 async function loadSessionPage(
   client: Pick<OpenCodeClientV2, "session">,
   directory: string,
@@ -192,14 +204,15 @@ async function loadSessionPage(
     });
     sessions.push(
       ...result.data
-        .filter((session) => includeArchived || session.time.archived === undefined)
-        .map((session) => ({
+        .map((session) => ({ session, archived: getSessionArchivedAt(session) }))
+        .filter(({ archived }) => includeArchived || archived === undefined)
+        .map(({ session, archived }) => ({
           id: session.id,
           title: session.title ?? "Untitled session",
           directory: session.location.directory,
           time: {
             created: session.time.created,
-            ...(session.time.archived === undefined ? {} : { archived: session.time.archived }),
+            ...(archived === undefined ? {} : { archived }),
           },
         })),
     );

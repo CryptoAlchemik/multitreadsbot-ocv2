@@ -1,3 +1,4 @@
+import { applySessionSelection } from "../../opencode/session/selection.js";
 import { CommandContext, Context, InlineKeyboard } from "grammy";
 import { getClientForScope, getClientForServer } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
@@ -325,13 +326,9 @@ function clearCommandsInteraction(reason: string, scopeKey: string): void {
 
 async function getCommandList(scopeKey: string, projectDirectory: string): Promise<CommandItem[]> {
   const { client } = await getClientForScope(scopeKey);
-  const { data, error } = await client.command.list({
-    directory: normalizeDirectoryForCommandApi(projectDirectory),
+  const { data } = await client.command.list({
+    location: { directory: normalizeDirectoryForCommandApi(projectDirectory) },
   });
-
-  if (error || !data) {
-    throw error || new Error("No command data received");
-  }
 
   return data
     .filter(
@@ -359,22 +356,11 @@ function parseSelectIndex(data: string): number | null {
   return index;
 }
 
-async function isSessionBusy(sessionId: string, directory: string, serverId: string): Promise<boolean> {
+async function isSessionBusy(sessionId: string, serverId: string): Promise<boolean> {
   try {
     const { client } = await getClientForServer(serverId);
-    const { data, error } = await client.session.status({ directory });
-
-    if (error || !data) {
-      logger.warn("[Commands] Failed to check session status before command:", error);
-      return false;
-    }
-
-    const sessionStatus = (data as Record<string, { type?: string }>)[sessionId];
-    if (!sessionStatus) {
-      return false;
-    }
-
-    return sessionStatus.type === "busy";
+    const activeSessions = await client.session.active();
+    return Boolean(activeSessions[sessionId]);
   } catch (err) {
     logger.warn("[Commands] Error checking session status before command:", err);
     return false;
@@ -405,11 +391,11 @@ async function ensureSessionForProject(
   const { client, serverId, server } = await getClientForScope(scopeKey);
   await ctx.reply(`${t("bot.creating_session")}\n${formatServerLabel(server)}`, getThreadSendOptions(threadId));
 
-  const { data: session, error } = await client.session.create({
-    directory: projectDirectory,
-  });
-
-  if (error || !session) {
+  let session: Awaited<ReturnType<typeof client.session.create>>;
+  try {
+    session = await client.session.create({ location: { directory: projectDirectory } });
+  } catch (error) {
+    logger.error("[Commands] Failed to create session", { scopeKey, projectDirectory }, error);
     await ctx.reply(t("bot.create_session_error"), getThreadSendOptions(threadId));
     return null;
   }
@@ -417,7 +403,7 @@ async function ensureSessionForProject(
   const sessionInfo: SessionInfo = {
     serverId,
     id: session.id,
-    title: session.title,
+    title: session.title ?? "New session",
     directory: projectDirectory,
   };
 
@@ -425,7 +411,7 @@ async function ensureSessionForProject(
   summaryAggregator.setSession({ serverId: sessionInfo.serverId ?? "default", sessionId: sessionInfo.id });
   await ingestSessionInfoForCache(session);
   await ctx.reply(
-    `${t("bot.session_created", { title: session.title })}\n${formatServerLabel(server)}`,
+    `${t("bot.session_created", { title: session.title ?? "New session" })}\n${formatServerLabel(server)}`,
     getThreadSendOptions(threadId),
   );
 
@@ -464,7 +450,7 @@ async function executeCommand(
   summaryAggregator.setSession({ serverId: session.serverId ?? "default", sessionId: session.id });
 
   const sessionServerId = session.serverId ?? "default";
-  const sessionIsBusy = await isSessionBusy(session.id, session.directory, sessionServerId);
+  const sessionIsBusy = await isSessionBusy(session.id, sessionServerId);
   if (sessionIsBusy) {
     await ctx.reply(t("bot.session_busy"), getThreadSendOptions(threadId));
     return;
@@ -473,39 +459,23 @@ async function executeCommand(
   const scopeKey = getScopeKeyFromContext(ctx);
   const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
   const storedModel = getStoredModel(scopeKey);
-  const model =
-    storedModel.providerID && storedModel.modelID
-      ? `${storedModel.providerID}/${storedModel.modelID}`
-      : undefined;
-
   safeBackgroundTask({
     taskName: "session.command",
     task: async () => {
       const { client } = await getClientForServer(sessionServerId);
-      return client.session.command({
-        sessionID: session.id,
-        directory: session.directory,
-        command: params.commandName,
-        arguments: args,
+      await applySessionSelection(client, session.id, {
         agent: currentAgent,
-        model,
+        providerID: storedModel.providerID,
+        modelID: storedModel.modelID,
         variant: storedModel.variant,
       });
+      await client.session.command({
+        sessionID: session.id,
+        name: params.commandName,
+        text: args,
+      });
     },
-    onSuccess: ({ error }) => {
-      if (error) {
-        logger.error("[Commands] OpenCode API returned an error for session.command", {
-          sessionId: session.id,
-          command: params.commandName,
-          args,
-        });
-        logger.error("[Commands] session.command error details:", error);
-        void ctx.api
-          .sendMessage(ctx.chat!.id, t("commands.execute_error"), getThreadSendOptions(threadId))
-          .catch(() => {});
-        return;
-      }
-
+    onSuccess: () => {
       logger.info(
         `[Commands] session.command completed: session=${session.id}, command=/${params.commandName}`,
       );

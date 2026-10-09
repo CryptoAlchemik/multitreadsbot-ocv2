@@ -15,7 +15,7 @@ const mocked = vi.hoisted(() => ({
     id: "project-1",
     worktree: "D:\\Projects\\Repo",
   } as { id: string; worktree: string } | null,
-  commandListMock: vi.fn(),
+  skillListMock: vi.fn(),
   processUserPromptMock: vi.fn(),
   getClientForScopeMock: vi.fn(),
 }));
@@ -25,11 +25,8 @@ vi.mock("../../../src/settings/manager.js", () => ({
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
-  opencodeClient: {
-    command: {
-      list: mocked.commandListMock,
-    },
-  },
+  opencodeClient: {},
+  makeOpenCodeClient: vi.fn(),
 }));
 
 vi.mock("../../../src/server/client-scope.js", () => ({
@@ -64,30 +61,31 @@ describe("bot/commands/skills", () => {
   beforeEach(() => {
     interactionManager.clear("test_setup");
     mocked.currentProject = { id: "project-1", worktree: "D:\\Projects\\Repo" };
-    mocked.commandListMock.mockReset();
+    mocked.skillListMock.mockReset();
     mocked.processUserPromptMock.mockReset();
     mocked.processUserPromptMock.mockResolvedValue(true);
     mocked.getClientForScopeMock.mockReset();
     mocked.getClientForScopeMock.mockResolvedValue({
       serverId: "server-alt",
-      client: { command: { list: mocked.commandListMock } },
+      client: { skill: { list: mocked.skillListMock } },
     });
   });
 
   it("shows skills list and starts custom interaction", async () => {
-    mocked.commandListMock.mockResolvedValue({
+    mocked.skillListMock.mockResolvedValue({
       data: [
-        { name: "borsch", description: "Cook borsch", source: "skill" },
-        { name: "release", description: "Prepare release", source: "skill" },
-        { name: "review", description: "Review changes", source: "command" },
+        { id: "borsch", name: "Borsch", description: "Cook borsch" },
+        { id: "release", name: "Release", description: "Prepare release" },
+        { id: "", name: "Broken", description: "Missing id" },
       ],
-      error: null,
     });
 
     const ctx = createContext(123);
     await skillsCommand(ctx as never);
 
-    expect(mocked.commandListMock).toHaveBeenCalledWith({ directory: "D:/Projects/Repo" });
+    expect(mocked.skillListMock).toHaveBeenCalledWith({
+      location: { directory: "D:/Projects/Repo" },
+    });
     expect(mocked.getClientForScopeMock).toHaveBeenCalled();
     expect(ctx.reply).toHaveBeenCalledTimes(1);
 

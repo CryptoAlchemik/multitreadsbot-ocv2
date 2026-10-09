@@ -597,9 +597,10 @@ export async function upsertSessionDirectory(
 
 export async function ingestSessionInfoForCache(session: {
   directory?: string;
+  location?: { directory?: string };
   time?: { updated?: number };
 }): Promise<void> {
-  const directory = session.directory;
+  const directory = session.directory ?? session.location?.directory;
   if (!directory) {
     return;
   }

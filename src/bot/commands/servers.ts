@@ -1,6 +1,7 @@
 import { InlineKeyboard, type CommandContext, type Context } from "grammy";
 import { loadServerRegistry } from "../../server/registry.js";
 import { resolveCurrentServerId, setCurrentServerId } from "../../server/scope.js";
+import { t } from "../../i18n/index.js";
 import { getScopeFromKey, getScopeKeyFromContext, SCOPE_CONTEXT } from "../scope.js";
 
 const CALLBACK_PREFIX = "server:select:";
@@ -8,16 +9,16 @@ const CALLBACK_PREFIX = "server:select:";
 function formatScopeLabel(scopeKey: string): string {
   const scope = getScopeFromKey(scopeKey);
   if (!scope) {
-    return "global scope";
+    return t("servers.scope.global");
   }
 
   switch (scope.context) {
     case SCOPE_CONTEXT.DM:
-      return "this DM";
+      return t("servers.scope.dm");
     case SCOPE_CONTEXT.GROUP_GENERAL:
-      return "this General topic";
+      return t("servers.scope.general");
     case SCOPE_CONTEXT.GROUP_TOPIC:
-      return `this topic #${scope.threadId ?? "unknown"}`;
+      return t("servers.scope.topic", { thread: scope.threadId ?? "unknown" });
   }
 }
 
@@ -36,7 +37,10 @@ async function renderServersMessage(scopeKey: string): Promise<{
   }
 
   return {
-    text: `Current server: ${currentServer.name}\nScope: ${formatScopeLabel(scopeKey)}\n\nChoose an OpenCode server for this scope.`,
+    text: t("servers.message", {
+      server: currentServer.name,
+      scope: formatScopeLabel(scopeKey),
+    }),
     keyboard,
   };
 }
@@ -61,7 +65,7 @@ export async function handleServersCallback(ctx: Context): Promise<boolean> {
   setCurrentServerId(server.id, scopeKey);
   const { text, keyboard } = await renderServersMessage(scopeKey);
 
-  await ctx.answerCallbackQuery({ text: `Server selected: ${server.name}` });
+  await ctx.answerCallbackQuery({ text: t("servers.selected_callback", { name: server.name }) });
   await ctx.editMessageText(text, { reply_markup: keyboard });
   return true;
 }
