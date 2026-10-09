@@ -10,7 +10,7 @@ import { PermissionRequest, PermissionReply } from "../../permission/types.js";
 import type { I18nKey } from "../../i18n/en.js";
 import { t } from "../../i18n/index.js";
 import { sendBotText } from "../utils/telegram-text.js";
-import { getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import type { SessionRoute } from "../../session/route.js";
 
 const PERMISSION_CALLBACK = {
@@ -291,12 +291,28 @@ async function handlePermissionReply(
 
   logger.info(`[PermissionHandler] Sending permission reply: ${reply}, requestID=${requestID}`);
 
-  const { client } = await getClientForServer(serverId);
-  await client.permission.reply({
-    sessionID: request.sessionID,
-    requestID,
-    decision: reply,
-  });
+  try {
+    const { client } = await getClientForServer(serverId);
+    await client.permission.reply({
+      sessionID: request.sessionID,
+      requestID,
+      decision: reply,
+    });
+  } catch (error) {
+    logger.error("[PermissionHandler] Failed to send permission reply:", error);
+    const threadId = getScopeFromContext(ctx)?.threadId ?? null;
+    await ctx.api
+      .sendMessage(chatId, t("permission.send_reply_error"), getThreadSendOptions(threadId))
+      .catch(() => {});
+
+    // Drop the stale request so an expired prompt cannot block the scope forever
+    await ctx.deleteMessage().catch(() => {});
+    permissionManager.removeByMessageId(callbackMessageId, scopeKey);
+    syncPermissionInteractionState(scopeKey, {
+      failedRequestID: requestID,
+    });
+    return;
+  }
 
   logger.info("[PermissionHandler] Permission reply sent successfully");
 

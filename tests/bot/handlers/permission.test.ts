@@ -357,7 +357,7 @@ describe("bot/handlers/permission", () => {
     );
   });
 
-  it("keeps the permission request active when the V2 reply throws", async () => {
+  it("clears the stale permission request and notifies the user when the V2 reply throws", async () => {
     const botApi = createBotApi(610);
     await showPermissionRequest(
       botApi,
@@ -379,12 +379,15 @@ describe("bot/handlers/permission", () => {
       decision: "always",
     });
 
-    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({
-      text: t("permission.processing_error_callback"),
-      show_alert: true,
-    });
-    expect(ctx.deleteMessage).not.toHaveBeenCalled();
-    expect(permissionManager.getRequestID(610)).toBe("perm-failed-reply");
+    expect(ctx.api.sendMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      t("permission.send_reply_error"),
+      expect.anything(),
+    );
+    expect(ctx.deleteMessage).toHaveBeenCalled();
+    expect(permissionManager.getRequestID(610)).toBeNull();
+    expect(permissionManager.isActive("global")).toBe(false);
+    expect(interactionManager.getSnapshot("global")).toBeNull();
   });
 
   it("keeps permission interaction active until all requests are replied", async () => {
