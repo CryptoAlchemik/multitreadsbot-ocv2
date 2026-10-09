@@ -101,7 +101,11 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     const { client, server } = await getClientForScope(scopeKey);
     const data = await withTimeout(client.server.info(), 5000, "OpenCode health check");
 
-    const stackServices = server.management.mode === "stack" && !server.management.sshAlias
+    const useLegacyLocalStackCheck =
+      server.management.mode === "stack" &&
+      !server.management.sshAlias &&
+      server.management.statusFormat !== "json";
+    const stackServices = useLegacyLocalStackCheck
       ? await withTimeout(checkStackServices(), 5000, "local stack status")
       : parseStackStatus(
           (

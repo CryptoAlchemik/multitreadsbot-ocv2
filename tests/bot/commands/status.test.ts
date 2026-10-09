@@ -341,4 +341,44 @@ describe("bot/commands/status", () => {
     expect(mocked.checkStackServicesMock).toHaveBeenCalledTimes(1);
     expect(mocked.managementRunMock).not.toHaveBeenCalled();
   });
+
+  it("uses stack script JSON status for a local stack server with statusFormat json", async () => {
+    const jsonServer = {
+      id: "local-v2",
+      name: "Local OpenCode V2",
+      enabled: true,
+      api: { url: "http://localhost:4097" },
+      management: { mode: "stack", stackScript: "/opt/stack.sh", statusFormat: "json" },
+    };
+    mocked.getCurrentServerIdMock.mockReturnValue("local-v2");
+    mocked.resolveCurrentServerIdMock.mockResolvedValue("local-v2");
+    mocked.loadServerRegistryMock.mockResolvedValue({ getServer: vi.fn(() => jsonServer) });
+    mocked.managementRunMock.mockResolvedValue({
+      success: true,
+      stdout: JSON.stringify({
+        services: [
+          { id: "opencode-v2", name: "OpenCode V2 (secondary)", enabled: true, running: true, healthy: true, version: "2.0.22" },
+          { id: "agentmemory", name: "AgentMemory", enabled: true, running: false, healthy: null, version: null },
+        ],
+      }),
+      stderr: "",
+    });
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -100, type: "supergroup" },
+      message: { text: "/status" },
+      api: {},
+      reply: replyMock,
+    } as unknown as Context;
+
+    await statusCommand(ctx as never);
+
+    expect(mocked.managementRunMock).toHaveBeenCalledWith(jsonServer, "status");
+    expect(mocked.checkStackServicesMock).not.toHaveBeenCalled();
+    const message = replyMock.mock.calls[0]?.[0] as string;
+    expect(message).toContain("OpenCode V2 (secondary)");
+    expect(message).toContain("v2.0.22");
+    expect(message).toContain("AgentMemory");
+  });
+
 });
