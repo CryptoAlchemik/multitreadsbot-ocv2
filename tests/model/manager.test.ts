@@ -3,7 +3,16 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { configMock, providersMock, getClientForScopeMock, getClientForServerMock, sessionMessagesMock, settingsGetCurrentModelMock, settingsSetCurrentModelMock } = vi.hoisted(() => ({
+const {
+  configMock,
+  modelListMock,
+  getClientForScopeMock,
+  getClientForServerMock,
+  messageListMock,
+  sessionGetMock,
+  settingsGetCurrentModelMock,
+  settingsSetCurrentModelMock,
+} = vi.hoisted(() => ({
   configMock: {
     opencode: {
       model: {
@@ -12,10 +21,11 @@ const { configMock, providersMock, getClientForScopeMock, getClientForServerMock
       },
     },
   },
-  providersMock: vi.fn(),
+  modelListMock: vi.fn(),
   getClientForScopeMock: vi.fn(),
   getClientForServerMock: vi.fn(),
-  sessionMessagesMock: vi.fn(),
+  messageListMock: vi.fn(),
+  sessionGetMock: vi.fn(),
   settingsGetCurrentModelMock: vi.fn(),
   settingsSetCurrentModelMock: vi.fn(),
 }));
@@ -26,9 +36,7 @@ vi.mock("../../src/config.js", () => ({
 
 vi.mock("../../src/opencode/client.js", () => ({
   opencodeClient: {
-    config: {
-      providers: providersMock,
-    },
+    model: { list: modelListMock },
   },
 }));
 
@@ -52,12 +60,33 @@ vi.mock("../../src/utils/logger.js", () => ({
   },
 }));
 
+function makeModelList(models: Array<[providerID: string, modelID: string]>) {
+  return {
+    location: { directory: "/repo" },
+    data: models.map(([providerID, modelID]) => ({
+      id: `${providerID}/${modelID}`,
+      providerID,
+      modelID,
+      name: modelID,
+      enabled: true,
+      capabilities: { tools: true, input: ["text"], output: ["text"] },
+      variants: [],
+      limit: { context: 1000, output: 1000 },
+    })),
+  };
+}
+
+function assistantMessage(providerID: string, modelID: string) {
+  return { type: "assistant", model: { id: modelID, providerID } };
+}
+
 import {
   __resetModelCatalogCacheForTests,
   getFavoriteModels,
   getModelSelectionLists,
   syncModelFromSession,
 } from "../../src/model/manager.js";
+import { logger } from "../../src/utils/logger.js";
 
 describe("model/manager", () => {
   let tempDir = "";
@@ -67,30 +96,30 @@ describe("model/manager", () => {
   beforeEach(() => {
     originalXdgStateHome = process.env.XDG_STATE_HOME;
     originalHome = process.env.HOME;
-    providersMock.mockReset();
-    providersMock.mockResolvedValue({
-      data: {
-        providers: [
-          { id: "openai", models: { "gpt-4o": {}, "gpt-3.5": {} } },
-          { id: "anthropic", models: { "claude-sonnet": {} } },
-          { id: "google", models: { "gemini-pro": {} } },
-          { id: "opencode", models: { "big-pickle": {} } },
-        ],
-      },
-      error: null,
-    });
+    modelListMock.mockReset();
+    modelListMock.mockResolvedValue(
+      makeModelList([
+        ["openai", "gpt-4o"],
+        ["openai", "gpt-3.5"],
+        ["anthropic", "claude-sonnet"],
+        ["google", "gemini-pro"],
+        ["opencode", "big-pickle"],
+      ]),
+    );
     getClientForScopeMock.mockReset();
     getClientForScopeMock.mockResolvedValue({
       serverId: "default",
-      client: { config: { providers: providersMock } },
+      client: { model: { list: modelListMock } },
     });
     getClientForServerMock.mockReset();
     getClientForServerMock.mockResolvedValue({
       serverId: "default",
-      client: { session: { messages: sessionMessagesMock } },
+      client: { message: { list: messageListMock }, session: { get: sessionGetMock } },
     });
-    sessionMessagesMock.mockReset();
-    sessionMessagesMock.mockResolvedValue({ data: [], error: null });
+    messageListMock.mockReset();
+    messageListMock.mockResolvedValue({ data: [] });
+    sessionGetMock.mockReset();
+    sessionGetMock.mockResolvedValue({ id: "session-1", title: "", location: { directory: "/repo" } });
     settingsGetCurrentModelMock.mockReset();
     settingsGetCurrentModelMock.mockReturnValue(undefined);
     settingsSetCurrentModelMock.mockReset();
@@ -195,6 +224,20 @@ describe("model/manager", () => {
       expect(result.favorites).toHaveLength(1);
       expect(result.favorites[0]).toEqual({ providerID: "opencode", modelID: "big-pickle" });
       expect(result.recent).toHaveLength(0);
+    });
+
+    it("logs missing model.json at debug level without warning", async () => {
+      tempDir = await mkdtemp(path.join(os.tmpdir(), "opencode-model-test-"));
+      process.env.XDG_STATE_HOME = path.join(tempDir, "nonexistent");
+      vi.mocked(logger.warn).mockClear();
+      vi.mocked(logger.debug).mockClear();
+
+      await getModelSelectionLists();
+
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(logger.debug).toHaveBeenCalledWith(
+        expect.stringContaining(path.join(tempDir, "nonexistent", "opencode", "model.json")),
+      );
     });
 
     it("returns empty lists when file does not exist and no config model", async () => {
@@ -338,16 +381,14 @@ describe("model/manager", () => {
       getClientForScopeMock.mockImplementation(async (scopeKey: string) => ({
         serverId: scopeKey === "scope-one" ? "server-one" : "server-two",
         client: {
-          config: {
-            providers: vi.fn().mockResolvedValue({
-              data: {
-                providers:
-                  scopeKey === "scope-one"
-                    ? [{ id: "server-one", models: { "only-one": {} } }]
-                    : [{ id: "server-two", models: { "only-two": {} } }],
-              },
-              error: null,
-            }),
+          model: {
+            list: vi
+              .fn()
+              .mockResolvedValue(
+                makeModelList(
+                  scopeKey === "scope-one" ? [["server-one", "only-one"]] : [["server-two", "only-two"]],
+                ),
+              ),
           },
         },
       }));
@@ -380,19 +421,17 @@ describe("model/manager", () => {
   });
 
   describe("syncModelFromSession", () => {
-    it("syncs the model from the last user message of the session", async () => {
-      sessionMessagesMock.mockResolvedValue({
-        data: [
-          {
-            info: { role: "user", model: { providerID: "openai", modelID: "gpt-4o" } },
-            parts: [],
-          },
-        ],
-        error: null,
+    it("syncs the model from the session when there is no assistant message yet", async () => {
+      sessionGetMock.mockResolvedValue({
+        id: "session-1",
+        title: "",
+        model: { id: "gpt-4o", providerID: "openai" },
+        location: { directory: "/repo" },
       });
 
       const result = await syncModelFromSession("scope-x", { id: "session-1" });
 
+      expect(sessionGetMock).toHaveBeenCalledWith({ sessionID: "session-1" });
       expect(settingsSetCurrentModelMock).toHaveBeenCalledWith(
         { providerID: "openai", modelID: "gpt-4o", variant: "default" },
         "scope-x",
@@ -401,18 +440,13 @@ describe("model/manager", () => {
     });
 
     it("syncs the model from the last assistant message of the session", async () => {
-      sessionMessagesMock.mockResolvedValue({
-        data: [
-          {
-            info: { role: "assistant", providerID: "anthropic", modelID: "claude-sonnet" },
-            parts: [],
-          },
-        ],
-        error: null,
+      messageListMock.mockResolvedValue({
+        data: [assistantMessage("anthropic", "claude-sonnet")],
       });
 
       const result = await syncModelFromSession("scope-x", { id: "session-1" });
 
+      expect(sessionGetMock).not.toHaveBeenCalled();
       expect(settingsSetCurrentModelMock).toHaveBeenCalledWith(
         { providerID: "anthropic", modelID: "claude-sonnet", variant: "default" },
         "scope-x",
@@ -421,28 +455,21 @@ describe("model/manager", () => {
     });
 
     it("uses the server id of the session when resolving the client", async () => {
-      sessionMessagesMock.mockResolvedValue({
-        data: [
-          {
-            info: { role: "user", model: { providerID: "openai", modelID: "gpt-4o" } },
-            parts: [],
-          },
-        ],
-        error: null,
-      });
+      messageListMock.mockResolvedValue({ data: [assistantMessage("openai", "gpt-4o")] });
 
       await syncModelFromSession("scope-x", { id: "session-1", serverId: "remote-server" });
 
       expect(getClientForServerMock).toHaveBeenCalledWith("remote-server");
-      expect(sessionMessagesMock).toHaveBeenCalledWith({
+      expect(messageListMock).toHaveBeenCalledWith({
         sessionID: "session-1",
-        directory: undefined,
         limit: 1,
+        order: "desc",
+        type: "assistant",
       });
     });
 
     it("falls back to the stored model when the session has no messages", async () => {
-      sessionMessagesMock.mockResolvedValue({ data: [], error: null });
+      messageListMock.mockResolvedValue({ data: [] });
 
       const result = await syncModelFromSession("scope-x", { id: "session-1" });
 
@@ -451,15 +478,7 @@ describe("model/manager", () => {
     });
 
     it("falls back to the stored model when the session model is unavailable in the catalog", async () => {
-      sessionMessagesMock.mockResolvedValue({
-        data: [
-          {
-            info: { role: "user", model: { providerID: "missing", modelID: "gone" } },
-            parts: [],
-          },
-        ],
-        error: null,
-      });
+      messageListMock.mockResolvedValue({ data: [assistantMessage("missing", "gone")] });
 
       const result = await syncModelFromSession("scope-x", { id: "session-1" });
 
@@ -470,17 +489,9 @@ describe("model/manager", () => {
     it("keeps the session model when the catalog is unavailable", async () => {
       getClientForScopeMock.mockResolvedValue({
         serverId: "default",
-        client: {},
+        client: { model: { list: vi.fn().mockRejectedValue(new Error("catalog down")) } },
       });
-      sessionMessagesMock.mockResolvedValue({
-        data: [
-          {
-            info: { role: "user", model: { providerID: "openai", modelID: "gpt-4o" } },
-            parts: [],
-          },
-        ],
-        error: null,
-      });
+      messageListMock.mockResolvedValue({ data: [assistantMessage("openai", "gpt-4o")] });
 
       const result = await syncModelFromSession("scope-x", { id: "session-1" });
 
@@ -497,14 +508,8 @@ describe("model/manager", () => {
         modelID: "gpt-4o",
         variant: "high",
       });
-      sessionMessagesMock.mockResolvedValue({
-        data: [
-          {
-            info: { role: "user", model: { providerID: "anthropic", modelID: "claude-sonnet" } },
-            parts: [],
-          },
-        ],
-        error: null,
+      messageListMock.mockResolvedValue({
+        data: [assistantMessage("anthropic", "claude-sonnet")],
       });
 
       const result = await syncModelFromSession("scope-x", { id: "session-1" });

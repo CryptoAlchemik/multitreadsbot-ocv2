@@ -1,3 +1,4 @@
+import { applySessionSelection } from "../../opencode/session/selection.js";
 import { CommandContext, Context } from "grammy";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
 import { setCurrentSession, SessionInfo } from "../../session/manager.js";
@@ -359,9 +360,16 @@ export function createNewCommand(deps: NewCommandDeps) {
 
         safeBackgroundTask({
           taskName: "new.session.prompt",
-          task: () => {
+          task: async () => {
             activatePromptResponseMode(session.id, getDefaultPromptResponseMode());
-            return client.session.prompt(promptOptions);
+            const { agent, model, variant, ...promptInput } = promptOptions;
+            await applySessionSelection(client, promptInput.sessionID, {
+              agent,
+              providerID: model?.providerID,
+              modelID: model?.modelID,
+              variant,
+            });
+            return client.session.prompt(promptInput);
           },
           onError: async (promptError) => {
             clearPromptResponseMode(session.id);

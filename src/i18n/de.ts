@@ -27,6 +27,13 @@ export const de: I18nDictionary = {
   "cmd.description.ls": "Verzeichnisinhalt auflisten",
   "cmd.description.mcps": "MCP servers",
   "cmd.description.servers": "Select OpenCode server",
+  "servers.message":
+    "Aktueller Server: {server}\nBereich: {scope}\n\nWähle einen OpenCode-Server für diesen Bereich.",
+  "servers.scope.global": "globaler Bereich",
+  "servers.scope.dm": "dieser DM-Chat",
+  "servers.scope.general": "dieses General-Topic",
+  "servers.scope.topic": "dieses Topic #{thread}",
+  "servers.selected_callback": "Server ausgewählt: {name}",
   "cmd.description.service": "Stack-Dienst steuern",
   "cmd.description.remote_se": "Remote-Sitzung konfigurieren",
 
@@ -678,7 +685,7 @@ export const de: I18nDictionary = {
   "mcps.status.disabled": "🔴 Disabled",
   "mcps.status.failed": "⚠️ Failed",
   "mcps.status.needs_auth": "🔒 Needs auth",
-  "mcps.status.needs_client_registration": "🔒 Needs registration",
+  "mcps.status.pending": "⏳ Pending",
   "mcps.detail.title": "Server: {name}",
   "mcps.detail.status": "Status: {status}",
   "mcps.detail.error": "Error: {error}",

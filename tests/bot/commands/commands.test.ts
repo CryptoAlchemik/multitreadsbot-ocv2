@@ -20,7 +20,10 @@ const mocked = vi.hoisted(() => ({
     directory: "D:\\Projects\\Repo",
   } as { id: string; title: string; directory: string } | null,
   commandListMock: vi.fn(),
-  sessionStatusMock: vi.fn(),
+  sessionActiveMock: vi.fn(),
+  sessionGetMock: vi.fn(),
+  sessionSwitchAgentMock: vi.fn(),
+  sessionSwitchModelMock: vi.fn(),
   sessionCreateMock: vi.fn(),
   sessionCommandMock: vi.fn(),
   setCurrentSessionMock: vi.fn(),
@@ -56,16 +59,8 @@ vi.mock("../../../src/session/cache-manager.js", () => ({
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
-  opencodeClient: {
-    command: {
-      list: mocked.commandListMock,
-    },
-    session: {
-      status: mocked.sessionStatusMock,
-      create: mocked.sessionCreateMock,
-      command: mocked.sessionCommandMock,
-    },
-  },
+  opencodeClient: {},
+  makeOpenCodeClient: vi.fn(),
 }));
 
 vi.mock("../../../src/server/client-scope.js", () => ({
@@ -230,7 +225,10 @@ describe("bot/commands/commands", () => {
     };
 
     mocked.commandListMock.mockReset();
-    mocked.sessionStatusMock.mockReset();
+    mocked.sessionActiveMock.mockReset();
+    mocked.sessionGetMock.mockReset();
+    mocked.sessionSwitchAgentMock.mockReset();
+    mocked.sessionSwitchModelMock.mockReset();
     mocked.sessionCreateMock.mockReset();
     mocked.sessionCommandMock.mockReset();
     mocked.setCurrentSessionMock.mockReset();
@@ -247,22 +245,25 @@ describe("bot/commands/commands", () => {
       client: {
         command: { list: mocked.commandListMock },
         session: {
-          status: mocked.sessionStatusMock,
+          active: mocked.sessionActiveMock,
+          get: mocked.sessionGetMock,
+          switchAgent: mocked.sessionSwitchAgentMock,
+          switchModel: mocked.sessionSwitchModelMock,
           create: mocked.sessionCreateMock,
           command: mocked.sessionCommandMock,
         },
       },
     });
 
-    mocked.sessionStatusMock.mockResolvedValue({
-      data: {
-        "session-1": {
-          type: "idle",
-        },
-      },
-      error: null,
+    mocked.sessionActiveMock.mockResolvedValue({});
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      agent: "build",
+      model: { providerID: "openai", id: "gpt-5" },
     });
-    mocked.sessionCommandMock.mockResolvedValue({ data: {}, error: null });
+    mocked.sessionSwitchAgentMock.mockResolvedValue(undefined);
+    mocked.sessionSwitchModelMock.mockResolvedValue(undefined);
+    mocked.sessionCommandMock.mockResolvedValue(undefined);
   });
 
   it("shows commands list and starts custom interaction", async () => {
@@ -271,13 +272,14 @@ describe("bot/commands/commands", () => {
         { name: "init", description: "create/update AGENTS.md" },
         { name: "poem", description: "write a poem" },
       ],
-      error: null,
     });
 
     const ctx = createCommandContext(123);
     await commandsCommand(ctx as never);
 
-    expect(mocked.commandListMock).toHaveBeenCalledWith({ directory: "D:/Projects/Repo" });
+    expect(mocked.commandListMock).toHaveBeenCalledWith({
+      location: { directory: "D:/Projects/Repo" },
+    });
     expect(mocked.getClientForScopeMock).toHaveBeenCalled();
     expect(ctx.reply).toHaveBeenCalledTimes(1);
 
@@ -307,7 +309,6 @@ describe("bot/commands/commands", () => {
         { name: "mcp-helper", description: "hidden", source: "mcp", type: "prompt" },
         { name: "review", description: "review changes" },
       ],
-      error: null,
     });
 
     const ctx = createCommandContext(124);
@@ -425,20 +426,25 @@ describe("bot/commands/commands", () => {
       expect.stringContaining(t("commands.executing", { command: "/poem" })),
       {},
     );
-    expect(mocked.ensureEventSubscriptionMock).toHaveBeenCalledWith("default", "D:\\Projects\\Repo");
+    expect(mocked.ensureEventSubscriptionMock).toHaveBeenCalledWith(
+      "default",
+      "D:\\Projects\\Repo",
+    );
     expect(mocked.setSessionSummaryMock).toHaveBeenCalledWith({
       serverId: "default",
       sessionId: "session-1",
     });
-    expect(mocked.sessionCommandMock).toHaveBeenCalledWith({
-      sessionID: "session-1",
-      directory: "D:\\Projects\\Repo",
-      command: "poem",
-      arguments: "",
-      agent: "build",
-      model: "openai/gpt-5",
-      variant: "default",
+    await vi.waitFor(() => {
+      expect(mocked.sessionCommandMock).toHaveBeenCalledWith({
+        sessionID: "session-1",
+        name: "poem",
+        text: "",
+      });
     });
+    expect(mocked.sessionActiveMock).toHaveBeenCalledTimes(1);
+    expect(mocked.sessionGetMock).toHaveBeenCalledWith({ sessionID: "session-1" });
+    expect(mocked.sessionSwitchAgentMock).not.toHaveBeenCalled();
+    expect(mocked.sessionSwitchModelMock).not.toHaveBeenCalled();
   });
 
   it("blocks command execution from the General topic", async () => {
@@ -492,15 +498,17 @@ describe("bot/commands/commands", () => {
       expect.stringContaining(t("commands.executing", { command: "/poem about spring" })),
       {},
     );
-    expect(mocked.sessionCommandMock).toHaveBeenCalledWith({
-      sessionID: "session-1",
-      directory: "D:\\Projects\\Repo",
-      command: "poem",
-      arguments: "about spring",
-      agent: "build",
-      model: "openai/gpt-5",
-      variant: "default",
+    await vi.waitFor(() => {
+      expect(mocked.sessionCommandMock).toHaveBeenCalledWith({
+        sessionID: "session-1",
+        name: "poem",
+        text: "about spring",
+      });
     });
+    expect(mocked.sessionActiveMock).toHaveBeenCalledTimes(1);
+    expect(mocked.sessionGetMock).toHaveBeenCalledWith({ sessionID: "session-1" });
+    expect(mocked.sessionSwitchAgentMock).not.toHaveBeenCalled();
+    expect(mocked.sessionSwitchModelMock).not.toHaveBeenCalled();
   });
 
   it("handles stale callback as inactive", async () => {

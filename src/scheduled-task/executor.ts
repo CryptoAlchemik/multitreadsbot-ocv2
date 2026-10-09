@@ -1,6 +1,7 @@
-import type { FormInfo } from "@opencode/client";
+import type { FormInfo, SessionMessageAssistant, SessionMessageInfo } from "@opencode/client";
 import { config } from "../config.js";
 import { t } from "../i18n/index.js";
+import { applySessionSelection } from "../opencode/session/selection.js";
 import { getClientForServer } from "../server/client-scope.js";
 import { logger } from "../utils/logger.js";
 import {
@@ -163,16 +164,36 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function toAssistantSnapshot(message: SessionMessageAssistant): AssistantMessageSnapshot {
+  return {
+    info: {
+      id: message.id,
+      role: "assistant",
+      finish: message.finish,
+      time: message.time,
+      error: message.error,
+    },
+    parts: message.content.map((part) => {
+      if (part.type === "tool") {
+        return {
+          id: part.id,
+          type: part.type,
+          tool: part.name,
+          state: { status: part.state.status },
+        };
+      }
+
+      return { type: part.type, text: part.text };
+    }),
+  };
+}
+
 function findLatestAssistantMessage(
-  messages: Array<{
-    info: { role: string; summary?: unknown; finish?: string };
-    parts: MessagePartSnapshot[];
-  }>,
+  messages: ReadonlyArray<SessionMessageInfo>,
 ): AssistantMessageSnapshot | null {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.info.role === "assistant" && !message.info.summary) {
-      return message;
+  for (const message of messages) {
+    if (message.type === "assistant") {
+      return toAssistantSnapshot(message);
     }
   }
 
@@ -342,16 +363,10 @@ async function abortScheduledTaskSession(
   directory: string,
 ): Promise<void> {
   try {
-    const { error } = await client.session.abort({ sessionID: sessionId, directory });
-    if (error) {
-      logger.warn(
-        `[ScheduledTaskExecutor] Failed to abort interactive scheduled task session: sessionId=${sessionId}`,
-        error,
-      );
-    }
+    await client.session.interrupt({ sessionID: sessionId });
   } catch (error) {
     logger.warn(
-      `[ScheduledTaskExecutor] Failed to abort interactive scheduled task session: sessionId=${sessionId}`,
+      `[ScheduledTaskExecutor] Failed to abort interactive scheduled task session: sessionId=${sessionId}, directory=${directory}`,
       error,
     );
   }
@@ -393,16 +408,18 @@ async function loadAssistantResult(
   sessionId: string,
   directory: string,
 ): Promise<ReturnType<typeof extractAssistantResult>> {
-  const { data: messages, error: messagesError } = await client.session.messages({
+  const response = await client.message.list({
     sessionID: sessionId,
-    directory,
+    limit: 1,
+    order: "desc",
+    type: "assistant",
   });
 
-  if (messagesError || !messages) {
-    throw messagesError || new Error("Failed to load scheduled task messages");
-  }
+  logger.debug(
+    `[ScheduledTaskExecutor] Loaded assistant messages: sessionId=${sessionId}, directory=${directory}, count=${response.data.length}`,
+  );
 
-  return extractAssistantResult(findLatestAssistantMessage(messages));
+  return extractAssistantResult(findLatestAssistantMessage(response.data));
 }
 
 async function waitForScheduledTaskResult(
@@ -452,15 +469,9 @@ async function waitForScheduledTaskResult(
 
     completedEmptyResultReadCount = 0;
 
-    const { data: statuses, error: statusError } = await client.session.status({
-      directory,
-    });
-    if (statusError || !statuses) {
-      throw statusError || new Error("Failed to load scheduled task status");
-    }
-
-    const sessionStatus = statuses[sessionId];
-    if (!sessionStatus || sessionStatus.type === "idle") {
+    const activeSessions = await client.session.active();
+    const sessionStatus = activeSessions[sessionId];
+    if (!sessionStatus) {
       const confirmedAssistantResult = await loadAssistantResult(client, sessionId, directory);
 
       if (confirmedAssistantResult.errorMessage) {
@@ -511,50 +522,29 @@ export async function executeScheduledTask(
   try {
     await cleanupScheduledTaskSessionIgnores();
 
-    const { data: session, error: createError } = await client.session.create({
-      directory: task.projectWorktree,
+    const session = await client.session.create({
+      location: { directory: task.projectWorktree },
       title: SCHEDULED_TASK_SESSION_TITLE,
     });
-
-    if (createError || !session) {
-      throw createError || new Error("Failed to create temporary scheduled task session");
-    }
 
     sessionId = session.id;
     await registerScheduledTaskSessionIgnore(session.id);
 
-    const promptOptions: {
-      sessionID: string;
-      directory: string;
-      parts: Array<{ type: "text"; text: string }>;
-      agent: string;
-      model?: { providerID: string; modelID: string };
-      variant?: string;
-    } = {
-      sessionID: session.id,
-      directory: session.directory,
-      parts: [{ type: "text", text: task.prompt }],
+    await applySessionSelection(client, session.id, {
       agent: task.agent ?? SCHEDULED_TASK_AGENT,
-    };
+      providerID: task.model.providerID,
+      modelID: task.model.modelID,
+      variant: task.model.variant,
+    });
 
-    if (task.model.providerID && task.model.modelID) {
-      promptOptions.model = {
-        providerID: task.model.providerID,
-        modelID: task.model.modelID,
-      };
-    }
+    await client.session.prompt({ sessionID: session.id, text: task.prompt });
 
-    if (task.model.variant) {
-      promptOptions.variant = task.model.variant;
-    }
-
-    const { error: promptError } = await client.session.promptAsync(promptOptions);
-
-    if (promptError) {
-      throw promptError || new Error("Scheduled task prompt execution failed");
-    }
-
-    const resultText = await waitForScheduledTaskResult(client, task.id, session.id, session.directory);
+    const resultText = await waitForScheduledTaskResult(
+      client,
+      task.id,
+      session.id,
+      session.location.directory,
+    );
 
     return {
       taskId: task.id,
@@ -588,7 +578,7 @@ export async function executeScheduledTask(
   } finally {
     if (sessionId && deleteTemporarySession) {
       try {
-        await client.session.delete({ sessionID: sessionId });
+        await client.session.remove({ sessionID: sessionId });
       } catch (error) {
         logger.warn(
           `[ScheduledTaskExecutor] Failed to delete temporary session: sessionId=${sessionId}`,

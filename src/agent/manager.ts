@@ -19,22 +19,20 @@ export async function getAvailableAgents(scopeKey: string = "global"): Promise<A
   try {
     const project = getCurrentProject(scopeKey);
     const { client } = await getClientForScope(scopeKey);
-    const { data: agents, error } = await client.app.agents(
-      project ? { directory: project.worktree } : undefined,
+    const response = await client.agent.list(
+      project ? { location: { directory: project.worktree } } : {},
     );
 
-    if (error) {
-      logger.error("[AgentManager] Failed to fetch agents:", error);
-      return [];
-    }
-
-    if (!agents) {
-      return [];
-    }
-
-    return agents.filter(
-      (agent) => !agent.hidden && (agent.mode === "primary" || agent.mode === "all"),
-    );
+    return response.data
+      .filter((agent) => !agent.hidden && (agent.mode === "primary" || agent.mode === "all"))
+      .map((agent) => ({
+        name: agent.id,
+        description: agent.description,
+        color: agent.color,
+        mode: agent.mode,
+        hidden: agent.hidden,
+        steps: agent.steps,
+      }));
   } catch (err) {
     logger.error("[AgentManager] Error fetching agents:", err);
     return [];

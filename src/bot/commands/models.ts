@@ -1,5 +1,6 @@
 import { CommandContext, Context } from "grammy";
 import { getClientForScope } from "../../server/client-scope.js";
+import { groupModelsByProvider, listModels } from "../../opencode/models.js";
 import { getScopeKeyFromContext } from "../scope.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
@@ -7,31 +8,23 @@ import { t } from "../../i18n/index.js";
 export async function modelsCommand(ctx: CommandContext<Context>) {
   try {
     const { client } = await getClientForScope(getScopeKeyFromContext(ctx));
-    const { data: providersData, error } = await client.config.providers();
+    const providers = groupModelsByProvider(await listModels(client));
 
-    if (error || !providersData) {
-      await ctx.reply(t("legacy.models.fetch_error"));
-      return;
-    }
-
-    const providers = providersData.providers;
-
-    if (!providers || providers.length === 0) {
+    if (providers.size === 0) {
       await ctx.reply(t("legacy.models.empty"));
       return;
     }
 
     let message = t("legacy.models.header");
 
-    for (const provider of providers) {
-      message += `🔹 ${provider.id}\n`;
+    for (const [providerID, models] of providers) {
+      message += `🔹 ${providerID}\n`;
 
-      const models = Object.values(provider.models);
       if (models.length === 0) {
         message += t("legacy.models.no_provider_models");
       } else {
         for (const model of models) {
-          message += `  - ${model.id}\n`;
+          message += `  - ${model.modelID}\n`;
         }
       }
       message += "\n";

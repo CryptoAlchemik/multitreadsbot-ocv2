@@ -112,13 +112,18 @@ export async function endCommand(ctx: CommandContext<Context>): Promise<void> {
   const { client, server } = await getClientForServer(session.serverId ?? "default");
   await ctx.reply(`${t("end.in_progress")}\n${formatServerLabel(server)}`, getThreadSendOptions(scope.threadId));
 
-  const { data, error } = await client.session.update({
-    sessionID: session.id,
-    directory: session.directory,
-    time: { archived: Date.now() },
-  });
+  let archiveError: unknown = null;
+  try {
+    await client.session.update({
+      sessionID: session.id,
+      metadata: { archived: Date.now(), archivedBy: "telegram-end" },
+    });
+  } catch (error) {
+    archiveError = error;
+  }
 
-  if (error || !data) {
+  if (archiveError) {
+    const error = archiveError;
     logger.warn("[End] Failed to archive OpenCode session", { sessionId: session.id, error });
     await ctx.reply(`${t("end.archive_error")}\n${formatServerLabel(server)}`, getThreadSendOptions(scope.threadId));
     return;

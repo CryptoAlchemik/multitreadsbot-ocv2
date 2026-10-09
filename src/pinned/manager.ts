@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { logger } from "../utils/logger.js";
 import { getClientForScope } from "../server/client-scope.js";
+import { findModel } from "../opencode/models.js";
 import {
   getScopedPinnedMessageId,
   setScopedPinnedMessageId,
@@ -297,13 +298,10 @@ class PinnedMessageManager {
       }
 
       const { client } = await getClientForScope(scopeKey);
-      const { data, error } = await client.session.diff({
-        sessionID: sessionId,
-        directory: project.worktree,
-      });
+      const data = await client.session.diff({ sessionID: sessionId });
       const context = this.getContext(scopeKey);
 
-      if (!error && data && data.length > 0) {
+      if (data.length > 0) {
         context.state.changedFiles = data.map((d) => ({
           file: d.file,
           additions: d.additions,
@@ -326,12 +324,9 @@ class PinnedMessageManager {
 
     try {
       const { client } = await getClientForScope(scopeKey);
-      const { data: sessionData } = await client.session.get({
-        sessionID: sessionId,
-        directory: project.worktree,
-      });
+      const sessionData = await client.session.get({ sessionID: sessionId });
 
-      if (sessionData && sessionData.title !== context.state.sessionTitle) {
+      if (sessionData.title && sessionData.title !== context.state.sessionTitle) {
         context.state.sessionTitle = sessionData.title;
       }
     } catch (err) {
@@ -441,26 +436,12 @@ class PinnedMessageManager {
       }
 
       const { client } = await getClientForScope(scopeKey);
-      const { data: providersData, error } = await client.config.providers();
-      if (error || !providersData) {
-        context.contextLimit = 200000;
+      const modelInfo = await findModel(client, model.providerID, model.modelID);
+      if (modelInfo?.limit.context) {
+        context.contextLimit = modelInfo.limit.context;
         context.state.tokensLimit = context.contextLimit;
         this.syncSharedContext(scopeKey);
         return;
-      }
-
-      for (const provider of providersData.providers) {
-        if (provider.id !== model.providerID) {
-          continue;
-        }
-
-        const modelInfo = provider.models[model.modelID];
-        if (modelInfo?.limit?.context) {
-          context.contextLimit = modelInfo.limit.context;
-          context.state.tokensLimit = context.contextLimit;
-          this.syncSharedContext(scopeKey);
-          return;
-        }
       }
 
       context.contextLimit = 200000;

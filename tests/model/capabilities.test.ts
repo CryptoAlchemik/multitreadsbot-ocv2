@@ -1,49 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { supportsInput, supportsAttachment } from "../../src/model/capabilities.js";
-import type { Model } from "@opencode-ai/sdk/v2";
+import type { OpenCodeModelCapabilities } from "../../src/opencode/models.js";
+
+function makeCapabilities(input: string[]): OpenCodeModelCapabilities {
+  return { tools: true, input, output: ["text"] };
+}
 
 describe("model/capabilities", () => {
   describe("supportsInput", () => {
     it("returns true when model supports image input", () => {
-      const capabilities: Model["capabilities"] = {
-        temperature: true,
-        reasoning: false,
-        attachment: true,
-        toolcall: true,
-        input: { text: true, audio: false, image: true, video: false, pdf: false },
-        output: { text: true, audio: false, image: false, video: false, pdf: false },
-        interleaved: false,
-      };
-
-      expect(supportsInput(capabilities, "image")).toBe(true);
+      expect(supportsInput(makeCapabilities(["text", "image"]), "image")).toBe(true);
     });
 
     it("returns false when model does not support image input", () => {
-      const capabilities: Model["capabilities"] = {
-        temperature: true,
-        reasoning: false,
-        attachment: false,
-        toolcall: true,
-        input: { text: true, audio: false, image: false, video: false, pdf: false },
-        output: { text: true, audio: false, image: false, video: false, pdf: false },
-        interleaved: false,
-      };
-
-      expect(supportsInput(capabilities, "image")).toBe(false);
+      expect(supportsInput(makeCapabilities(["text"]), "image")).toBe(false);
     });
 
     it("returns true when model supports PDF input", () => {
-      const capabilities: Model["capabilities"] = {
-        temperature: true,
-        reasoning: false,
-        attachment: true,
-        toolcall: true,
-        input: { text: true, audio: false, image: true, video: false, pdf: true },
-        output: { text: true, audio: false, image: false, video: false, pdf: false },
-        interleaved: false,
-      };
-
-      expect(supportsInput(capabilities, "pdf")).toBe(true);
+      expect(supportsInput(makeCapabilities(["text", "image", "pdf"]), "pdf")).toBe(true);
     });
 
     it("returns false when capabilities is null", () => {
@@ -54,15 +28,7 @@ describe("model/capabilities", () => {
     });
 
     it("checks all input types", () => {
-      const capabilities: Model["capabilities"] = {
-        temperature: true,
-        reasoning: false,
-        attachment: true,
-        toolcall: true,
-        input: { text: true, audio: true, image: true, video: true, pdf: true },
-        output: { text: true, audio: false, image: false, video: false, pdf: false },
-        interleaved: false,
-      };
+      const capabilities = makeCapabilities(["text", "audio", "image", "video", "pdf"]);
 
       expect(supportsInput(capabilities, "image")).toBe(true);
       expect(supportsInput(capabilities, "pdf")).toBe(true);
@@ -73,31 +39,11 @@ describe("model/capabilities", () => {
 
   describe("supportsAttachment", () => {
     it("returns true when model supports attachments", () => {
-      const capabilities: Model["capabilities"] = {
-        temperature: true,
-        reasoning: false,
-        attachment: true,
-        toolcall: true,
-        input: { text: true, audio: false, image: true, video: false, pdf: false },
-        output: { text: true, audio: false, image: false, video: false, pdf: false },
-        interleaved: false,
-      };
-
-      expect(supportsAttachment(capabilities)).toBe(true);
+      expect(supportsAttachment(makeCapabilities(["text", "image"]))).toBe(true);
     });
 
     it("returns false when model does not support attachments", () => {
-      const capabilities: Model["capabilities"] = {
-        temperature: true,
-        reasoning: false,
-        attachment: false,
-        toolcall: true,
-        input: { text: true, audio: false, image: false, video: false, pdf: false },
-        output: { text: true, audio: false, image: false, video: false, pdf: false },
-        interleaved: false,
-      };
-
-      expect(supportsAttachment(capabilities)).toBe(false);
+      expect(supportsAttachment(makeCapabilities(["text"]))).toBe(false);
     });
 
     it("returns false when capabilities is null", () => {

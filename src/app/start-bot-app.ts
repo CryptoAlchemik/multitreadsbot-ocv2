@@ -135,4 +135,10 @@ export async function startBotApp(): Promise<void> {
       logger.warn("[App] Failed to clear managed service state", error);
     });
   }
+
+  if (shutdownStarted) {
+    // Background handles (SSE streams, timers) keep the event loop alive after polling stops.
+    logger.info("[App] Shutdown complete");
+    process.exit(0);
+  }
 }

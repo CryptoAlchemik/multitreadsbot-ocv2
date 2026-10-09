@@ -266,20 +266,13 @@ function clearSkillsInteraction(reason: string, scopeKey: string): void {
 
 async function getSkillList(scopeKey: string, projectDirectory: string): Promise<SkillItem[]> {
   const { client } = await getClientForScope(scopeKey);
-  const { data, error } = await client.command.list({
-    directory: normalizeDirectoryForCommandApi(projectDirectory),
+  const { data } = await client.skill.list({
+    location: { directory: normalizeDirectoryForCommandApi(projectDirectory) },
   });
 
-  if (error || !data) {
-    throw error || new Error("No skill data received");
-  }
-
   return data
-    .filter((skill) => {
-      const source = (skill as { source?: unknown }).source;
-      return typeof skill.name === "string" && skill.name.trim().length > 0 && source === "skill";
-    })
-    .map((skill) => ({ name: skill.name, description: skill.description }));
+    .filter((skill) => typeof skill.id === "string" && skill.id.trim().length > 0)
+    .map((skill) => ({ name: skill.id, description: skill.description }));
 }
 
 function parseSelectIndex(data: string): number | null {

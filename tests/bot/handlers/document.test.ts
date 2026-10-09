@@ -6,6 +6,18 @@ import {
 } from "../../../src/bot/handlers/document.js";
 import { t } from "../../../src/i18n/index.js";
 
+const { getClientForScopeMock, scopedClient } = vi.hoisted(() => {
+  const scopedClient = { id: "scoped-client" };
+  return {
+    scopedClient,
+    getClientForScopeMock: vi.fn(async () => ({ serverId: "default", client: scopedClient })),
+  };
+});
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: getClientForScopeMock,
+}));
+
 function createDocumentContext(overrides: Partial<Context["message"]> = {}): {
   ctx: Context;
   replyMock: ReturnType<typeof vi.fn>;
@@ -50,7 +62,9 @@ function createDocumentDeps(overrides: Partial<DocumentHandlerDeps> = {}): {
     filePath: "documents/test.txt",
   });
   const getCapabilitiesMock = vi.fn().mockResolvedValue({
-    input: { pdf: true, image: true },
+    tools: true,
+    input: ["text", "image", "pdf"],
+    output: ["text"],
   });
   const getStoredModelMock = vi.fn().mockReturnValue({
     providerID: "test-provider",
@@ -189,20 +203,20 @@ describe("bot/handlers/document", () => {
           file_size: 5000,
         },
       });
-      const { deps, processPromptMock, downloadMock } = createDocumentDeps();
+      const { deps, processPromptMock, downloadMock, getCapabilitiesMock } = createDocumentDeps();
 
       await handleDocumentMessage(ctx, deps);
 
+      expect(getCapabilitiesMock).toHaveBeenCalledWith("test-provider", "test-model", scopedClient);
       expect(replyMock).toHaveBeenCalledWith(t("bot.file_downloading"));
       expect(downloadMock).toHaveBeenCalled();
-      expect(processPromptMock).toHaveBeenCalledWith(
-        ctx,
-        "",
-        deps,
-        expect.arrayContaining([
-          expect.objectContaining({ type: "file", mime: "application/pdf" }),
-        ]),
-      );
+      expect(processPromptMock).toHaveBeenCalledWith(ctx, "", deps, [
+        expect.objectContaining({
+          mime: "application/pdf",
+          filename: "document.pdf",
+          url: expect.stringMatching(/^data:application\/pdf;base64,/),
+        }),
+      ]);
     });
 
     it("shows error when model does not support PDF", async () => {
@@ -217,7 +231,9 @@ describe("bot/handlers/document", () => {
       });
       const { deps, processPromptMock } = createDocumentDeps({
         getModelCapabilities: vi.fn().mockResolvedValue({
-          input: { pdf: false },
+          tools: true,
+          input: ["text"],
+          output: ["text"],
         }),
       });
 
@@ -240,7 +256,9 @@ describe("bot/handlers/document", () => {
       });
       const { deps, processPromptMock } = createDocumentDeps({
         getModelCapabilities: vi.fn().mockResolvedValue({
-          input: { pdf: false },
+          tools: true,
+          input: ["text"],
+          output: ["text"],
         }),
       });
 

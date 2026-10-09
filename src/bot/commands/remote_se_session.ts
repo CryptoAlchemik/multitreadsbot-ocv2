@@ -58,12 +58,10 @@ export async function createRemoteSession(
   await ctx.editMessageText(t("remote_se.creating"));
   try {
     const { client, serverId } = await getClientForScope(options.scopeKey);
-    const { data: session, error } = await client.session.create({ directory: projectWorktree });
-    if (error || !session) {
-      throw error instanceof Error ? error : new Error("Remote session creation failed");
-    }
+    const session = await client.session.create({ location: { directory: projectWorktree } });
+    const sessionTitle = session.title ?? "New session";
 
-    const topicTitle = formatTopicTitle(session.title, session.title);
+    const topicTitle = formatTopicTitle(sessionTitle, sessionTitle);
     const topic = await ctx.api.createForumTopic(targetChatId, topicTitle, {
       icon_color: TOPIC_COLORS.BLUE,
     });
@@ -74,7 +72,7 @@ export async function createRemoteSession(
     });
     setCurrentProject({ id: projectId, worktree: projectWorktree, serverId }, topicScopeKey);
     setCurrentSession(
-      { id: session.id, title: session.title, directory: projectWorktree, serverId },
+      { id: session.id, title: sessionTitle, directory: projectWorktree, serverId },
       topicScopeKey,
     );
     setCurrentAgent(

@@ -126,7 +126,7 @@ import {
   getThreadSendOptions,
 } from "./scope.js";
 import { TelegramRateLimiter } from "./telegram-rate-limiter.js";
-import type { Event as OpenCodeEvent, FilePartInput } from "@opencode-ai/sdk/v2";
+import type { V2Event as OpenCodeEvent } from "@opencode/client";
 import {
   getSessionRouteTarget,
   getTopicBindingByScopeKey,
@@ -231,44 +231,11 @@ function getTargetBySessionRoute(
 function extractSessionTitleUpdate(
   event: OpenCodeEvent,
 ): { sessionId: string; title: string } | null {
-  if (event.type !== "session.updated") {
+  if (event.type !== "session.renamed") {
     return null;
   }
 
-  const eventProperties = event.properties as {
-    info?: { id?: unknown; title?: unknown };
-    session?: { id?: unknown; title?: unknown };
-    sessionID?: unknown;
-    title?: unknown;
-  };
-
-  const infoSessionId =
-    typeof eventProperties.info?.id === "string" ? eventProperties.info.id : null;
-  const infoTitle =
-    typeof eventProperties.info?.title === "string" ? eventProperties.info.title : null;
-  if (infoSessionId && infoTitle) {
-    return { sessionId: infoSessionId, title: infoTitle };
-  }
-
-  const sessionId =
-    typeof eventProperties.session?.id === "string"
-      ? eventProperties.session.id
-      : typeof eventProperties.sessionID === "string"
-        ? eventProperties.sessionID
-        : null;
-
-  const title =
-    typeof eventProperties.session?.title === "string"
-      ? eventProperties.session.title
-      : typeof eventProperties.title === "string"
-        ? eventProperties.title
-        : null;
-
-  if (!sessionId || !title) {
-    return null;
-  }
-
-  return { sessionId, title };
+  return { sessionId: event.data.sessionID, title: event.data.title };
 }
 
 const TELEGRAM_DOCUMENT_CAPTION_MAX_LENGTH = 1024;
@@ -1247,17 +1214,15 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
 
   if (!eventCallback) {
     eventCallback = (event: OpenCodeEvent): void => {
-      if (event.type === "session.created" || event.type === "session.updated") {
-        const info = (
-          event.properties as { info?: { directory?: string; time?: { updated?: number } } }
-        ).info;
-
-        if (info?.directory) {
-          safeBackgroundTask({
-            taskName: `session.cache.${event.type}`,
-            task: () => ingestSessionInfoForCache(info),
-          });
-        }
+      if (event.type === "session.created") {
+        const info = {
+          directory: event.data.location.directory,
+          time: { updated: event.created },
+        };
+        safeBackgroundTask({
+          taskName: `session.cache.${event.type}`,
+          task: () => ingestSessionInfoForCache(info),
+        });
       }
 
       const sessionTitleUpdate = extractSessionTitleUpdate(event);
@@ -1800,8 +1765,7 @@ export function createBot(): Bot<Context> {
       const dataUri = toDataUri(downloadedFile.buffer, "image/jpeg");
 
       // Create file part
-      const filePart: FilePartInput = {
-        type: "file",
+      const filePart = {
         mime: "image/jpeg",
         filename: "photo.jpg",
         url: dataUri,

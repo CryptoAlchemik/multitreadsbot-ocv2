@@ -24,6 +24,9 @@ const mocked = vi.hoisted(() => ({
   safeBackgroundTaskMock: vi.fn(),
   sessionActiveMock: vi.fn(),
   sessionPromptMock: vi.fn(),
+  sessionGetMock: vi.fn(),
+  switchAgentMock: vi.fn(),
+  switchModelMock: vi.fn(),
   scopedSessionCreateMock: vi.fn(),
   getClientForScopeMock: vi.fn(),
   getClientForServerMock: vi.fn(),
@@ -151,6 +154,35 @@ vi.mock("../../../src/server/registry.js", () => ({
   loadServerRegistry: vi.fn(async () => ({ getServer: mocked.getServerMock })),
 }));
 
+const pendingBackgroundTasks: Promise<void>[] = [];
+
+async function flushBackgroundTasks(): Promise<void> {
+  await Promise.all(pendingBackgroundTasks.splice(0));
+}
+
+function createServerClient() {
+  return {
+    session: {
+      active: mocked.sessionActiveMock,
+      get: mocked.sessionGetMock,
+      prompt: mocked.sessionPromptMock,
+      switchAgent: mocked.switchAgentMock,
+      switchModel: mocked.switchModelMock,
+    },
+  };
+}
+
+function expectSelectionAppliedBeforePrompt(): void {
+  expect(mocked.switchAgentMock).toHaveBeenCalledWith({ sessionID: "session-1", agent: "builder" });
+  expect(mocked.switchModelMock).toHaveBeenCalledWith({
+    sessionID: "session-1",
+    model: { id: "gpt-5", providerID: "openai", variant: "fast" },
+  });
+  expect(mocked.switchModelMock.mock.invocationCallOrder[0]).toBeLessThan(
+    mocked.sessionPromptMock.mock.invocationCallOrder[0],
+  );
+}
+
 function defaultScope(ctx: Context) {
   return {
     key: "-100123:555",
@@ -212,6 +244,9 @@ describe("bot/handlers/prompt", () => {
     mocked.safeBackgroundTaskMock.mockReset();
     mocked.sessionActiveMock.mockReset();
     mocked.sessionPromptMock.mockReset();
+    mocked.sessionGetMock.mockReset();
+    mocked.switchAgentMock.mockReset();
+    mocked.switchModelMock.mockReset();
     mocked.scopedSessionCreateMock.mockReset();
     mocked.getClientForScopeMock.mockReset();
     mocked.getClientForServerMock.mockReset();
@@ -243,6 +278,13 @@ describe("bot/handlers/prompt", () => {
     mocked.getTopicBindingByScopeKeyMock.mockReturnValue({ sessionId: "session-1" });
     mocked.sessionActiveMock.mockResolvedValue({});
     mocked.sessionPromptMock.mockResolvedValue({});
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      title: "Session",
+      location: { directory: "/repo/app" },
+    });
+    mocked.switchAgentMock.mockResolvedValue(undefined);
+    mocked.switchModelMock.mockResolvedValue(undefined);
     mocked.getScopeFromContextMock.mockImplementation(defaultScope);
     mocked.getClientForScopeMock.mockResolvedValue({
       serverId: "staging",
@@ -254,15 +296,11 @@ describe("bot/handlers/prompt", () => {
     });
     mocked.getClientForServerMock.mockResolvedValue({
       serverId: "staging",
-      client: {
-        session: {
-          active: mocked.sessionActiveMock,
-          prompt: mocked.sessionPromptMock,
-        },
-      },
+      client: createServerClient(),
     });
+    pendingBackgroundTasks.length = 0;
     mocked.safeBackgroundTaskMock.mockImplementation(
-      async ({
+      ({
         task,
         onSuccess,
         onError,
@@ -271,16 +309,20 @@ describe("bot/handlers/prompt", () => {
         onSuccess?: (value: unknown) => void | Promise<void>;
         onError?: (error: unknown) => void | Promise<void>;
       }) => {
-        try {
-          const value = await task();
-          if (onSuccess) {
-            await onSuccess(value);
+        const run = (async () => {
+          try {
+            const value = await task();
+            if (onSuccess) {
+              await onSuccess(value);
+            }
+          } catch (error) {
+            if (onError) {
+              await onError(error);
+            }
           }
-        } catch (error) {
-          if (onError) {
-            await onError(error);
-          }
-        }
+        })();
+        pendingBackgroundTasks.push(run);
+        return run;
       },
     );
   });
@@ -345,13 +387,12 @@ describe("bot/handlers/prompt", () => {
       t("bot.session_queue_started", { preview: "Test" }),
       { message_thread_id: 555 },
     );
+    await flushBackgroundTasks();
     expect(mocked.sessionPromptMock).toHaveBeenCalledWith({
       sessionID: "session-1",
       text: "Test",
-      agent: "builder",
-      model: { providerID: "openai", modelID: "gpt-5" },
-      variant: "fast",
     });
+    expectSelectionAppliedBeforePrompt();
     expect(consumePromptResponseMode("session-1")).toBe("text_and_tts");
   });
 
@@ -380,6 +421,7 @@ describe("bot/handlers/prompt", () => {
       [{ url: "data:application/pdf;base64,cGRm", filename: "report.pdf" }],
     );
 
+    await flushBackgroundTasks();
     expect(mocked.sessionPromptMock).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionID: "session-1",
@@ -407,12 +449,7 @@ describe("bot/handlers/prompt", () => {
     });
     mocked.getClientForServerMock.mockResolvedValue({
       serverId: "prod",
-      client: {
-        session: {
-          active: mocked.sessionActiveMock,
-          prompt: mocked.sessionPromptMock,
-        },
-      },
+      client: createServerClient(),
     });
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     const ctx = createContext();
@@ -471,13 +508,12 @@ describe("bot/handlers/prompt", () => {
     });
 
     // Then the prompt is submitted directly instead of asking for server confirmation again.
+    await flushBackgroundTasks();
     expect(mocked.sessionPromptMock).toHaveBeenCalledWith({
       sessionID: "session-1",
       text: "Test",
-      agent: "builder",
-      model: { providerID: "openai", modelID: "gpt-5" },
-      variant: "fast",
     });
+    expectSelectionAppliedBeforePrompt();
     expect(ctx.reply).not.toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ reply_markup: expect.anything() }),
@@ -523,13 +559,12 @@ describe("bot/handlers/prompt", () => {
     });
 
     // Then the prompt is submitted directly instead of asking for server confirmation again.
+    await flushBackgroundTasks();
     expect(mocked.sessionPromptMock).toHaveBeenCalledWith({
       sessionID: "session-1",
       text: "Test",
-      agent: "builder",
-      model: { providerID: "openai", modelID: "gpt-5" },
-      variant: "fast",
     });
+    expectSelectionAppliedBeforePrompt();
     expect(ctx.reply).not.toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ reply_markup: expect.anything() }),
@@ -570,6 +605,7 @@ describe("bot/handlers/prompt", () => {
     await handleServerConfirmationCallback(callbackContext);
 
     // Then the original prompt submits once through the production route.
+    await flushBackgroundTasks();
     expect(mocked.getClientForServerMock).toHaveBeenCalledWith("prod");
     expect(mocked.sessionPromptMock).toHaveBeenCalledTimes(1);
   });

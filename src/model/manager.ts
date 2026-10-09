@@ -2,6 +2,7 @@ import path from "node:path";
 import { config } from "../config.js";
 import { getClientForScope, getClientForServer } from "../server/client-scope.js";
 import { getCurrentModel, getScopedModels, setCurrentModel } from "../settings/manager.js";
+import { listModels } from "../opencode/models.js";
 import { logger } from "../utils/logger.js";
 import type { FavoriteModel, ModelInfo, ModelSelectionLists } from "./types.js";
 
@@ -95,27 +96,19 @@ async function getValidModelKeys(scopeKey: string = "global"): Promise<Set<strin
   cacheEntry.fetchInFlight = (async () => {
     try {
       logger.debug("[ModelManager] Refreshing model catalog from OpenCode API");
-      const response = await client.config.providers();
-
-      if (response.error || !response.data) {
-        logger.warn("[ModelManager] Failed to refresh model catalog:", response.error);
-
-        if (cacheEntry.validModelKeys) {
-          logger.warn("[ModelManager] Using stale model catalog cache after refresh failure");
-          return cacheEntry.validModelKeys;
-        }
-
-        return null;
-      }
+      const models = await listModels(client);
 
       const validModelKeys = new Set<string>();
       const allModels: FavoriteModel[] = [];
+      const providerIDs = new Set<string>();
 
-      for (const provider of response.data.providers) {
-        for (const modelID of Object.keys(provider.models)) {
-          validModelKeys.add(getModelKey(provider.id, modelID));
-          allModels.push({ providerID: provider.id, modelID });
+      for (const model of models) {
+        if (!model.enabled) {
+          continue;
         }
+        providerIDs.add(model.providerID);
+        validModelKeys.add(getModelKey(model.providerID, model.modelID));
+        allModels.push({ providerID: model.providerID, modelID: model.modelID });
       }
 
       cacheEntry.validModelKeys = validModelKeys;
@@ -123,7 +116,7 @@ async function getValidModelKeys(scopeKey: string = "global"): Promise<Set<strin
       cacheEntry.expiresAt = Date.now() + MODEL_CATALOG_CACHE_TTL_MS;
 
       logger.debug(
-        `[ModelManager] Model catalog refreshed: providers=${response.data.providers.length}, models=${validModelKeys.size}`,
+        `[ModelManager] Model catalog refreshed: providers=${providerIDs.size}, models=${validModelKeys.size}`,
       );
 
       return cacheEntry.validModelKeys;
@@ -220,18 +213,18 @@ function getOpenCodeModelStatePath(): string {
 export async function getModelSelectionLists(scopeKey: string = "global"): Promise<ModelSelectionLists> {
   const envDefaultModel = getEnvDefaultModel();
   const catalogModels = await getCatalogModels(scopeKey);
+  const stateFilePath = getOpenCodeModelStatePath();
 
   try {
     const fs = await import("fs/promises");
 
-    const stateFilePath = getOpenCodeModelStatePath();
     const content = await fs.readFile(stateFilePath, "utf-8");
     const state = JSON.parse(content) as OpenCodeModelState;
 
     const rawFavorites = normalizeFavoriteModels(state);
     const rawRecent = normalizeRecentModels(state);
     const shouldValidateWithCatalog = rawFavorites.length > 0 || rawRecent.length > 0;
-  const validModelKeys = shouldValidateWithCatalog ? await getValidModelKeys(scopeKey) : null;
+    const validModelKeys = shouldValidateWithCatalog ? await getValidModelKeys(scopeKey) : null;
 
     const validatedFavorites = filterModelsByCatalog(rawFavorites, validModelKeys);
     const validatedRecent = filterModelsByCatalog(rawRecent, validModelKeys);
@@ -279,11 +272,18 @@ export async function getModelSelectionLists(scopeKey: string = "global"): Promi
 
     return { favorites, recent, available };
   } catch (err) {
-    if (envDefaultModel) {
+    if (err instanceof Error && "code" in err && err.code === "ENOENT") {
+      logger.debug(`[ModelManager] OpenCode model state not found at ${stateFilePath}`);
+    } else if (envDefaultModel) {
       logger.warn(
         "[ModelManager] Failed to load OpenCode model state, using config model as favorite:",
         err,
       );
+    } else {
+      logger.warn("[ModelManager] Failed to load OpenCode model state:", err);
+    }
+
+    if (envDefaultModel) {
       const available = catalogModels.filter(
         (model) =>
           getModelKey(model.providerID, model.modelID) !==
@@ -296,7 +296,6 @@ export async function getModelSelectionLists(scopeKey: string = "global"): Promi
       };
     }
 
-    logger.error("[ModelManager] Failed to load OpenCode model state:", err);
     return {
       favorites: [],
       recent: [],
@@ -466,26 +465,27 @@ export function getStoredModel(scopeKey: string = "global"): ModelInfo {
 export async function syncModelFromSession(
   targetScopeKey: string,
   session: { id: string; serverId?: string },
-  directory?: string,
+  _directory?: string,
   fallbackScopeKey?: string,
 ): Promise<ModelInfo> {
   const fallback = getStoredModel(fallbackScopeKey ?? targetScopeKey);
 
   try {
     const { client } = await getClientForServer(session.serverId ?? "default");
-    const { data: messages, error } = await client.session.messages({
+    const response = await client.message.list({
       sessionID: session.id,
-      directory,
       limit: 1,
+      order: "desc",
+      type: "assistant",
     });
 
-    if (error || !messages || messages.length === 0) {
-      return fallback;
-    }
-
-    const info = messages[0].info;
-    const providerID = info.role === "assistant" ? info.providerID : info.model?.providerID;
-    const modelID = info.role === "assistant" ? info.modelID : info.model?.modelID;
+    const lastMessage = response.data[0];
+    const sessionModelRef =
+      lastMessage?.type === "assistant"
+        ? lastMessage.model
+        : (await client.session.get({ sessionID: session.id })).model;
+    const providerID = sessionModelRef?.providerID;
+    const modelID = sessionModelRef?.id;
 
     if (!providerID || !modelID) {
       return fallback;

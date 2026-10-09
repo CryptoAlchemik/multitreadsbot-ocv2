@@ -80,8 +80,9 @@ describe("bot/commands/remote_se", () => {
       can_manage_topics: true,
     });
     mocked.sessionCreate.mockResolvedValue({
-      data: { id: "s1", title: "Remote session" },
-      error: null,
+      id: "s1",
+      title: "Remote session",
+      location: { directory: "/repo" },
     });
     mocked.createForumTopic.mockResolvedValue({ message_thread_id: 2 });
     mocked.getTopicBinding.mockReturnValue({
@@ -121,9 +122,7 @@ describe("bot/commands/remote_se", () => {
         getChatMember: mocked.getChatMember,
       },
     } as unknown as Context;
-    const { handleRemoteSeInput } = await import(
-      "../../../src/bot/commands/remote_se.js"
-    );
+    const { handleRemoteSeInput } = await import("../../../src/bot/commands/remote_se.js");
 
     const handled = await handleRemoteSeInput(ctx);
 
@@ -204,9 +203,7 @@ describe("bot/commands/remote_se", () => {
       answerCallbackQuery: mocked.answerCallbackQuery,
       reply,
     } as unknown as Context;
-    const { handleRemoteSeCallback } = await import(
-      "../../../src/bot/commands/remote_se.js"
-    );
+    const { handleRemoteSeCallback } = await import("../../../src/bot/commands/remote_se.js");
 
     const handled = await handleRemoteSeCallback(ctx, {
       ensureEventSubscription: mocked.ensureEventSubscription,
@@ -250,9 +247,7 @@ describe("bot/commands/remote_se", () => {
         sendMessage: mocked.sendMessage,
       },
     } as unknown as Context;
-    const { handleRemoteSeCallback } = await import(
-      "../../../src/bot/commands/remote_se.js"
-    );
+    const { handleRemoteSeCallback } = await import("../../../src/bot/commands/remote_se.js");
 
     const handled = await handleRemoteSeCallback(ctx, {
       ensureEventSubscription: mocked.ensureEventSubscription,
@@ -260,7 +255,7 @@ describe("bot/commands/remote_se", () => {
 
     expect(handled).toBe(true);
     expect(mocked.getClientForScope).toHaveBeenCalledWith("chat:111");
-    expect(mocked.sessionCreate).toHaveBeenCalledWith({ directory: "/repo" });
+    expect(mocked.sessionCreate).toHaveBeenCalledWith({ location: { directory: "/repo" } });
     expect(mocked.setCurrentSession).toHaveBeenCalledWith(
       {
         id: "s1",

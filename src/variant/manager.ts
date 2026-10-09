@@ -2,6 +2,7 @@
  * Variant Manager - manages model variants (reasoning modes)
  */
 import { opencodeClient } from "../opencode/client.js";
+import { findModel } from "../opencode/models.js";
 import { getCurrentModel, setCurrentModel } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
 import type { VariantInfo } from "../model/types.js";
@@ -19,36 +20,19 @@ export async function getAvailableVariants(
   client: OpenCodeClient = opencodeClient,
 ): Promise<VariantInfo[]> {
   try {
-    const { data, error } = await client.config.providers();
-
-    if (error || !data) {
-      logger.warn("[VariantManager] Failed to fetch providers:", error);
-      return [{ id: "default" }];
-    }
-
-    const provider = data.providers.find((p) => p.id === providerID);
-    if (!provider) {
-      logger.warn(`[VariantManager] Provider ${providerID} not found`);
-      return [{ id: "default" }];
-    }
-
-    const model = provider.models[modelID];
+    const model = await findModel(client, providerID, modelID);
     if (!model) {
-      logger.warn(`[VariantManager] Model ${modelID} not found in provider ${providerID}`);
+      logger.warn(`[VariantManager] Model ${providerID}/${modelID} not found`);
       return [{ id: "default" }];
     }
 
     // Start with default variant (always present)
     const variants: VariantInfo[] = [{ id: "default" }];
 
-    if (model.variants) {
-      // Add other variants from API (excluding default if it's already there)
-      const apiVariants = Object.entries(model.variants)
-        .filter(([id]) => id !== "default")
-        .map(([id, info]) => ({
-          id,
-          disabled: (info as { disabled?: boolean }).disabled,
-        }));
+    if (model.variants.length > 0) {
+      const apiVariants = model.variants
+        .filter((variant) => variant.id !== "default")
+        .map((variant) => ({ id: variant.id }));
 
       variants.push(...apiVariants);
       logger.debug(
