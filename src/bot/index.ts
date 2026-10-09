@@ -1277,6 +1277,23 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
       }
 
       const sessionTitleUpdate = extractSessionTitleUpdate(event);
+      if (sessionTitleUpdate) {
+        const target = getTargetBySessionRoute({
+          serverId,
+          sessionId: sessionTitleUpdate.sessionId,
+        });
+        if (
+          target &&
+          pinnedMessageManager.isInitialized(target.scopeKey) &&
+          pinnedMessageManager.getState(target.scopeKey).sessionId === sessionTitleUpdate.sessionId
+        ) {
+          safeBackgroundTask({
+            taskName: "pinned.title.sync_from_event",
+            task: () =>
+              pinnedMessageManager.onSessionTitleUpdate(sessionTitleUpdate.title, target.scopeKey),
+          });
+        }
+      }
       if (sessionTitleUpdate && botInstance) {
         const activeBot = botInstance;
         safeBackgroundTask({
@@ -1492,7 +1509,7 @@ export function createBot(): Bot<Context> {
     if (mgr) {
       await handleDevopsCommand(ctx, mgr.topicManager);
     } else {
-      await ctx.reply("❌ DevOps integration unavailable.");
+      await ctx.reply(t("devops.command.unavailable"));
     }
   });
   bot.command(BOT_COMMAND.DEVOPS_CHECK, async (ctx) => {
@@ -1500,7 +1517,7 @@ export function createBot(): Bot<Context> {
     if (mgr) {
       await handleDevopsCheckCommand(ctx, mgr.scheduler);
     } else {
-      await ctx.reply("❌ DevOps integration unavailable.");
+      await ctx.reply(t("devops.command.unavailable"));
     }
   });
   bot.command(BOT_COMMAND.DEVOPS_SYNC, async (ctx) => {
@@ -1508,7 +1525,7 @@ export function createBot(): Bot<Context> {
     if (mgr) {
       await handleDevopsSyncCommand(ctx, mgr.client, mgr.topicManager);
     } else {
-      await ctx.reply("❌ DevOps integration unavailable.");
+      await ctx.reply(t("devops.command.unavailable"));
     }
   });
   bot.command(BOT_COMMAND.DEVOPS_REPORT, async (ctx) => {
@@ -1516,7 +1533,7 @@ export function createBot(): Bot<Context> {
     if (mgr) {
       await handleDevopsReportCommand(ctx, mgr.client);
     } else {
-      await ctx.reply("❌ DevOps integration unavailable.");
+      await ctx.reply(t("devops.command.unavailable"));
     }
   });
 

@@ -1,8 +1,9 @@
 import type { DevopsCliClient } from "./client.js";
 import type { DevopsTopicManager } from "./topic-manager.js";
 import type { DevopsSettings, WatchdogCheckResult } from "./types.js";
-import { esc } from "./formatter.js";
+import { renderWatchdogFinding } from "./formatter.js";
 import { logger } from "../utils/logger.js";
+import { t } from "../i18n/index.js";
 
 function eventsSignature(result: WatchdogCheckResult): string {
   return result.events
@@ -64,15 +65,10 @@ export class DevopsScheduler {
       const signature = eventsSignature(checkResult);
       if (signature !== this.lastAlertSignature) {
         if (checkResult.events.length > 0) {
-          const details = checkResult.events
-            .map(
-              (event) =>
-                `• ${esc(event.action)}: <code>${esc(event.kind)}</code> pid ${event.pid} (${esc(event.reasons.join(", ") || "-")})`,
-            )
-            .join("\n");
-          await this.topicManager.sendAlert(`🚨 <b>Watchdog findings changed</b>\n\n${details}`);
+          const details = checkResult.events.map(renderWatchdogFinding).join("\n");
+          await this.topicManager.sendAlert(t("devops.alert.findings_changed", { details }));
         } else if (this.lastAlertSignature) {
-          await this.topicManager.sendAlert("✅ <b>Watchdog recovered</b>: no findings.");
+          await this.topicManager.sendAlert(t("devops.alert.recovered"));
         }
         this.lastAlertSignature = signature;
       }

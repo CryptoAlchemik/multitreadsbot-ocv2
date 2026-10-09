@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DevopsTopicManager } from "../../src/devops/topic-manager.js";
 import type { DevopsStatusResult, WatchdogCheckResult } from "../../src/devops/types.js";
+import { resetRuntimeLocale, setRuntimeLocale } from "../../src/i18n/index.js";
 
 describe("DevopsTopicManager", () => {
   let mockApi: {
@@ -19,6 +20,7 @@ describe("DevopsTopicManager", () => {
   const CHAT_ID = -100123456789;
 
   beforeEach(() => {
+    setRuntimeLocale("en");
     mockApi = {
       createForumTopic: vi.fn().mockResolvedValue({ message_thread_id: 888 }),
       sendMessage: vi.fn().mockResolvedValue({ message_id: 101 }),
@@ -33,6 +35,10 @@ describe("DevopsTopicManager", () => {
       setDevopsPinnedMessageId: vi.fn().mockResolvedValue(undefined),
     };
     topicManager = new DevopsTopicManager(mockApi, CHAT_ID, mockSettingsManager);
+  });
+
+  afterEach(() => {
+    resetRuntimeLocale();
   });
 
   // --- ensureTopicExists (brief name) / ensureDevopsTopic (expected outcome name) ---
@@ -109,6 +115,24 @@ describe("DevopsTopicManager", () => {
     const card = topicManager.renderStatusCard(status, lastCheck);
     expect(card).toContain("<code>node</code>");
     expect(card).toContain("cpu, rss");
+  });
+
+  it("renderStatusCard uses the runtime locale", () => {
+    setRuntimeLocale("ru");
+    try {
+      const status: DevopsStatusResult = {
+        projects: 2,
+        tasks: 1,
+        blocked: 0,
+        watchdogConfigPresent: true,
+        rawOutput: "ok",
+      };
+      const card = topicManager.renderStatusCard(status);
+      expect(card).toContain("Проекты: <b>2</b>");
+      expect(card).toContain("<b>🛠 DevOps и состояние системы</b>");
+    } finally {
+      resetRuntimeLocale();
+    }
   });
 
   it("renderStatusCard truncates to 4000 chars", () => {

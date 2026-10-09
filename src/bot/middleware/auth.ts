@@ -8,7 +8,7 @@ export async function authMiddleware(ctx: Context, next: NextFunction): Promise<
   const userId = ctx.from?.id;
 
   logger.debug(
-    `[Auth] Checking access: userId=${userId}, allowedUserId=${config.telegram.allowedUserId}, hasCallbackQuery=${!!ctx.callbackQuery}, hasMessage=${!!ctx.message}`,
+    `[Auth] Checking access: userId=${userId}, allowedUserIds=${config.telegram.allowedUserIds.join(",")}, hasCallbackQuery=${!!ctx.callbackQuery}, hasMessage=${!!ctx.message}`,
   );
 
   if (userId && config.telegram.allowedUserIds.includes(userId)) {
@@ -45,7 +45,7 @@ export async function authMiddleware(ctx: Context, next: NextFunction): Promise<
     // Actively hide commands for unauthorized users by setting empty command list
     // Only do this if the chat is NOT the authorized user's chat
     // (to avoid resetting commands when forwarded messages are received)
-  if (ctx.chat?.id && ctx.chat.id !== config.telegram.allowedUserId) {
+  if (ctx.chat?.id && !config.telegram.allowedUserIds.includes(ctx.chat.id)) {
     try {
       // Set empty commands for this specific chat (more reliable than deleteMyCommands)
       await ctx.api.setMyCommands([], {

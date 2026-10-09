@@ -1,10 +1,21 @@
-import type { DevopsStatusResult, WatchdogCheckResult } from "./types.js";
+import type { DevopsStatusResult, WatchdogCheckResult, WatchdogEvent } from "./types.js";
+import { t } from "../i18n/index.js";
 
 const MAX_CARD_LENGTH = 4000;
 
 /** Escape HTML special chars for Telegram HTML parse mode. */
 export function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Renders one watchdog finding as a Telegram-safe HTML bullet line. */
+export function renderWatchdogFinding(event: WatchdogEvent): string {
+  return t("devops.finding", {
+    action: esc(event.action),
+    kind: esc(event.kind),
+    pid: event.pid,
+    reasons: esc(event.reasons.join(", ") || "-"),
+  });
 }
 
 /**
@@ -18,25 +29,25 @@ export function renderStatusCard(
   const configIcon = status.watchdogConfigPresent ? "✅" : "❌";
 
   const lines: string[] = [
-    "<b>🛠 DevOps &amp; System Health</b>",
+    t("devops.card.title"),
     "",
-    `Projects: <b>${status.projects}</b>`,
-    `Tasks: <b>${status.tasks}</b> (blocked: ${status.blocked})`,
-    `Watchdog config: ${configIcon}`,
-    `Systemd units: ${esc(status.systemdUnits ?? "—")}`,
+    t("devops.card.projects", { projects: status.projects }),
+    t("devops.card.tasks", { tasks: status.tasks, blocked: status.blocked }),
+    t("devops.card.watchdog_config", { icon: configIcon }),
+    t("devops.card.systemd_units", { units: esc(status.systemdUnits ?? "—") }),
   ];
 
   if (lastCheck) {
     const checkIcon = lastCheck.healthy ? "✅" : "⚠️";
-    lines.push("", `<b>Last watchdog check:</b> ${checkIcon}`);
-    lines.push(`Checked at: ${esc(new Date(lastCheck.timestamp).toUTCString())}`);
-    lines.push(`Processes: ${lastCheck.checked}, targets: ${lastCheck.targets}`);
+    lines.push("", t("devops.card.last_check", { icon: checkIcon }));
+    lines.push(
+      t("devops.card.checked_at", { time: esc(new Date(lastCheck.timestamp).toUTCString()) }),
+    );
+    lines.push(t("devops.card.processes", { checked: lastCheck.checked, targets: lastCheck.targets }));
     if (lastCheck.events.length > 0) {
-      lines.push("", "<b>Findings:</b>");
+      lines.push("", t("devops.card.findings"));
       for (const event of lastCheck.events) {
-        lines.push(
-          `• ${esc(event.action)}: <code>${esc(event.kind)}</code> pid ${event.pid} (${esc(event.reasons.join(", ") || "-")})`,
-        );
+        lines.push(renderWatchdogFinding(event));
       }
     }
   }

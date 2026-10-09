@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DevopsScheduler } from "../../src/devops/scheduler.js";
+import { resetRuntimeLocale, setRuntimeLocale } from "../../src/i18n/index.js";
 
 describe("DevopsScheduler", () => {
   let mockClient: any;
@@ -7,6 +8,7 @@ describe("DevopsScheduler", () => {
   let scheduler: DevopsScheduler;
 
   beforeEach(() => {
+    setRuntimeLocale("en");
     vi.useFakeTimers();
     mockClient = {
       watchdogCheck: vi.fn().mockResolvedValue({ healthy: true, events: [] }),
@@ -22,6 +24,7 @@ describe("DevopsScheduler", () => {
   afterEach(() => {
     scheduler.stop();
     vi.useRealTimers();
+    resetRuntimeLocale();
   });
 
   it("runs check immediately on manual trigger", async () => {
