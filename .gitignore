@@ -41,3 +41,6 @@ servers.json
 # Packaging artifacts
 *.tgz
 newtoken.md
+
+# Local Gemini key file (contains secret)
+gemini_tts.json

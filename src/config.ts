@@ -9,6 +9,25 @@ export type MessageFormatMode = "raw" | "markdown";
 
 export type TtsProvider = "openai" | "gemini" | "gcloud";
 
+export type TtsAudioFormat = "mp3" | "m4a" | "ogg";
+
+function resolveTtsAudioFormat(value: string): {
+  format: TtsAudioFormat;
+  invalidValue: string | null;
+} {
+  const normalized = value.trim().toLowerCase();
+
+  if (!normalized) {
+    return { format: "mp3", invalidValue: null };
+  }
+
+  if (normalized === "mp3" || normalized === "m4a" || normalized === "ogg") {
+    return { format: normalized, invalidValue: null };
+  }
+
+  return { format: "mp3", invalidValue: value };
+}
+
 function getOptionalTtsProviderEnvVar(key: string, defaultValue: TtsProvider): TtsProvider {
   const value = getEnvVar(key, false);
 
@@ -136,6 +155,8 @@ function getOptionalMessageFormatModeEnvVar(
   return defaultValue;
 }
 
+const ttsAudioFormat = resolveTtsAudioFormat(getEnvVar("TTS_AUDIO_FORMAT", false));
+
 export const config = {
   telegram: {
     token: getEnvVar("TELEGRAM_BOT_TOKEN"),
@@ -210,6 +231,9 @@ export const config = {
     gcloudApiKey: getEnvVar("TTS_GCLOUD_API_KEY", false),
     gcloudVoice: getEnvVar("TTS_GCLOUD_VOICE", false) || "ru-RU-Wavenet-A",
     gcloudLanguageCode: getEnvVar("TTS_GCLOUD_LANGUAGE_CODE", false) || "ru-RU",
+    audioFormat: ttsAudioFormat.format,
+    audioFormatInvalidValue: ttsAudioFormat.invalidValue,
+    ffmpegPath: getEnvVar("FFMPEG_PATH", false) || "ffmpeg",
   },
   serverMonitor: {
     enabled: getOptionalBooleanEnvVar("SERVER_MONITOR_ENABLED", false),
