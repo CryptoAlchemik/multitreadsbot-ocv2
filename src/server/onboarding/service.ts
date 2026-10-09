@@ -261,6 +261,21 @@ export async function addServer(
         message: "Checking remote stack status",
       });
       await executor.execFile("ssh", sshTargetArgs(defaults.sshAlias, `${defaults.stackScript} status --json`, sshKeyPath, ip));
+      const restoreDir = process.env.SERVER_ONBOARDING_RESTORE_DIR ?? DEFAULT_RESTORE_DIR;
+      await executor.execFile("bash", [
+        `${restoreDir}/scripts/configure-remote-opencode-access.sh`,
+        "--id",
+        defaults.serverId,
+        "--name",
+        defaults.serverName,
+        "--alias",
+        defaults.sshAlias,
+        "--ip",
+        ip,
+        "--local-port",
+        String(defaults.localPort),
+        "--skip-registry",
+      ]);
     } catch (error) {
       return failure("remote_stack_failed", error instanceof Error ? error.message : String(error));
     }

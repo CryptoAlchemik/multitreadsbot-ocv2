@@ -15,6 +15,7 @@ export interface ServerOnboardingDefaultsInput {
   readonly alias?: string;
   readonly serverId?: string;
   readonly serverName?: string;
+  readonly localPort?: number;
 }
 
 export interface ServerOnboardingDefaults {
@@ -23,6 +24,8 @@ export interface ServerOnboardingDefaults {
   readonly serverName: string;
   readonly sshAlias: string;
   readonly apiUrl: string;
+  readonly fallbackUrl: string;
+  readonly localPort: number;
   readonly passwordEnv: string;
   readonly stackScript: string;
 }

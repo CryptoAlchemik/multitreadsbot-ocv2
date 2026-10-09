@@ -58,7 +58,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(8);
     expect(calls[0]).toContain("root@203.0.113.10 true");
     expect(calls[1]).toContain("mkdir");
     expect(calls[2]).toContain("rsync");
@@ -67,6 +67,10 @@ describe("addServer", () => {
     expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
     expect(calls[5]).toContain("TELEGRAM_BOT_ENABLED");
     expect(calls[6]).toContain("status --json");
+    expect(calls[7]).toContain("configure-remote-opencode-access.sh");
+    expect(calls[7]).toContain("--id server-203-0-113-10");
+    expect(calls[7]).toContain("--local-port 14410");
+    expect(calls[7]).toContain("--skip-registry");
     expect(kitProvider.runWizard).toHaveBeenCalledWith(
       executor,
       expect.objectContaining({
@@ -190,7 +194,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(7);
     expect(calls.join("\n")).not.toContain("TELEGRAM_BOT_ENABLED");
   });
 
