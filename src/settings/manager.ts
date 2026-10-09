@@ -5,6 +5,7 @@ import type {
   ScheduledTaskModel,
   ScheduledTaskTopicBinding,
 } from "../scheduled-task/types.js";
+import type { DevopsSettings } from "../devops/types.js";
 import path from "node:path";
 import {
   GLOBAL_SCOPE_KEY,
@@ -120,6 +121,7 @@ export interface Settings {
   serverProcess?: ServerProcessInfo;
   sessionDirectoryCache?: SessionDirectoryCacheInfo;
   unavailableServers?: Record<string, ServerAvailabilityRecord>;
+  devops?: DevopsSettings;
 }
 
 interface LegacySettings {
@@ -955,6 +957,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
     sessionDirectoryCache: sanitizeSessionDirectoryCacheInfo(value.sessionDirectoryCache),
     unavailableServers:
       unavailableServers && Object.keys(unavailableServers).length > 0 ? unavailableServers : undefined,
+    devops: sanitizeDevopsSettings(value.devops),
   };
 }
 
@@ -1731,6 +1734,16 @@ export function clearSessionDirectoryCache(): void {
   void writeSettingsFile(currentSettings);
 }
 
+export function getKnownGroupChatIds(): number[] {
+  if (!currentSettings.groups) {
+    return [];
+  }
+
+  return Object.keys(currentSettings.groups)
+    .map((key) => Number.parseInt(key, 10))
+    .filter((id) => Number.isInteger(id));
+}
+
 export function __resetSettingsForTests(): void {
   currentSettings = createEmptySettings();
   currentIndexes = createEmptyIndexes();
@@ -1741,6 +1754,107 @@ export function __resetSettingsForTests(): void {
 export function __waitForSettingsWritesForTests(): Promise<void> {
   return settingsWriteQueue;
 }
+
+const DEFAULT_DEVOPS_SETTINGS: DevopsSettings = {
+  enabled: true,
+  checkIntervalMinutes: 10,
+};
+
+function sanitizeDevopsSettings(value: unknown): DevopsSettings | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  return {
+    enabled: typeof value.enabled === "boolean" ? value.enabled : DEFAULT_DEVOPS_SETTINGS.enabled,
+    checkIntervalMinutes:
+      typeof value.checkIntervalMinutes === "number" &&
+      Number.isFinite(value.checkIntervalMinutes) &&
+      value.checkIntervalMinutes >= 1
+        ? value.checkIntervalMinutes
+        : DEFAULT_DEVOPS_SETTINGS.checkIntervalMinutes,
+    threadId: typeof value.threadId === "number" ? value.threadId : undefined,
+    pinnedMessageId: typeof value.pinnedMessageId === "number" ? value.pinnedMessageId : undefined,
+    cliPath: typeof value.cliPath === "string" ? value.cliPath : undefined,
+    cwd: typeof value.cwd === "string" ? value.cwd : undefined,
+  };
+}
+
+export class SettingsManager {
+  private filePath: string;
+  private settings: Settings;
+
+  constructor(filePath: string) {
+    this.filePath = filePath;
+    this.settings = { settingsVersion: 2 };
+  }
+
+  async load(): Promise<void> {
+    const fs = await import("fs/promises");
+    try {
+      const content = await fs.readFile(this.filePath, "utf-8");
+      const raw = JSON.parse(content) as unknown;
+      this.settings = isObject(raw) ? sanitizeSettingsV2(raw) : { settingsVersion: 2 };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        logger.error("[SettingsManager] Error reading settings file:", error);
+      }
+      this.settings = { settingsVersion: 2 };
+    }
+  }
+
+  private async save(): Promise<void> {
+    const fs = await import("fs/promises");
+    await fs.mkdir(path.dirname(this.filePath), { recursive: true });
+    await fs.writeFile(this.filePath, JSON.stringify(this.settings, null, 2));
+  }
+
+  getDevopsSettings(): DevopsSettings {
+    return sanitizeDevopsSettings(this.settings.devops) ?? { ...DEFAULT_DEVOPS_SETTINGS };
+  }
+
+  async setDevopsThreadId(threadId: number): Promise<void> {
+    this.settings.devops = {
+      ...this.getDevopsSettings(),
+      threadId,
+    };
+    await this.save();
+  }
+
+  async setDevopsPinnedMessageId(pinnedMessageId?: number): Promise<void> {
+    this.settings.devops = {
+      ...this.getDevopsSettings(),
+      pinnedMessageId,
+    };
+    await this.save();
+  }
+}
+
+export function getDevopsSettings(): DevopsSettings {
+  return sanitizeDevopsSettings(currentSettings.devops) ?? { ...DEFAULT_DEVOPS_SETTINGS };
+}
+
+export async function setDevopsThreadId(threadId?: number): Promise<void> {
+  currentSettings.devops = {
+    ...getDevopsSettings(),
+    threadId,
+  };
+  await writeSettingsFile(currentSettings);
+}
+
+export async function setDevopsPinnedMessageId(pinnedMessageId?: number): Promise<void> {
+  currentSettings.devops = {
+    ...getDevopsSettings(),
+    pinnedMessageId,
+  };
+  await writeSettingsFile(currentSettings);
+}
+
+export const devopsSettingsManager = {
+  getDevopsSettings,
+  setDevopsThreadId,
+  setDevopsPinnedMessageId,
+};
 
 export async function loadSettings(): Promise<void> {
   const loadedSettings = await readSettingsFile();

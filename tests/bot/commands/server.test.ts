@@ -107,6 +107,19 @@ describe("bot/commands/server", () => {
     expect(state?.metadata.alias).toBe("unknown-alias");
   });
 
+  test("/server treats restore as an alias rather than a subcommand", async () => {
+    vi.spyOn(sshConfig, "findSshAlias").mockResolvedValue({ found: false });
+
+    const ctx = createCommandContext("restore");
+    const { serverCommand } = await import("../../../src/bot/commands/server.js");
+
+    await serverCommand(ctx as never);
+
+    const state = interactionManager.getSnapshot("chat:101");
+    expect(state?.metadata.stage).toBe("ip_prompt");
+    expect(state?.metadata.alias).toBe("restore");
+  });
+
   test("full multi-step flow when alias is unknown: prompt alias -> enter IP -> enter key -> shows restore selection", async () => {
     vi.spyOn(sshConfig, "findSshAlias").mockResolvedValue({ found: false });
 

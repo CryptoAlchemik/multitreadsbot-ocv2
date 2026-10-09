@@ -1,33 +1,21 @@
 import fs from "node:fs/promises";
-import { readFile } from "node:fs/promises";
 
-import { cleanupBotRuntime, createBot } from "../bot/index.js";
+import { cleanupBotRuntime, createBot, startDevopsRuntime } from "../bot/index.js";
 import { config } from "../config.js";
 import { reconcileStoredModelSelection } from "../model/manager.js";
 import { loadSettings } from "../settings/manager.js";
 import { processManager } from "../process/manager.js";
 import { warmupSessionDirectoryCache } from "../session/cache-manager.js";
 import { createScheduledTaskRuntime } from "../scheduled-task/runtime.js";
+import { createAppServerMonitorRuntime } from "../server-monitor/index.js";
 import { getRuntimeMode } from "../runtime/mode.js";
 import { getRuntimePaths } from "../runtime/paths.js";
 import { clearServiceStateFile } from "../service/manager.js";
 import { getServiceStateFilePathFromEnv, isServiceChildProcess } from "../service/runtime.js";
 import { logger } from "../utils/logger.js";
+import { getBotVersion } from "../utils/bot-version.js";
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
-
-async function getBotVersion(): Promise<string> {
-  try {
-    const packageJsonPath = new URL("../../package.json", import.meta.url);
-    const packageJsonContent = await readFile(packageJsonPath, "utf-8");
-    const packageJson = JSON.parse(packageJsonContent) as { version?: string };
-
-    return packageJson.version ?? "unknown";
-  } catch (error) {
-    logger.warn("[App] Failed to read bot version", error);
-    return "unknown";
-  }
-}
 
 export async function startBotApp(): Promise<void> {
   const mode = getRuntimeMode();
@@ -36,7 +24,7 @@ export async function startBotApp(): Promise<void> {
 
   logger.info(`Starting OpenCode Telegram Group Topics Bot v${version}...`);
   logger.info(`Config loaded from ${runtimePaths.envFilePath}`);
-  logger.info(`Allowed User ID: ${config.telegram.allowedUserId}`);
+  logger.info(`Allowed User IDs: ${config.telegram.allowedUserIds.join(", ")}`);
   logger.debug(`[Runtime] Application start mode: ${mode}`);
 
   await loadSettings();
@@ -47,6 +35,12 @@ export async function startBotApp(): Promise<void> {
   const bot = createBot();
   const scheduledTaskRuntime = createScheduledTaskRuntime(bot);
   scheduledTaskRuntime.start();
+  startDevopsRuntime();
+
+  const serverMonitorRuntime = config.serverMonitor.enabled
+    ? createAppServerMonitorRuntime(bot)
+    : null;
+  serverMonitorRuntime?.start();
 
   let shutdownStarted = false;
   let serviceStateCleared = false;
@@ -86,6 +80,7 @@ export async function startBotApp(): Promise<void> {
     logger.info(`[App] Received ${signal}, shutting down...`);
     cleanupBotRuntime(`app_shutdown_${signal.toLowerCase()}`);
     scheduledTaskRuntime.stop();
+    serverMonitorRuntime?.stop();
 
     shutdownTimeout = setTimeout(() => {
       logger.warn(`[App] Shutdown did not finish in ${SHUTDOWN_TIMEOUT_MS}ms, forcing exit.`);
@@ -131,6 +126,7 @@ export async function startBotApp(): Promise<void> {
     }
     cleanupBotRuntime("app_shutdown_complete");
     scheduledTaskRuntime.stop();
+    serverMonitorRuntime?.stop();
     await clearManagedServiceState().catch((error) => {
       logger.warn("[App] Failed to clear managed service state", error);
     });

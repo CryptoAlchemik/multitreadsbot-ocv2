@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pinnedMessageManager } from "../../src/pinned/manager.js";
+import { logger } from "../../src/utils/logger.js";
 import {
   __resetSettingsForTests,
   setCurrentProject,
@@ -283,6 +284,45 @@ describe("pinned manager scoped state", () => {
         assistantCost: expect.closeTo(0.005, 5),
       }),
     );
+  });
+
+  it("updates the pinned card title after the session is renamed", async () => {
+    const api = createApi();
+
+    setCurrentProject({ id: "p1", worktree: "/repo/a" }, "chat:-1:10");
+    setCurrentModel({ providerID: "openai", modelID: "gpt-5", variant: "default" }, "chat:-1:10");
+    pinnedMessageManager.initialize(api as never, -1, "chat:-1:10", 10);
+    await pinnedMessageManager.onSessionChange("s1", "New session", "chat:-1:10");
+    api.editMessageText.mockClear();
+
+    await pinnedMessageManager.onSessionTitleUpdate("Fix login redirect", "chat:-1:10");
+
+    expect(api.editMessageText).toHaveBeenCalledWith(
+      -1,
+      100,
+      expect.stringContaining("Fix login redirect"),
+    );
+    expect(pinnedMessageManager.getState("chat:-1:10").sessionTitle).toBe("Fix login redirect");
+  });
+
+  it("treats 'message is not modified' on edit as a silent no-op", async () => {
+    const api = createApi();
+
+    setCurrentProject({ id: "p1", worktree: "/repo/a" }, "chat:-1:10");
+    setCurrentModel({ providerID: "openai", modelID: "gpt-5", variant: "default" }, "chat:-1:10");
+    pinnedMessageManager.initialize(api as never, -1, "chat:-1:10", 10);
+    await pinnedMessageManager.onSessionChange("s1", "thread 10", "chat:-1:10");
+    api.editMessageText.mockRejectedValueOnce(
+      new Error("Bad Request: message is not modified: specified new message content"),
+    );
+    const errorSpy = vi.spyOn(logger, "error");
+    const debugSpy = vi.spyOn(logger, "debug");
+
+    await expect(pinnedMessageManager.flush("chat:-1:10")).resolves.toBeUndefined();
+
+    expect(api.editMessageText).toHaveBeenCalled();
+    expect(debugSpy).toHaveBeenCalledWith("[PinnedManager] Pinned message already up to date");
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it("shows the git branch for linked worktree projects", async () => {

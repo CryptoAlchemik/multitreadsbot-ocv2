@@ -59,7 +59,7 @@ export async function createRemoteSession(
   try {
     const { client, serverId } = await getClientForScope(options.scopeKey);
     const session = await client.session.create({ location: { directory: projectWorktree } });
-    const sessionTitle = session.title ?? "New session";
+    const sessionTitle = session.title ?? t("session.default_title");
 
     const topicTitle = formatTopicTitle(sessionTitle, sessionTitle);
     const topic = await ctx.api.createForumTopic(targetChatId, topicTitle, {

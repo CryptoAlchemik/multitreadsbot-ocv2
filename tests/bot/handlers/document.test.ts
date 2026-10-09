@@ -203,10 +203,12 @@ describe("bot/handlers/document", () => {
           file_size: 5000,
         },
       });
-      const { deps, processPromptMock, downloadMock, getCapabilitiesMock } = createDocumentDeps();
+      const { deps, processPromptMock, downloadMock, getCapabilitiesMock, getStoredModelMock } =
+        createDocumentDeps();
 
       await handleDocumentMessage(ctx, deps);
 
+      expect(getStoredModelMock).toHaveBeenCalledWith(expect.any(String));
       expect(getCapabilitiesMock).toHaveBeenCalledWith("test-provider", "test-model", scopedClient);
       expect(replyMock).toHaveBeenCalledWith(t("bot.file_downloading"));
       expect(downloadMock).toHaveBeenCalled();

@@ -15,14 +15,31 @@ function getClientCacheKey(baseUrl: string, headers: RequestInit["headers"]): st
   return `${baseUrl}\u0000${headersHash}`;
 }
 
-export function makeOpenCodeClient(baseUrl: string, headers?: RequestInit["headers"]): OpenCodeClientV2 {
-  const cacheKey = getClientCacheKey(baseUrl, headers);
+export interface MakeOpenCodeClientOptions {
+  /** Distinguishes cached clients that use a custom fetch (for example a fallback URL). */
+  readonly fetchKey?: string;
+  readonly fetch?: typeof globalThis.fetch;
+}
+
+export function makeOpenCodeClient(
+  baseUrl: string,
+  headers?: RequestInit["headers"],
+  options: MakeOpenCodeClientOptions = {},
+): OpenCodeClientV2 {
+  const baseCacheKey = getClientCacheKey(baseUrl, headers);
+  const cacheKey = options.fetch
+    ? `${baseCacheKey}\u0000${options.fetchKey ?? "custom"}`
+    : baseCacheKey;
   const cachedClient = clientCache.get(cacheKey);
   if (cachedClient) {
     return cachedClient;
   }
 
-  const client = OpenCode.make(headers ? { baseUrl, headers } : { baseUrl });
+  const client = OpenCode.make({
+    baseUrl,
+    ...(headers ? { headers } : {}),
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
   clientCache.set(cacheKey, client);
   return client;
 }

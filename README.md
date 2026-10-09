@@ -153,11 +153,20 @@ If that works, your group workspace is ready.
 | `/opencode_start`                   | Start the selected server's stack                               |
 | `/opencode_stop`                    | Stop the selected server's stack                                |
 | `/opencode_restart`                 | Restart the selected server's stack                             |
+| `/server <alias|ip>`                | Onboard a new server through the restore wizard                 |
 | `/service start\|stop\|restart NAME` | Control one named service on the selected stack                 |
 | `/remote_se`                        | Create a scoped session topic in another forum supergroup       |
 | `/help`                             | Show available commands                                         |
 
 Any normal text message in a session topic is treated as a prompt when no blocking interaction is active.
+
+`/server <alias|ip>` starts guided onboarding for a new server. If the value is an existing SSH alias, the bot uses it directly; otherwise it prompts for the server IP and SSH key path before launching the restore wizard. The alias is passed to the recovery scripts for backup naming and generated metadata. `/servers` remains the separate command for choosing the active OpenCode server scope used by status, lifecycle, service, project, and session commands. `restore` is not a `/server` subcommand; if you run `/server restore`, `restore` is treated as the server alias.
+
+## Server Onboarding
+
+Use `/server <alias|ip>` to add a new OpenCode stack host from Telegram. The bot keeps the chat UX small: it asks for an SSH alias or IP/key, shows the restore component checkbox menu, lets you toggle Git sync, asks whether the remote Telegram bot should be disabled or configured with a new token, and streams restore progress back to the chat.
+
+Restore execution is delegated to the external `opencode-stack-backup` kit. The bot's `OnboardingKitProvider` runs `server-restore-wizard.mjs --jsonl-stdout --yes` on the target host and parses JSONL events for progress updates. Component detection, config archive selection or credential prompting, restore preview, pre-restore backup creation, removal of deselected installed components, and final restore report generation stay inside the restore kit; the bot does not duplicate that logic.
 
 Use `/end` from inside a dedicated session topic when the work in that lane is finished. The bot archives the OpenCode session, posts a final status in the General topic so agentmemory processing is visible, and then deletes the Telegram topic. The bot must be an admin with permission to manage/delete topics; if Telegram refuses deletion, the session remains archived and the General topic receives a warning for manual cleanup.
 

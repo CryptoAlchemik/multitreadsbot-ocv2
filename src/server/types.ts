@@ -2,6 +2,8 @@ export type ServerStage = "dev" | "staging" | "prod" | "custom";
 
 export interface ServerApiConfig {
   url: string;
+  fallbackUrl?: string;
+  tlsCaFile?: string;
   username?: string;
   passwordEnv?: string;
 }
@@ -12,6 +14,7 @@ export interface StackServerManagementConfig {
   mode: "stack";
   sshAlias?: string;
   stackScript?: string;
+  restoreKitRoot?: string;
   stackScriptEnv?: string;
   statusFormat?: "json" | "text";
 }

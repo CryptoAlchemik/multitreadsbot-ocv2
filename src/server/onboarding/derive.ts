@@ -1,3 +1,4 @@
+import { assertValidSshAlias } from "../shell.js";
 import type { ServerConfig } from "../types.js";
 import type {
   ServerIp,
@@ -43,14 +44,19 @@ export function deriveServerOnboardingDefaults(
   }
 
   const sshAlias = input.alias?.trim() || `opencode-${ip.replace(/\./g, "-")}`;
+  assertValidSshAlias(sshAlias);
   const defaultServerId = input.alias?.trim() ? `server-${sanitizeIdentifier(input.alias.trim())}` : `server-${ip.replace(/\./g, "-")}`;
   const serverId = sanitizeIdentifier(input.serverId?.trim() || defaultServerId);
+  const lastOctet = Number.parseInt(ip.split(".").at(-1) ?? "0", 10);
+  const localPort = input.localPort ?? 14_400 + lastOctet;
   return {
     ip,
     serverId,
     serverName: input.serverName?.trim() || (input.alias?.trim() ? `OpenCode ${input.alias.trim()}` : `OpenCode ${ip}`),
     sshAlias,
-    apiUrl: `https://${ip}`,
+    apiUrl: `http://127.0.0.1:${localPort}`,
+    fallbackUrl: `https://${ip}:4443`,
+    localPort,
     passwordEnv: `OPENCODE_SERVER_${toEnvIdentifier(serverId)}_PASSWORD`,
     stackScript: process.env.SERVER_ONBOARDING_REMOTE_STACK_SCRIPT ?? DEFAULT_STACK_SCRIPT,
   };
@@ -63,6 +69,8 @@ export function createServerConfigFromDefaults(defaults: ServerOnboardingDefault
     enabled: true,
     api: {
       url: defaults.apiUrl,
+      fallbackUrl: defaults.fallbackUrl,
+      tlsCaFile: `/etc/opencode/tls/${defaults.serverId}-ca.crt`,
       username: "opencode",
       passwordEnv: defaults.passwordEnv,
     },
