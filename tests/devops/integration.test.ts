@@ -18,7 +18,7 @@ describe("DevopsManager Integration", () => {
       setDevopsThreadId: vi.fn().mockResolvedValue(undefined),
       setDevopsPinnedMessageId: vi.fn().mockResolvedValue(undefined),
     };
-    manager = new DevopsManager(mockApi, 12345, mockSettings, { intervalMinutes: 10 });
+    manager = new DevopsManager(mockApi, 12345, mockSettings, { checkIntervalMinutes: 10 });
   });
 
   it("initializes subcomponents and starts watchdog scheduler", async () => {

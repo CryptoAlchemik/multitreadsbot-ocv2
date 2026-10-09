@@ -1,17 +1,22 @@
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import type {
   DevopsSettings,
-  WatchdogCheckResult,
-  WatchdogProcessInfo,
   DevopsStatusResult,
-  TaskExtractResult,
   GithubSyncResult,
+  TaskExtractResult,
+  WatchdogCheckResult,
+  WatchdogEvent,
 } from "./types.js";
 
 type CliSettings = Pick<DevopsSettings, "cliPath" | "cwd">;
 
+export const DEFAULT_DEVOPS_ROOT = "/var/opt/opencode-devops";
+export const DEFAULT_DEVOPS_CLI_PATH = `${DEFAULT_DEVOPS_ROOT}/bin/opencode-devops`;
+
 const DEFAULT_TIMEOUT = 30_000;
-const LONG_TIMEOUT = 60_000;
+const LONG_TIMEOUT = 120_000;
 
 function run(
   cliPath: string,
@@ -29,103 +34,96 @@ function run(
           reject(error);
           return;
         }
-        resolve(stdout);
+        resolve(String(stdout));
       },
     );
   });
 }
 
-// Parses: "PID 41234: codegraph (RSS: 1200MB, CPU: 99.8%) - hung over 300s"
-const HUNG_PROCESS_RE =
-  /PID\s+(\d+):\s+(\S+)\s+\(RSS:\s+([\d.]+)MB,\s+CPU:\s+([\d.]+)%\)(?:\s+-\s+(.+))?/;
+const WATCHDOG_EVENT_RE = /^(\w+):\s+(\S+)\s+pid=(\d+)\s+reasons=(\S*)\s*$/;
+const WATCHDOG_SUMMARY_RE = /^\[(?:DRY RUN|LIVE)\]\s+checked=(\d+)\s+targets=(\d+)\s+events=(\d+)/m;
 
-function parseWatchdogOutput(stdout: string): WatchdogCheckResult {
-  const healthy = /ALL HEALTHY/i.test(stdout);
-  const hungProcesses: WatchdogProcessInfo[] = [];
-
+export function parseWatchdogOutput(stdout: string): WatchdogCheckResult {
+  const events: WatchdogEvent[] = [];
   for (const line of stdout.split(/\r?\n/)) {
-    const m = HUNG_PROCESS_RE.exec(line);
-    if (m) {
-      hungProcesses.push({
-        pid: parseInt(m[1], 10),
-        comm: m[2],
-        rssMb: parseFloat(m[3]),
-        cpuPercent: parseFloat(m[4]),
-        hungReason: m[5],
+    const match = WATCHDOG_EVENT_RE.exec(line.trim());
+    if (match) {
+      events.push({
+        action: match[1],
+        kind: match[2],
+        pid: Number.parseInt(match[3], 10),
+        reasons: match[4] ? match[4].split(",").filter(Boolean) : [],
       });
     }
   }
 
+  const summary = WATCHDOG_SUMMARY_RE.exec(stdout);
   return {
-    healthy: healthy && hungProcesses.length === 0,
+    healthy: events.length === 0,
     timestamp: new Date().toISOString(),
-    hungProcesses,
-    stalledPrompts: [],
+    checked: summary ? Number.parseInt(summary[1], 10) : 0,
+    targets: summary ? Number.parseInt(summary[2], 10) : 0,
+    events,
     rawOutput: stdout,
   };
 }
 
-function parseStatusOutput(stdout: string): DevopsStatusResult {
-  const repoMatch = /Tracked repositories:\s*(\d+)/i.exec(stdout);
-  const watchdogActive = /Watchdog:\s*active/i.test(stdout);
-  const reportMatch = /Last report:\s*(\S+)/i.exec(stdout);
+function readNumberField(stdout: string, field: string): number {
+  const match = new RegExp(`^${field}:\\s*(\\d+)`, "mi").exec(stdout);
+  return match ? Number.parseInt(match[1], 10) : 0;
+}
 
+export function parseStatusOutput(stdout: string): DevopsStatusResult {
+  const unitsMatch = /^systemd units:\s*(\S+)/mi.exec(stdout);
   return {
-    trackedRepositoriesCount: repoMatch ? parseInt(repoMatch[1], 10) : 0,
-    watchdogActive,
-    lastReportTimestamp: reportMatch ? reportMatch[1] : undefined,
+    projects: readNumberField(stdout, "projects"),
+    tasks: readNumberField(stdout, "tasks"),
+    blocked: readNumberField(stdout, "blocked"),
+    watchdogConfigPresent: /^watchdog config:\s*present/mi.test(stdout),
+    systemdUnits: unitsMatch?.[1],
     rawOutput: stdout,
   };
 }
 
-function parseExtractOutput(stdout: string): TaskExtractResult {
-  const totalMatch = /Total tasks found:\s*(\d+)/i.exec(stdout);
-  const repositories: Record<string, number> = {};
-
-  for (const line of stdout.split(/\r?\n/)) {
-    // Matches: "  repo-alpha: 7 tasks"
-    const m = /^\[extract\]\s+([^:]+):\s+(\d+)\s+tasks?/i.exec(line);
-    if (m) {
-      repositories[m[1].trim()] = parseInt(m[2], 10);
-    }
-  }
-
+export function parseExtractOutput(stdout: string): TaskExtractResult {
+  const match = /extracted\s+(\d+)\s+tasks?\s+to\s+(\S+)/i.exec(stdout);
   return {
-    totalTasksFound: totalMatch ? parseInt(totalMatch[1], 10) : 0,
-    repositories,
+    extractedTasks: match ? Number.parseInt(match[1], 10) : 0,
+    outputPath: match?.[2],
     rawOutput: stdout,
   };
 }
 
-function parseSyncOutput(stdout: string): GithubSyncResult {
-  const syncedMatch = /Synced tasks:\s*(\d+)/i.exec(stdout);
-  const errors: string[] = [];
-
-  for (const line of stdout.split(/\r?\n/)) {
-    if (/\[sync\].*ERROR:/i.test(line)) {
-      errors.push(line.trim());
-    }
-  }
-
+export function parseSyncOutput(stdout: string): GithubSyncResult {
+  const match =
+    /\[(DRY RUN|LIVE)\]\s+created=(\d+)\s+updated=(\d+)\s+skipped=(\d+)\s+errors=(\d+)/.exec(stdout);
   return {
-    syncedTasksCount: syncedMatch ? parseInt(syncedMatch[1], 10) : 0,
-    errors,
+    dryRun: match ? match[1] === "DRY RUN" : true,
+    created: match ? Number.parseInt(match[2], 10) : 0,
+    updated: match ? Number.parseInt(match[3], 10) : 0,
+    skipped: match ? Number.parseInt(match[4], 10) : 0,
+    errors: match ? Number.parseInt(match[5], 10) : 0,
     rawOutput: stdout,
   };
 }
 
+/**
+ * Thin wrapper around the `opencode-devops` CLI (/var/opt/opencode-devops).
+ * Mutating operations default to dry-run: the live watchdog runs from its own
+ * systemd timer and GitHub sync must not create issues from a button press.
+ */
 export class DevopsCliClient {
   private readonly cliPath: string;
-  private readonly cwd: string | undefined;
+  private readonly cwd: string;
 
   constructor(settings: CliSettings = {}) {
-    this.cliPath = settings.cliPath ?? "opencode-devops";
-    this.cwd = settings.cwd;
+    this.cliPath = settings.cliPath ?? DEFAULT_DEVOPS_CLI_PATH;
+    this.cwd = settings.cwd ?? DEFAULT_DEVOPS_ROOT;
   }
 
   async isAvailable(): Promise<boolean> {
     try {
-      await run(this.cliPath, ["--version"], this.cwd, DEFAULT_TIMEOUT);
+      await run(this.cliPath, ["status"], this.cwd, DEFAULT_TIMEOUT);
       return true;
     } catch {
       return false;
@@ -137,32 +135,28 @@ export class DevopsCliClient {
     return parseStatusOutput(stdout);
   }
 
-  async runWatchdogCheck(): Promise<WatchdogCheckResult> {
-    const stdout = await run(this.cliPath, ["watchdog", "check"], this.cwd, DEFAULT_TIMEOUT);
+  async watchdogCheck(): Promise<WatchdogCheckResult> {
+    const stdout = await run(this.cliPath, ["watchdog-check", "--dry-run"], this.cwd, DEFAULT_TIMEOUT);
     return parseWatchdogOutput(stdout);
   }
 
-  // ponytail: alias for runWatchdogCheck to satisfy EXPECTED OUTCOME interface
-  watchdogCheck(): Promise<WatchdogCheckResult> {
-    return this.runWatchdogCheck();
-  }
-
   async extractTasks(): Promise<TaskExtractResult> {
-    const stdout = await run(this.cliPath, ["extract", "tasks"], this.cwd, DEFAULT_TIMEOUT);
+    const stdout = await run(this.cliPath, ["extract-tasks"], this.cwd, LONG_TIMEOUT);
     return parseExtractOutput(stdout);
   }
 
-  async syncGithub(): Promise<GithubSyncResult> {
-    const stdout = await run(this.cliPath, ["sync", "github"], this.cwd, LONG_TIMEOUT);
+  async syncGithubPreview(): Promise<GithubSyncResult> {
+    const stdout = await run(this.cliPath, ["sync-github", "--dry-run"], this.cwd, LONG_TIMEOUT);
     return parseSyncOutput(stdout);
   }
 
-  async getReport(): Promise<string> {
-    return run(this.cliPath, ["report"], this.cwd, LONG_TIMEOUT);
-  }
-
-  // ponytail: alias for getReport to satisfy EXPECTED OUTCOME interface
-  generateReport(): Promise<string> {
-    return this.getReport();
+  async generateReport(since = "24h"): Promise<string> {
+    const stdout = await run(this.cliPath, ["report", "--since", since], this.cwd, LONG_TIMEOUT);
+    const match = /wrote report to\s+(\S+)/i.exec(stdout);
+    if (!match) {
+      return stdout;
+    }
+    const reportPath = path.isAbsolute(match[1]) ? match[1] : path.join(this.cwd, match[1]);
+    return readFile(reportPath, "utf8");
   }
 }

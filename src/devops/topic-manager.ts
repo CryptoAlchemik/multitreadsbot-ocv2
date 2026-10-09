@@ -141,12 +141,14 @@ export class DevopsTopicManager {
     }
   }
 
-  async sendAlert(text: string): Promise<void> {
+  /** Sends an alert to the DevOps topic. `html` must already have dynamic parts escaped. */
+  async sendAlert(html: string): Promise<void> {
     const threadId = await this.ensureTopicExists();
-    let safeText = esc(text);
-    if (safeText.length > MAX_MESSAGE_LENGTH) {
-      safeText = safeText.slice(0, MAX_MESSAGE_LENGTH - 15) + "\n...[truncated]";
-    }
+    // Truncating HTML can break tags, so oversized alerts fall back to escaped plain text.
+    const safeText =
+      html.length > MAX_MESSAGE_LENGTH
+        ? esc(html.slice(0, MAX_MESSAGE_LENGTH / 2)) + "\n...[truncated]"
+        : html;
 
     try {
       await this.api.sendMessage(this.chatId, safeText, {

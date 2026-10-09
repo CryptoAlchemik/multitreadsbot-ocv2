@@ -1,12 +1,20 @@
 import type { DevopsCliClient } from "./client.js";
 import type { DevopsTopicManager } from "./topic-manager.js";
 import type { DevopsSettings, WatchdogCheckResult } from "./types.js";
+import { esc } from "./formatter.js";
 import { logger } from "../utils/logger.js";
+
+function eventsSignature(result: WatchdogCheckResult): string {
+  return result.events
+    .map((event) => `${event.action}:${event.kind}:${event.reasons.join(",")}`)
+    .sort()
+    .join("|");
+}
 
 export class DevopsScheduler {
   private timer: NodeJS.Timeout | null = null;
   private isRunningCheck = false;
-  private lastAlertActive = false;
+  private lastAlertSignature = "";
 
   constructor(
     private readonly client: DevopsCliClient,
@@ -44,26 +52,25 @@ export class DevopsScheduler {
     this.isRunningCheck = true;
 
     try {
-      const checkFn =
-        typeof this.client.watchdogCheck === "function"
-          ? () => this.client.watchdogCheck()
-          : () => (this.client as unknown as { runWatchdogCheck: () => Promise<WatchdogCheckResult> }).runWatchdogCheck();
-
-      const checkResult = await checkFn();
-
+      const checkResult = await this.client.watchdogCheck();
       const status = await this.client.status();
       await this.topicManager.updatePinnedDashboard(status, checkResult);
 
-      if (!checkResult.healthy && checkResult.hungProcesses.length > 0) {
-        this.lastAlertActive = true;
-        const details = checkResult.hungProcesses
-          .map((p) => `• PID ${p.pid}: <code>${p.comm}</code> (${p.hungReason || "hung"})`)
-          .join("\n");
-        const alertMsg = `🚨 <b>Watchdog Alert: Hung Processes Detected</b>\n\n${details}`;
-        await this.topicManager.sendAlert(alertMsg);
-      } else if (this.lastAlertActive) {
-        this.lastAlertActive = false;
-        await this.topicManager.sendAlert("✅ <b>Watchdog Recovered</b>: All processes are running normally.");
+      // Alert only when the set of findings changes, so persistent findings do not spam the topic.
+      const signature = eventsSignature(checkResult);
+      if (signature !== this.lastAlertSignature) {
+        if (checkResult.events.length > 0) {
+          const details = checkResult.events
+            .map(
+              (event) =>
+                `• ${esc(event.action)}: <code>${esc(event.kind)}</code> pid ${event.pid} (${esc(event.reasons.join(", ") || "-")})`,
+            )
+            .join("\n");
+          await this.topicManager.sendAlert(`🚨 <b>Watchdog findings changed</b>\n\n${details}`);
+        } else if (this.lastAlertSignature) {
+          await this.topicManager.sendAlert("✅ <b>Watchdog recovered</b>: no findings.");
+        }
+        this.lastAlertSignature = signature;
       }
 
       return checkResult;

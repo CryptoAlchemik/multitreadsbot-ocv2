@@ -15,36 +15,28 @@ export function renderStatusCard(
   status: DevopsStatusResult,
   lastCheck?: WatchdogCheckResult,
 ): string {
-  const watchdogIcon = status.watchdogActive ? "✅" : "❌";
-  const ts = status.lastReportTimestamp
-    ? new Date(status.lastReportTimestamp).toUTCString()
-    : "—";
+  const configIcon = status.watchdogConfigPresent ? "✅" : "❌";
 
   const lines: string[] = [
     "<b>🛠 DevOps &amp; System Health</b>",
     "",
-    `Watchdog: ${watchdogIcon} ${status.watchdogActive ? "active" : "inactive"}`,
-    `Tracked repos: <b>${status.trackedRepositoriesCount}</b>`,
-    `Last report: ${esc(ts)}`,
+    `Projects: <b>${status.projects}</b>`,
+    `Tasks: <b>${status.tasks}</b> (blocked: ${status.blocked})`,
+    `Watchdog config: ${configIcon}`,
+    `Systemd units: ${esc(status.systemdUnits ?? "—")}`,
   ];
 
   if (lastCheck) {
     const checkIcon = lastCheck.healthy ? "✅" : "⚠️";
     lines.push("", `<b>Last watchdog check:</b> ${checkIcon}`);
     lines.push(`Checked at: ${esc(new Date(lastCheck.timestamp).toUTCString())}`);
-    if (lastCheck.hungProcesses.length > 0) {
-      lines.push("", "<b>Hung processes:</b>");
-      for (const p of lastCheck.hungProcesses) {
-        const reason = p.hungReason ? ` — ${esc(p.hungReason)}` : "";
+    lines.push(`Processes: ${lastCheck.checked}, targets: ${lastCheck.targets}`);
+    if (lastCheck.events.length > 0) {
+      lines.push("", "<b>Findings:</b>");
+      for (const event of lastCheck.events) {
         lines.push(
-          `• PID ${p.pid} <code>${esc(p.comm)}</code> (RSS: ${p.rssMb}MB, CPU: ${p.cpuPercent}%)${reason}`,
+          `• ${esc(event.action)}: <code>${esc(event.kind)}</code> pid ${event.pid} (${esc(event.reasons.join(", ") || "-")})`,
         );
-      }
-    }
-    if (lastCheck.stalledPrompts.length > 0) {
-      lines.push("", "<b>Stalled prompts:</b>");
-      for (const prompt of lastCheck.stalledPrompts) {
-        lines.push(`• ${esc(prompt)}`);
       }
     }
   }

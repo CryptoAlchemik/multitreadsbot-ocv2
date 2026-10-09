@@ -197,9 +197,17 @@ function bindBotInstance(bot: Bot<Context>): void {
 
 let devopsManager: DevopsManager | null = null;
 
+function getForumChatId(ctx: Context): number | undefined {
+  return ctx.chat?.type === "supergroup" ? ctx.chat.id : undefined;
+}
+
 function getDevopsManager(chatId?: number, api?: Api): DevopsManager | null {
   if (devopsManager) {
     return devopsManager;
+  }
+  const devopsSettings = devopsSettingsManager.getDevopsSettings();
+  if (!devopsSettings.enabled) {
+    return null;
   }
   const targetChatId = chatId ?? listAllTopicBindings()[0]?.chatId;
   const targetApi = api ?? botInstance?.api;
@@ -211,7 +219,7 @@ function getDevopsManager(chatId?: number, api?: Api): DevopsManager | null {
     targetApi,
     targetChatId,
     devopsSettingsManager,
-    devopsSettingsManager.getDevopsSettings(),
+    devopsSettings,
   );
   void devopsManager.start().catch((err) => {
     logger.error("[DevopsManager] Error starting:", err);
@@ -1470,7 +1478,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.SERVER, serverCommand);
   bot.command(BOT_COMMAND.SERVER_DELETE, serverDeleteCommand);
   bot.command(BOT_COMMAND.DEVOPS, async (ctx) => {
-    const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+    const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
     if (mgr) {
       await handleDevopsCommand(ctx, mgr.topicManager);
     } else {
@@ -1478,7 +1486,7 @@ export function createBot(): Bot<Context> {
     }
   });
   bot.command(BOT_COMMAND.DEVOPS_CHECK, async (ctx) => {
-    const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+    const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
     if (mgr) {
       await handleDevopsCheckCommand(ctx, mgr.scheduler);
     } else {
@@ -1486,7 +1494,7 @@ export function createBot(): Bot<Context> {
     }
   });
   bot.command(BOT_COMMAND.DEVOPS_SYNC, async (ctx) => {
-    const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+    const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
     if (mgr) {
       await handleDevopsSyncCommand(ctx, mgr.client, mgr.topicManager);
     } else {
@@ -1494,7 +1502,7 @@ export function createBot(): Bot<Context> {
     }
   });
   bot.command(BOT_COMMAND.DEVOPS_REPORT, async (ctx) => {
-    const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+    const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
     if (mgr) {
       await handleDevopsReportCommand(ctx, mgr.client);
     } else {
@@ -1544,7 +1552,7 @@ export function createBot(): Bot<Context> {
       let handledDevops = false;
       const callbackData = ctx.callbackQuery?.data;
       if (callbackData?.startsWith("devops:")) {
-        const mgr = getDevopsManager(ctx.chat?.id, ctx.api);
+        const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
         if (mgr) {
           handledDevops = await handleDevopsCallback(ctx, {
             client: mgr.client,

@@ -1,170 +1,158 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { DevopsCliClient } from "../../src/devops/client.js";
-import * as childProcess from "node:child_process";
 
-vi.mock("node:child_process");
+const execFileMock = vi.hoisted(() => vi.fn());
+const readFileMock = vi.hoisted(() => vi.fn());
+
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:child_process")>()),
+  execFile: execFileMock,
+}));
+vi.mock("node:fs/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:fs/promises")>()),
+  readFile: readFileMock,
+}));
+
+import { DevopsCliClient } from "../../src/devops/client.js";
+
+type ExecCallback = (error: Error | null, stdout: string, stderr: string) => void;
+
+function mockCliOutput(stdout: string, error: Error | null = null): void {
+  execFileMock.mockImplementation(
+    (_cmd: string, _args: string[], _options: unknown, callback: ExecCallback) => {
+      callback(error, stdout, "");
+    },
+  );
+}
+
+function lastArgs(): string[] {
+  return execFileMock.mock.calls.at(-1)?.[1] as string[];
+}
 
 describe("DevopsCliClient", () => {
   let client: DevopsCliClient;
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    client = new DevopsCliClient({
-      cliPath: "/var/opt/opencode-devops/bin/opencode-devops",
-      cwd: "/var/opt/opencode-devops",
-    });
+    execFileMock.mockReset();
+    readFileMock.mockReset();
+    client = new DevopsCliClient();
   });
 
-  it("parses healthy watchdog output", async () => {
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, "[watchdog] ALL HEALTHY: 0 hung processes detected\n", "");
-      return {} as any;
-    });
+  it("uses the real CLI path and root by default", async () => {
+    mockCliOutput("[DRY RUN] checked=10 targets=2 events=0\n");
+    await client.watchdogCheck();
 
-    const result = await client.runWatchdogCheck();
+    const [cmd, , options] = execFileMock.mock.calls[0] as [string, string[], { cwd: string }];
+    expect(cmd).toBe("/var/opt/opencode-devops/bin/opencode-devops");
+    expect(options.cwd).toBe("/var/opt/opencode-devops");
+  });
+
+  it("runs watchdog-check in dry-run mode and reports healthy without events", async () => {
+    mockCliOutput("[DRY RUN] checked=287 targets=27 events=0\n");
+
+    const result = await client.watchdogCheck();
+
+    expect(lastArgs()).toEqual(["watchdog-check", "--dry-run"]);
     expect(result.healthy).toBe(true);
-    expect(result.hungProcesses).toHaveLength(0);
+    expect(result.checked).toBe(287);
+    expect(result.targets).toBe(27);
+    expect(result.events).toEqual([]);
   });
 
-  it("detects hung process in watchdog output", async () => {
-    const sampleOutput = `
-[watchdog] WARNING: 1 hung processes detected
-PID 41234: codegraph (RSS: 1200MB, CPU: 99.8%) - hung over 300s
-`;
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, sampleOutput, "");
-      return {} as any;
-    });
+  it("parses watchdog events", async () => {
+    mockCliOutput(
+      [
+        "log: agentmemory-mcp pid=1472315 reasons=age",
+        "restart_blocked: opencode-serve pid=1473452 reasons=cpu,rss",
+        "[DRY RUN] checked=278 targets=27 events=2",
+        "",
+      ].join("\n"),
+    );
 
-    const result = await client.runWatchdogCheck();
+    const result = await client.watchdogCheck();
+
     expect(result.healthy).toBe(false);
-    expect(result.hungProcesses.length).toBeGreaterThan(0);
-    expect(result.hungProcesses[0].comm).toBe("codegraph");
+    expect(result.events).toEqual([
+      { action: "log", kind: "agentmemory-mcp", pid: 1472315, reasons: ["age"] },
+      { action: "restart_blocked", kind: "opencode-serve", pid: 1473452, reasons: ["cpu", "rss"] },
+    ]);
   });
 
-  it("isAvailable returns true when cli exits zero", async () => {
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, "opencode-devops v1.0.0", "");
-      return {} as any;
-    });
+  it("parses status output", async () => {
+    mockCliOutput(
+      [
+        "OpenCode DevOps status",
+        "projects: 9",
+        "tasks: 4",
+        "blocked: 1",
+        "watchdog config: present",
+        "systemd units: 2/4",
+      ].join("\n"),
+    );
 
-    expect(await client.isAvailable()).toBe(true);
+    const result = await client.status();
+
+    expect(lastArgs()).toEqual(["status"]);
+    expect(result).toMatchObject({
+      projects: 9,
+      tasks: 4,
+      blocked: 1,
+      watchdogConfigPresent: true,
+      systemdUnits: "2/4",
+    });
   });
 
-  it("isAvailable returns false when cli is not found", async () => {
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      const err = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-      callback(err, "", "");
-      return {} as any;
-    });
+  it("handles missing status fields", async () => {
+    mockCliOutput("OpenCode DevOps status\nwatchdog config: missing\n");
+
+    const result = await client.status();
+
+    expect(result.projects).toBe(0);
+    expect(result.watchdogConfigPresent).toBe(false);
+    expect(result.systemdUnits).toBeUndefined();
+  });
+
+  it("parses extract-tasks output", async () => {
+    mockCliOutput("extracted 7 tasks to state/tasks.json\n");
+
+    const result = await client.extractTasks();
+
+    expect(lastArgs()).toEqual(["extract-tasks"]);
+    expect(result.extractedTasks).toBe(7);
+    expect(result.outputPath).toBe("state/tasks.json");
+  });
+
+  it("previews GitHub sync in dry-run mode only", async () => {
+    mockCliOutput('{\n  "created": []\n}\n\n[DRY RUN] created=3 updated=1 skipped=5 errors=2\n');
+
+    const result = await client.syncGithubPreview();
+
+    expect(lastArgs()).toEqual(["sync-github", "--dry-run"]);
+    expect(result).toMatchObject({ dryRun: true, created: 3, updated: 1, skipped: 5, errors: 2 });
+  });
+
+  it("generates a report and returns the written file content", async () => {
+    mockCliOutput("wrote report to state/report-latest.md\n");
+    readFileMock.mockResolvedValue("# OpenCode DevOps Report\n");
+
+    const report = await client.generateReport();
+
+    expect(lastArgs()).toEqual(["report", "--since", "24h"]);
+    expect(readFileMock).toHaveBeenCalledWith(
+      "/var/opt/opencode-devops/state/report-latest.md",
+      "utf8",
+    );
+    expect(report).toBe("# OpenCode DevOps Report\n");
+  });
+
+  it("isAvailable is false when the CLI cannot run", async () => {
+    mockCliOutput("", Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
 
     expect(await client.isAvailable()).toBe(false);
   });
 
-  it("status returns parsed status result", async () => {
-    const statusOutput = `
-[status] Tracked repositories: 3
-[status] Watchdog: active
-[status] Last report: 2026-09-16T10:00:00Z
-`;
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, statusOutput, "");
-      return {} as any;
-    });
+  it("rejects when the CLI fails", async () => {
+    mockCliOutput("", new Error("boom"));
 
-    const result = await client.status();
-    expect(result.trackedRepositoriesCount).toBe(3);
-    expect(result.watchdogActive).toBe(true);
-    expect(result.rawOutput).toBe(statusOutput);
-  });
-
-  it("status handles missing data gracefully", async () => {
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, "No data available", "");
-      return {} as any;
-    });
-
-    const result = await client.status();
-    expect(result.trackedRepositoriesCount).toBe(0);
-    expect(result.watchdogActive).toBe(false);
-  });
-
-  it("extractTasks returns task counts from output", async () => {
-    const extractOutput = `
-[extract] Total tasks found: 12
-[extract] repo-alpha: 7 tasks
-[extract] repo-beta: 5 tasks
-`;
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, extractOutput, "");
-      return {} as any;
-    });
-
-    const result = await client.extractTasks();
-    expect(result.totalTasksFound).toBe(12);
-    expect(result.repositories["repo-alpha"]).toBe(7);
-    expect(result.repositories["repo-beta"]).toBe(5);
-    expect(result.rawOutput).toBe(extractOutput);
-  });
-
-  it("syncGithub returns synced count and errors", async () => {
-    const syncOutput = `
-[sync] Synced tasks: 8
-[sync] Errors: 0
-`;
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, syncOutput, "");
-      return {} as any;
-    });
-
-    const result = await client.syncGithub();
-    expect(result.syncedTasksCount).toBe(8);
-    expect(result.errors).toHaveLength(0);
-    expect(result.rawOutput).toBe(syncOutput);
-  });
-
-  it("syncGithub captures error lines", async () => {
-    const syncOutput = `
-[sync] Synced tasks: 2
-[sync] ERROR: failed to push repo-gamma
-[sync] Errors: 1
-`;
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, syncOutput, "");
-      return {} as any;
-    });
-
-    const result = await client.syncGithub();
-    expect(result.syncedTasksCount).toBe(2);
-    expect(result.errors.length).toBeGreaterThan(0);
-  });
-
-  it("getReport returns raw report output", async () => {
-    const reportOutput = "# DevOps Report\nAll systems nominal.";
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(null, reportOutput, "");
-      return {} as any;
-    });
-
-    const result = await client.getReport();
-    expect(result).toContain("DevOps Report");
-  });
-
-  it("runWatchdogCheck rejects on command failure", async () => {
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(new Error("Command failed: permission denied"), "", "");
-      return {} as any;
-    });
-
-    await expect(client.runWatchdogCheck()).rejects.toThrow("Command failed");
-  });
-
-  it("status rejects on command failure", async () => {
-    vi.spyOn(childProcess, "execFile").mockImplementation((_cmd, _args, _options, callback: any) => {
-      callback(new Error("Command failed: exit code 1"), "", "");
-      return {} as any;
-    });
-
-    await expect(client.status()).rejects.toThrow("Command failed");
+    await expect(client.watchdogCheck()).rejects.toThrow("boom");
   });
 });
