@@ -20,6 +20,9 @@ const {
         modelId: "big-pickle",
       },
     },
+    pdf: {
+      fallbackModel: { providerID: "opencode", modelID: "muse-spark-1.3-contributor-free" },
+    },
   },
   modelListMock: vi.fn(),
   getClientForScopeMock: vi.fn(),
@@ -499,6 +502,24 @@ describe("model/manager", () => {
         { providerID: "openai", modelID: "gpt-4o", variant: "default" },
         "scope-x",
       );
+      expect(result).toEqual({ providerID: "openai", modelID: "gpt-4o", variant: "default" });
+    });
+
+    it("keeps the stored model when the last assistant message used the PDF fallback model", async () => {
+      settingsGetCurrentModelMock.mockReturnValue({ providerID: "openai", modelID: "gpt-4o" });
+      modelListMock.mockResolvedValue(
+        makeModelList([
+          ["openai", "gpt-4o"],
+          ["opencode", "muse-spark-1.3-contributor-free"],
+        ]),
+      );
+      messageListMock.mockResolvedValue({
+        data: [assistantMessage("opencode", "muse-spark-1.3-contributor-free")],
+      });
+
+      const result = await syncModelFromSession("scope-x", { id: "session-1" });
+
+      expect(settingsSetCurrentModelMock).not.toHaveBeenCalled();
       expect(result).toEqual({ providerID: "openai", modelID: "gpt-4o", variant: "default" });
     });
 

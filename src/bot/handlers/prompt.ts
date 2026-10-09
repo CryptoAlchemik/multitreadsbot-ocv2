@@ -57,10 +57,12 @@ type FileAttachmentInput = {
 
 export type PromptResponseMode = "text_only" | "text_and_tts";
 
-type ProcessPromptOptions = {
+export type ProcessPromptOptions = {
   responseMode?: PromptResponseMode;
   confirmedSessionRoute?: SessionRoute;
   confirmedProject?: { readonly id: string; readonly worktree: string };
+  /** Applies to this single prompt only; the stored topic model is not changed. */
+  modelOverride?: { providerID: string; modelID: string };
 };
 
 type PromptErrorLogContext = {
@@ -178,6 +180,7 @@ function buildPromptRequest(
   storedModel: { providerID?: string | null; modelID?: string | null; variant?: string | null },
   text: string,
   fileParts: readonly FileAttachmentInput[],
+  modelOverride?: { providerID: string; modelID: string },
 ): { promptOptions: PromptRequestOptions; promptErrorLogContext: PromptErrorLogContext } {
   const promptText = text.trim().length > 0 ? text : fileParts.length > 0 ? "See attached file" : text;
   const files = fileParts.map((file) => ({ uri: file.url, name: file.filename }));
@@ -189,7 +192,9 @@ function buildPromptRequest(
     agent: currentAgent ?? undefined,
   };
 
-  if (storedModel.providerID && storedModel.modelID) {
+  if (modelOverride) {
+    promptOptions.model = { ...modelOverride };
+  } else if (storedModel.providerID && storedModel.modelID) {
     promptOptions.model = {
       providerID: storedModel.providerID,
       modelID: storedModel.modelID,
@@ -206,9 +211,9 @@ function buildPromptRequest(
       sessionId: currentSession.id,
       directory: currentSession.directory,
       agent: currentAgent || "default",
-      modelProvider: storedModel.providerID || "default",
-      modelId: storedModel.modelID || "default",
-      variant: storedModel.variant || "default",
+      modelProvider: promptOptions.model?.providerID || "default",
+      modelId: promptOptions.model?.modelID || "default",
+      variant: promptOptions.variant || "default",
       promptLength: text.length,
       fileCount: fileParts.length,
     },
@@ -593,6 +598,7 @@ export async function processUserPrompt(
           responseMode,
           confirmedSessionRoute: sessionRoute,
           confirmedProject: { id: currentProject.id, worktree: currentProject.worktree },
+          modelOverride: options.modelOverride,
         });
       },
     });
@@ -617,6 +623,7 @@ export async function processUserPrompt(
       storedModel,
       text,
       fileParts,
+      options.modelOverride,
     );
     const position = enqueuePromptRequest({
       sessionRoute,
@@ -645,7 +652,14 @@ export async function processUserPrompt(
       });
     }
 
-    const request = buildPromptRequest(activeSession, currentAgent, storedModel, text, fileParts);
+    const request = buildPromptRequest(
+      activeSession,
+      currentAgent,
+      storedModel,
+      text,
+      fileParts,
+      options.modelOverride,
+    );
     resetLastCommandCursors(scopeKey, activeSession.id);
     submitPromptRequest(bot, {
       sessionRoute: {

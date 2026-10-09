@@ -155,6 +155,23 @@ function getOptionalMessageFormatModeEnvVar(
   return defaultValue;
 }
 
+function getOptionalModelRefEnvVar(
+  key: string,
+  defaultValue: string,
+): { providerID: string; modelID: string } | null {
+  const value = (process.env[key] ?? defaultValue).trim();
+  const separatorIndex = value.indexOf("/");
+
+  if (separatorIndex <= 0 || separatorIndex === value.length - 1) {
+    return null;
+  }
+
+  return {
+    providerID: value.slice(0, separatorIndex),
+    modelID: value.slice(separatorIndex + 1),
+  };
+}
+
 const ttsAudioFormat = resolveTtsAudioFormat(getEnvVar("TTS_AUDIO_FORMAT", false));
 
 export const config = {
@@ -234,6 +251,9 @@ export const config = {
     audioFormat: ttsAudioFormat.format,
     audioFormatInvalidValue: ttsAudioFormat.invalidValue,
     ffmpegPath: getEnvVar("FFMPEG_PATH", false) || "ffmpeg",
+  },
+  pdf: {
+    fallbackModel: getOptionalModelRefEnvVar("PDF_MODEL", "opencode/muse-spark-1.3-contributor-free"),
   },
   serverMonitor: {
     enabled: getOptionalBooleanEnvVar("SERVER_MONITOR_ENABLED", false),

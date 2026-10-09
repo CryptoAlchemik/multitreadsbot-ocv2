@@ -499,10 +499,24 @@ export async function syncModelFromSession(
       return fallback;
     }
 
+    const storedModel = getStoredModel(targetScopeKey);
+    const pdfFallbackModel = config.pdf.fallbackModel;
+    const isPdfFallbackSessionModel =
+      pdfFallbackModel?.providerID === providerID && pdfFallbackModel.modelID === modelID;
+    if (
+      isPdfFallbackSessionModel &&
+      (storedModel.providerID !== providerID || storedModel.modelID !== modelID)
+    ) {
+      logger.debug(
+        `[ModelManager] Session ${session.id} last model is PDF fallback ${providerID}/${modelID}, keeping stored model ${storedModel.providerID}/${storedModel.modelID}`,
+      );
+      return fallback;
+    }
+
     const sessionModel: ModelInfo = {
       providerID,
       modelID,
-      variant: getStoredModel(targetScopeKey).variant ?? "default",
+      variant: storedModel.variant ?? "default",
     };
 
     logger.info(`[ModelManager] Synced model from session ${session.id}: ${providerID}/${modelID}`);

@@ -1,6 +1,10 @@
 import type { Context } from "grammy";
 import { config } from "../../config.js";
-import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
+import {
+  processUserPrompt,
+  type ProcessPromptDeps,
+  type ProcessPromptOptions,
+} from "./prompt.js";
 import {
   downloadTelegramFile,
   toDataUri,
@@ -33,6 +37,7 @@ export interface DocumentHandlerDeps extends ProcessPromptDeps {
     text: string,
     deps: ProcessPromptDeps,
     fileParts?: FilePartInput[],
+    options?: ProcessPromptOptions,
   ) => Promise<boolean>;
 }
 
@@ -86,17 +91,28 @@ export async function handleDocumentMessage(
       const storedModel = getStored(scopeKey);
       const { client } = await getClientForScope(scopeKey);
       const capabilities = await getCapabilities(storedModel.providerID, storedModel.modelID, client);
+      const fallbackModel = config.pdf.fallbackModel;
+      let pdfModelOverride: ProcessPromptOptions["modelOverride"];
 
       if (!supportsInput(capabilities, "pdf")) {
         logger.warn(
           `[Document] Model ${storedModel.providerID}/${storedModel.modelID} doesn't support PDF input`,
         );
-        await ctx.reply(t("bot.model_no_pdf"));
 
-        if (caption.trim().length > 0) {
-          await processPrompt(ctx, caption, deps);
+        const fallbackCapabilities = fallbackModel
+          ? await getCapabilities(fallbackModel.providerID, fallbackModel.modelID, client)
+          : null;
+
+        if (fallbackModel && supportsInput(fallbackCapabilities, "pdf")) {
+          pdfModelOverride = fallbackModel;
+        } else {
+          await ctx.reply(t("bot.model_no_pdf"));
+
+          if (caption.trim().length > 0) {
+            await processPrompt(ctx, caption, deps);
+          }
+          return;
         }
-        return;
       }
 
       await ctx.reply(t("bot.file_downloading"));
@@ -113,6 +129,23 @@ export async function handleDocumentMessage(
       logger.info(
         `[Document] Sending PDF (${downloadedFile.buffer.length} bytes, ${filename}) with prompt`,
       );
+
+      if (pdfModelOverride) {
+        logger.info(
+          `[Document] Reading PDF with fallback model ${pdfModelOverride.providerID}/${pdfModelOverride.modelID} for this prompt only`,
+        );
+        const submitted = await processPrompt(ctx, caption, deps, [filePart], {
+          modelOverride: pdfModelOverride,
+        });
+        if (submitted) {
+          await ctx.reply(
+            t("bot.pdf_model_fallback", {
+              model: `${pdfModelOverride.providerID}/${pdfModelOverride.modelID}`,
+            }),
+          );
+        }
+        return;
+      }
 
       await processPrompt(ctx, caption, deps, [filePart]);
       return;
