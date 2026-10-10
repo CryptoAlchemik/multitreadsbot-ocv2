@@ -72,6 +72,12 @@ class QuestionManager {
     return this.getState(scopeKey).requestID;
   }
 
+  findScopeKeysByRequestID(requestID: string): string[] {
+    return Array.from(this.stateByScope)
+      .filter(([, state]) => state.isActive && state.requestID === requestID)
+      .map(([scopeKey]) => scopeKey);
+  }
+
   getSessionRoute(scopeKey: string = "global"): SessionRoute | null {
     return this.getState(scopeKey).sessionRoute;
   }

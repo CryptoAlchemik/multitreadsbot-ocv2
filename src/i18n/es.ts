@@ -475,6 +475,8 @@ export const es: I18nDictionary = {
   "question.no_active_project": "❌ No hay un proyecto activo",
   "question.no_active_request": "❌ No hay una solicitud activa",
   "question.send_answers_error": "❌ No se pudieron enviar las respuestas al agente",
+  "question.cancelled_by_agent": "❌ El agente canceló la pregunta. No hace falta responder.",
+  "question.expired_not_delivered": "⚠️ La pregunta expiró o fue cancelada, por lo que tu respuesta NO se entregó al agente.",
   "question.multi_hint": "\n(Puedes seleccionar varias opciones)",
   "question.button.submit": "✅ Listo",
   "question.button.custom": "🔤 Respuesta personalizada",

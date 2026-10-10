@@ -1,5 +1,9 @@
 import { Context, InlineKeyboard } from "grammy";
-import type { SessionFormReplyInput } from "@opencode/client";
+import {
+  isFormAlreadySettledError,
+  isFormNotFoundError,
+  type SessionFormReplyInput,
+} from "@opencode/client";
 import { questionManager } from "../../question/manager.js";
 import type { Question } from "../../question/types.js";
 import { getClientForServer } from "../../server/client-scope.js";
@@ -9,9 +13,14 @@ import { summaryAggregator } from "../../summary/aggregator.js";
 import { interactionManager } from "../../interaction/manager.js";
 import { DEFAULT_ALLOWED_INTERACTION_COMMANDS } from "../../interaction/manager.js";
 import { logger } from "../../utils/logger.js";
-import { safeBackgroundTask } from "../../utils/safe-background-task.js";
+import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import { t } from "../../i18n/index.js";
-import { getScopeKeyFromContext, getThreadIdFromScopeKey, getThreadSendOptions } from "../scope.js";
+import {
+  getScopeFromKey,
+  getScopeKeyFromContext,
+  getThreadIdFromScopeKey,
+  getThreadSendOptions,
+} from "../scope.js";
 
 const MAX_BUTTON_LENGTH = 60;
 const QUESTION_ALLOWED_COMMANDS = [...DEFAULT_ALLOWED_INTERACTION_COMMANDS, "/last"];
@@ -19,6 +28,9 @@ const BOOLEAN_OPTIONS = [
   { label: "✅ True", description: "", value: "true" },
   { label: "❌ False", description: "", value: "false" },
 ] as const;
+const FORM_REPLY_TIMEOUT_MS = 15_000;
+const MAX_CLOSED_FORM_IDS = 200;
+const closedFormIDs = new Set<string>();
 const SAFE_STRING_PATTERNS = new Map<string, RegExp>([["^[a-z]+$", /^[a-z]+$/]]);
 
 type FormAnswerValue = SessionFormReplyInput["answer"][string];
@@ -83,6 +95,21 @@ function matchesFormat(format: Question["format"] | undefined, value: string): b
   }
 }
 
+export function markQuestionClosed(formID: string): void {
+  closedFormIDs.delete(formID);
+  closedFormIDs.add(formID);
+  if (closedFormIDs.size > MAX_CLOSED_FORM_IDS) {
+    const oldest = closedFormIDs.values().next().value;
+    if (oldest !== undefined) {
+      closedFormIDs.delete(oldest);
+    }
+  }
+}
+
+export function wasQuestionClosed(formID: string): boolean {
+  return closedFormIDs.has(formID);
+}
+
 function getCallbackMessageId(ctx: Context): number | null {
   const message = ctx.callbackQuery?.message;
   if (!message || !("message_id" in message)) {
@@ -98,6 +125,14 @@ function clearQuestionInteraction(reason: string, scopeKey: string): void {
   if (state?.kind === "question") {
     interactionManager.clear(reason, scopeKey);
   }
+}
+
+function clearQuestionState(reason: string, scopeKey: string, expectedRequestID: string | null): void {
+  if (questionManager.getRequestID(scopeKey) !== expectedRequestID) {
+    return;
+  }
+  clearQuestionInteraction(reason, scopeKey);
+  questionManager.clear(scopeKey);
 }
 
 function syncQuestionInteractionState(
@@ -326,6 +361,7 @@ export async function showCurrentQuestion(
   scopeKey: string,
   threadId: number | null,
 ): Promise<void> {
+  const requestID = questionManager.getRequestID(scopeKey);
   let question = questionManager.getCurrentQuestion(scopeKey);
   while (question && isV2FormQuestion(question) && (question.type === "external" || !isActiveFormQuestion(question, scopeKey) || question.hidden || question.default !== undefined)) {
     if (isActiveFormQuestion(question, scopeKey) && question.default !== undefined) {
@@ -346,6 +382,13 @@ export async function showCurrentQuestion(
     ),
     ...getThreadSendOptions(threadId),
   });
+
+  if (questionManager.getRequestID(scopeKey) !== requestID) {
+    await bot.deleteMessage(chatId, message.message_id).catch((error) => {
+      logger.debug("[QuestionHandler] Failed to delete question shown after dismissal", { requestID, error });
+    });
+    return;
+  }
 
   questionManager.addMessageId(message.message_id, scopeKey);
   questionManager.setActiveMessageId(message.message_id, scopeKey);
@@ -412,10 +455,13 @@ async function showPollSummary(
   threadId: number | null,
 ): Promise<void> {
   const answers = questionManager.getAllAnswers(scopeKey);
+  const formID = questionManager.getRequestID(scopeKey);
   const completed = await sendAllAnswersToAgent(bot, chatId, scopeKey, threadId);
   if (!completed) {
     return;
   }
+
+  clearQuestionState("question_completed", scopeKey, formID);
 
   if (answers.length === 0) {
     await bot.sendMessage(
@@ -426,9 +472,21 @@ async function showPollSummary(
   } else {
     await bot.sendMessage(chatId, formatAnswersSummary(answers), getThreadSendOptions(threadId));
   }
+}
 
-  clearQuestionInteraction("question_completed", scopeKey);
-  questionManager.clear(scopeKey);
+async function abortAnswerFlow(
+  bot: Context["api"],
+  chatId: number,
+  scopeKey: string,
+  threadId: number | null,
+  formID: string | null,
+  messageKey: Parameters<typeof t>[0],
+): Promise<false> {
+  clearQuestionState(INTERACTION_CLEAR_REASON.QUESTION_ERROR, scopeKey, formID);
+  await bot.sendMessage(chatId, t(messageKey), getThreadSendOptions(threadId)).catch((error) => {
+    logger.debug("[QuestionHandler] Failed to send answer flow error notice", { formID, error });
+  });
+  return false;
 }
 
 async function sendAllAnswersToAgent(
@@ -449,8 +507,7 @@ async function sendAllAnswersToAgent(
 
   if (!formID) {
     if (isV2Form) {
-      await bot.sendMessage(chatId, t("question.no_active_request"), getThreadSendOptions(threadId));
-      return false;
+      return abortAnswerFlow(bot, chatId, scopeKey, threadId, null, "question.no_active_request");
     }
     return true;
   }
@@ -458,8 +515,7 @@ async function sendAllAnswersToAgent(
   const sessionID = questionManager.getSessionRoute(scopeKey)?.sessionId ?? currentSession?.id;
   if (!sessionID) {
     if (isV2Form) {
-      await bot.sendMessage(chatId, t("question.no_active_request"), getThreadSendOptions(threadId));
-      return false;
+      return abortAnswerFlow(bot, chatId, scopeKey, threadId, formID, "question.no_active_request");
     }
     return true;
   }
@@ -480,27 +536,102 @@ async function sendAllAnswersToAgent(
     if (parsedAnswer !== undefined) {
       answer[question.key] = parsedAnswer;
     } else if (question.required) {
-      await bot.sendMessage(chatId, t("question.processing_error_callback"), getThreadSendOptions(threadId));
-      return false;
+      return abortAnswerFlow(bot, chatId, scopeKey, threadId, formID, "question.processing_error_callback");
     }
   }
 
-  safeBackgroundTask({
-    taskName: "session.form.reply",
-    task: async () => {
-      const { client } = await getClientForServer(serverId);
-      return client.session.form.reply({
-        sessionID,
-        formID,
-        answer,
-      });
-    },
-    onError: (error) => {
-      logger.error("[QuestionHandler] Failed to send answers via session.form.reply:", error);
-      void bot.sendMessage(chatId, t("question.send_answers_error"), getThreadSendOptions(threadId)).catch(() => {});
-    },
-  });
+  try {
+    const { client } = await getClientForServer(serverId);
+    await client.session.form.reply(
+      { sessionID, formID, answer },
+      { signal: AbortSignal.timeout(FORM_REPLY_TIMEOUT_MS) },
+    );
+  } catch (error) {
+    logger.error(
+      `[QuestionHandler] Failed to send answers via session.form.reply: formID=${formID}, sessionId=${sessionID}`,
+      error,
+    );
+    const messageKey =
+      isFormNotFoundError(error) || isFormAlreadySettledError(error)
+        ? "question.expired_not_delivered"
+        : "question.send_answers_error";
+    return abortAnswerFlow(bot, chatId, scopeKey, threadId, formID, messageKey);
+  }
   return true;
+}
+
+/**
+ * Drop a question that was closed server-side (cancelled or answered elsewhere):
+ * delete the Telegram prompts, clear local state and, for cancellations, tell the user.
+ */
+export async function dismissQuestionRequest(
+  api: Context["api"],
+  formID: string,
+  { reason, serverId }: { reason: "replied" | "cancelled"; serverId?: string },
+): Promise<boolean> {
+  markQuestionClosed(formID);
+  const scopeKey = questionManager.findScopeKeysByRequestID(formID).find((candidate) => {
+    const routeServerId = questionManager.getSessionRoute(candidate)?.serverId;
+    return !serverId || !routeServerId || routeServerId === serverId;
+  });
+  if (!scopeKey) {
+    return false;
+  }
+
+  const activeMessageId = questionManager.getActiveMessageId(scopeKey);
+  clearQuestionInteraction(
+    reason === "cancelled"
+      ? INTERACTION_CLEAR_REASON.QUESTION_CANCELLED
+      : INTERACTION_CLEAR_REASON.QUESTION_REPLIED_ELSEWHERE,
+    scopeKey,
+  );
+  questionManager.clear(scopeKey);
+  logger.info(`[QuestionHandler] Dismissed question: formID=${formID}, scope=${scopeKey}, reason=${reason}`);
+
+  const scope = getScopeFromKey(scopeKey);
+  if (!scope) {
+    return true;
+  }
+
+  if (activeMessageId !== null) {
+    await removeDismissedQuestionMessage(api, scope.chatId, activeMessageId, formID);
+  }
+
+  if (reason === "cancelled") {
+    await api
+      .sendMessage(scope.chatId, t("question.cancelled_by_agent"), getThreadSendOptions(scope.threadId))
+      .catch((error) => {
+        logger.warn("[QuestionHandler] Failed to send question cancelled notice", { formID, error });
+      });
+  }
+
+  return true;
+}
+
+async function removeDismissedQuestionMessage(
+  api: Context["api"],
+  chatId: number,
+  messageId: number,
+  formID: string,
+): Promise<void> {
+  try {
+    await api.deleteMessage(chatId, messageId);
+  } catch (deleteError) {
+    logger.debug("[QuestionHandler] Failed to delete dismissed question message", {
+      formID,
+      messageId,
+      error: deleteError,
+    });
+    try {
+      await api.editMessageReplyMarkup(chatId, messageId, { reply_markup: { inline_keyboard: [] } });
+    } catch (editError) {
+      logger.debug("[QuestionHandler] Failed to remove keyboard from dismissed question message", {
+        formID,
+        messageId,
+        error: editError,
+      });
+    }
+  }
 }
 
 function isActiveFormQuestion(question: Question, scopeKey: string): boolean {

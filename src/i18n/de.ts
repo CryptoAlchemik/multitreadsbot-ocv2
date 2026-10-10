@@ -477,6 +477,8 @@ export const de: I18nDictionary = {
   "question.no_active_project": "❌ Kein aktives Projekt",
   "question.no_active_request": "❌ Keine aktive Anfrage",
   "question.send_answers_error": "❌ Antworten konnten nicht an den Agenten gesendet werden",
+  "question.cancelled_by_agent": "❌ Die Frage wurde vom Agenten abgebrochen. Eine Antwort ist nicht nötig.",
+  "question.expired_not_delivered": "⚠️ Die Frage ist abgelaufen oder wurde abgebrochen, daher wurde deine Antwort NICHT an den Agenten übermittelt.",
   "question.multi_hint": "\n(Du kannst mehrere Optionen auswählen)",
   "question.button.submit": "✅ Fertig",
   "question.button.custom": "🔤 Eigene Antwort",
