@@ -23,6 +23,20 @@ const MULTIPLE_QUESTION: Question = {
 };
 
 describe("questionManager", () => {
+  it("finds only active scopes by request id", () => {
+    questionManager.clear("123:1");
+    questionManager.clear("123:2");
+    questionManager.startQuestions([SINGLE_QUESTION], "req-find", "123:1");
+    questionManager.startQuestions([SINGLE_QUESTION], "req-other", "123:2");
+
+    expect(questionManager.findScopeKeysByRequestID("req-find")).toEqual(["123:1"]);
+    expect(questionManager.findScopeKeysByRequestID("missing")).toEqual([]);
+
+    questionManager.clear("123:1");
+    questionManager.clear("123:2");
+    expect(questionManager.findScopeKeysByRequestID("req-find")).toEqual([]);
+  });
+
   it("starts poll and moves through questions", () => {
     questionManager.startQuestions([SINGLE_QUESTION, MULTIPLE_QUESTION], "req-1");
 

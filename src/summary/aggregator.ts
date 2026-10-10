@@ -76,6 +76,8 @@ type AggregatorEventType =
   | "session.idle"
   | "session.compaction.ended"
   | "form.created"
+  | "form.replied"
+  | "form.cancelled"
   | "permission.asked"
   | "permission.replied";
 type AggregatorEvent = Extract<V2Event, { type: AggregatorEventType }>;
@@ -166,6 +168,8 @@ function isAggregatorEvent(event: V2Event): event is AggregatorEvent {
     case "session.idle":
     case "session.compaction.ended":
     case "form.created":
+    case "form.replied":
+    case "form.cancelled":
     case "permission.asked":
     case "permission.replied":
       return true;
@@ -255,6 +259,11 @@ type PermissionRepliedCallback = (
   route?: SessionRoute,
 ) => void;
 
+type QuestionClosedCallback = (
+  info: { sessionID: string; formID: string; reason: "replied" | "cancelled" },
+  route?: SessionRoute,
+) => void;
+
 type SessionDiffCallback = (sessionId: string, diffs: FileChange[], route?: SessionRoute) => void;
 
 type FileChangeCallback = (change: FileChange, sessionId: string, route?: SessionRoute) => void;
@@ -300,6 +309,7 @@ class SummaryAggregator {
   private onToolFileCallback: ToolFileCallback | null = null;
   private onQuestionCallback: QuestionCallback | null = null;
   private onQuestionErrorCallback: QuestionErrorCallback | null = null;
+  private onQuestionClosedCallback: QuestionClosedCallback | null = null;
   private onThinkingCallback: ThinkingCallback | null = null;
   private onTypingIndicatorCallback: TypingIndicatorCallback | null = null;
   private onTokensCallback: TokensCallback | null = null;
@@ -428,6 +438,10 @@ class SummaryAggregator {
 
   setOnQuestionError(callback: QuestionErrorCallback): void {
     this.onQuestionErrorCallback = callback;
+  }
+
+  setOnQuestionClosed(callback: QuestionClosedCallback): void {
+    this.onQuestionClosedCallback = callback;
   }
 
   setOnThinking(callback: ThinkingCallback): void {
@@ -589,6 +603,8 @@ class SummaryAggregator {
       case "session.idle": return this.handleV2Idle(event);
       case "session.compaction.ended": return this.handleV2Compaction(event);
       case "form.created": return this.handleV2Form(event);
+      case "form.replied": return this.handleV2FormClosed(event.data.sessionID, event.data.id, "replied");
+      case "form.cancelled": return this.handleV2FormClosed(event.data.sessionID, event.data.id, "cancelled");
       case "permission.asked": return this.handleV2Permission(event);
       case "permission.replied": return this.handleV2PermissionReplied(event);
       default: return assertNever(event);
@@ -821,6 +837,16 @@ class SummaryAggregator {
         ? this.onQuestionCallback!(form.sessionID, questions, form.id)
         : this.onQuestionCallback!(form.sessionID, questions, form.id, route),
       "[Aggregator] Error in form callback:",
+    );
+  }
+
+  private handleV2FormClosed(sessionID: string, formID: string, reason: "replied" | "cancelled"): void {
+    if (!this.onQuestionClosedCallback) return;
+    const info = { sessionID, formID, reason };
+    const route = this.routeForSessionId(sessionID);
+    invokeCallback(
+      () => this.isDefaultRoute(route) ? this.onQuestionClosedCallback!(info) : this.onQuestionClosedCallback!(info, route),
+      "[Aggregator] Error in form closed callback:",
     );
   }
 

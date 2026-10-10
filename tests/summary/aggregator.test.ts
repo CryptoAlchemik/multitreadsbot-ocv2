@@ -215,6 +215,29 @@ describe("summary/aggregator V2 events", () => {
     );
   });
 
+  it("dispatches V2 form.replied and form.cancelled as question closed", () => {
+    const onClosed = vi.fn();
+    summaryAggregator.setOnQuestionClosed(onClosed);
+    const replied: EventOf<"form.replied"> = {
+      id: "evt-form-replied", created: Date.now(), type: "form.replied",
+      data: { id: "form-1", sessionID: "session-1", answer: {} },
+    };
+    const cancelled: EventOf<"form.cancelled"> = {
+      id: "evt-form-cancelled", created: Date.now(), type: "form.cancelled",
+      data: { id: "form-2", sessionID: "session-1" },
+    };
+
+    summaryAggregator.processEvent(replied);
+    summaryAggregator.processEvent(cancelled, { serverId: "server-2" });
+
+    expect(onClosed).toHaveBeenNthCalledWith(1, { sessionID: "session-1", formID: "form-1", reason: "replied" });
+    expect(onClosed).toHaveBeenNthCalledWith(
+      2,
+      { sessionID: "session-1", formID: "form-2", reason: "cancelled" },
+      { serverId: "server-2", sessionId: "session-1" },
+    );
+  });
+
   it("preserves every V2 form field and option for the question bridge", () => {
     const onQuestion = vi.fn();
     summaryAggregator.setOnQuestion(onQuestion);

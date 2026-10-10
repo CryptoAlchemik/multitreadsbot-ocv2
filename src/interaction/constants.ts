@@ -3,6 +3,8 @@ export const INTERACTION_CLEAR_REASON = {
   STATE_REPLACED: "state_replaced",
   EXPIRED: "expired",
   QUESTION_ERROR: "question_error",
+  QUESTION_CANCELLED: "question_cancelled",
+  QUESTION_REPLIED_ELSEWHERE: "question_replied_elsewhere",
   QUESTION_REPLACED_BY_NEW_POLL: "question_replaced_by_new_poll",
   BOT_STARTUP: "bot_startup",
   CALLBACK_HANDLER_ERROR: "callback_handler_error",

@@ -61,8 +61,10 @@ import {
 import { DevopsManager } from "../devops/manager.js";
 import { devopsSettingsManager } from "../settings/manager.js";
 import {
+  dismissQuestionRequest,
   handleQuestionCallback,
   showCurrentQuestion,
+  wasQuestionClosed,
   handleQuestionTextAnswer,
 } from "./handlers/question.js";
 import {
@@ -458,6 +460,11 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
 
       await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, true);
 
+      if (wasQuestionClosed(requestId)) {
+        logger.info(`[Bot] Skipping question that was already closed: requestID=${requestId}`);
+        return;
+      }
+
       const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
       if (!target) {
         return;
@@ -475,6 +482,11 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
           INTERACTION_CLEAR_REASON.QUESTION_REPLACED_BY_NEW_POLL,
           target.scopeKey,
         );
+      }
+
+      if (wasQuestionClosed(requestId)) {
+        logger.info(`[Bot] Skipping question that was already closed: requestID=${requestId}`);
+        return;
       }
 
       logger.info(
@@ -1114,6 +1126,22 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
     }
 
     clearAllInteractionState(INTERACTION_CLEAR_REASON.QUESTION_ERROR, GLOBAL_SCOPE_KEY);
+  });
+
+  summaryAggregator.setOnQuestionClosed(({ sessionID, formID, reason }, route) => {
+    if (!botInstance) {
+      return;
+    }
+
+    logger.info(
+      `[Bot] Question closed server-side: formID=${formID}, sessionId=${sessionID}, reason=${reason}`,
+    );
+    void dismissQuestionRequest(botInstance.api, formID, {
+      reason,
+      serverId: route?.serverId,
+    }).catch((error) => {
+      logger.warn("[Bot] Failed to dismiss closed question", { formID, error });
+    });
   });
 
   summaryAggregator.setOnPermission((request, route) => {

@@ -595,6 +595,8 @@ export const en = {
   "question.no_active_request": "❌ No active request",
   "question.send_answers_error": "❌ Failed to send answers to agent",
   "question.multi_hint": "\n(You can select multiple options)",
+  "question.cancelled_by_agent": "❌ The question was cancelled by the agent. No answer is needed.",
+  "question.expired_not_delivered": "⚠️ The question expired or was cancelled, so your answer was NOT delivered to the agent.",
   "question.button.submit": "✅ Done",
   "question.button.custom": "🔤 Custom answer",
   "question.button.cancel": "❌ Cancel",

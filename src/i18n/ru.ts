@@ -537,6 +537,8 @@ export const ru: I18nDictionary = {
   "question.no_active_request": "❌ Нет активного запроса",
   "question.send_answers_error": "❌ Не удалось отправить ответы агенту",
   "question.multi_hint": "\n(Можно выбрать несколько вариантов)",
+  "question.cancelled_by_agent": "❌ Вопрос отменён агентом. Отвечать не нужно.",
+  "question.expired_not_delivered": "⚠️ Вопрос устарел или был отменён, поэтому ваш ответ НЕ доставлен агенту.",
   "question.button.submit": "✅ Готово",
   "question.button.custom": "🔤 Свой ответ",
   "question.button.cancel": "❌ Отмена",

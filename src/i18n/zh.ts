@@ -423,6 +423,8 @@ export const zh: I18nDictionary = {
   "question.no_active_project": "❌ 没有活动项目",
   "question.no_active_request": "❌ 没有活动请求",
   "question.send_answers_error": "❌ 向代理发送答案失败",
+  "question.cancelled_by_agent": "❌ 代理已取消该问题，无需回答。",
+  "question.expired_not_delivered": "⚠️ 该问题已过期或被取消，您的答案未能送达代理。",
   "question.multi_hint": "\n（你可以选择多个选项）",
   "question.button.submit": "✅ 完成",
   "question.button.custom": "🔤 自定义回答",

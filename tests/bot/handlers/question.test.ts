@@ -3,9 +3,11 @@ import type { Context } from "grammy";
 import { questionManager } from "../../../src/question/manager.js";
 import { interactionManager } from "../../../src/interaction/manager.js";
 import {
+  dismissQuestionRequest,
   handleQuestionCallback,
   handleQuestionTextAnswer,
   showCurrentQuestion,
+  wasQuestionClosed,
 } from "../../../src/bot/handlers/question.js";
 import type { Question } from "../../../src/question/types.js";
 import type { SessionRoute } from "../../../src/session/route.js";
@@ -332,7 +334,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "req-origin",
       answer: { choice: "yes" },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("replies to V2 forms with field keys and multiselect option values", async () => {
@@ -355,7 +357,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-1",
       answer: { environment: "prod", targets: ["linux", "macos"] },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("replies to V2 number, integer, and boolean fields with typed values", async () => {
@@ -377,7 +379,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-typed",
       answer: { ratio: 1.5, count: 2, enabled: true },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("keeps an invalid required V2 integer unanswered and does not submit the form", async () => {
@@ -420,7 +422,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-ranges",
       answer: { ratio: 1.5, count: 3 },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("enforces V2 multiselect values, bounds, and custom semantics", async () => {
@@ -445,7 +447,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-targets",
       answer: { targets: ["linux", "macos"] },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("only offers custom answers for V2 fields that permit them", async () => {
@@ -489,7 +491,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-external",
       answer: { choice: "one" },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("keeps an invalid V2 pattern active and validates supported string formats", async () => {
@@ -520,7 +522,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-email",
       answer: { email: "user@example.test" },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("preserves raw safe-pattern strings and retains unsafe-pattern corrections", async () => {
@@ -557,7 +559,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-raw-string",
       answer: { label: "  keep spaces  " },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("omits an optional V2 scalar field when skipped", async () => {
@@ -574,7 +576,7 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-optional",
       answer: {},
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 
   it("does not skip a required V2 scalar field", async () => {
@@ -591,7 +593,7 @@ describe("bot/handlers/question", () => {
     expect(mocked.formReplyMock).not.toHaveBeenCalled();
   });
 
-  it("keeps an active hidden required V2 field open when it cannot be answered", async () => {
+  it("clears state and informs the user when an active hidden required V2 field cannot be answered", async () => {
     const api = createApi([]);
     questionManager.startQuestions([
       { key: "secret", protocol: "value", type: "string", header: "Secret", question: "Secret", options: [], hidden: true, required: true },
@@ -599,10 +601,209 @@ describe("bot/handlers/question", () => {
 
     await showCurrentQuestion(api, 123, "global", null);
 
-    expect(questionManager.isActive()).toBe(true);
-    expect(questionManager.getCurrentIndex()).toBe(1);
+    expect(questionManager.isActive()).toBe(false);
+    expect(interactionManager.getSnapshot()).toBeNull();
     expect(mocked.formReplyMock).not.toHaveBeenCalled();
     expect(api.sendMessage).toHaveBeenCalledWith(123, t("question.processing_error_callback"), {});
+  });
+
+  it("does not send the completed summary and tells the user when form.reply reports FormNotFound", async () => {
+    const api = createApi([960]);
+    const scopeKey = "123:960";
+    const notFound = Object.assign(new Error("Form not found"), { _tag: "FormNotFoundError" });
+    mocked.formReplyMock.mockRejectedValue(notFound);
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+    ], "form-gone", scopeKey, ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, scopeKey, 960);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 960, api, 960));
+
+    const sent = vi.mocked(api.sendMessage).mock.calls.map((call) => call[1]);
+    expect(sent).toContain(t("question.expired_not_delivered"));
+    expect(sent).not.toContainEqual(expect.stringContaining("Poll completed"));
+    expect(questionManager.isActive(scopeKey)).toBe(false);
+    expect(interactionManager.getSnapshot(scopeKey)).toBeNull();
+  });
+
+  it("reports a generic error when form.reply fails for another reason", async () => {
+    const api = createApi([961]);
+    mocked.formReplyMock.mockRejectedValue(new Error("network down"));
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+    ], "form-fail", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 961, api));
+
+    expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.send_answers_error"), {});
+    expect(questionManager.isActive()).toBe(false);
+  });
+
+  it("tells the user the answer was not delivered when the form was already settled", async () => {
+    const api = createApi([962]);
+    mocked.formReplyMock.mockRejectedValue(Object.assign(new Error("settled"), { _tag: "FormAlreadySettledError" }));
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+    ], "form-settled", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 962, api));
+
+    expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.expired_not_delivered"), {});
+    expect(questionManager.isActive()).toBe(false);
+  });
+
+  it("clears question state and interaction on a generic form.reply failure", async () => {
+    const api = createApi([963]);
+    mocked.formReplyMock.mockRejectedValue(new Error("boom"));
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+    ], "form-generic", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 963, api));
+
+    expect(interactionManager.getSnapshot()).toBeNull();
+    expect(questionManager.isActive()).toBe(false);
+  });
+
+  it("passes a timeout signal to form.reply", async () => {
+    const api = createApi([964]);
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+    ], "form-signal", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 964, api));
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith(expect.any(Object), { signal: expect.any(AbortSignal) });
+  });
+
+  it("does not wipe a newer request or lose the summary when the reply completes late", async () => {
+    const api = createApi([966, 967]);
+    let resolveReply: () => void = () => {};
+    mocked.formReplyMock.mockImplementation(() => new Promise<void>((resolve) => { resolveReply = resolve; }));
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+    ], "form-old", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    const pending = handleQuestionCallback(createCallbackContext("question:select:0:0", 966, api));
+    await vi.waitFor(() => expect(mocked.formReplyMock).toHaveBeenCalled());
+    questionManager.startQuestions([QUESTION_ONE], "form-new", "global", ORIGINATING_ROUTE);
+    resolveReply();
+    await pending;
+
+    expect(questionManager.getRequestID()).toBe("form-new");
+    expect(questionManager.isActive()).toBe(true);
+  });
+
+  it("sends the summary exactly once when the form is dismissed as replied while form.reply is pending", async () => {
+    const api = createApi([968, 969]);
+    let resolveReply: () => void = () => {};
+    mocked.formReplyMock.mockImplementation(() => new Promise<void>((resolve) => { resolveReply = resolve; }));
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+    ], "form-echo", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    const pending = handleQuestionCallback(createCallbackContext("question:select:0:0", 968, api));
+    await vi.waitFor(() => expect(mocked.formReplyMock).toHaveBeenCalled());
+    await dismissQuestionRequest(api, "form-echo", { reason: "replied", serverId: "server-origin" });
+    resolveReply();
+    await pending;
+
+    const summaries = vi.mocked(api.sendMessage).mock.calls.filter((call) => String(call[1]).includes("Poll completed"));
+    expect(summaries).toHaveLength(1);
+    expect(questionManager.isActive()).toBe(false);
+  });
+
+  it("does not show a question that was closed while its prompt was being sent", async () => {
+    const api = createApi([971]);
+    let releaseSend: () => void = () => {};
+    vi.mocked(api.sendMessage).mockImplementationOnce(() => new Promise((resolve) => {
+      releaseSend = () => resolve({ message_id: 971 } as never);
+    }));
+    questionManager.startQuestions([QUESTION_ONE], "form-race-send", "123:971", ORIGINATING_ROUTE);
+
+    const showing = showCurrentQuestion(api, 123, "123:971", 971);
+    await dismissQuestionRequest(api, "form-race-send", { reason: "cancelled" });
+    releaseSend();
+    await showing;
+
+    expect(api.deleteMessage).toHaveBeenCalledWith(123, 971);
+    expect(interactionManager.getSnapshot("123:971")).toBeNull();
+  });
+
+  describe("dismissQuestionRequest", () => {
+    it("records a cancel that arrives before the question was created", async () => {
+      const api = createApi([980]);
+
+      expect(wasQuestionClosed("form-early")).toBe(false);
+      expect(await dismissQuestionRequest(api, "form-early", { reason: "cancelled" })).toBe(false);
+
+      expect(wasQuestionClosed("form-early")).toBe(true);
+    });
+
+    it("falls back to removing the inline keyboard when deleting the prompt fails", async () => {
+      const api = createApi([981]);
+      const editMarkup = vi.fn().mockResolvedValue(true);
+      (api as unknown as { editMessageReplyMarkup: typeof editMarkup }).editMessageReplyMarkup = editMarkup;
+      vi.mocked(api.deleteMessage).mockRejectedValue(new Error("cannot delete"));
+      questionManager.startQuestions([QUESTION_ONE], "form-del-fail", "123:981", ORIGINATING_ROUTE);
+      await showCurrentQuestion(api, 123, "123:981", 981);
+
+      const dismissed = await dismissQuestionRequest(api, "form-del-fail", { reason: "replied" });
+
+      expect(dismissed).toBe(true);
+      expect(editMarkup).toHaveBeenCalledWith(123, 981, { reply_markup: { inline_keyboard: [] } });
+      expect(questionManager.isActive("123:981")).toBe(false);
+    });
+
+    async function startShownForm(api: Context["api"], scopeKey: string, formID: string): Promise<void> {
+      questionManager.startQuestions([QUESTION_ONE], formID, scopeKey, ORIGINATING_ROUTE);
+      await showCurrentQuestion(api, 123, scopeKey, 970);
+    }
+
+    it("deletes prompts, clears state and notifies the topic when cancelled", async () => {
+      const api = createApi([970]);
+      await startShownForm(api, "123:970", "form-cancel");
+
+      const dismissed = await dismissQuestionRequest(api, "form-cancel", { reason: "cancelled", serverId: "server-origin" });
+
+      expect(dismissed).toBe(true);
+      expect(api.deleteMessage).toHaveBeenCalledWith(123, 970);
+      expect(questionManager.isActive("123:970")).toBe(false);
+      expect(interactionManager.getSnapshot("123:970")).toBeNull();
+      expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.cancelled_by_agent"), { message_thread_id: 970 });
+    });
+
+    it("clears silently when replied elsewhere", async () => {
+      const api = createApi([970]);
+      await startShownForm(api, "123:970", "form-replied");
+      vi.mocked(api.sendMessage).mockClear();
+
+      const dismissed = await dismissQuestionRequest(api, "form-replied", { reason: "replied" });
+
+      expect(dismissed).toBe(true);
+      expect(api.deleteMessage).toHaveBeenCalledWith(123, 970);
+      expect(api.sendMessage).not.toHaveBeenCalled();
+      expect(questionManager.isActive("123:970")).toBe(false);
+    });
+
+    it("is a no-op when no matching question is active or the server differs", async () => {
+      const api = createApi([970]);
+      await startShownForm(api, "123:970", "form-keep");
+      vi.mocked(api.sendMessage).mockClear();
+
+      expect(await dismissQuestionRequest(api, "unknown", { reason: "cancelled" })).toBe(false);
+      expect(await dismissQuestionRequest(api, "form-keep", { reason: "cancelled", serverId: "other-server" })).toBe(false);
+
+      expect(api.sendMessage).not.toHaveBeenCalled();
+      expect(questionManager.isActive("123:970")).toBe(true);
+      questionManager.clear("123:970");
+    });
   });
 
   it("shows the V2 string placeholder as input guidance", async () => {
@@ -633,6 +834,6 @@ describe("bot/handlers/question", () => {
       sessionID: "session-origin",
       formID: "form-defaults",
       answer: { enabled: true, ratio: 1.5, hidden: 2 },
-    });
+    }, { signal: expect.any(AbortSignal) });
   });
 });
