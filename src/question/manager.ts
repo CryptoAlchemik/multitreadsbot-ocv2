@@ -18,6 +18,7 @@ class QuestionManager {
       isActive: false,
       requestID: null,
       sessionRoute: null,
+      detached: false,
     };
   }
 
@@ -65,7 +66,24 @@ class QuestionManager {
       isActive: true,
       requestID,
       sessionRoute,
+      detached: false,
     });
+  }
+
+  /** Marks the active question as no longer backed by a pending server-side form. */
+  markDetached(scopeKey: string = "global"): boolean {
+    const state = this.getState(scopeKey);
+    if (!state.isActive || state.detached) {
+      return false;
+    }
+
+    state.detached = true;
+    return true;
+  }
+
+  isDetached(scopeKey: string = "global"): boolean {
+    const state = this.getState(scopeKey);
+    return state.isActive && state.detached;
   }
 
   getRequestID(scopeKey: string = "global"): string | null {

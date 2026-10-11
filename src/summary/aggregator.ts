@@ -1,4 +1,4 @@
-import type { FormField, V2Event } from "@opencode/client";
+import type { FormField, FormInfo, V2Event } from "@opencode/client";
 import type { CodeFileData } from "./formatter.js";
 import { normalizePathForDisplay, prepareCodeFile } from "./formatter.js";
 import type { Question } from "../question/types.js";
@@ -830,7 +830,7 @@ class SummaryAggregator {
   private handleV2Form(event: Extract<AggregatorEvent, { type: "form.created" }>): void {
     const { form } = event.data;
     if (!this.isTrackedSession(form.sessionID) || !this.onQuestionCallback) return;
-    const questions = form.fields.map((field) => this.questionFromV2Field(field));
+    const questions = this.questionsFromForm(form);
     const route = this.routeForSessionId(form.sessionID);
     invokeCallback(
       () => this.isDefaultRoute(route)
@@ -848,6 +848,10 @@ class SummaryAggregator {
       () => this.isDefaultRoute(route) ? this.onQuestionClosedCallback!(info) : this.onQuestionClosedCallback!(info, route),
       "[Aggregator] Error in form closed callback:",
     );
+  }
+
+  questionsFromForm(form: Pick<FormInfo, "fields">): Question[] {
+    return form.fields.map((field) => this.questionFromV2Field(field));
   }
 
   private questionFromV2Field(field: FormField): Question {

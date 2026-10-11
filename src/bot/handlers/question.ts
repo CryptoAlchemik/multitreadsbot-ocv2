@@ -21,6 +21,7 @@ import {
   getThreadIdFromScopeKey,
   getThreadSendOptions,
 } from "../scope.js";
+import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
 
 const MAX_BUTTON_LENGTH = 60;
 const QUESTION_ALLOWED_COMMANDS = [...DEFAULT_ALLOWED_INTERACTION_COMMANDS, "/last"];
@@ -34,6 +35,13 @@ const closedFormIDs = new Set<string>();
 const SAFE_STRING_PATTERNS = new Map<string, RegExp>([["^[a-z]+$", /^[a-z]+$/]]);
 
 type FormAnswerValue = SessionFormReplyInput["answer"][string];
+
+let promptFallbackDeps: ProcessPromptDeps | null = null;
+
+/** Registers the prompt pipeline dependencies used to deliver answers of closed forms as messages. */
+export function setQuestionPromptDeps(deps: ProcessPromptDeps): void {
+  promptFallbackDeps = deps;
+}
 
 function isV2FormQuestion(question: Pick<Question, "protocol">): boolean {
   return question.protocol === "value";
@@ -206,6 +214,11 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
   }
 
   if (action === "cancel") {
+    if (questionManager.isDetached(scopeKey)) {
+      await releaseQuestion(ctx.api, scopeKey, ctx.chat?.id, INTERACTION_CLEAR_REASON.QUESTION_CANCELLED);
+      await ctx.answerCallbackQuery();
+      return true;
+    }
     questionManager.clearCustomInput(scopeKey);
     questionManager.clearActiveMessage(scopeKey);
     syncQuestionInteractionState("callback", questionIndex, null, scopeKey);
@@ -360,6 +373,7 @@ export async function showCurrentQuestion(
   chatId: number,
   scopeKey: string,
   threadId: number | null,
+  ctx?: Context,
 ): Promise<void> {
   const requestID = questionManager.getRequestID(scopeKey);
   let question = questionManager.getCurrentQuestion(scopeKey);
@@ -371,9 +385,10 @@ export async function showCurrentQuestion(
     question = questionManager.getCurrentQuestion(scopeKey);
   }
   if (!question) {
-    await showPollSummary(bot, chatId, scopeKey, threadId);
+    await showPollSummary(bot, chatId, scopeKey, threadId, ctx);
     return;
   }
+  const detachedAtSend = questionManager.isDetached(scopeKey);
   const message = await bot.sendMessage(chatId, formatQuestionText(question, scopeKey), {
     reply_markup: buildQuestionKeyboard(
       question,
@@ -398,6 +413,9 @@ export async function showCurrentQuestion(
     questionManager.getActiveMessageId(scopeKey),
     scopeKey,
   );
+  if (!detachedAtSend && questionManager.isDetached(scopeKey)) {
+    await announceDetachedQuestion(bot, scopeKey, requestID ?? "");
+  }
   summaryAggregator.stopTypingIndicator();
 }
 
@@ -442,9 +460,9 @@ async function showNextQuestion(ctx: Context, scopeKey: string): Promise<void> {
 
   const threadId = getThreadIdFromScopeKey(scopeKey);
   if (questionManager.hasNextQuestion(scopeKey)) {
-    await showCurrentQuestion(ctx.api, ctx.chat.id, scopeKey, threadId);
+    await showCurrentQuestion(ctx.api, ctx.chat.id, scopeKey, threadId, ctx);
   } else {
-    await showPollSummary(ctx.api, ctx.chat.id, scopeKey, threadId);
+    await showPollSummary(ctx.api, ctx.chat.id, scopeKey, threadId, ctx);
   }
 }
 
@@ -453,15 +471,34 @@ async function showPollSummary(
   chatId: number,
   scopeKey: string,
   threadId: number | null,
+  ctx?: Context,
 ): Promise<void> {
   const answers = questionManager.getAllAnswers(scopeKey);
   const formID = questionManager.getRequestID(scopeKey);
-  const completed = await sendAllAnswersToAgent(bot, chatId, scopeKey, threadId);
-  if (!completed) {
+  const delivery = await sendAllAnswersToAgent(bot, chatId, scopeKey, threadId, ctx);
+  if (delivery === "failed") {
     return;
   }
 
   clearQuestionState("question_completed", scopeKey, formID);
+
+  if (delivery === "nothing_to_send") {
+    await bot
+      .sendMessage(chatId, t("question.late_answers_empty"), getThreadSendOptions(threadId))
+      .catch((error) => {
+        logger.debug("[QuestionHandler] Failed to send empty late answer notice", { formID, error });
+      });
+    return;
+  }
+
+  if (delivery === "sent_as_message") {
+    await bot
+      .sendMessage(chatId, t("question.answers_sent_as_message"), getThreadSendOptions(threadId))
+      .catch((error) => {
+        logger.debug("[QuestionHandler] Failed to send late answer notice", { formID, error });
+      });
+    return;
+  }
 
   if (answers.length === 0) {
     await bot.sendMessage(
@@ -481,12 +518,64 @@ async function abortAnswerFlow(
   threadId: number | null,
   formID: string | null,
   messageKey: Parameters<typeof t>[0],
-): Promise<false> {
+): Promise<"failed"> {
   clearQuestionState(INTERACTION_CLEAR_REASON.QUESTION_ERROR, scopeKey, formID);
   await bot.sendMessage(chatId, t(messageKey), getThreadSendOptions(threadId)).catch((error) => {
     logger.debug("[QuestionHandler] Failed to send answer flow error notice", { formID, error });
   });
-  return false;
+  return "failed";
+}
+
+type AnswerDelivery = "sent" | "sent_as_message" | "nothing_to_send" | "failed";
+
+function formatAnswerValue(question: Question, value: FormAnswerValue): string {
+  const labelOf = (item: string): string =>
+    question.options.find((option) => option.value === item)?.label ?? item;
+  return typeof value === "object" ? value.map(labelOf).join(", ") : labelOf(String(value));
+}
+
+const collapseLines = (value: string): string => value.replace(/\s*\n\s*/g, " ");
+
+/** Agent-facing text (not UI): the answers of a form that can no longer be replied to. */
+function buildLateAnswerPrompt(
+  scopeKey: string,
+  answer: Readonly<Record<string, FormAnswerValue>>,
+): string | null {
+  const lines = questionManager.getQuestions(scopeKey).flatMap((question) => {
+    const value = question.key === undefined ? undefined : answer[question.key];
+    return value === undefined
+      ? []
+      : [
+          `Q: ${collapseLines(question.question)}`,
+          `A: ${collapseLines(formatAnswerValue(question, value))}`,
+        ];
+  });
+  return lines.length === 0
+    ? null
+    : ["Answer to your earlier question (the form was already closed):", ...lines].join("\n");
+}
+
+async function sendAnswersAsMessage(
+  ctx: Context | undefined,
+  scopeKey: string,
+  text: string,
+): Promise<boolean> {
+  const sessionRoute = questionManager.getSessionRoute(scopeKey);
+  if (!ctx || !promptFallbackDeps || !sessionRoute) {
+    return false;
+  }
+
+  try {
+    return await processUserPrompt(ctx, text, promptFallbackDeps, [], {
+      confirmedSessionRoute: sessionRoute,
+    });
+  } catch (error) {
+    logger.error("[QuestionHandler] Failed to send late answers as a regular message", {
+      scopeKey,
+      error,
+    });
+    return false;
+  }
 }
 
 async function sendAllAnswersToAgent(
@@ -494,7 +583,8 @@ async function sendAllAnswersToAgent(
   chatId: number,
   scopeKey: string,
   threadId: number | null,
-): Promise<boolean> {
+  ctx?: Context,
+): Promise<AnswerDelivery> {
   const currentSession = getCurrentSession(scopeKey);
   const currentProject = getCurrentProject(scopeKey);
   const formID = questionManager.getRequestID(scopeKey);
@@ -509,7 +599,7 @@ async function sendAllAnswersToAgent(
     if (isV2Form) {
       return abortAnswerFlow(bot, chatId, scopeKey, threadId, null, "question.no_active_request");
     }
-    return true;
+    return "sent";
   }
 
   const sessionID = questionManager.getSessionRoute(scopeKey)?.sessionId ?? currentSession?.id;
@@ -517,7 +607,7 @@ async function sendAllAnswersToAgent(
     if (isV2Form) {
       return abortAnswerFlow(bot, chatId, scopeKey, threadId, formID, "question.no_active_request");
     }
-    return true;
+    return "sent";
   }
 
   const answer: Record<string, FormAnswerValue> = {};
@@ -540,29 +630,45 @@ async function sendAllAnswersToAgent(
     }
   }
 
+  const deliverAsMessage = async (): Promise<AnswerDelivery> => {
+    const prompt = buildLateAnswerPrompt(scopeKey, answer);
+    if (prompt === null) {
+      return "nothing_to_send";
+    }
+    const delivered = await sendAnswersAsMessage(ctx, scopeKey, prompt);
+    return delivered
+      ? "sent_as_message"
+      : abortAnswerFlow(bot, chatId, scopeKey, threadId, formID, "question.expired_not_delivered");
+  };
+
+  if (questionManager.isDetached(scopeKey)) {
+    return deliverAsMessage();
+  }
+
   try {
     const { client } = await getClientForServer(serverId);
     await client.session.form.reply(
       { sessionID, formID, answer },
       { signal: AbortSignal.timeout(FORM_REPLY_TIMEOUT_MS) },
     );
+    markQuestionClosed(formID);
   } catch (error) {
     logger.error(
       `[QuestionHandler] Failed to send answers via session.form.reply: formID=${formID}, sessionId=${sessionID}`,
       error,
     );
-    const messageKey =
-      isFormNotFoundError(error) || isFormAlreadySettledError(error)
-        ? "question.expired_not_delivered"
-        : "question.send_answers_error";
-    return abortAnswerFlow(bot, chatId, scopeKey, threadId, formID, messageKey);
+    if (isFormNotFoundError(error) || isFormAlreadySettledError(error)) {
+      return deliverAsMessage();
+    }
+    return abortAnswerFlow(bot, chatId, scopeKey, threadId, formID, "question.send_answers_error");
   }
-  return true;
+  return "sent";
 }
 
 /**
- * Drop a question that was closed server-side (cancelled or answered elsewhere):
- * delete the Telegram prompts, clear local state and, for cancellations, tell the user.
+ * Handle a question closed server-side. Answered elsewhere: delete the Telegram prompts and
+ * clear local state. Cancelled: keep the prompt alive but detach it from the server form, so a
+ * late answer is delivered to the agent as a regular message.
  */
 export async function dismissQuestionRequest(
   api: Context["api"],
@@ -578,33 +684,88 @@ export async function dismissQuestionRequest(
     return false;
   }
 
-  const activeMessageId = questionManager.getActiveMessageId(scopeKey);
-  clearQuestionInteraction(
-    reason === "cancelled"
-      ? INTERACTION_CLEAR_REASON.QUESTION_CANCELLED
-      : INTERACTION_CLEAR_REASON.QUESTION_REPLIED_ELSEWHERE,
-    scopeKey,
-  );
-  questionManager.clear(scopeKey);
-  logger.info(`[QuestionHandler] Dismissed question: formID=${formID}, scope=${scopeKey}, reason=${reason}`);
-
-  const scope = getScopeFromKey(scopeKey);
-  if (!scope) {
+  if (reason === "cancelled") {
+    if (questionManager.markDetached(scopeKey)) {
+      logger.info(`[QuestionHandler] Detached question: formID=${formID}, scope=${scopeKey}`);
+      await announceDetachedQuestion(api, scopeKey, formID);
+    }
     return true;
   }
 
-  if (activeMessageId !== null) {
-    await removeDismissedQuestionMessage(api, scope.chatId, activeMessageId, formID);
+  await releaseQuestion(
+    api,
+    scopeKey,
+    getScopeFromKey(scopeKey)?.chatId,
+    INTERACTION_CLEAR_REASON.QUESTION_REPLIED_ELSEWHERE,
+  );
+  logger.info(`[QuestionHandler] Dismissed question: formID=${formID}, scope=${scopeKey}, reason=${reason}`);
+
+  return true;
+}
+
+async function announceDetachedQuestion(api: Context["api"], scopeKey: string, formID: string): Promise<void> {
+  const scope = getScopeFromKey(scopeKey);
+  if (!scope) {
+    return;
   }
 
-  if (reason === "cancelled") {
-    await api
-      .sendMessage(scope.chatId, t("question.cancelled_by_agent"), getThreadSendOptions(scope.threadId))
-      .catch((error) => {
-        logger.warn("[QuestionHandler] Failed to send question cancelled notice", { formID, error });
+  const question = questionManager.getCurrentQuestion(scopeKey);
+  const activeMessageId = questionManager.getActiveMessageId(scopeKey);
+  if (question && activeMessageId !== null) {
+    try {
+      await api.editMessageText(scope.chatId, activeMessageId, formatQuestionText(question, scopeKey), {
+        reply_markup: buildQuestionKeyboard(
+          question,
+          questionManager.getSelectedOptions(questionManager.getCurrentIndex(scopeKey), scopeKey),
+          scopeKey,
+        ),
       });
+      return;
+    } catch (error) {
+      logger.debug("[QuestionHandler] Failed to edit prompt with detached notice", { formID, error });
+    }
   }
 
+  await api
+    .sendMessage(scope.chatId, t("question.detached_notice"), getThreadSendOptions(scope.threadId))
+    .catch((error) => {
+      logger.warn("[QuestionHandler] Failed to send detached question notice", { formID, error });
+    });
+}
+
+/** Drops the question state and interaction and removes the active prompt message. */
+async function releaseQuestion(
+  api: Context["api"],
+  scopeKey: string,
+  chatId: number | undefined,
+  reason: string,
+): Promise<void> {
+  const formID = questionManager.getRequestID(scopeKey);
+  const activeMessageId = questionManager.getActiveMessageId(scopeKey);
+  clearQuestionInteraction(reason, scopeKey);
+  questionManager.clear(scopeKey);
+
+  if (chatId !== undefined && activeMessageId !== null) {
+    await removeDismissedQuestionMessage(api, chatId, activeMessageId, formID);
+  }
+}
+
+/**
+ * For a detached question: when the text is not a valid answer to the current field, drops the
+ * question so the caller can forward the text as a regular prompt. Returns true when dropped.
+ */
+export async function releaseDetachedQuestionForText(ctx: Context, text: string): Promise<boolean> {
+  const scopeKey = getScopeKeyFromContext(ctx);
+  if (!questionManager.isDetached(scopeKey)) {
+    return false;
+  }
+
+  const question = questionManager.getCurrentQuestion(scopeKey);
+  if (question && !(isV2FormQuestion(question) && parseFormAnswer(question, text, []) === undefined)) {
+    return false;
+  }
+
+  await releaseQuestion(ctx.api, scopeKey, ctx.chat?.id, INTERACTION_CLEAR_REASON.QUESTION_CANCELLED);
   return true;
 }
 
@@ -612,7 +773,7 @@ async function removeDismissedQuestionMessage(
   api: Context["api"],
   chatId: number,
   messageId: number,
-  formID: string,
+  formID: string | null,
 ): Promise<void> {
   try {
     await api.deleteMessage(chatId, messageId);
@@ -659,7 +820,8 @@ function formatQuestionText(
   const header = headerTitle ? `${headerTitle}\n\n` : "";
   const multiple = question.multiple ? t("question.multi_hint") : "";
   const placeholder = question.placeholder ? `\n\n${question.placeholder}` : "";
-  return `${header}${question.question}${placeholder}${multiple}`;
+  const detached = questionManager.isDetached(scopeKey) ? `\n\n${t("question.detached_notice")}` : "";
+  return `${header}${question.question}${placeholder}${multiple}${detached}`;
 }
 
 function buildQuestionKeyboard(

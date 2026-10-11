@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { InputFile } from "grammy";
-import { sendTtsResponseForSession } from "../../../src/bot/utils/send-tts-response.js";
+import {
+  sendTtsResponseForSession,
+  speakTextForSession,
+  splitTextForTts,
+} from "../../../src/bot/utils/send-tts-response.js";
 import { t } from "../../../src/i18n/index.js";
 
 vi.mock("../../../src/utils/logger.js", () => ({
@@ -362,5 +366,40 @@ describe("bot/utils/send-tts-response", () => {
     expect(sendVoiceMock).toHaveBeenCalledTimes(1);
     expect(sendAudioMock).toHaveBeenCalledTimes(1);
     expect(sendMessageMock).toHaveBeenCalledWith(123, t("tts.failed"), {});
+  });
+});
+
+describe("bot/utils/send-tts-response speakTextForSession", () => {
+  it("splits long text into several audio messages", async () => {
+    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
+    const synthesizeSpeechMock = vi.fn().mockResolvedValue({
+      buffer: Buffer.from("mp3"),
+      filename: "assistant-reply.mp3",
+      mimeType: "audio/mpeg",
+    });
+    const paragraph = "Sentence one. ".repeat(200).trim();
+
+    const result = await speakTextForSession({
+      api: { sendAudio: sendAudioMock, sendMessage: vi.fn() },
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
+      chatId: 123,
+      threadId: null,
+      text: `${paragraph}\n\n${paragraph}`,
+      isTtsConfigured: () => true,
+      synthesizeSpeech: synthesizeSpeechMock,
+    });
+
+    expect(result).toBe(true);
+    expect(synthesizeSpeechMock.mock.calls.length).toBeGreaterThan(1);
+    for (const [chunk] of synthesizeSpeechMock.mock.calls) {
+      expect(chunk.length).toBeLessThanOrEqual(4000);
+    }
+    expect(sendAudioMock).toHaveBeenCalledTimes(synthesizeSpeechMock.mock.calls.length);
+  });
+
+  it("splitTextForTts keeps short text intact and cuts oversized words", () => {
+    expect(splitTextForTts("short text", 100)).toEqual(["short text"]);
+    expect(splitTextForTts("   ", 100)).toEqual([]);
+    expect(splitTextForTts("a".repeat(250), 100).map((chunk) => chunk.length)).toEqual([100, 100, 50]);
   });
 });

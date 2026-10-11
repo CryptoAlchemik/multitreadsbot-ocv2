@@ -3,6 +3,7 @@ import { getThreadSendOptions } from "../scope.js";
 import { consumePromptResponseMode } from "../handlers/prompt.js";
 import { isTtsConfigured, synthesizeSpeech, type TtsResult } from "../../tts/client.js";
 import { convertAudio } from "../../tts/audio-converter.js";
+import { isSessionTtsEnabled } from "../../tts/session-state.js";
 import { config, type TtsAudioFormat } from "../../config.js";
 import type { SessionRoute } from "../../session/route.js";
 import { t } from "../../i18n/index.js";
@@ -10,6 +11,14 @@ import { logger } from "../../utils/logger.js";
 import { getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
 
 const MAX_TTS_INPUT_CHARS = 4_000;
+
+function consumeEffectiveResponseMode(route: SessionRoute): "text_only" | "text_and_tts" | null {
+  const mode = consumePromptResponseMode(route);
+  if (mode === "text_and_tts") {
+    return mode;
+  }
+  return isSessionTtsEnabled(route) ? "text_and_tts" : mode;
+}
 
 interface TelegramAudioApi {
   sendAudio: (
@@ -44,7 +53,7 @@ export async function sendTtsResponseForSession({
   chatId,
   threadId,
   text,
-  consumeResponseMode: consumeResponseModeImpl = consumePromptResponseMode,
+  consumeResponseMode: consumeResponseModeImpl = consumeEffectiveResponseMode,
   isTtsConfigured: isTtsConfiguredImpl = isTtsConfigured,
   synthesizeSpeech: synthesizeSpeechImpl = synthesizeSpeech,
   audioFormat = config.tts.audioFormat,
@@ -74,36 +83,148 @@ export async function sendTtsResponseForSession({
     return false;
   }
 
-  try {
-    const synthesized = await synthesizeSpeechImpl(normalizedText);
-    const speech = await convertForDelivery(
-      synthesized,
-      audioFormat,
-      sessionRoute.sessionId,
-      convertAudioImpl,
-    );
-    const sessionId = sessionRoute.sessionId;
-    const sendVoice = speech.mimeType === "audio/ogg" ? api.sendVoice : undefined;
-    const options = { ...getThreadSendOptions(threadId) };
+  return await speakChunks({
+    api,
+    sessionRoute,
+    chatId,
+    threadId,
+    chunks: [normalizedText],
+    synthesizeSpeech: synthesizeSpeechImpl,
+    audioFormat,
+    convertAudio: convertAudioImpl,
+  });
+}
 
-    if (sendVoice) {
-      try {
-        await sendWithRateLimitRetry(sessionId, () =>
-          sendVoice.call(api, chatId, new InputFile(speech.buffer, speech.filename), options),
-        );
-      } catch (error) {
-        logger.warn(`[TTS] sendVoice failed; falling back to sendAudio`, { chatId, error });
-        await sendWithRateLimitRetry(sessionId, () =>
-          api.sendAudio(chatId, new InputFile(speech.buffer, speech.filename), options),
-        );
+interface SpeakTextParams {
+  api: TelegramAudioApi;
+  sessionRoute: SessionRoute;
+  chatId: number;
+  threadId: number | null;
+  text: string;
+  isTtsConfigured?: () => boolean;
+  synthesizeSpeech?: (text: string) => Promise<TtsResult>;
+  audioFormat?: TtsAudioFormat;
+  convertAudio?: typeof convertAudio;
+}
+
+/**
+ * Voices a reply on explicit user request. Unlike the automatic path, long text is split
+ * into several audio messages instead of being skipped.
+ */
+export async function speakTextForSession({
+  api,
+  sessionRoute,
+  chatId,
+  threadId,
+  text,
+  isTtsConfigured: isTtsConfiguredImpl = isTtsConfigured,
+  synthesizeSpeech: synthesizeSpeechImpl = synthesizeSpeech,
+  audioFormat = config.tts.audioFormat,
+  convertAudio: convertAudioImpl = convertAudio,
+}: SpeakTextParams): Promise<boolean> {
+  const chunks = splitTextForTts(text, MAX_TTS_INPUT_CHARS);
+  if (chunks.length === 0 || !isTtsConfiguredImpl()) {
+    return false;
+  }
+
+  return await speakChunks({
+    api,
+    sessionRoute,
+    chatId,
+    threadId,
+    chunks,
+    synthesizeSpeech: synthesizeSpeechImpl,
+    audioFormat,
+    convertAudio: convertAudioImpl,
+  });
+}
+
+export function splitTextForTts(text: string, maxChars: number): string[] {
+  const chunks: string[] = [];
+  let current = "";
+
+  const flush = (): void => {
+    const trimmed = current.trim();
+    if (trimmed) {
+      chunks.push(trimmed);
+    }
+    current = "";
+  };
+
+  for (const paragraph of text.trim().split(/\n{2,}/)) {
+    for (const piece of splitLongParagraph(paragraph.trim(), maxChars)) {
+      if (current && current.length + piece.length + 2 > maxChars) {
+        flush();
       }
-    } else {
-      await sendWithRateLimitRetry(sessionId, () =>
-        api.sendAudio(chatId, new InputFile(speech.buffer, speech.filename), options),
+      current = current ? `${current}\n\n${piece}` : piece;
+    }
+  }
+
+  flush();
+  return chunks;
+}
+
+function splitLongParagraph(paragraph: string, maxChars: number): string[] {
+  if (paragraph.length <= maxChars) {
+    return paragraph ? [paragraph] : [];
+  }
+
+  const pieces: string[] = [];
+  let rest = paragraph;
+  while (rest.length > maxChars) {
+    const window = rest.slice(0, maxChars);
+    const boundary = Math.max(
+      window.lastIndexOf(". "),
+      window.lastIndexOf("! "),
+      window.lastIndexOf("? "),
+      window.lastIndexOf("\n"),
+      window.lastIndexOf(" "),
+    );
+    const cut = boundary > maxChars / 2 ? boundary + 1 : maxChars;
+    pieces.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+
+  if (rest) {
+    pieces.push(rest);
+  }
+  return pieces;
+}
+
+interface SpeakChunksParams {
+  api: TelegramAudioApi;
+  sessionRoute: SessionRoute;
+  chatId: number;
+  threadId: number | null;
+  chunks: string[];
+  synthesizeSpeech: (text: string) => Promise<TtsResult>;
+  audioFormat: TtsAudioFormat;
+  convertAudio: typeof convertAudio;
+}
+
+async function speakChunks({
+  api,
+  sessionRoute,
+  chatId,
+  threadId,
+  chunks,
+  synthesizeSpeech: synthesizeSpeechImpl,
+  audioFormat,
+  convertAudio: convertAudioImpl,
+}: SpeakChunksParams): Promise<boolean> {
+  try {
+    for (const chunk of chunks) {
+      const synthesized = await synthesizeSpeechImpl(chunk);
+      const speech = await convertForDelivery(
+        synthesized,
+        audioFormat,
+        sessionRoute.sessionId,
+        convertAudioImpl,
       );
+      await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
     }
 
-    logger.info(`[TTS] Sent audio reply for session ${sessionId}`);
+    logger.info(`[TTS] Sent audio reply for session ${sessionRoute.sessionId}`);
     return true;
   } catch (error) {
     logger.warn(`[TTS] Failed to send audio reply for session ${sessionRoute.sessionId}`, error);
@@ -121,6 +242,32 @@ export async function sendTtsResponseForSession({
 
     return false;
   }
+}
+
+async function deliverSpeech(
+  api: TelegramAudioApi,
+  sessionId: string,
+  chatId: number,
+  threadId: number | null,
+  speech: TtsResult,
+): Promise<void> {
+  const sendVoice = speech.mimeType === "audio/ogg" ? api.sendVoice : undefined;
+  const options = { ...getThreadSendOptions(threadId) };
+
+  if (sendVoice) {
+    try {
+      await sendWithRateLimitRetry(sessionId, () =>
+        sendVoice.call(api, chatId, new InputFile(speech.buffer, speech.filename), options),
+      );
+      return;
+    } catch (error) {
+      logger.warn(`[TTS] sendVoice failed; falling back to sendAudio`, { chatId, error });
+    }
+  }
+
+  await sendWithRateLimitRetry(sessionId, () =>
+    api.sendAudio(chatId, new InputFile(speech.buffer, speech.filename), options),
+  );
 }
 
 async function sendWithRateLimitRetry(
