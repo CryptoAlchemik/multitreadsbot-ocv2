@@ -39,6 +39,8 @@ export function getPermissionsPrompt(result: RemoteSePermissionsValidationResult
   switch (result.kind) {
     case "inaccessible":
       return t("remote_se.bot_not_in_chat");
+    case "chat_not_found":
+      return t("remote_se.chat_not_found");
     case "not_forum":
       return t("remote_se.not_forum");
     case "not_admin":
@@ -122,8 +124,12 @@ function parseTargetChatId(ctx: Context): number | null {
   if (forwarded?.type === "chat") {
     return forwarded.sender_chat.id;
   }
-  const parsed = Number(ctx.message?.text?.trim());
-  return Number.isFinite(parsed) ? parsed : null;
+  const text = ctx.message?.text?.trim() ?? "";
+  if (!/^-?\d+$/.test(text)) {
+    return null;
+  }
+  // Supergroup IDs in the Bot API carry a -100 prefix; accept the bare ID shown by clients.
+  return text.startsWith("-") ? Number(text) : Number(`-100${text}`);
 }
 
 function parseAllowedUsers(text: string): readonly number[] {

@@ -56,6 +56,18 @@ describe("validateRemoteSePermissions", () => {
     expect(api.getMe).not.toHaveBeenCalled();
   });
 
+  it("returns chat_not_found when Telegram reports an unknown chat", async () => {
+    const api = createApi({
+      getChat: vi.fn(async () => {
+        throw new Error("Call to 'getChat' failed! (400: Bad Request: chat not found)");
+      }),
+    });
+
+    const result = await validateRemoteSePermissions(api, 3920337238);
+
+    expect(result).toEqual<RemoteSePermissionsValidationResult>({ kind: "chat_not_found" });
+  });
+
   it("returns not_forum for a non-forum chat", async () => {
     const api = createApi({
       getChat: vi.fn(async (): Promise<Chat> => ({ type: "supergroup" })),

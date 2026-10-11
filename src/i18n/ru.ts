@@ -273,6 +273,8 @@ export const ru: I18nDictionary = {
   "remote_se.prompt_chat_id": "Шаг 1/3: отправьте числовой ID стороннего чата.",
   "remote_se.invalid_chat_id": "❌ Некорректный ID чата.",
   "remote_se.bot_not_in_chat": "❌ Бот не имеет доступа к указанному чату.",
+  "remote_se.chat_not_found":
+    "❌ Чат не найден. Проверьте ID (для супергрупп он начинается с -100) и что бот добавлен в чат.",
   "remote_se.not_forum": "❌ Целевой чат должен быть супергруппой с темами.",
   "remote_se.not_admin": "❌ Бот должен быть создателем или администратором.",
   "remote_se.missing_manage_topics": "❌ Боту необходимо право управления темами.",
@@ -285,7 +287,6 @@ export const ru: I18nDictionary = {
   "remote_se.creating": "🔄 Создаю удаленную сессию и топик...",
   "remote_se.creation_failed":
     "❌ Не удалось создать удаленную сессию: {error}\n\nМожно повторить этот шаг или отменить настройку.",
-  "remote_se.welcome_message": "👋 Удаленная сессия для проекта {project} готова.",
   "remote_se.success": "✅ Удаленная сессия создана в чате {chatId}, топик {topicId}.",
   "remote_se.menu_title": "Удаленные сессии:",
   "remote_se.button.create": "🆕 Создать удаленную сессию",
@@ -344,7 +345,7 @@ export const ru: I18nDictionary = {
     "⚠️ Запустите /new в теме General, чтобы создать отдельную тему сессии.",
   "new.requires_forum_general":
     "⚠️ /new требует тему General в супергруппе с включёнными форумами.",
-  "new.topic_created": "✅ Тема сессии готова: {title}",
+  "new.topic_created": "✅ Тема сессии готова: {title}\nID: {sessionId}",
   "new.general_created": "✅ Созданы новая сессия OpenCode и тема группы.",
   "new.topic_create_error":
     "🔴 Не удалось создать тему сессии. Проверьте права форума и попробуйте снова.",
@@ -536,9 +537,9 @@ export const ru: I18nDictionary = {
   "question.no_active_project": "❌ Нет активного проекта",
   "question.no_active_request": "❌ Нет активного запроса",
   "question.send_answers_error": "❌ Не удалось отправить ответы агенту",
-  "question.multi_hint": "\n(Можно выбрать несколько вариантов)",
   "question.cancelled_by_agent": "❌ Вопрос отменён агентом. Отвечать не нужно.",
   "question.expired_not_delivered": "⚠️ Вопрос устарел или был отменён, поэтому ваш ответ НЕ доставлен агенту.",
+  "question.multi_hint": "\n(Можно выбрать несколько вариантов)",
   "question.button.submit": "✅ Готово",
   "question.button.custom": "🔤 Свой ответ",
   "question.button.cancel": "❌ Отмена",
