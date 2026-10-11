@@ -8,6 +8,7 @@ import { keyboardManager } from "../../keyboard/manager.js";
 import { getStoredModel } from "../../model/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
 import { getClientForScope } from "../../server/client-scope.js";
+import { formatServerLabel } from "../../server/labels.js";
 import { setCurrentSession } from "../../session/manager.js";
 import {
   TOPIC_SESSION_STATUS,
@@ -28,6 +29,7 @@ import {
   createScopeKeyFromParams,
   getThreadSendOptions,
 } from "../scope.js";
+import { BOT_I18N_KEY } from "../constants.js";
 import { createMainKeyboard } from "../utils/keyboard.js";
 
 export type RemoteSeApprovalMode = "admin" | "local";
@@ -57,7 +59,7 @@ export async function createRemoteSession(
   await ctx.answerCallbackQuery();
   await ctx.editMessageText(t("remote_se.creating"));
   try {
-    const { client, serverId } = await getClientForScope(options.scopeKey);
+    const { client, serverId, server } = await getClientForScope(options.scopeKey);
     const session = await client.session.create({ location: { directory: projectWorktree } });
     const sessionTitle = session.title ?? t("session.default_title");
 
@@ -122,7 +124,7 @@ export async function createRemoteSession(
     );
     await ctx.api.sendMessage(
       targetChatId,
-      t("remote_se.welcome_message", { project: projectWorktree }),
+      `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: sessionTitle, sessionId: session.id })}\n${formatServerLabel(server)}`,
       {
         ...getThreadSendOptions(topic.message_thread_id),
         reply_markup: keyboard,

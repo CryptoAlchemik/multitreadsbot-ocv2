@@ -329,6 +329,8 @@ export const en = {
     "Step 1/3: Send the numeric ID of the third-party chat or forward a message from it.",
   "remote_se.invalid_chat_id": "❌ Invalid chat ID. Please send a valid number.",
   "remote_se.bot_not_in_chat": "❌ The bot cannot access the specified chat.",
+  "remote_se.chat_not_found":
+    "❌ Chat not found. Check the ID (supergroup IDs start with -100) and that the bot is a member of the chat.",
   "remote_se.not_forum": "❌ The target chat must be a forum-enabled supergroup.",
   "remote_se.not_admin": "❌ The bot must be the chat creator or an administrator.",
   "remote_se.missing_manage_topics":
@@ -343,7 +345,6 @@ export const en = {
   "remote_se.creating": "🔄 Creating the remote session and forum topic...",
   "remote_se.creation_failed":
     "❌ Failed to create the remote session: {error}\n\nYou can retry the same step or cancel setup.",
-  "remote_se.welcome_message": "👋 Remote session for project {project} is ready.",
   "remote_se.success": "✅ Remote session created in chat {chatId}, topic {topicId}.",
   "remote_se.menu_title": "Remote sessions:",
   "remote_se.button.create": "🆕 Create remote session",
@@ -400,7 +401,7 @@ export const en = {
   "new.topic_only_in_general":
     "⚠️ Run /new from the General topic to create a dedicated session topic.",
   "new.requires_forum_general": "⚠️ /new requires the General topic in a forum-enabled supergroup.",
-  "new.topic_created": "✅ Session topic is ready: {title}",
+  "new.topic_created": "✅ Session topic is ready: {title}\nID: {sessionId}",
   "new.general_created": "✅ Created a new OpenCode session and group topic.",
   "new.topic_create_error":
     "🔴 Failed to create a session topic. Check forum permissions and try again.",
@@ -594,9 +595,9 @@ export const en = {
   "question.no_active_project": "❌ No active project",
   "question.no_active_request": "❌ No active request",
   "question.send_answers_error": "❌ Failed to send answers to agent",
-  "question.multi_hint": "\n(You can select multiple options)",
   "question.cancelled_by_agent": "❌ The question was cancelled by the agent. No answer is needed.",
   "question.expired_not_delivered": "⚠️ The question expired or was cancelled, so your answer was NOT delivered to the agent.",
+  "question.multi_hint": "\n(You can select multiple options)",
   "question.button.submit": "✅ Done",
   "question.button.custom": "🔤 Custom answer",
   "question.button.cancel": "❌ Cancel",

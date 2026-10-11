@@ -314,7 +314,7 @@ export function createNewCommand(deps: NewCommandDeps) {
 
       const topicReadyMessage = await ctx.api.sendMessage(
         ctx.chat!.id,
-        `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: sessionTitle })}\n${formatServerLabel(server)}`,
+        `${t(BOT_I18N_KEY.NEW_TOPIC_CREATED, { title: sessionTitle, sessionId: session.id })}\n${formatServerLabel(server)}`,
         {
           ...getThreadSendOptions(topicThreadId),
           reply_markup: keyboard,

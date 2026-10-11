@@ -281,7 +281,7 @@ export const de: I18nDictionary = {
     "⚠️ Führe /new im General-Thema aus, um ein eigenes Sitzungs-Thema zu erstellen.",
   "new.requires_forum_general":
     "⚠️ /new benötigt das General-Thema in einer forum-fähigen Supergruppe.",
-  "new.topic_created": "✅ Sitzungs-Thema ist bereit: {title}",
+  "new.topic_created": "✅ Sitzungs-Thema ist bereit: {title}\nID: {sessionId}",
   "new.general_created": "✅ Neue OpenCode-Sitzung und Gruppenthema erstellt.",
   "new.topic_create_error":
     "🔴 Sitzungs-Thema konnte nicht erstellt werden. Prüfe Forum-Berechtigungen und versuche es erneut.",

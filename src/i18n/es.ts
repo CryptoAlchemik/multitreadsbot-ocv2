@@ -280,7 +280,7 @@ export const es: I18nDictionary = {
     "⚠️ Ejecuta /new desde el tema General para crear un tema de sesión dedicado.",
   "new.requires_forum_general":
     "⚠️ /new requiere el tema General en un supergrupo con foros habilitados.",
-  "new.topic_created": "✅ El tema de sesión está listo: {title}",
+  "new.topic_created": "✅ El tema de sesión está listo: {title}\nID: {sessionId}",
   "new.general_created": "✅ Se creó una nueva sesión de OpenCode y un tema de grupo.",
   "new.topic_create_error":
     "🔴 No se pudo crear el tema de sesión. Verifica permisos de foro e inténtalo de nuevo.",

@@ -15,6 +15,7 @@ type RemoteSeTelegramApi = {
 export type RemoteSePermissionsValidationResult =
   | { readonly kind: "valid" }
   | { readonly kind: "inaccessible" }
+  | { readonly kind: "chat_not_found" }
   | { readonly kind: "not_forum" }
   | { readonly kind: "not_admin" }
   | { readonly kind: "missing_manage_topics" };
@@ -38,6 +39,10 @@ export async function validateRemoteSePermissions(
     }
     return membership.can_manage_topics ? { kind: "valid" } : { kind: "missing_manage_topics" };
   } catch (error) {
+    if (error instanceof Error && /chat not found/i.test(error.message)) {
+      logger.warn("[RemoteSePermissions] Target chat was not found", { targetChatId });
+      return { kind: "chat_not_found" };
+    }
     logger.warn("[RemoteSePermissions] Target chat validation was inaccessible", {
       targetChatId,
       error,

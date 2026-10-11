@@ -255,7 +255,7 @@ export const zh: I18nDictionary = {
   "new.created": "✅ 新会话已创建：{title}",
   "new.topic_only_in_general": "⚠️ 请在 General 话题中运行 /new 以创建专用会话话题。",
   "new.requires_forum_general": "⚠️ /new 仅可在启用论坛的超级群 General 话题中使用。",
-  "new.topic_created": "✅ 会话话题已就绪：{title}",
+  "new.topic_created": "✅ 会话话题已就绪：{title}\nID: {sessionId}",
   "new.general_created": "✅ 已创建新的 OpenCode 会话和群组话题。",
   "new.topic_create_error": "🔴 创建会话话题失败。请检查论坛权限后重试。",
   "new.topic_create_no_rights":
