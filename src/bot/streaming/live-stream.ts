@@ -1,3 +1,4 @@
+import type { InlineKeyboard } from "grammy";
 import { buildThinkingMessage, hasOnlyThinkingLine } from "../utils/thinking-message.js";
 import { logger } from "../../utils/logger.js";
 import type { TelegramTextFormat } from "../utils/telegram-text.js";
@@ -34,6 +35,7 @@ interface LiveStreamOptions {
     messageId: number,
     part: TelegramRenderedPart,
     includeKeyboard?: boolean,
+    inlineKeyboard?: InlineKeyboard,
   ) => Promise<void>;
   deleteText?: (sessionRoute: SessionRoute | string, messageId: number) => Promise<void>;
   throttleMs?: number;
@@ -463,6 +465,7 @@ export class LiveStream {
       includeKeyboard: boolean;
       rawFallbackText?: string;
       renderedPart?: TelegramRenderedPart;
+      inlineKeyboard?: InlineKeyboard;
     },
   ): Promise<boolean> {
     const normalizedRoute = this.normalizeRoute(sessionRoute);
@@ -499,6 +502,7 @@ export class LiveStream {
           latestState.messageId,
           options.renderedPart,
           options.includeKeyboard,
+          options.inlineKeyboard,
         );
       } else {
         await this.editText(

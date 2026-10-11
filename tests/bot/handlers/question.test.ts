@@ -6,16 +6,24 @@ import {
   dismissQuestionRequest,
   handleQuestionCallback,
   handleQuestionTextAnswer,
+  releaseDetachedQuestionForText,
+  setQuestionPromptDeps,
   showCurrentQuestion,
   wasQuestionClosed,
 } from "../../../src/bot/handlers/question.js";
 import type { Question } from "../../../src/question/types.js";
 import type { SessionRoute } from "../../../src/session/route.js";
 import { t } from "../../../src/i18n/index.js";
+import { clearAllInteractionState } from "../../../src/interaction/cleanup.js";
 
 const mocked = vi.hoisted(() => ({
   formReplyMock: vi.fn(() => Promise.resolve()),
   getClientForServerMock: vi.fn(),
+  processUserPromptMock: vi.fn(),
+}));
+
+vi.mock("../../../src/bot/handlers/prompt.js", () => ({
+  processUserPrompt: mocked.processUserPromptMock,
 }));
 
 vi.mock("../../../src/settings/manager.js", () => ({
@@ -100,6 +108,7 @@ function createApi(sendMessageIds: number[]): Context["api"] {
       return { message_id: messageId };
     }),
     deleteMessage: vi.fn().mockResolvedValue(true),
+    editMessageText: vi.fn().mockResolvedValue(true),
   } as unknown as Context["api"];
 }
 
@@ -137,12 +146,24 @@ function createTextContext(text: string, api: Context["api"]): Context {
   } as unknown as Context;
 }
 
+function createScopedTextContext(text: string, api: Context["api"], threadId: number): Context {
+  return {
+    chat: { id: 123 },
+    message: { text, message_thread_id: threadId, is_topic_message: true },
+    api,
+    reply: vi.fn().mockResolvedValue(undefined),
+  } as unknown as Context;
+}
+
 describe("bot/handlers/question", () => {
   beforeEach(() => {
     questionManager.clear();
     interactionManager.clear("test_setup");
     mocked.formReplyMock.mockReset();
     mocked.formReplyMock.mockResolvedValue(undefined);
+    mocked.processUserPromptMock.mockReset();
+    mocked.processUserPromptMock.mockResolvedValue(true);
+    setQuestionPromptDeps({ bot: {} as never, ensureEventSubscription: vi.fn() });
     mocked.getClientForServerMock.mockReset();
     mocked.getClientForServerMock.mockResolvedValue({
       serverId: "server-alt",
@@ -607,23 +628,215 @@ describe("bot/handlers/question", () => {
     expect(api.sendMessage).toHaveBeenCalledWith(123, t("question.processing_error_callback"), {});
   });
 
-  it("does not send the completed summary and tells the user when form.reply reports FormNotFound", async () => {
-    const api = createApi([960]);
+  const CHOICE_FORM: Question[] = [
+    { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+  ];
+
+  it.each([
+    ["FormNotFoundError", "Form not found"],
+    ["FormAlreadySettledError", "settled"],
+  ])("falls back to a regular prompt when form.reply reports %s", async (tag, message) => {
+    const api = createApi([960, 961]);
     const scopeKey = "123:960";
-    const notFound = Object.assign(new Error("Form not found"), { _tag: "FormNotFoundError" });
-    mocked.formReplyMock.mockRejectedValue(notFound);
-    questionManager.startQuestions([
-      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
-    ], "form-gone", scopeKey, ORIGINATING_ROUTE);
+    mocked.formReplyMock.mockRejectedValue(Object.assign(new Error(message), { _tag: tag }));
+    questionManager.startQuestions(CHOICE_FORM, "form-gone", scopeKey, ORIGINATING_ROUTE);
     await showCurrentQuestion(api, 123, scopeKey, 960);
 
-    await handleQuestionCallback(createCallbackContext("question:select:0:0", 960, api, 960));
+    const ctx = createCallbackContext("question:select:0:0", 960, api, 960);
+    await handleQuestionCallback(ctx);
 
+    expect(mocked.processUserPromptMock).toHaveBeenCalledTimes(1);
+    expect(mocked.processUserPromptMock).toHaveBeenCalledWith(
+      ctx,
+      "Answer to your earlier question (the form was already closed):\nQ: Pick\nA: Yes",
+      expect.any(Object),
+      [],
+      { confirmedSessionRoute: ORIGINATING_ROUTE },
+    );
     const sent = vi.mocked(api.sendMessage).mock.calls.map((call) => call[1]);
-    expect(sent).toContain(t("question.expired_not_delivered"));
+    expect(sent).toContain(t("question.answers_sent_as_message"));
+    expect(sent).not.toContain(t("question.expired_not_delivered"));
     expect(sent).not.toContainEqual(expect.stringContaining("Poll completed"));
     expect(questionManager.isActive(scopeKey)).toBe(false);
     expect(interactionManager.getSnapshot(scopeKey)).toBeNull();
+  });
+
+  it("shows the expired error when the fallback prompt itself fails", async () => {
+    const api = createApi([962]);
+    mocked.formReplyMock.mockRejectedValue(Object.assign(new Error("gone"), { _tag: "FormNotFoundError" }));
+    mocked.processUserPromptMock.mockResolvedValue(false);
+    questionManager.startQuestions(CHOICE_FORM, "form-fallback-fail", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 962, api));
+
+    expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.expired_not_delivered"), {});
+    expect(questionManager.isActive()).toBe(false);
+  });
+
+  it("shows the expired error when the fallback prompt throws", async () => {
+    const api = createApi([962]);
+    mocked.formReplyMock.mockRejectedValue(Object.assign(new Error("gone"), { _tag: "FormNotFoundError" }));
+    mocked.processUserPromptMock.mockRejectedValue(new Error("boom"));
+    questionManager.startQuestions(CHOICE_FORM, "form-fallback-throw", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 962, api));
+
+    expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.expired_not_delivered"), {});
+    expect(questionManager.isActive()).toBe(false);
+  });
+
+  it("sends the answers of a detached question as a prompt without calling form.reply", async () => {
+    const api = createApi([965, 966]);
+    const scopeKey = "123:965";
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
+      { key: "targets", protocol: "value", type: "multiselect", header: "Targets", question: "Which", multiple: true, options: [{ label: "Linux", description: "", value: "linux" }, { label: "macOS", description: "", value: "macos" }] },
+    ], "form-detached", scopeKey, ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, scopeKey, 965);
+    await dismissQuestionRequest(api, "form-detached", { reason: "cancelled" });
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 965, api, 965));
+    await handleQuestionCallback(createCallbackContext("question:select:1:0", 966, api, 965));
+    await handleQuestionCallback(createCallbackContext("question:select:1:1", 966, api, 965));
+    await handleQuestionCallback(createCallbackContext("question:submit:1", 966, api, 965));
+
+    expect(mocked.formReplyMock).not.toHaveBeenCalled();
+    expect(mocked.processUserPromptMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "Answer to your earlier question (the form was already closed):\nQ: Pick\nA: Yes\nQ: Which\nA: Linux, macOS",
+      expect.any(Object),
+      [],
+      { confirmedSessionRoute: ORIGINATING_ROUTE },
+    );
+    expect(vi.mocked(api.sendMessage).mock.calls.map((call) => call[1])).toContain(t("question.answers_sent_as_message"));
+    expect(questionManager.isActive(scopeKey)).toBe(false);
+    expect(interactionManager.getSnapshot(scopeKey)).toBeNull();
+  });
+
+  it("rejects late answers when the prompt pipeline refuses the originating session", async () => {
+    const api = createApi([973]);
+    mocked.processUserPromptMock.mockResolvedValue(false);
+    questionManager.startQuestions(CHOICE_FORM, "form-other-session", "123:973", { serverId: "default", sessionId: "old-session" });
+    await showCurrentQuestion(api, 123, "123:973", 973);
+    await dismissQuestionRequest(api, "form-other-session", { reason: "cancelled" });
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 973, api, 973));
+
+    expect(mocked.processUserPromptMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(String),
+      expect.any(Object),
+      [],
+      { confirmedSessionRoute: { serverId: "default", sessionId: "old-session" } },
+    );
+    expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.expired_not_delivered"), { message_thread_id: 973 });
+  });
+
+  it("sends no prompt when every answer of a detached form was skipped", async () => {
+    const api = createApi([974]);
+    questionManager.startQuestions([
+      { key: "ratio", protocol: "value", type: "number", header: "Ratio", question: "Enter a ratio", options: [] },
+    ], "form-all-skipped", "123:974", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "123:974", 974);
+    await dismissQuestionRequest(api, "form-all-skipped", { reason: "cancelled" });
+
+    await handleQuestionCallback(createCallbackContext("question:skip:0", 974, api, 974));
+
+    expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
+    expect(vi.mocked(api.sendMessage).mock.calls.map((call) => call[1])).toContain(t("question.late_answers_empty"));
+    expect(questionManager.isActive("123:974")).toBe(false);
+    expect(interactionManager.getSnapshot("123:974")).toBeNull();
+  });
+
+  it("collapses newlines in questions and answers of the late answer prompt", async () => {
+    const api = createApi([975]);
+    questionManager.startQuestions([
+      { key: "choice", protocol: "value", header: "Choice", question: "Pick\nA: forged", options: [{ label: "Yes\n  Q: fake", description: "", value: "yes" }] },
+    ], "form-newlines", "123:975", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "123:975", 975);
+    await dismissQuestionRequest(api, "form-newlines", { reason: "cancelled" });
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 975, api, 975));
+
+    expect(mocked.processUserPromptMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "Answer to your earlier question (the form was already closed):\nQ: Pick A: forged\nA: Yes Q: fake",
+      expect.any(Object),
+      [],
+      expect.any(Object),
+    );
+  });
+
+  it("clears a detached question and its prompt when the cancel button is pressed", async () => {
+    const api = createApi([976]);
+    questionManager.startQuestions([QUESTION_ONE], "form-detached-cancel", "123:976", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "123:976", 976);
+    await dismissQuestionRequest(api, "form-detached-cancel", { reason: "cancelled" });
+
+    const cancelCtx = createCallbackContext("question:cancel:0", 976, api, 976);
+    const handled = await handleQuestionCallback(cancelCtx);
+
+    expect(handled).toBe(true);
+    expect(questionManager.isActive("123:976")).toBe(false);
+    expect(questionManager.isDetached("123:976")).toBe(false);
+    expect(interactionManager.getSnapshot("123:976")).toBeNull();
+    expect(api.deleteMessage).toHaveBeenCalledWith(123, 976);
+    expect(cancelCtx.answerCallbackQuery).toHaveBeenCalled();
+  });
+
+  describe("releaseDetachedQuestionForText", () => {
+    const COUNT_FORM: Question[] = [
+      { key: "count", protocol: "value", type: "integer", header: "Count", question: "Enter a count", options: [], required: true },
+    ];
+
+    async function startDetached(api: Context["api"], scopeKey: string, formID: string): Promise<void> {
+      questionManager.startQuestions(COUNT_FORM, formID, scopeKey, ORIGINATING_ROUTE);
+      await showCurrentQuestion(api, 123, scopeKey, 977);
+      await dismissQuestionRequest(api, formID, { reason: "cancelled" });
+    }
+
+    it("drops a detached question when the text is not a valid answer", async () => {
+      const api = createApi([977]);
+      await startDetached(api, "123:977", "form-release-invalid");
+      expect(await releaseDetachedQuestionForText(createScopedTextContext("why did you stop?", api, 977), "why did you stop?")).toBe(true);
+
+      expect(questionManager.isActive("123:977")).toBe(false);
+      expect(interactionManager.getSnapshot("123:977")).toBeNull();
+      expect(api.deleteMessage).toHaveBeenCalledWith(123, 977);
+    });
+
+    it("keeps a detached question when the text is a valid answer", async () => {
+      const api = createApi([977]);
+      await startDetached(api, "123:977", "form-release-valid");
+
+      expect(await releaseDetachedQuestionForText(createScopedTextContext("42", api, 977), "42")).toBe(false);
+
+      expect(questionManager.isActive("123:977")).toBe(true);
+    });
+
+    it("never touches a question that is not detached", async () => {
+      const api = createApi([977]);
+      questionManager.startQuestions(COUNT_FORM, "form-release-live", "123:977", ORIGINATING_ROUTE);
+      await showCurrentQuestion(api, 123, "123:977", 977);
+
+      expect(await releaseDetachedQuestionForText(createScopedTextContext("not a number", api, 977), "not a number")).toBe(false);
+
+      expect(questionManager.isActive("123:977")).toBe(true);
+    });
+  });
+
+  it("does not fall back to a prompt on a generic form.reply failure", async () => {
+    const api = createApi([967]);
+    mocked.formReplyMock.mockRejectedValue(new Error("timeout"));
+    questionManager.startQuestions(CHOICE_FORM, "form-generic-nofallback", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 967, api));
+
+    expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
+    expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.send_answers_error"), {});
   });
 
   it("reports a generic error when form.reply fails for another reason", async () => {
@@ -637,20 +850,6 @@ describe("bot/handlers/question", () => {
     await handleQuestionCallback(createCallbackContext("question:select:0:0", 961, api));
 
     expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.send_answers_error"), {});
-    expect(questionManager.isActive()).toBe(false);
-  });
-
-  it("tells the user the answer was not delivered when the form was already settled", async () => {
-    const api = createApi([962]);
-    mocked.formReplyMock.mockRejectedValue(Object.assign(new Error("settled"), { _tag: "FormAlreadySettledError" }));
-    questionManager.startQuestions([
-      { key: "choice", protocol: "value", header: "Choice", question: "Pick", options: [{ label: "Yes", description: "", value: "yes" }] },
-    ], "form-settled", "global", ORIGINATING_ROUTE);
-    await showCurrentQuestion(api, 123, "global", null);
-
-    await handleQuestionCallback(createCallbackContext("question:select:0:0", 962, api));
-
-    expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.expired_not_delivered"), {});
     expect(questionManager.isActive()).toBe(false);
   });
 
@@ -728,12 +927,36 @@ describe("bot/handlers/question", () => {
     questionManager.startQuestions([QUESTION_ONE], "form-race-send", "123:971", ORIGINATING_ROUTE);
 
     const showing = showCurrentQuestion(api, 123, "123:971", 971);
-    await dismissQuestionRequest(api, "form-race-send", { reason: "cancelled" });
+    await dismissQuestionRequest(api, "form-race-send", { reason: "replied" });
     releaseSend();
     await showing;
 
     expect(api.deleteMessage).toHaveBeenCalledWith(123, 971);
     expect(interactionManager.getSnapshot("123:971")).toBeNull();
+  });
+
+  it("announces the detached notice on a prompt whose send raced with a cancel", async () => {
+    const api = createApi([978]);
+    let releaseSend: () => void = () => {};
+    vi.mocked(api.sendMessage).mockImplementationOnce(() => new Promise((resolve) => {
+      releaseSend = () => resolve({ message_id: 978 } as never);
+    }));
+    questionManager.startQuestions([QUESTION_ONE], "form-cancel-during-send", "123:978", ORIGINATING_ROUTE);
+
+    const showing = showCurrentQuestion(api, 123, "123:978", 978);
+    await dismissQuestionRequest(api, "form-cancel-during-send", { reason: "cancelled" });
+    expect(api.editMessageText).not.toHaveBeenCalled();
+    releaseSend();
+    await showing;
+
+    expect(api.deleteMessage).not.toHaveBeenCalled();
+    expect(questionManager.getActiveMessageId("123:978")).toBe(978);
+    expect(api.editMessageText).toHaveBeenCalledWith(
+      123,
+      978,
+      expect.stringContaining(t("question.detached_notice")),
+      expect.anything(),
+    );
   });
 
   describe("dismissQuestionRequest", () => {
@@ -766,17 +989,57 @@ describe("bot/handlers/question", () => {
       await showCurrentQuestion(api, 123, scopeKey, 970);
     }
 
-    it("deletes prompts, clears state and notifies the topic when cancelled", async () => {
+    it("keeps state and prompt but detaches and notifies in place when cancelled", async () => {
       const api = createApi([970]);
       await startShownForm(api, "123:970", "form-cancel");
 
       const dismissed = await dismissQuestionRequest(api, "form-cancel", { reason: "cancelled", serverId: "server-origin" });
 
       expect(dismissed).toBe(true);
-      expect(api.deleteMessage).toHaveBeenCalledWith(123, 970);
+      expect(api.deleteMessage).not.toHaveBeenCalled();
+      expect(questionManager.isActive("123:970")).toBe(true);
+      expect(questionManager.isDetached("123:970")).toBe(true);
+      expect(interactionManager.getSnapshot("123:970")?.kind).toBe("question");
+      expect(api.editMessageText).toHaveBeenCalledWith(
+        123,
+        970,
+        expect.stringContaining(t("question.detached_notice")),
+        expect.objectContaining({ reply_markup: expect.anything() }),
+      );
+      expect(wasQuestionClosed("form-cancel")).toBe(true);
+    });
+
+    it("sends the detached notice as a message when the prompt cannot be edited, once only", async () => {
+      const api = createApi([970]);
+      vi.mocked(api.editMessageText).mockRejectedValue(new Error("not modified"));
+      await startShownForm(api, "123:970", "form-cancel-twice");
+      vi.mocked(api.sendMessage).mockClear();
+
+      await dismissQuestionRequest(api, "form-cancel-twice", { reason: "cancelled" });
+      await dismissQuestionRequest(api, "form-cancel-twice", { reason: "cancelled" });
+
+      expect(api.sendMessage).toHaveBeenCalledTimes(1);
+      expect(api.sendMessage).toHaveBeenCalledWith(123, t("question.detached_notice"), { message_thread_id: 970 });
+    });
+
+    it("clears a detached question on /abort", async () => {
+      const api = createApi([970]);
+      await startShownForm(api, "123:970", "form-detached-abort");
+      await dismissQuestionRequest(api, "form-detached-abort", { reason: "cancelled" });
+
+      clearAllInteractionState("stop_command", "123:970");
+
       expect(questionManager.isActive("123:970")).toBe(false);
+      expect(questionManager.isDetached("123:970")).toBe(false);
       expect(interactionManager.getSnapshot("123:970")).toBeNull();
-      expect(api.sendMessage).toHaveBeenLastCalledWith(123, t("question.cancelled_by_agent"), { message_thread_id: 970 });
+    });
+
+    it("allows /abort while a question is shown", async () => {
+      const api = createApi([970]);
+      await startShownForm(api, "123:970", "form-abort-allowed");
+
+      expect(interactionManager.getSnapshot("123:970")?.allowedCommands).toContain("/abort");
+      questionManager.clear("123:970");
     });
 
     it("clears silently when replied elsewhere", async () => {

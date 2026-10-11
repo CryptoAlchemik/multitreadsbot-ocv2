@@ -5,6 +5,7 @@ import { getClientForServer } from "../server/client-scope.js";
 import type { SessionRoute } from "../session/route.js";
 import { getSessionRouteTarget, getTopicBindingBySessionId, listAllTopicBindings } from "../topic/manager.js";
 import { logger } from "../utils/logger.js";
+import { withTimeout as withRequestTimeout } from "../utils/with-timeout.js";
 import { dismissPermissionRequest, showPermissionRequest } from "./handlers/permission.js";
 
 const RECOVERY_INTERVAL_MS = 30_000;
@@ -73,21 +74,8 @@ export function resetPermissionRecoveryState(): void {
   unreachableServers.clear();
 }
 
-async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new Error(`Timed out after ${REQUEST_TIMEOUT_MS}ms`));
-    }, REQUEST_TIMEOUT_MS);
-  });
-
-  try {
-    return await Promise.race([run(controller.signal), timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
+function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  return withRequestTimeout(run, REQUEST_TIMEOUT_MS);
 }
 
 function collectDirectoriesByServer(serverId?: string): Map<string, Set<string>> {

@@ -66,6 +66,8 @@ import {
   showCurrentQuestion,
   wasQuestionClosed,
   handleQuestionTextAnswer,
+  releaseDetachedQuestionForText,
+  setQuestionPromptDeps,
 } from "./handlers/question.js";
 import {
   dismissPermissionRequest,
@@ -78,6 +80,13 @@ import {
   startPermissionRecovery,
   stopPermissionRecovery,
 } from "./permission-recovery.js";
+import {
+  recoverPendingQuestions,
+  startQuestionRecovery,
+  stopQuestionRecovery,
+  type RecoveredFormHandler,
+} from "./question-recovery.js";
+import type { Question } from "../question/types.js";
 import { handleAgentSelect, showAgentSelectionMenu } from "./handlers/agent.js";
 import {
   handleModelSelect,
@@ -88,6 +97,7 @@ import {
 } from "./handlers/model.js";
 import { handleVariantSelect, showVariantSelectionMenu } from "./handlers/variant.js";
 import { handleContextButtonPress, handleCompactConfirm } from "./handlers/context.js";
+import { createTtsReplyKeyboard, handleTtsCallback } from "./handlers/tts-actions.js";
 import { handleInlineMenuCancel } from "./handlers/inline-menu.js";
 import { handleServerConfirmationCallback } from "./handlers/server-confirmation.js";
 import { questionManager } from "../question/manager.js";
@@ -452,49 +462,8 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         logger.error("Failed to send file to Telegram:", err);
       }
     },
-    onQuestion: async ({ sessionId, sessionRoute, questions, requestId }) => {
-      if (!botInstance) {
-        logger.error("Bot or chat ID not available for showing questions");
-        return;
-      }
-
-      await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, true);
-
-      if (wasQuestionClosed(requestId)) {
-        logger.info(`[Bot] Skipping question that was already closed: requestID=${requestId}`);
-        return;
-      }
-
-      const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
-      if (!target) {
-        return;
-      }
-
-      if (questionManager.isActive(target.scopeKey)) {
-        logger.warn("[Bot] Replacing active poll with a new one");
-
-        const previousMessageIds = questionManager.getMessageIds(target.scopeKey);
-        for (const messageId of previousMessageIds) {
-          await botInstance.api.deleteMessage(target.chatId, messageId).catch(() => {});
-        }
-
-        clearAllInteractionState(
-          INTERACTION_CLEAR_REASON.QUESTION_REPLACED_BY_NEW_POLL,
-          target.scopeKey,
-        );
-      }
-
-      if (wasQuestionClosed(requestId)) {
-        logger.info(`[Bot] Skipping question that was already closed: requestID=${requestId}`);
-        return;
-      }
-
-      logger.info(
-        `[Bot] Received ${questions.length} questions from agent, requestID=${requestId}`,
-      );
-      questionManager.startQuestions(questions, requestId, target.scopeKey, sessionRoute ?? null);
-      await showCurrentQuestion(botInstance.api, target.chatId, target.scopeKey, target.threadId);
-    },
+    onQuestion: async ({ sessionId, sessionRoute, questions, requestId }) =>
+      await presentQuestion(sessionRoute ?? sessionId, questions, requestId),
     onPermission: async ({ sessionId, sessionRoute, request }) => {
       if (!botInstance) {
         logger.error("Bot or chat ID not available for showing permission request");
@@ -692,6 +661,12 @@ async function deliverAssistantCompletion(
     const format = assistantParseMode === "MarkdownV2" ? "markdown_v2" : "raw";
     const finalParts = renderAssistantFinalPartsSafe(finalMessageText);
     const formattedParts = formatSummaryWithRawFallback(finalMessageText);
+    const ttsKeyboard = createTtsReplyKeyboard({
+      route,
+      chatId: target.chatId,
+      threadId: target.threadId,
+      text: normalizedMessageText,
+    });
 
     if (formattedParts.length === 1) {
       const finalizedInPlace = await liveStream.finalizeCurrentMessage(route, {
@@ -699,6 +674,7 @@ async function deliverAssistantCompletion(
         includeKeyboard: keyboardManager.isInitialized(target.scopeKey),
         rawFallbackText: formattedParts[0]?.rawFallbackText,
         renderedPart: finalParts[0],
+        inlineKeyboard: ttsKeyboard ?? undefined,
       });
 
       if (finalizedInPlace) {
@@ -729,9 +705,11 @@ async function deliverAssistantCompletion(
             chatId: target.chatId,
             part: finalParts[index],
             options: {
-              ...(isLastPart && keyboardManager.isInitialized(target.scopeKey)
-                ? { reply_markup: keyboardManager.getKeyboard(target.scopeKey) }
-                : {}),
+              ...(isLastPart && ttsKeyboard
+                ? { reply_markup: ttsKeyboard }
+                : isLastPart && keyboardManager.isInitialized(target.scopeKey)
+                  ? { reply_markup: keyboardManager.getKeyboard(target.scopeKey) }
+                  : {}),
               disable_notification: !isLastPart,
               ...getThreadSendOptions(target.threadId),
             },
@@ -967,7 +945,13 @@ const liveStream = new LiveStream({
       includeKeyboard,
       rawFallbackText,
     ),
-  editRenderedPart: async (sessionRoute, messageId, part, _includeKeyboard = false) => {
+  editRenderedPart: async (
+    sessionRoute,
+    messageId,
+    part,
+    _includeKeyboard = false,
+    inlineKeyboard,
+  ) => {
     if (!botInstance) {
       return;
     }
@@ -982,6 +966,7 @@ const liveStream = new LiveStream({
       chatId: target.chatId,
       messageId,
       part,
+      options: inlineKeyboard ? { reply_markup: inlineKeyboard } : undefined,
     });
   },
   deleteText: async (sessionRoute, messageId) =>
@@ -1373,6 +1358,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
 
       if (event.type === "server.connected" && botInstance) {
         void recoverPendingPermissions(botInstance.api, { serverId });
+        void recoverPendingQuestions({ serverId });
       }
 
       summaryAggregator.processEvent(event, { serverId });
@@ -1384,6 +1370,78 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
 
   subscribeToServerEvents(serverId, directory, eventCallback).catch((err) => {
     logger.error("Failed to subscribe to events:", err);
+  });
+}
+
+export async function presentQuestion(
+  sessionRoute: SessionRoute | string,
+  questions: Question[],
+  requestId: string,
+): Promise<void> {
+  if (!botInstance) {
+    logger.error("Bot or chat ID not available for showing questions");
+    return;
+  }
+
+  await liveStream.sealCurrentMessage(sessionRoute, true);
+
+  if (wasQuestionClosed(requestId)) {
+    logger.info(`[Bot] Skipping question that was already closed: requestID=${requestId}`);
+    return;
+  }
+
+  const target = getTargetBySessionRoute(sessionRoute);
+  if (!target) {
+    return;
+  }
+
+  if (questionManager.getRequestID(target.scopeKey) === requestId && questionManager.isActive(target.scopeKey)) {
+    logger.debug(`[Bot] Question is already shown: requestID=${requestId}`);
+    return;
+  }
+
+  if (questionManager.isActive(target.scopeKey)) {
+    logger.warn("[Bot] Replacing active poll with a new one");
+
+    const previousMessageIds = questionManager.getMessageIds(target.scopeKey);
+    for (const messageId of previousMessageIds) {
+      await botInstance.api.deleteMessage(target.chatId, messageId).catch(() => {});
+    }
+
+    clearAllInteractionState(
+      INTERACTION_CLEAR_REASON.QUESTION_REPLACED_BY_NEW_POLL,
+      target.scopeKey,
+    );
+  }
+
+  if (wasQuestionClosed(requestId)) {
+    logger.info(`[Bot] Skipping question that was already closed: requestID=${requestId}`);
+    return;
+  }
+
+  logger.info(`[Bot] Received ${questions.length} questions from agent, requestID=${requestId}`);
+  questionManager.startQuestions(
+    questions,
+    requestId,
+    target.scopeKey,
+    typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute,
+  );
+  await showCurrentQuestion(botInstance.api, target.chatId, target.scopeKey, target.threadId);
+}
+
+async function presentRecoveredForm({
+  route,
+  directory,
+  form,
+}: Parameters<RecoveredFormHandler>[0]): Promise<void> {
+  await ensureEventSubscription(route.serverId, directory);
+  summaryAggregator.setSession(route);
+  sessionOutputCoordinator.dispatch({
+    kind: "question",
+    sessionId: route.sessionId,
+    ...(route.serverId === "default" ? {} : { sessionRoute: route }),
+    questions: summaryAggregator.questionsFromForm(form),
+    requestId: form.id,
   });
 }
 
@@ -1421,6 +1479,7 @@ export function createBot(): Bot<Context> {
   bindBotInstance(bot);
   configureRemoteServerAvailability(bot);
   startPermissionRecovery(() => botInstance?.api ?? null);
+  startQuestionRecovery(() => botInstance?.api ?? null, presentRecoveredForm);
 
   bot.api.config.use((prev, method, payload, signal) => {
     return telegramRateLimiter.enqueue(method, payload, () => prev(method, payload, signal));
@@ -1627,6 +1686,7 @@ export function createBot(): Bot<Context> {
       const handledModelSearchResults = await handleModelSearchResults(ctx);
       const handledVariant = await handleVariantSelect(ctx);
       const handledCompactConfirm = await handleCompactConfirm(ctx);
+      const handledTts = await handleTtsCallback(ctx);
       const handledRenameCancel = await handleRenameCancel(ctx);
       const handledCommands = await handleCommandsCallback(ctx, { ensureEventSubscription });
       const handledSkills = await handleSkillsCallback(ctx, {
@@ -1672,6 +1732,7 @@ export function createBot(): Bot<Context> {
         !handledModelSearchResults &&
         !handledVariant &&
         !handledCompactConfirm &&
+        !handledTts &&
         !handledRenameCancel &&
         !handledCommands &&
         !handledSkills &&
@@ -1804,6 +1865,7 @@ export function createBot(): Bot<Context> {
 
   // Voice and audio message handlers (STT transcription -> prompt)
   const voicePromptDeps = { bot, ensureEventSubscription, prepareSessionForPrompt };
+  setQuestionPromptDeps(voicePromptDeps);
 
   bot.on("message:voice", async (ctx) => {
     logger.debug(`[Bot] Received voice message, chatId=${ctx.chat.id}`);
@@ -1815,7 +1877,10 @@ export function createBot(): Bot<Context> {
     if (questionManager.isActive(scopeKey)) {
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
-        processPrompt: async (voiceCtx, text) => {
+        processPrompt: async (voiceCtx, text, deps) => {
+          if (await releaseDetachedQuestionForText(voiceCtx, text)) {
+            return await processUserPrompt(voiceCtx, text, deps);
+          }
           await handleQuestionTextAnswer(voiceCtx, text);
           return true;
         },
@@ -1856,7 +1921,10 @@ export function createBot(): Bot<Context> {
     if (questionManager.isActive(scopeKey)) {
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
-        processPrompt: async (voiceCtx, text) => {
+        processPrompt: async (voiceCtx, text, deps) => {
+          if (await releaseDetachedQuestionForText(voiceCtx, text)) {
+            return await processUserPrompt(voiceCtx, text, deps);
+          }
           await handleQuestionTextAnswer(voiceCtx, text);
           return true;
         },
@@ -2008,8 +2076,10 @@ export function createBot(): Bot<Context> {
     }
 
     if (questionManager.isActive(scopeKey)) {
-      await handleQuestionTextAnswer(ctx);
-      return;
+      if (!(await releaseDetachedQuestionForText(ctx, text))) {
+        await handleQuestionTextAnswer(ctx);
+        return;
+      }
     }
 
     const handledRename = await handleRenameTextAnswer(ctx);
@@ -2079,6 +2149,7 @@ export function createBot(): Bot<Context> {
 
 export function cleanupBotRuntime(reason: string): void {
   stopPermissionRecovery();
+  stopQuestionRecovery();
   devopsManager?.stop();
   devopsManager = null;
   summaryAggregator.clear();

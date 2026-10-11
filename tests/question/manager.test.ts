@@ -23,6 +23,25 @@ const MULTIPLE_QUESTION: Question = {
 };
 
 describe("questionManager", () => {
+  it("marks an active question as detached once and resets it on clear and restart", () => {
+    questionManager.clear("123:3");
+    expect(questionManager.markDetached("123:3")).toBe(false);
+
+    questionManager.startQuestions([SINGLE_QUESTION], "req-detach", "123:3");
+    expect(questionManager.isDetached("123:3")).toBe(false);
+    expect(questionManager.markDetached("123:3")).toBe(true);
+    expect(questionManager.markDetached("123:3")).toBe(false);
+    expect(questionManager.isDetached("123:3")).toBe(true);
+    expect(questionManager.findScopeKeysByRequestID("req-detach")).toEqual(["123:3"]);
+
+    questionManager.startQuestions([SINGLE_QUESTION], "req-next", "123:3");
+    expect(questionManager.isDetached("123:3")).toBe(false);
+
+    questionManager.markDetached("123:3");
+    questionManager.clear("123:3");
+    expect(questionManager.isDetached("123:3")).toBe(false);
+  });
+
   it("finds only active scopes by request id", () => {
     questionManager.clear("123:1");
     questionManager.clear("123:2");
