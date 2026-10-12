@@ -30,7 +30,7 @@ import {
   getThreadSendOptions,
 } from "../scope.js";
 import { BOT_I18N_KEY } from "../constants.js";
-import { createMainKeyboard } from "../utils/keyboard.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
 
 export type RemoteSeApprovalMode = "admin" | "local";
 
@@ -121,6 +121,7 @@ export async function createRemoteSession(
       model,
       undefined,
       formatVariantForButton(model.variant || "default"),
+      getMainKeyboardOptionsForScope(topicScopeKey),
     );
     await ctx.api.sendMessage(
       targetChatId,

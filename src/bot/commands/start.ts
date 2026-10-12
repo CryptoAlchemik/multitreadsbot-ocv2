@@ -1,5 +1,9 @@
 import { Context } from "grammy";
-import { createDmKeyboard, createMainKeyboard } from "../utils/keyboard.js";
+import {
+  createDmKeyboard,
+  createMainKeyboard,
+  getMainKeyboardOptionsForScope,
+} from "../utils/keyboard.js";
 import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
 import { getStoredModel } from "../../model/manager.js";
 import { formatVariantForButton } from "../../variant/manager.js";
@@ -74,12 +78,7 @@ export async function startCommand(ctx: Context): Promise<void> {
     currentModel,
     contextInfo ?? undefined,
     variantName,
-    scope?.context === SCOPE_CONTEXT.GROUP_GENERAL
-      ? {
-          contextFirst: true,
-          contextLabel: t("keyboard.general_defaults"),
-        }
-      : undefined,
+    getMainKeyboardOptionsForScope(scopeKey),
   );
 
   await ctx.reply(t("start.welcome"), { reply_markup: keyboard });

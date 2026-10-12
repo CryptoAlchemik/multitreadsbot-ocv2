@@ -92,6 +92,8 @@ vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: mocked.getCurrentProjectMock,
   setCurrentProject: mocked.setCurrentProjectMock,
   setCurrentAgent: mocked.setCurrentAgentMock,
+  getOrchestrationSettings: vi.fn(() => undefined),
+  setOrchestrationSettings: vi.fn(),
   setCurrentModel: mocked.setCurrentModelMock,
 }));
 
@@ -139,6 +141,7 @@ vi.mock("../../../src/variant/manager.js", () => ({
 
 vi.mock("../../../src/bot/utils/keyboard.js", () => ({
   createMainKeyboard: mocked.createMainKeyboardMock,
+  getMainKeyboardOptionsForScope: vi.fn(() => undefined),
 }));
 
 vi.mock("../../../src/i18n/index.js", () => ({

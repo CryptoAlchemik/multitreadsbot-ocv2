@@ -9,7 +9,7 @@ import { formatModelForDisplay } from "../../model/types.js";
 import type { FavoriteModel, ModelInfo, ModelSelectionLists } from "../../model/types.js";
 import { formatVariantForButton } from "../../variant/manager.js";
 import { logger } from "../../utils/logger.js";
-import { createMainKeyboard } from "../utils/keyboard.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
 import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
 import { keyboardManager } from "../../keyboard/manager.js";
@@ -21,9 +21,7 @@ import {
 import { interactionManager } from "../../interaction/manager.js";
 import { t } from "../../i18n/index.js";
 import {
-  SCOPE_CONTEXT,
   getScopeFromContext,
-  getScopeFromKey,
   getScopeKeyFromContext,
   getThreadSendOptions,
 } from "../scope.js";
@@ -108,18 +106,12 @@ async function applyModelSelectionAndNotify(
   keyboardManager.updateAgent(currentAgent, scopeKey);
 
   const variantName = formatVariantForButton(modelInfo.variant || "default");
-  const scope = getScopeFromKey(scopeKey);
   const keyboard = createMainKeyboard(
     currentAgent,
     modelInfo,
     contextInfo ?? undefined,
     variantName,
-    scope?.context === SCOPE_CONTEXT.GROUP_GENERAL
-      ? {
-          contextFirst: true,
-          contextLabel: t("keyboard.general_defaults"),
-        }
-      : undefined,
+    getMainKeyboardOptionsForScope(scopeKey),
   );
   const displayName = formatModelForDisplay(modelInfo.providerID, modelInfo.modelID);
   const threadId = getScopeFromContext(ctx)?.threadId ?? null;

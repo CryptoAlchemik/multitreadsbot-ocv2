@@ -1,5 +1,5 @@
 import type { Api } from "grammy";
-import { createMainKeyboard } from "../bot/utils/keyboard.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../bot/utils/keyboard.js";
 import type { ModelInfo } from "../model/types.js";
 import { getStoredAgent } from "../agent/manager.js";
 import { getStoredModel } from "../model/manager.js";
@@ -91,13 +91,7 @@ class KeyboardManager {
       scope?.context === SCOPE_CONTEXT.GROUP_GENERAL
         ? undefined
         : (contextStateManager.get(scopeKey) ?? undefined);
-    const keyboardOptions =
-      scope?.context === SCOPE_CONTEXT.GROUP_GENERAL
-        ? {
-            contextFirst: true,
-            contextLabel: t("keyboard.general_defaults"),
-          }
-        : undefined;
+    const keyboardOptions = getMainKeyboardOptionsForScope(scopeKey);
 
     return createMainKeyboard(
       state.currentAgent,

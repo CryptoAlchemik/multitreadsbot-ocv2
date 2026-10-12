@@ -14,6 +14,8 @@ import {
   isTtsEnabled,
   setSelectedServerId,
   setTtsEnabled,
+  getOrchestrationSettings,
+  setOrchestrationSettings,
 } from "../../src/settings/manager.js";
 
 describe("settings scoped values", () => {
@@ -96,5 +98,28 @@ describe("settings scoped values", () => {
     expect(getCurrentProject("-100:1")?.id).toBe("p-general");
     expect(getCurrentProject("-100:1")?.serverId).toBe("default");
     expect(getCurrentProject("chat:-100")?.id).toBe("p-general");
+  });
+
+  it("stores orchestration settings per scope and clears them", () => {
+    setOrchestrationSettings(
+      {
+        enabled: true,
+        permissionMode: "custom",
+        subagentModel: { providerID: "openai", modelID: "gpt-5" },
+        customPermissions: { shell: "deny" },
+      },
+      "chat:1:10",
+    );
+
+    expect(getOrchestrationSettings("chat:1:10")).toEqual({
+      enabled: true,
+      permissionMode: "custom",
+      subagentModel: { providerID: "openai", modelID: "gpt-5" },
+      customPermissions: { shell: "deny" },
+    });
+    expect(getOrchestrationSettings("chat:1:20")).toBeUndefined();
+
+    setOrchestrationSettings(undefined, "chat:1:10");
+    expect(getOrchestrationSettings("chat:1:10")).toBeUndefined();
   });
 });

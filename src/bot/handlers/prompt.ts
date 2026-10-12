@@ -1,4 +1,5 @@
 import { applySessionSelection } from "../../opencode/session/selection.js";
+import { syncSessionOrchestrationForScope } from "../../orchestration/manager.js";
 import { access } from "node:fs/promises";
 import { Bot, Context } from "grammy";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
@@ -10,7 +11,7 @@ import { isTtsEnabled } from "../../settings/manager.js";
 import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
 import { getStoredModel } from "../../model/manager.js";
 import { formatVariantForButton } from "../../variant/manager.js";
-import { createMainKeyboard } from "../utils/keyboard.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
 import { keyboardManager } from "../../keyboard/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
@@ -85,6 +86,7 @@ interface QueuedPromptRequest {
   promptOptions: PromptRequestOptions;
   promptErrorLogContext: PromptErrorLogContext;
   notifyOnQueue: boolean;
+  scopeKey?: string;
 }
 
 const queuedPromptRequests = new Map<string, QueuedPromptRequest[]>();
@@ -277,6 +279,14 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
         modelID: model?.modelID,
         variant,
       });
+      if (request.scopeKey) {
+        await syncSessionOrchestrationForScope(
+          client,
+          request.sessionRoute.serverId,
+          promptInput.sessionID,
+          request.scopeKey,
+        );
+      }
       return client.session.prompt(promptInput);
     },
     onSuccess: () => logger.info("[Bot] session.prompt accepted"),
@@ -545,6 +555,7 @@ export async function processUserPrompt(
       currentModel,
       contextInfo ?? undefined,
       variantName,
+      getMainKeyboardOptionsForScope(scopeKey),
     );
 
     await ctx.reply(t("bot.session_created", { title: createdSession.title }), {
@@ -634,6 +645,7 @@ export async function processUserPrompt(
       promptOptions: queuedRequest.promptOptions,
       promptErrorLogContext: queuedRequest.promptErrorLogContext,
       notifyOnQueue: true,
+      scopeKey,
     });
 
     logger.info(
@@ -672,6 +684,7 @@ export async function processUserPrompt(
       promptOptions: request.promptOptions,
       promptErrorLogContext: request.promptErrorLogContext,
       notifyOnQueue: true,
+      scopeKey,
     });
 
     return true;
