@@ -81,12 +81,27 @@ OpenCode Server
 
 - **Commits:** Commit each completed, verified change set together with its version bump (see
   Versioning). Do not create other commits unless the user explicitly asks.
-- **Versioning (user rule, 2026-10-12):** Every completed change set bumps the minor version
-  (`npm version minor --no-git-tag-version`, updates `package.json` + `package-lock.json`).
-  Record the version, date, and the list of changes in [CHANGELOG.md](./CHANGELOG.md), commit
-  the change set with the bump, then add the resulting commit id(s) to that version's entry
-  in CHANGELOG.md (follow-up commit). Stage only files belonging to the change set; never sweep
-  unrelated working-tree changes into the commit.
+- **Commit messages:** Use [Conventional Commits](https://www.conventionalcommits.org/):
+  `type(scope): summary`. Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `chore`, `ci`.
+  Mark breaking changes with `!` (`feat!:`) or a `BREAKING CHANGE:` footer.
+- **Versioning (user rule, 2026-10-12):** Every completed change set bumps the version
+  following [SemVer](https://semver.org/) (`MAJOR.MINOR.PATCH`). The commit type decides the bump:
+  - only `fix`/`perf` → patch (`npm version patch --no-git-tag-version`), e.g. `0.21.0` → `0.21.1`;
+  - any `feat` or behavior change → minor (`npm version minor --no-git-tag-version`),
+    e.g. `0.21.1` → `0.22.0`; a change set mixing fixes and features is a minor bump;
+  - breaking change (`!` / `BREAKING CHANGE`: config/CLI/command incompatibilities) → major,
+    only with explicit user approval;
+  - `docs`/`test`/`chore`/`ci`/`refactor`-only changes do not require a bump unless the user asks.
+  The bump updates `package.json` + `package-lock.json`.
+- **Changelog:** [CHANGELOG.md](./CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/).
+  Add a `## [X.Y.Z] - YYYY-MM-DD` section (newest on top, below `## [Unreleased]`) with groups
+  `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security` (only non-empty ones), and
+  update the compare/tag links at the bottom.
+- **Release flow:** commit the change set with the bump and changelog entry, create an annotated
+  tag on that commit (`git tag -a vX.Y.Z -m "vX.Y.Z" <commit>`), then add the commit id(s) to the
+  version's changelog entry (follow-up `docs(changelog)` commit). Stage only files belonging to
+  the change set; never sweep unrelated working-tree changes into the commit. Push commits/tags
+  only when the user asks.
 
 ### Process Management & Lifecycle
 
