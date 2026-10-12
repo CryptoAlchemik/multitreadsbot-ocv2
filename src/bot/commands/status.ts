@@ -1,8 +1,6 @@
 import { CommandContext, Context } from "grammy";
 import { getClientForScope } from "../../server/client-scope.js";
 import { listAllSessions } from "../../opencode/session/sessions.js";
-import { serverManagementManager } from "../../server/management.js";
-import { isRemoteStackServer, remoteServerAvailabilityManager } from "../../server/availability.js";
 import { getCurrentSession } from "../../session/manager.js";
 import { getCurrentProject, isTtsEnabled } from "../../settings/manager.js";
 import { fetchCurrentAgent } from "../../agent/manager.js";
@@ -12,16 +10,12 @@ import { formatModelForDisplay } from "../../model/types.js";
 import { processManager } from "../../process/manager.js";
 import { keyboardManager } from "../../keyboard/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
-import { checkStackServices, type ServiceStatus } from "../../service/stack-status.js";
+import { fetchStackServices } from "../../service/stack-services.js";
 import { logger } from "../../utils/logger.js";
 import { getBotVersion } from "../../utils/bot-version.js";
 import { t } from "../../i18n/index.js";
 import { createDmKeyboard } from "../utils/keyboard.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
-
-interface StackStatusJson {
-  services?: ServiceStatus[];
-}
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timeout: ReturnType<typeof setTimeout> | null = null;
@@ -39,59 +33,6 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: str
   }
 }
 
-function parseTextStackStatus(stdout: string): ServiceStatus[] {
-  const services: ServiceStatus[] = [];
-  const lines = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const nameLine = lines[index];
-    if (!nameLine?.endsWith(":")) {
-      continue;
-    }
-
-    const name = nameLine.slice(0, -1);
-    const state = lines[index + 1]?.toLowerCase() ?? "";
-    index += 1;
-
-    if (state.includes("disabled in stack")) {
-      continue;
-    }
-
-    services.push({
-      id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || name,
-      name,
-      enabled: true,
-      running: state.startsWith("running") || state.startsWith("use systemctl status"),
-      healthy: null,
-      version: state.startsWith("running") ? state.replace(/^running\s+/, "") : null,
-    });
-  }
-
-  return services;
-}
-
-function parseStackStatus(stdout: string | undefined): ServiceStatus[] {
-  if (!stdout) {
-    return [];
-  }
-
-  const trimmed = stdout.trim();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
-    return parseTextStackStatus(trimmed);
-  }
-
-  try {
-    const parsed = JSON.parse(trimmed) as StackStatusJson;
-    return Array.isArray(parsed.services) ? parsed.services : [];
-  } catch (error) {
-    logger.warn("[StatusCommand] Could not parse stack status JSON", error);
-    return parseTextStackStatus(trimmed);
-  }
-}
-
 export async function statusCommand(ctx: CommandContext<Context>) {
   try {
     const scopeKey = getScopeKeyFromContext(ctx);
@@ -101,31 +42,10 @@ export async function statusCommand(ctx: CommandContext<Context>) {
     const { client, server } = await getClientForScope(scopeKey);
     const data = await withTimeout(client.server.info(), 5000, "OpenCode health check");
 
-    const useLegacyLocalStackCheck =
-      server.management.mode === "stack" &&
-      !server.management.sshAlias &&
-      server.management.statusFormat !== "json";
-    const stackServices = useLegacyLocalStackCheck
-      ? await withTimeout(checkStackServices(), 5000, "local stack status")
-      : parseStackStatus(
-          (
-            await withTimeout(
-              isRemoteStackServer(server) && scope
-                ? remoteServerAvailabilityManager.run(server, "status", {
-                    chatId: scope.chatId,
-                    threadId: scope.threadId,
-                  }).then((availability) => {
-                    if (availability.kind === "unavailable") {
-                      throw new Error("Remote server is unavailable");
-                    }
-                    return availability.result;
-                  })
-                : serverManagementManager.run(server, "status"),
-              7000,
-              `stack status for ${server.id}`,
-            )
-          ).stdout,
-        );
+    const stackServices = await fetchStackServices(
+      server,
+      scope ? { chatId: scope.chatId, threadId: scope.threadId } : null,
+    );
 
     function formatStackSection(): string {
       if (stackServices.length === 0) {

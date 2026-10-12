@@ -191,7 +191,9 @@ export const ru: I18nDictionary = {
     "🔴 OpenCode Server недоступен\n\nИспользуйте /opencode_start для запуска сервера.",
 
   "service.usage":
-    "Использование: /service <start|stop|restart> <service>\n\nСервисы: opencode-server, openchamber, agentmemory, opencode-rewind, telegram-bot, cli-proxy-api, cli-tg-bot",
+    "Использование: /service <start|stop|restart> <service>\n\nУкажите id или имя сервиса из /status.",
+  "service.usage_with_list": "Использование: /service <start|stop|restart> <service>\n\nСервисы: {services}",
+  "service.unknown": "🔴 Неизвестный сервис `{service}`\n\nСервисы: {services}",
   "service.running": "🔄 Выполняю {action} для сервиса `{service}`...",
   "service.success": "✅ Сервис `{service}`: {result}",
   "service.error": "🔴 Не удалось выполнить {action} для `{service}`\n\nОшибка: {error}",

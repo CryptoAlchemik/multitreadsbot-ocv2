@@ -195,7 +195,9 @@ export const en = {
     "🔴 OpenCode Server is unavailable\n\nUse /opencode_start to start the server.",
 
   "service.usage":
-    "Usage: /service <start|stop|restart> <service>\n\nServices: opencode-server, openchamber, agentmemory, opencode-rewind, telegram-bot, cli-proxy-api, cli-tg-bot",
+    "Usage: /service <start|stop|restart> <service>\n\nUse a service id or name from /status.",
+  "service.usage_with_list": "Usage: /service <start|stop|restart> <service>\n\nServices: {services}",
+  "service.unknown": "🔴 Unknown service `{service}`\n\nServices: {services}",
   "service.running": "🔄 Running {action} for service `{service}`...",
   "service.success": "✅ Service `{service}`: {result}",
   "service.error": "🔴 Failed to run {action} for service `{service}`\n\nError: {error}",
