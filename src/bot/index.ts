@@ -96,6 +96,7 @@ import {
   showModelSelectionMenu,
 } from "./handlers/model.js";
 import { handleVariantSelect, showVariantSelectionMenu } from "./handlers/variant.js";
+import { handleOrchestrationCallback, showOrchestrationMenu } from "./handlers/orchestration.js";
 import { handleContextButtonPress, handleCompactConfirm } from "./handlers/context.js";
 import { createTtsReplyKeyboard, handleTtsCallback } from "./handlers/tts-actions.js";
 import { handleInlineMenuCancel } from "./handlers/inline-menu.js";
@@ -172,7 +173,7 @@ import { sendTtsResponseForSession } from "./utils/send-tts-response.js";
 import { consumePendingCompactionNotice } from "./utils/pending-compaction-notices.js";
 import { LiveStream } from "./streaming/live-stream.js";
 import { contextStateManager } from "../context/manager.js";
-import { formatContextForButton } from "./utils/keyboard.js";
+import { ORCHESTRATION_BUTTON_TEXT_PATTERN, formatContextForButton } from "./utils/keyboard.js";
 import { SessionOutputCoordinator } from "./session-output-coordinator.js";
 import { assistantRunState } from "./assistant-run-state.js";
 import { formatAssistantRunFooter } from "./utils/assistant-run-footer.js";
@@ -209,6 +210,7 @@ function isReplyKeyboardControlText(text: string): boolean {
     MODEL_BUTTON_TEXT_PATTERN.test(text) ||
     VARIANT_BUTTON_TEXT_PATTERN.test(text) ||
     /^📊(?:\s|$)/.test(text) ||
+    ORCHESTRATION_BUTTON_TEXT_PATTERN.test(text) ||
     text === t("keyboard.general_defaults")
   );
 }
@@ -1685,6 +1687,7 @@ export function createBot(): Bot<Context> {
       const handledModelSearch = await handleModelSearchCallback(ctx);
       const handledModelSearchResults = await handleModelSearchResults(ctx);
       const handledVariant = await handleVariantSelect(ctx);
+      const handledOrchestration = await handleOrchestrationCallback(ctx);
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledTts = await handleTtsCallback(ctx);
       const handledRenameCancel = await handleRenameCancel(ctx);
@@ -1731,6 +1734,7 @@ export function createBot(): Bot<Context> {
         !handledModelSearch &&
         !handledModelSearchResults &&
         !handledVariant &&
+        !handledOrchestration &&
         !handledCompactConfirm &&
         !handledTts &&
         !handledRenameCancel &&
@@ -1785,6 +1789,24 @@ export function createBot(): Bot<Context> {
     } catch (err) {
       logger.error("[Bot] Error showing model menu:", err);
       await ctx.reply(t("error.load_models"));
+    }
+  });
+
+  bot.hears(ORCHESTRATION_BUTTON_TEXT_PATTERN, async (ctx) => {
+    logger.debug(`[Bot] Orchestration button pressed: ${ctx.message?.text}`);
+
+    try {
+      if (await blockMenuWhileInteractionActive(ctx)) {
+        return;
+      }
+
+      await showOrchestrationMenu(ctx);
+    } catch (err) {
+      logger.error("[Bot] Error showing orchestration menu:", err);
+      await ctx.reply(
+        t("orchestration.error"),
+        getThreadSendOptions(getScopeFromContext(ctx)?.threadId ?? null),
+      );
     }
   });
 

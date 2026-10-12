@@ -9,10 +9,9 @@ import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
 import { getStoredModel } from "../../model/manager.js";
 import { formatVariantForButton } from "../../variant/manager.js";
 import { clearAllInteractionState } from "../../interaction/cleanup.js";
-import { createMainKeyboard } from "./keyboard.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "./keyboard.js";
 import { logger } from "../../utils/logger.js";
-import { SCOPE_CONTEXT, getScopeFromContext } from "../scope.js";
-import { t } from "../../i18n/index.js";
+import { getScopeFromContext } from "../scope.js";
 
 export async function switchToProject(
   ctx: Context,
@@ -63,11 +62,6 @@ export async function switchToProject(
     currentModel,
     contextInfo,
     variantName,
-    scope?.context === SCOPE_CONTEXT.GROUP_GENERAL
-      ? {
-          contextFirst: true,
-          contextLabel: t("keyboard.general_defaults"),
-        }
-      : undefined,
+    getMainKeyboardOptionsForScope(scopeKey),
   );
 }

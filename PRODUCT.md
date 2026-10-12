@@ -186,6 +186,8 @@ Open tasks for upcoming iterations:
 - [x] Scoped routing for multi-server projects, sessions, and events
 - [x] Staging/Prod stage policies and confirmation gates
 - [ ] Future SSH tunnel mode configuration waitlist
+- [x] Orchestration mode per scope (orchestrator system prompt, subagent model, permission presets)
+- [x] Pin the selected project (name + worktree path) in General
 
 ## Possible Improvements
 

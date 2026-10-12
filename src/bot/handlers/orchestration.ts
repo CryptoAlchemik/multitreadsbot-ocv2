@@ -1,0 +1,381 @@
+import { Context, InlineKeyboard } from "grammy";
+import { getModelSelectionLists } from "../../model/manager.js";
+import type { FavoriteModel, ModelInfo } from "../../model/types.js";
+import {
+  ORCHESTRATION_PERMISSION_CATEGORIES,
+  getOrchestrationSettings,
+  setOrchestrationSettings,
+  type OrchestrationPermissionCategory,
+  type OrchestrationPermissionEffect,
+  type OrchestrationPermissionMode,
+  type OrchestrationSettings,
+} from "../../settings/manager.js";
+import { getCurrentSession } from "../../session/manager.js";
+import { getClientForServer } from "../../server/client-scope.js";
+import {
+  formatSubagentModelReference,
+  resolveCustomPermissions,
+  syncSessionOrchestration,
+} from "../../orchestration/manager.js";
+import { keyboardManager } from "../../keyboard/manager.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
+import { getStoredAgent } from "../../agent/manager.js";
+import { getStoredModel } from "../../model/manager.js";
+import { formatVariantForButton } from "../../variant/manager.js";
+import {
+  appendInlineMenuCancelButton,
+  clearActiveInlineMenu,
+  ensureActiveInlineMenu,
+  replyWithInlineMenu,
+} from "./inline-menu.js";
+import { logger } from "../../utils/logger.js";
+import { t } from "../../i18n/index.js";
+import type { I18nKey } from "../../i18n/en.js";
+import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+
+const CALLBACK_PREFIX = "orch:";
+const CALLBACK = {
+  ENABLE: "orch:enable",
+  DISABLE: "orch:disable",
+  MODEL_DEFAULT: "orch:m:default",
+  MODEL_PREFIX: "orch:m:",
+  PERMISSION_PREFIX: "orch:p:",
+  CUSTOM_TOGGLE_PREFIX: "orch:c:",
+  CUSTOM_DONE: "orch:c:done",
+} as const;
+
+const MAX_MODEL_CHOICES = 30;
+const EFFECT_CYCLE: readonly OrchestrationPermissionEffect[] = ["allow", "ask", "deny"];
+const EFFECT_ICON: Record<OrchestrationPermissionEffect, string> = {
+  allow: "✅",
+  ask: "❓",
+  deny: "🚫",
+};
+const PERMISSION_MODES: readonly OrchestrationPermissionMode[] = ["ask", "allow_all", "custom"];
+
+interface OrchestrationDraft {
+  models: FavoriteModel[];
+  subagentModel?: ModelInfo;
+  customPermissions: Record<OrchestrationPermissionCategory, OrchestrationPermissionEffect>;
+}
+
+const draftsByScope = new Map<string, OrchestrationDraft>();
+
+function getCategoryLabel(category: OrchestrationPermissionCategory): string {
+  return t(`orchestration.category.${category}` as I18nKey);
+}
+
+function getEffectLabel(effect: OrchestrationPermissionEffect): string {
+  return `${EFFECT_ICON[effect]} ${t(`orchestration.effect.${effect}` as I18nKey)}`;
+}
+
+function getModeLabel(mode: OrchestrationPermissionMode): string {
+  return t(`orchestration.mode.${mode}` as I18nKey);
+}
+
+function formatModelLabel(model: ModelInfo | undefined): string {
+  return model ? formatSubagentModelReference(model) : t("orchestration.model.session_default");
+}
+
+export function formatOrchestrationSummary(settings: OrchestrationSettings): string {
+  const lines = [
+    t("orchestration.summary.model", { model: formatModelLabel(settings.subagentModel) }),
+    t("orchestration.summary.permissions", { mode: getModeLabel(settings.permissionMode) }),
+  ];
+
+  if (settings.permissionMode === "custom") {
+    const effects = resolveCustomPermissions(settings);
+    for (const category of ORCHESTRATION_PERMISSION_CATEGORIES) {
+      lines.push(`  • ${getCategoryLabel(category)}: ${getEffectLabel(effects[category])}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+function buildStatusMenu(settings: OrchestrationSettings | undefined): {
+  text: string;
+  keyboard: InlineKeyboard;
+} {
+  const keyboard = new InlineKeyboard();
+  if (settings?.enabled) {
+    keyboard
+      .text(t("orchestration.button.reconfigure"), CALLBACK.ENABLE)
+      .row()
+      .text(t("orchestration.button.disable"), CALLBACK.DISABLE)
+      .row();
+    return {
+      text: `${t("orchestration.status.enabled")}\n\n${formatOrchestrationSummary(settings)}`,
+      keyboard,
+    };
+  }
+
+  keyboard.text(t("orchestration.button.enable"), CALLBACK.ENABLE).row();
+  return { text: t("orchestration.status.disabled"), keyboard };
+}
+
+function buildModelStep(draft: OrchestrationDraft, currentModel?: ModelInfo): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  const defaultLabel = t("orchestration.model.session_default");
+  keyboard.text(currentModel ? defaultLabel : `✅ ${defaultLabel}`, CALLBACK.MODEL_DEFAULT).row();
+
+  draft.models.forEach((model, index) => {
+    const isActive =
+      currentModel?.providerID === model.providerID && currentModel.modelID === model.modelID;
+    const label = `${model.providerID}/${model.modelID}`;
+    keyboard.text(isActive ? `✅ ${label}` : label, `${CALLBACK.MODEL_PREFIX}${index}`).row();
+  });
+
+  return keyboard;
+}
+
+function buildPermissionStep(currentMode?: OrchestrationPermissionMode): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  for (const mode of PERMISSION_MODES) {
+    const label = getModeLabel(mode);
+    keyboard
+      .text(mode === currentMode ? `✅ ${label}` : label, `${CALLBACK.PERMISSION_PREFIX}${mode}`)
+      .row();
+  }
+  return keyboard;
+}
+
+function buildCustomStep(draft: OrchestrationDraft): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  for (const category of ORCHESTRATION_PERMISSION_CATEGORIES) {
+    keyboard
+      .text(
+        `${getCategoryLabel(category)}: ${getEffectLabel(draft.customPermissions[category])}`,
+        `${CALLBACK.CUSTOM_TOGGLE_PREFIX}${category}`,
+      )
+      .row();
+  }
+  keyboard.text(t("orchestration.button.done"), CALLBACK.CUSTOM_DONE).row();
+  return keyboard;
+}
+
+async function editMenu(ctx: Context, text: string, keyboard: InlineKeyboard): Promise<void> {
+  await ctx.editMessageText(text, {
+    reply_markup: appendInlineMenuCancelButton(keyboard, "orchestration"),
+  });
+}
+
+function dedupeModels(models: FavoriteModel[]): FavoriteModel[] {
+  const seen = new Set<string>();
+  return models.filter((model) => {
+    const key = `${model.providerID}/${model.modelID}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+export async function showOrchestrationMenu(ctx: Context): Promise<void> {
+  const scopeKey = getScopeKeyFromContext(ctx);
+  const { text, keyboard } = buildStatusMenu(getOrchestrationSettings(scopeKey));
+  await replyWithInlineMenu(ctx, { menuKind: "orchestration", text, keyboard });
+}
+
+async function applyToCurrentSession(
+  scopeKey: string,
+  settings: OrchestrationSettings,
+): Promise<boolean> {
+  const session = getCurrentSession(scopeKey);
+  if (!session) {
+    return true;
+  }
+
+  try {
+    const serverId = session.serverId ?? "default";
+    const { client } = await getClientForServer(serverId);
+    await syncSessionOrchestration(client, serverId, session.id, settings, { force: true });
+    return true;
+  } catch (error) {
+    logger.error(
+      `[Orchestration] Failed to apply settings to session=${session.id}, scope=${scopeKey}`,
+      error,
+    );
+    return false;
+  }
+}
+
+function buildScopeKeyboard(scopeKey: string) {
+  const currentModel = getStoredModel(scopeKey);
+  return createMainKeyboard(
+    keyboardManager.getState(scopeKey)?.currentAgent ?? getStoredAgent(scopeKey),
+    currentModel,
+    keyboardManager.getContextInfo(scopeKey) ?? undefined,
+    keyboardManager.getState(scopeKey)?.variantName ??
+      formatVariantForButton(currentModel.variant || "default"),
+    getMainKeyboardOptionsForScope(scopeKey),
+  );
+}
+
+async function finalize(
+  ctx: Context,
+  scopeKey: string,
+  settings: OrchestrationSettings,
+): Promise<void> {
+  setOrchestrationSettings(settings, scopeKey);
+  draftsByScope.delete(scopeKey);
+  clearActiveInlineMenu("orchestration_saved", scopeKey);
+
+  const applied = await applyToCurrentSession(scopeKey, settings);
+  const header = settings.enabled
+    ? t("orchestration.saved.enabled")
+    : t("orchestration.saved.disabled");
+  const body = settings.enabled ? `\n\n${formatOrchestrationSummary(settings)}` : "";
+  const hasSession = getCurrentSession(scopeKey) !== null;
+  const footer = !applied
+    ? `\n\n${t("orchestration.saved.apply_failed")}`
+    : hasSession
+      ? ""
+      : `\n\n${t("orchestration.saved.next_session")}`;
+
+  await ctx.answerCallbackQuery();
+  await ctx.deleteMessage().catch(() => {});
+  await ctx.reply(`${header}${body}${footer}`, {
+    reply_markup: buildScopeKeyboard(scopeKey),
+    ...getThreadSendOptions(getScopeFromContext(ctx)?.threadId ?? null),
+  });
+}
+
+function createDraft(scopeKey: string, models: FavoriteModel[]): OrchestrationDraft {
+  const existing = getOrchestrationSettings(scopeKey);
+  const draft: OrchestrationDraft = {
+    models,
+    subagentModel: existing?.subagentModel,
+    customPermissions: resolveCustomPermissions(existing ?? {}),
+  };
+  draftsByScope.set(scopeKey, draft);
+  return draft;
+}
+
+export async function handleOrchestrationCallback(ctx: Context): Promise<boolean> {
+  const data = ctx.callbackQuery?.data;
+  if (!data || !data.startsWith(CALLBACK_PREFIX)) {
+    return false;
+  }
+
+  if (!(await ensureActiveInlineMenu(ctx, "orchestration"))) {
+    return true;
+  }
+
+  const scopeKey = getScopeKeyFromContext(ctx);
+  const existing = getOrchestrationSettings(scopeKey);
+
+  try {
+    if (data === CALLBACK.DISABLE) {
+      await finalize(ctx, scopeKey, {
+        ...(existing ?? { permissionMode: "ask" }),
+        enabled: false,
+      });
+      return true;
+    }
+
+    if (data === CALLBACK.ENABLE) {
+      const lists = await getModelSelectionLists(scopeKey);
+      const models = dedupeModels([...lists.favorites, ...lists.recent, ...lists.available]).slice(
+        0,
+        MAX_MODEL_CHOICES,
+      );
+      const draft = createDraft(scopeKey, models);
+      await ctx.answerCallbackQuery();
+      await editMenu(
+        ctx,
+        t("orchestration.step.model"),
+        buildModelStep(draft, draft.subagentModel),
+      );
+      return true;
+    }
+
+    const draft = draftsByScope.get(scopeKey);
+    if (!draft) {
+      await ctx.answerCallbackQuery({ text: t("inline.inactive_callback"), show_alert: true });
+      return true;
+    }
+
+    if (data.startsWith(CALLBACK.MODEL_PREFIX)) {
+      if (data === CALLBACK.MODEL_DEFAULT) {
+        draft.subagentModel = undefined;
+      } else {
+        const model = draft.models[Number(data.slice(CALLBACK.MODEL_PREFIX.length))];
+        if (!model) {
+          await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
+          return true;
+        }
+        draft.subagentModel = { providerID: model.providerID, modelID: model.modelID };
+      }
+      await ctx.answerCallbackQuery();
+      await editMenu(
+        ctx,
+        `${t("orchestration.summary.model", { model: formatModelLabel(draft.subagentModel) })}\n\n${t("orchestration.step.permissions")}`,
+        buildPermissionStep(existing?.permissionMode),
+      );
+      return true;
+    }
+
+    if (data.startsWith(CALLBACK.PERMISSION_PREFIX)) {
+      const mode = data.slice(CALLBACK.PERMISSION_PREFIX.length) as OrchestrationPermissionMode;
+      if (!PERMISSION_MODES.includes(mode)) {
+        await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
+        return true;
+      }
+      if (mode === "custom") {
+        await ctx.answerCallbackQuery();
+        await editMenu(ctx, t("orchestration.step.custom"), buildCustomStep(draft));
+        return true;
+      }
+      await finalize(ctx, scopeKey, {
+        enabled: true,
+        ...(draft.subagentModel ? { subagentModel: draft.subagentModel } : {}),
+        permissionMode: mode,
+        customPermissions: draft.customPermissions,
+      });
+      return true;
+    }
+
+    if (data === CALLBACK.CUSTOM_DONE) {
+      await finalize(ctx, scopeKey, {
+        enabled: true,
+        ...(draft.subagentModel ? { subagentModel: draft.subagentModel } : {}),
+        permissionMode: "custom",
+        customPermissions: draft.customPermissions,
+      });
+      return true;
+    }
+
+    if (data.startsWith(CALLBACK.CUSTOM_TOGGLE_PREFIX)) {
+      const category = data.slice(
+        CALLBACK.CUSTOM_TOGGLE_PREFIX.length,
+      ) as OrchestrationPermissionCategory;
+      if (!ORCHESTRATION_PERMISSION_CATEGORIES.includes(category)) {
+        await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
+        return true;
+      }
+      const current = draft.customPermissions[category];
+      const next = EFFECT_CYCLE[(EFFECT_CYCLE.indexOf(current) + 1) % EFFECT_CYCLE.length];
+      draft.customPermissions[category] = next;
+      await ctx.answerCallbackQuery({
+        text: `${getCategoryLabel(category)}: ${getEffectLabel(next)}`,
+      });
+      await editMenu(ctx, t("orchestration.step.custom"), buildCustomStep(draft));
+      return true;
+    }
+
+    await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
+    return true;
+  } catch (error) {
+    logger.error(`[Orchestration] Callback failed: data=${data}, scope=${scopeKey}`, error);
+    draftsByScope.delete(scopeKey);
+    clearActiveInlineMenu("orchestration_error", scopeKey);
+    await ctx.answerCallbackQuery({ text: t("orchestration.error") }).catch(() => {});
+    return true;
+  }
+}
+
+export function __resetOrchestrationDraftsForTests(): void {
+  draftsByScope.clear();
+}

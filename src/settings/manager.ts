@@ -87,6 +87,24 @@ export interface ScopeState {
   model?: ModelInfo;
   pinnedMessageId?: number;
   ttsEnabled?: boolean;
+  orchestration?: OrchestrationSettings;
+}
+
+export type OrchestrationPermissionEffect = "allow" | "ask" | "deny";
+export type OrchestrationPermissionMode = "ask" | "allow_all" | "custom";
+export const ORCHESTRATION_PERMISSION_CATEGORIES = [
+  "edit",
+  "shell",
+  "web",
+  "external_directory",
+] as const;
+export type OrchestrationPermissionCategory = (typeof ORCHESTRATION_PERMISSION_CATEGORIES)[number];
+
+export interface OrchestrationSettings {
+  enabled: boolean;
+  subagentModel?: ModelInfo;
+  permissionMode: OrchestrationPermissionMode;
+  customPermissions?: Partial<Record<OrchestrationPermissionCategory, OrchestrationPermissionEffect>>;
 }
 
 export interface TopicScopeState extends ScopeState {
@@ -148,6 +166,7 @@ interface SettingsIndexes {
   scopedModels: Record<string, ModelInfo>;
   scopedPinnedMessageIds: Record<string, number>;
   scopedTtsEnabled: Record<string, boolean>;
+  scopedOrchestration: Record<string, OrchestrationSettings>;
   topicSessionBindings: Record<string, TopicSessionBinding>;
 }
 
@@ -163,6 +182,7 @@ function createEmptyIndexes(): SettingsIndexes {
     scopedModels: {},
     scopedPinnedMessageIds: {},
     scopedTtsEnabled: {},
+    scopedOrchestration: {},
     topicSessionBindings: {},
   };
 }
@@ -817,6 +837,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
   const pinnedMessageId =
     typeof value.pinnedMessageId === "number" ? value.pinnedMessageId : undefined;
   const ttsEnabled = typeof value.ttsEnabled === "boolean" ? value.ttsEnabled : undefined;
+  const orchestration = sanitizeOrchestrationSettings(value.orchestration);
 
   if (
     !project &&
@@ -825,7 +846,8 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
     !agent &&
     !model &&
     pinnedMessageId === undefined &&
-    ttsEnabled === undefined
+    ttsEnabled === undefined &&
+    !orchestration
   ) {
     return undefined;
   }
@@ -838,6 +860,58 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
     model,
     pinnedMessageId,
     ttsEnabled,
+    orchestration,
+  };
+}
+
+const ORCHESTRATION_PERMISSION_MODES: readonly OrchestrationPermissionMode[] = [
+  "ask",
+  "allow_all",
+  "custom",
+];
+const ORCHESTRATION_PERMISSION_EFFECTS: readonly OrchestrationPermissionEffect[] = [
+  "allow",
+  "ask",
+  "deny",
+];
+
+function sanitizeOrchestrationSettings(value: unknown): OrchestrationSettings | undefined {
+  if (!isObject(value) || typeof value.enabled !== "boolean") {
+    return undefined;
+  }
+
+  const permissionMode = ORCHESTRATION_PERMISSION_MODES.includes(
+    value.permissionMode as OrchestrationPermissionMode,
+  )
+    ? (value.permissionMode as OrchestrationPermissionMode)
+    : "ask";
+  const subagentModel = sanitizeModelInfo(value.subagentModel);
+
+  let customPermissions: OrchestrationSettings["customPermissions"];
+  if (isObject(value.customPermissions)) {
+    const rawPermissions = value.customPermissions;
+    const entries = ORCHESTRATION_PERMISSION_CATEGORIES.flatMap((category) => {
+      const effect = rawPermissions[category];
+      return ORCHESTRATION_PERMISSION_EFFECTS.includes(effect as OrchestrationPermissionEffect)
+        ? [[category, effect as OrchestrationPermissionEffect] as const]
+        : [];
+    });
+    customPermissions = entries.length > 0 ? Object.fromEntries(entries) : undefined;
+  }
+
+  return {
+    enabled: value.enabled,
+    ...(subagentModel ? { subagentModel } : {}),
+    permissionMode,
+    ...(customPermissions ? { customPermissions } : {}),
+  };
+}
+
+function cloneOrchestrationSettings(settings: OrchestrationSettings): OrchestrationSettings {
+  return {
+    ...settings,
+    ...(settings.subagentModel ? { subagentModel: cloneModelInfo(settings.subagentModel) } : {}),
+    ...(settings.customPermissions ? { customPermissions: { ...settings.customPermissions } } : {}),
   };
 }
 
@@ -1013,6 +1087,7 @@ function isEmptyScopeState(state: ScopeState | TopicScopeState | undefined): boo
     state.model === undefined &&
     state.pinnedMessageId === undefined &&
     state.ttsEnabled === undefined &&
+    state.orchestration === undefined &&
     (!("binding" in state) || state.binding === undefined)
   );
 }
@@ -1144,6 +1219,10 @@ function rebuildIndexes(settings: Settings): SettingsIndexes {
 
     if (state.ttsEnabled !== undefined) {
       indexes.scopedTtsEnabled[scopeKey] = state.ttsEnabled;
+    }
+
+    if (state.orchestration) {
+      indexes.scopedOrchestration[scopeKey] = cloneOrchestrationSettings(state.orchestration);
     }
 
     if ("binding" in state && state.binding) {
@@ -1525,6 +1604,24 @@ export function isTtsEnabled(scopeKey: string = GLOBAL_SCOPE_KEY): boolean {
 
 export function setTtsEnabled(enabled: boolean, scopeKey: string = GLOBAL_SCOPE_KEY): void {
   updateScopeState(scopeKey, "ttsEnabled", enabled);
+}
+
+export function getOrchestrationSettings(
+  scopeKey: string = GLOBAL_SCOPE_KEY,
+): OrchestrationSettings | undefined {
+  const settings = getScopedMap(currentIndexes.scopedOrchestration, normalizeScopeKey(scopeKey));
+  return settings ? cloneOrchestrationSettings(settings) : undefined;
+}
+
+export function setOrchestrationSettings(
+  settings: OrchestrationSettings | undefined,
+  scopeKey: string = GLOBAL_SCOPE_KEY,
+): void {
+  updateScopeState(
+    scopeKey,
+    "orchestration",
+    settings ? cloneOrchestrationSettings(settings) : undefined,
+  );
 }
 
 export function getTopicSessionBindings(): Record<string, TopicSessionBinding> {

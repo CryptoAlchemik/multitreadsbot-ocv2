@@ -9,6 +9,26 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-10-12
+
+### Added
+
+- Orchestration mode: a `🎼 Orchestration` reply-keyboard button (in General it replaces the
+  "New Session Defaults:" label, in topics it is an extra row). The setup flow picks the
+  subagent model (or session default) and a permission level: ask for everything, allow
+  everything, or custom per-category (edit / shell / web / external directories → allow/ask/deny).
+- When enabled, the bot injects an orchestrator system prompt into the session through
+  OpenCode session instructions (key `telegram-bot.orchestration`) and applies session
+  permission rules (inherited by subagents); disabling removes both. Settings are stored
+  per scope and inherited by new topics created from General.
+- Selecting a project in General posts a message that starts with the project name and the
+  worktree path, and pins it (previous pins are kept).
+
+### Changed
+
+- Keyboard layout options for General/topic scopes are built by one helper
+  (`getMainKeyboardOptionsForScope`) instead of duplicated blocks.
+
 ## [0.21.0] - 2026-10-12
 
 Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
@@ -32,5 +52,6 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/releases/tag/v0.21.0

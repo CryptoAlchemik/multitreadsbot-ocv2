@@ -78,6 +78,23 @@ function getVisibleProjectsForScope(
   return familyProjects.length > 0 ? familyProjects : projects;
 }
 
+export function formatPinnedProjectSelection(projectName: string, worktree: string): string {
+  return `${t("projects.selected_pinned", { project: projectName, path: worktree })}\n\n${t("projects.selected_hint")}`;
+}
+
+async function pinProjectSelectionMessage(ctx: Context, messageId: number | undefined): Promise<void> {
+  const chatId = ctx.chat?.id;
+  if (chatId === undefined || messageId === undefined) {
+    return;
+  }
+
+  try {
+    await ctx.api.pinChatMessage(chatId, messageId, { disable_notification: true });
+  } catch (error) {
+    logger.warn(`[Bot] Failed to pin project selection message ${messageId} in chat ${chatId}:`, error);
+  }
+}
+
 function formatProjectButtonLabel(label: string, isActive: boolean): string {
   const prefix = isActive ? "✅ " : "";
   const availableLength = MAX_INLINE_BUTTON_LABEL_LENGTH - prefix.length;
@@ -370,12 +387,20 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
     );
 
     const projectName = selectedProject.name || selectedProject.worktree;
+    const isGeneral = scope?.context === SCOPE_CONTEXT.GROUP_GENERAL;
+    const selectedText = isGeneral
+      ? formatPinnedProjectSelection(projectName, selectedProject.worktree)
+      : t("projects.selected", { project: projectName });
 
     await ctx.answerCallbackQuery();
-    await ctx.reply(`${t("projects.selected", { project: projectName })}\n${formatServerLabel(server)}`, {
+    const sentMessage = await ctx.reply(`${selectedText}\n${formatServerLabel(server)}`, {
       reply_markup: scopedKeyboard,
       ...getThreadSendOptions(scope?.threadId ?? null),
     });
+
+    if (isGeneral) {
+      await pinProjectSelectionMessage(ctx, sentMessage?.message_id);
+    }
 
     await ctx.deleteMessage();
   } catch (error) {

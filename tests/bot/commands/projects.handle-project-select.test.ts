@@ -7,6 +7,19 @@ const mocked = vi.hoisted(() => ({
   getProjectsMock: vi.fn(),
   ensureActiveInlineMenuMock: vi.fn(),
   clearAllInteractionStateMock: vi.fn(),
+  switchToProjectMock: vi.fn(),
+}));
+
+vi.mock("../../../src/bot/utils/switch-project.js", () => ({
+  switchToProject: mocked.switchToProjectMock,
+}));
+
+vi.mock("../../../src/server/client-scope.js", () => ({
+  getClientForScope: async () => ({ client: {}, serverId: "local", server: {} }),
+}));
+
+vi.mock("../../../src/server/labels.js", () => ({
+  formatServerLabel: () => "server: local",
 }));
 
 vi.mock("../../../src/project/manager.js", () => ({
@@ -48,6 +61,49 @@ describe("bot/commands/projects handleProjectSelect", () => {
     mocked.ensureActiveInlineMenuMock.mockReset();
     mocked.clearAllInteractionStateMock.mockReset();
     mocked.ensureActiveInlineMenuMock.mockResolvedValue(true);
+    mocked.switchToProjectMock.mockReset();
+    mocked.switchToProjectMock.mockResolvedValue({ keyboard: [] });
+  });
+
+  function createGeneralSelectContext(data: string) {
+    const pinChatMessage = vi.fn().mockResolvedValue(true);
+    const ctx = {
+      chat: { id: -100123, type: "supergroup" },
+      callbackQuery: { data, message: { message_id: 10 } },
+      answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
+      reply: vi.fn().mockResolvedValue({ message_id: 42 }),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+      api: { pinChatMessage },
+    } as unknown as Context;
+    return { ctx, pinChatMessage };
+  }
+
+  it("shows project name then worktree path and pins the message in General", async () => {
+    const { ctx, pinChatMessage } = createGeneralSelectContext("project:p1");
+    mocked.getProjectsMock.mockResolvedValue([
+      { id: "p1", name: "My project", worktree: "/srv/my-project" },
+    ]);
+
+    const handled = await handleProjectSelect(ctx);
+
+    expect(handled).toBe(true);
+    const text = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("📁 My project");
+    expect(lines[1]).toBe("📂 /srv/my-project");
+    expect(pinChatMessage).toHaveBeenCalledWith(-100123, 42, { disable_notification: true });
+  });
+
+  it("still completes selection when pinning fails", async () => {
+    const { ctx, pinChatMessage } = createGeneralSelectContext("project:p1");
+    pinChatMessage.mockRejectedValue(new Error("not enough rights"));
+    mocked.getProjectsMock.mockResolvedValue([{ id: "p1", worktree: "/srv/app" }]);
+
+    const handled = await handleProjectSelect(ctx);
+
+    expect(handled).toBe(true);
+    expect(ctx.deleteMessage).toHaveBeenCalled();
+    expect(ctx.reply).toHaveBeenCalledTimes(1);
   });
 
   it("uses callback feedback and does not send chat reply on projects:page:* load error", async () => {

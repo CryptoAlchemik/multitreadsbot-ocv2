@@ -11,7 +11,7 @@ import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
 import { logger } from "../../utils/logger.js";
 import { keyboardManager } from "../../keyboard/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
-import { createMainKeyboard } from "../utils/keyboard.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
 import {
   clearActiveInlineMenu,
   ensureActiveInlineMenu,
@@ -20,9 +20,7 @@ import {
 import { t } from "../../i18n/index.js";
 import { getClientForScope } from "../../server/client-scope.js";
 import {
-  SCOPE_CONTEXT,
   getScopeFromContext,
-  getScopeFromKey,
   getScopeKeyFromContext,
   getThreadSendOptions,
 } from "../scope.js";
@@ -92,18 +90,12 @@ export async function handleVariantSelect(ctx: Context): Promise<boolean> {
     keyboardManager.updateAgent(currentAgent, scopeKey);
 
     const variantName = formatVariantForButton(variantId);
-    const scope = getScopeFromKey(scopeKey);
     const keyboard = createMainKeyboard(
       currentAgent,
       updatedModel,
       contextInfo ?? undefined,
       variantName,
-      scope?.context === SCOPE_CONTEXT.GROUP_GENERAL
-        ? {
-            contextFirst: true,
-            contextLabel: t("keyboard.general_defaults"),
-          }
-        : undefined,
+      getMainKeyboardOptionsForScope(scopeKey),
     );
 
     // Send confirmation message with updated keyboard

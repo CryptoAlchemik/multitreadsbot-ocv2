@@ -58,6 +58,7 @@ vi.mock("../../../src/utils/logger.js", () => ({
 
 vi.mock("../../../src/bot/utils/keyboard.js", () => ({
   createMainKeyboard: mocked.createMainKeyboardMock,
+  getMainKeyboardOptionsForScope: vi.fn(() => undefined),
 }));
 
 vi.mock("../../../src/pinned/manager.js", () => ({

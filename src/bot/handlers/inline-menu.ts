@@ -20,6 +20,7 @@ const INLINE_MENU_KINDS = [
   "open",
   "ls",
   "mcps",
+  "orchestration",
 ] as const;
 
 export type InlineMenuKind = (typeof INLINE_MENU_KINDS)[number];

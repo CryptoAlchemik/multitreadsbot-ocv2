@@ -5,8 +5,10 @@ import { setCurrentSession, SessionInfo } from "../../session/manager.js";
 import {
   TOPIC_SESSION_STATUS,
   getCurrentProject,
+  getOrchestrationSettings,
   setCurrentAgent,
   setCurrentModel,
+  setOrchestrationSettings,
   setCurrentProject,
 } from "../../settings/manager.js";
 import { clearAllInteractionState } from "../../interaction/cleanup.js";
@@ -25,7 +27,7 @@ import { config } from "../../config.js";
 import { getDateLocale, t } from "../../i18n/index.js";
 import { getStoredAgent } from "../../agent/manager.js";
 import { getStoredModel, syncModelFromSession } from "../../model/manager.js";
-import { createMainKeyboard } from "../utils/keyboard.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
 import { formatVariantForButton } from "../../variant/manager.js";
 import {
   createScopeKeyFromParams,
@@ -443,6 +445,10 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         await syncModelFromSession(topicScopeKey, sessionInfo, currentProject.worktree, scopeKey),
         topicScopeKey,
       );
+      const generalOrchestration = getOrchestrationSettings(scopeKey);
+      if (generalOrchestration) {
+        setOrchestrationSettings(generalOrchestration, topicScopeKey);
+      }
 
       registerTopicSessionBinding({
         serverId,
@@ -491,6 +497,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         topicModel,
         topicContextInfo ?? undefined,
         variantName,
+        getMainKeyboardOptionsForScope(topicScopeKey),
       );
 
       await ctx.api.sendMessage(

@@ -1,4 +1,5 @@
 import { applySessionSelection } from "../../opencode/session/selection.js";
+import { syncSessionOrchestrationForScope } from "../../orchestration/manager.js";
 import { CommandContext, Context } from "grammy";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
 import { setCurrentSession, SessionInfo } from "../../session/manager.js";
@@ -6,9 +7,11 @@ import { ingestSessionInfoForCache } from "../../session/cache-manager.js";
 import {
   TOPIC_SESSION_STATUS,
   getCurrentProject,
+  getOrchestrationSettings,
   setCurrentAgent,
   setCurrentModel,
   setCurrentProject,
+  setOrchestrationSettings,
 } from "../../settings/manager.js";
 import { clearAllInteractionState } from "../../interaction/cleanup.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
@@ -17,7 +20,7 @@ import { keyboardManager } from "../../keyboard/manager.js";
 import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
 import { getStoredModel } from "../../model/manager.js";
 import { formatVariantForButton } from "../../variant/manager.js";
-import { createMainKeyboard } from "../utils/keyboard.js";
+import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
 import { safeBackgroundTask } from "../../utils/safe-background-task.js";
@@ -248,6 +251,10 @@ export function createNewCommand(deps: NewCommandDeps) {
       });
       setCurrentAgent(projectAgent, topicScopeKey);
       setCurrentModel(getStoredModel(scopeKey), topicScopeKey);
+      const generalOrchestration = getOrchestrationSettings(scopeKey);
+      if (generalOrchestration) {
+        setOrchestrationSettings(generalOrchestration, topicScopeKey);
+      }
 
       registerTopicSessionBinding({
         serverId,
@@ -310,6 +317,7 @@ export function createNewCommand(deps: NewCommandDeps) {
         currentModel,
         contextInfo ?? undefined,
         variantName,
+        getMainKeyboardOptionsForScope(topicScopeKey),
       );
 
       const topicReadyMessage = await ctx.api.sendMessage(
@@ -369,6 +377,12 @@ export function createNewCommand(deps: NewCommandDeps) {
               modelID: model?.modelID,
               variant,
             });
+            await syncSessionOrchestrationForScope(
+              client,
+              serverId,
+              promptInput.sessionID,
+              topicScopeKey,
+            );
             return client.session.prompt(promptInput);
           },
           onError: async (promptError) => {

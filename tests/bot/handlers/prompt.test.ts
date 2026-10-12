@@ -60,6 +60,7 @@ vi.mock("../../../src/session/cache-manager.js", () => ({
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: mocked.getCurrentProjectMock,
   isTtsEnabled: mocked.isTtsEnabledMock,
+  getOrchestrationSettings: vi.fn(() => undefined),
 }));
 
 vi.mock("../../../src/agent/manager.js", () => ({
@@ -77,6 +78,7 @@ vi.mock("../../../src/variant/manager.js", () => ({
 
 vi.mock("../../../src/bot/utils/keyboard.js", () => ({
   createMainKeyboard: vi.fn(),
+  getMainKeyboardOptionsForScope: vi.fn(() => undefined),
 }));
 
 vi.mock("../../../src/keyboard/manager.js", () => ({

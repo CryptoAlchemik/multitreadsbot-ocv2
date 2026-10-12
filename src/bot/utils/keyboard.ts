@@ -4,10 +4,35 @@ import { formatModelForButton } from "../../model/types.js";
 import type { ModelInfo } from "../../model/types.js";
 import type { ContextInfo } from "../../keyboard/types.js";
 import { t } from "../../i18n/index.js";
+import { SCOPE_CONTEXT, getScopeFromKey } from "../scope.js";
+import { getOrchestrationSettings } from "../../settings/manager.js";
 
-interface MainKeyboardOptions {
+export interface MainKeyboardOptions {
   contextFirst?: boolean;
   contextLabel?: string;
+  extraRow?: string[];
+}
+
+export const ORCHESTRATION_BUTTON_TEXT_PATTERN = /^🎼(?:\s|$)/;
+
+export function formatOrchestrationButton(scopeKey: string): string {
+  const enabled = getOrchestrationSettings(scopeKey)?.enabled === true;
+  return t(enabled ? "keyboard.orchestration_on" : "keyboard.orchestration_off");
+}
+
+/**
+ * Scope-specific reply keyboard layout: in General the orchestration button takes the
+ * context slot, in topics it is added as an extra row below the regular controls.
+ */
+export function getMainKeyboardOptionsForScope(scopeKey: string): MainKeyboardOptions | undefined {
+  const scope = getScopeFromKey(scopeKey);
+  if (scope?.context === SCOPE_CONTEXT.GROUP_GENERAL) {
+    return { contextFirst: true, contextLabel: formatOrchestrationButton(scopeKey) };
+  }
+  if (scope?.context === SCOPE_CONTEXT.GROUP_TOPIC) {
+    return { extraRow: [formatOrchestrationButton(scopeKey)] };
+  }
+  return undefined;
 }
 
 /**
@@ -71,6 +96,13 @@ export function createMainKeyboard(
 
   // Row 2: model and variant buttons
   keyboard.text(modelText).text(variantText).row();
+
+  if (options?.extraRow && options.extraRow.length > 0) {
+    for (const label of options.extraRow) {
+      keyboard.text(label);
+    }
+    keyboard.row();
+  }
 
   return keyboard.resized().persistent();
 }
