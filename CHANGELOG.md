@@ -4,7 +4,7 @@ Each completed change set bumps the minor version. Entries list the changes and 
 
 ## 0.21.0 — 2026-10-12
 
-Commits: _pending_
+Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - `/service` now uses the live service list from the stack script (the same source as `/status`)
   instead of a hard-coded list.
