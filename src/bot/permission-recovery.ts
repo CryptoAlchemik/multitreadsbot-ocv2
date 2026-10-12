@@ -123,15 +123,47 @@ function collectLocalPromptsByServer(startedAt: number, serverId?: string): Map<
   return promptsByServer;
 }
 
+type RecoveryClient = Awaited<ReturnType<typeof getClientForServer>>["client"];
+
+const MAX_PARENT_DEPTH = 8;
+
+/** Find the topic of a session, walking up parentID for subagent sessions that have no own binding. */
+async function resolveSessionTarget(
+  client: RecoveryClient,
+  serverId: string,
+  sessionId: string,
+): Promise<ReturnType<typeof getSessionRouteTarget>> {
+  let currentId: string | undefined = sessionId;
+  for (let depth = 0; currentId && depth <= MAX_PARENT_DEPTH; depth += 1) {
+    const target = getSessionRouteTarget(serverId, currentId);
+    if (target) {
+      return target;
+    }
+    const lookupId: string = currentId;
+    try {
+      const session = await withTimeout((signal) => client.session.get({ sessionID: lookupId }, { signal }));
+      currentId = session.parentID;
+    } catch (error) {
+      logger.debug("[PermissionRecovery] Failed to resolve parent session", { sessionId: lookupId, error });
+      return null;
+    }
+  }
+  return null;
+}
+
 async function showMissingRequests(
   api: Api,
+  client: RecoveryClient,
   serverId: string,
   requests: ReadonlyArray<PendingData>,
 ): Promise<void> {
   for (const data of requests) {
+    if (permissionManager.getRequestByIDAcrossScopes(data.id)) {
+      continue;
+    }
     const sessionRoute: SessionRoute = { serverId, sessionId: data.sessionID };
-    const target = getSessionRouteTarget(sessionRoute.serverId, sessionRoute.sessionId);
-    if (!target || permissionManager.getRequestByIDAcrossScopes(data.id)) {
+    const target = await resolveSessionTarget(client, serverId, data.sessionID);
+    if (!target) {
       continue;
     }
 
@@ -252,7 +284,7 @@ async function recoverServer(
     }),
   );
 
-  await showMissingRequests(api, serverId, Array.from(pendingById.values()));
+  await showMissingRequests(api, client, serverId, Array.from(pendingById.values()));
 
   if (!complete) {
     for (const { requestID } of prompts) {

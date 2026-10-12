@@ -196,6 +196,35 @@ describe("summary/aggregator V2 events", () => {
     expect(onPermission).toHaveBeenCalledWith(expect.objectContaining({ id: "permission-1", permission: "bash", patterns: ["npm test"] }));
   });
 
+  it("bridges permission and form requests of a tracked subagent session and resolves its root route", () => {
+    const onQuestion = vi.fn();
+    const onPermission = vi.fn();
+    summaryAggregator.setOnQuestion(onQuestion);
+    summaryAggregator.setOnPermission(onPermission);
+    summaryAggregator.setSession("parent");
+    summaryAggregator.processEvent({ id: "child-created", created: Date.now(), type: "session.created", durable, data: { sessionID: "child", parentID: "parent", title: "Child" } });
+    summaryAggregator.processEvent({ id: "child-permission", created: Date.now(), type: "permission.asked", data: { id: "permission-child", sessionID: "child", action: "external_directory", resources: ["/etc/*"] } });
+    summaryAggregator.processEvent({ id: "child-form", created: Date.now(), type: "form.created", data: { form: { id: "form-child", sessionID: "child", title: "Choose", fields: [{ type: "string", key: "choice", options: [{ label: "One", value: "one" }] }] } } });
+    summaryAggregator.processEvent({ id: "foreign-permission", created: Date.now(), type: "permission.asked", data: { id: "permission-foreign", sessionID: "foreign", action: "bash", resources: ["ls"] } });
+
+    expect(onPermission).toHaveBeenCalledTimes(1);
+    expect(onPermission).toHaveBeenCalledWith(expect.objectContaining({ id: "permission-child", sessionID: "child" }));
+    expect(onQuestion).toHaveBeenCalledWith("child", expect.any(Array), "form-child");
+    expect(summaryAggregator.getRootSessionRoute({ serverId: "default", sessionId: "child" })).toEqual({ serverId: "default", sessionId: "parent" });
+    expect(summaryAggregator.getRootSessionRoute({ serverId: "default", sessionId: "foreign" })).toBeNull();
+  });
+
+  it("reports server-side interruptions but not user aborts", () => {
+    const onError = vi.fn();
+    summaryAggregator.setOnSessionError(onError);
+    summaryAggregator.setSession("session-1");
+    summaryAggregator.processEvent({ id: "user-interrupt", created: Date.now(), type: "session.execution.interrupted", durable, data: { sessionID: "session-1", reason: "user" } });
+    expect(onError).not.toHaveBeenCalled();
+
+    summaryAggregator.processEvent({ id: "shutdown-interrupt", created: Date.now(), type: "session.execution.interrupted", durable, data: { sessionID: "session-1", reason: "shutdown" } });
+    expect(onError).toHaveBeenCalledWith("session-1", expect.stringContaining("shutdown"));
+  });
+
   it("dispatches V2 permission.replied with session and request ids", () => {
     const onReplied = vi.fn();
     summaryAggregator.setOnPermissionReplied(onReplied);

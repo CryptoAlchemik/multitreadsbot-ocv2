@@ -141,6 +141,8 @@ export const de: I18nDictionary = {
   "bot.prompt_send_error_session_not_found":
     "⚠️ Ich konnte diese Nachricht nicht senden, weil die aktive Sitzung nicht mehr verfügbar ist.\n\nWarum das passiert ist: die Sitzung wurde möglicherweise zurückgesetzt, gewechselt oder gelöscht.\nWas du tun kannst: wähl eine Sitzung mit /sessions oder erstelle eine neue mit /new und sende die Nachricht dann erneut.",
   "bot.session_error": "🔴 OpenCode meldete einen Fehler: {message}",
+  "bot.session_interrupted":
+    "Ausführung vom Server gestoppt ({reason}): Die Sitzung war zu lange inaktiv, evtl. wartete sie auf eine unbeantwortete Berechtigungsanfrage. Senden Sie eine Nachricht, um fortzufahren.",
   "bot.session_retry":
     "🔁 {message}\n\nDer Provider liefert bei wiederholten Versuchen immer wieder denselben Fehler. Mit /abort abbrechen.",
   "bot.unknown_command":

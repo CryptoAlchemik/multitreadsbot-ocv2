@@ -5,6 +5,7 @@ import type { Question } from "../question/types.js";
 import { fromV2PermissionRequest, type PermissionRequest } from "../permission/types.js";
 import type { FileChange } from "../pinned/types.js";
 import { logger } from "../utils/logger.js";
+import { t } from "../i18n/index.js";
 import { getSessionById } from "../session/manager.js";
 import {
   defaultSessionRoute,
@@ -369,6 +370,22 @@ class SummaryAggregator {
   private isTrackedChildSession(sessionId: string): boolean {
     const parentSessionKey = this.trackedSessionParents.get(this.getSessionKey(sessionId));
     return typeof parentSessionKey === "string" && parentSessionKey.length > 0;
+  }
+
+  /** Resolve a tracked subagent (child) session route to the route of its tracked root session. */
+  getRootSessionRoute(route: SessionRoute): SessionRoute | null {
+    let sessionKey = sessionRouteKey(route);
+    for (let depth = 0; depth < 32; depth += 1) {
+      if (this.trackedSessionIds.has(sessionKey)) {
+        return this.routesByKey.get(sessionKey) ?? null;
+      }
+      const parentKey = this.trackedSessionParents.get(sessionKey);
+      if (!parentKey) {
+        return null;
+      }
+      sessionKey = parentKey;
+    }
+    return null;
   }
 
   private getQueue(map: Map<string, string[]>, parentSessionId: string): string[] {
@@ -781,7 +798,14 @@ class SummaryAggregator {
     }
     if (!this.isTrackedSession(sessionID)) return;
     this.clearPendingSessionWork(sessionID);
-    this.stopTypingIndicator(this.routeForSessionId(sessionID));
+    const route = this.routeForSessionId(sessionID);
+    this.stopTypingIndicator(route);
+    if (reason !== "shutdown" && reason !== "inactivity") return;
+    // Not user-initiated: tell the topic the run stopped, otherwise it looks like a hang.
+    logger.info(`[Aggregator] Session interrupted by server: sessionId=${sessionID}, reason=${reason}`);
+    const message = t("bot.session_interrupted", { reason });
+    if (this.isDefaultRoute(route)) this.onSessionErrorCallback?.(sessionID, message);
+    else this.onSessionErrorCallback?.(sessionID, message, route);
   }
 
   private handleV2Retry(event: Extract<AggregatorEvent, { type: "session.retry.scheduled" }>): void {
@@ -829,7 +853,8 @@ class SummaryAggregator {
 
   private handleV2Form(event: Extract<AggregatorEvent, { type: "form.created" }>): void {
     const { form } = event.data;
-    if (!this.isTrackedSession(form.sessionID) || !this.onQuestionCallback) return;
+    if (!this.isTrackedSession(form.sessionID) && !this.isTrackedChildSession(form.sessionID)) return;
+    if (!this.onQuestionCallback) return;
     const questions = this.questionsFromForm(form);
     const route = this.routeForSessionId(form.sessionID);
     invokeCallback(
@@ -873,7 +898,11 @@ class SummaryAggregator {
 
   private handleV2Permission(event: Extract<AggregatorEvent, { type: "permission.asked" }>): void {
     const request = event.data;
-    if (!this.isTrackedSession(request.sessionID) || !this.onPermissionCallback) return;
+    if (!this.isTrackedSession(request.sessionID) && !this.isTrackedChildSession(request.sessionID)) {
+      logger.debug(`[Aggregator] Ignoring permission request for untracked session: requestID=${request.id}, sessionId=${request.sessionID}`);
+      return;
+    }
+    if (!this.onPermissionCallback) return;
     const permission = fromV2PermissionRequest(request);
     const route = this.routeForSessionId(request.sessionID);
     invokeCallback(

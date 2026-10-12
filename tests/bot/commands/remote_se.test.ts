@@ -7,6 +7,8 @@ const mocked = vi.hoisted(() => ({
   getTopicSessionBindings: vi.fn(),
   getTopicBinding: vi.fn(),
   setTopicSessionBinding: vi.fn(),
+  getGroupAllowedUserIds: vi.fn(() => [] as number[]),
+  setGroupAllowedUserIds: vi.fn(),
   setCurrentProject: vi.fn(),
   setCurrentSession: vi.fn(),
   setCurrentAgent: vi.fn(),
@@ -32,6 +34,8 @@ vi.mock("../../../src/settings/manager.js", async (importOriginal) => {
     getCurrentProject: mocked.getCurrentProject,
     getTopicSessionBindings: mocked.getTopicSessionBindings,
     setTopicSessionBinding: mocked.setTopicSessionBinding,
+    getGroupAllowedUserIds: mocked.getGroupAllowedUserIds,
+    setGroupAllowedUserIds: mocked.setGroupAllowedUserIds,
     setCurrentProject: mocked.setCurrentProject,
     setCurrentAgent: mocked.setCurrentAgent,
     setCurrentModel: mocked.setCurrentModel,
@@ -282,5 +286,6 @@ describe("bot/commands/remote_se", () => {
         approvalMode: "admin",
       }),
     );
+    expect(mocked.setGroupAllowedUserIds).toHaveBeenCalledWith(222, [123]);
   });
 });

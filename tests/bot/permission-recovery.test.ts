@@ -113,6 +113,27 @@ describe("bot/permission-recovery", () => {
     );
   });
 
+  it("shows a pending subagent request in the topic of its bound parent session", async () => {
+    mocked.listMock.mockResolvedValue({ data: [pending("perm-child", "ses-child")] });
+    mocked.sessionGetMock.mockImplementation(async ({ sessionID }: { sessionID: string }) =>
+      sessionID === "ses-child"
+        ? { parentID: "ses-bound", location: { directory: "/repo" } }
+        : { location: { directory: "/repo" } },
+    );
+    const { recoverPendingPermissions } = await loadRecovery();
+
+    await recoverPendingPermissions(api);
+
+    expect(mocked.showMock).toHaveBeenCalledWith(
+      api,
+      -100,
+      expect.objectContaining({ id: "perm-child", sessionID: "ses-child" }),
+      "-100:2",
+      2,
+      { serverId: "default", sessionId: "ses-child" },
+    );
+  });
+
   it("skips unbound sessions and requests that are already shown", async () => {
     permissionManager.startPermission(localRequest("perm-shown", "ses-bound"), 11, "-100:2", null);
     mocked.listMock.mockResolvedValue({

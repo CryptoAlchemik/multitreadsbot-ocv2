@@ -144,6 +144,8 @@ export const en = {
   "bot.prompt_send_error_session_not_found":
     "⚠️ I could not deliver this message because the active session is no longer available.\n\nWhy this happened: the session may have been reset, changed, or removed.\nWhat to do: choose a session with /sessions or create a new one with /new, then resend your message.",
   "bot.session_error": "🔴 OpenCode returned an error: {message}",
+  "bot.session_interrupted":
+    "run stopped by the server ({reason}): the session was idle too long, possibly waiting for an unanswered permission request. Send a message to continue.",
   "bot.session_retry":
     "🔁 {message}\n\nProvider keeps returning the same error on repeated retries. Use /abort to abort.",
   "bot.unknown_command": "⚠️ Unknown command: {command}. Use /help to see available commands.",

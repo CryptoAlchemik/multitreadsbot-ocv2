@@ -6,6 +6,7 @@ import { t } from "../../i18n/index.js";
 import {
   getCurrentProject,
   getTopicSessionBindings,
+  setGroupAllowedUserIds,
   setTopicSessionBinding,
   type TopicSessionBinding,
 } from "../../settings/manager.js";
@@ -191,6 +192,7 @@ export async function handleRemoteSeInput(ctx: Context): Promise<boolean> {
             allowedUserIds: [...allowedUserIds],
           });
         }
+        setGroupAllowedUserIds(chatId, allowedUserIds);
       }
       interactionManager.clear(INTERACTION_CLEAR_REASON.MANUAL, scopeKey);
       await ctx.reply(t("remote_se.users_updated"));

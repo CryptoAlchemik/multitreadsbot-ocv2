@@ -131,6 +131,8 @@ export const zh: I18nDictionary = {
   "bot.prompt_send_error_session_not_found":
     "⚠️ 这条消息发送失败，因为当前活动会话已不可用。\n\n原因：该会话可能已被重置、切换或删除。\n建议：先用 /sessions 选择会话，或用 /new 创建新会话，然后再重发消息。",
   "bot.session_error": "🔴 OpenCode 返回错误：{message}",
+  "bot.session_interrupted":
+    "服务器已停止执行（{reason}）：会话空闲时间过长，可能在等待未回复的权限请求。发送消息即可继续。",
   "bot.session_retry": "🔁 {message}\n\n提供方在重复重试时持续返回同一错误。使用 /abort 可停止。",
   "bot.unknown_command": "⚠️ 未知命令：{command}。使用 /help 查看可用命令。",
   "bot.photo_downloading": "⏳ 正在下载照片...",
