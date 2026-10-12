@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.22.1] - 2026-10-12
 
+Commits: `2bff784` (2bff784356709c3a2fac346feb8cff8c32bba62d)
+
 ### Fixed
 
 - Permission requests and questions raised by subagent (child) sessions are now shown in the topic
