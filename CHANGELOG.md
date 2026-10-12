@@ -9,6 +9,27 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-10-12
+
+### Fixed
+
+- Permission requests and questions raised by subagent (child) sessions are now shown in the topic
+  of the parent session, both live and by the periodic permission recovery. Before, they were
+  dropped, so the run hung until OpenCode interrupted it.
+- A run interrupted by the server (`shutdown` / `inactivity`) now posts a notice in the topic
+  instead of ending silently.
+- Messages from unauthorized members of a group no longer clear the bot command menu for the
+  whole group.
+- Users granted access through `/remote_se` lost it once their remote topic was ended, because
+  the allow list lived only on that topic binding. The list is now also stored per group
+  (`groups.<chatId>.allowedUserIds`) and gives access in every topic of that group; in General
+  they can still use only `/new` and `/status`.
+
+### Changed
+
+- Diagnostics: incoming text logs `threadId`, `is_topic_message` and the resolved scope; each early
+  exit of the prompt handler logs its reason; unauthorized attempts log the chat id.
+
 ## [0.22.0] - 2026-10-12
 
 Commits: `0c3b51e` (0c3b51e98ff94624291eadf4e1f9fea34ac48c19)
@@ -54,6 +75,7 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/releases/tag/v0.21.0

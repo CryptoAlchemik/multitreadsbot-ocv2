@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => ({
   getTopicSessionBindings: vi.fn(),
+  getGroupAllowedUserIds: vi.fn(),
 }));
 
 vi.mock("../../../src/config.js", () => ({
@@ -15,6 +16,7 @@ vi.mock("../../../src/config.js", () => ({
 
 vi.mock("../../../src/settings/manager.js", () => ({
   getTopicSessionBindings: mocked.getTopicSessionBindings,
+  getGroupAllowedUserIds: mocked.getGroupAllowedUserIds,
 }));
 
 function createContext(userId: number, threadId: number, text: string): Context {
@@ -29,6 +31,8 @@ function createContext(userId: number, threadId: number, text: string): Context 
 describe("authMiddleware remote sessions", () => {
   beforeEach(() => {
     mocked.getTopicSessionBindings.mockReset();
+    mocked.getGroupAllowedUserIds.mockReset();
+    mocked.getGroupAllowedUserIds.mockReturnValue([]);
     mocked.getTopicSessionBindings.mockReturnValue({
       "-100123:2": {
         serverId: "staging",
@@ -67,8 +71,55 @@ describe("authMiddleware remote sessions", () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores the same remote user in an unbound topic", async () => {
+  it("allows a remote user in other topics of the same group", async () => {
     const ctx = createContext(12345, 3, "hello agent");
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+
+    await authMiddleware(ctx, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps group access after the remote topic binding is gone", async () => {
+    mocked.getTopicSessionBindings.mockReturnValue({});
+    mocked.getGroupAllowedUserIds.mockImplementation((chatId: number) =>
+      chatId === -100123 ? [362899297] : [],
+    );
+    const ctx = createContext(362899297, 29, "continue");
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+
+    await authMiddleware(ctx, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(mocked.getGroupAllowedUserIds).toHaveBeenCalledWith(-100123);
+  });
+
+  it("only lets group users run /new and /status in General", async () => {
+    mocked.getGroupAllowedUserIds.mockReturnValue([12345]);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+    const general = (text: string): Context =>
+      ({
+        ...createContext(12345, 1, text),
+        message: { text },
+      }) as unknown as Context;
+
+    const chatNext: NextFunction = vi.fn().mockResolvedValue(undefined);
+    await authMiddleware(general("hello"), chatNext);
+    const newNext: NextFunction = vi.fn().mockResolvedValue(undefined);
+    await authMiddleware(general("/new"), newNext);
+
+    expect(chatNext).not.toHaveBeenCalled();
+    expect(newNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a group user in another group", async () => {
+    mocked.getGroupAllowedUserIds.mockReturnValue([]);
+    const ctx = {
+      ...createContext(12345, 3, "hello agent"),
+      chat: { id: -100999, type: "supergroup" },
+    } as unknown as Context;
     const next: NextFunction = vi.fn().mockResolvedValue(undefined);
     const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
 
@@ -82,6 +133,8 @@ describe("authMiddleware allowed user list", () => {
   beforeEach(() => {
     mocked.getTopicSessionBindings.mockReset();
     mocked.getTopicSessionBindings.mockReturnValue({});
+    mocked.getGroupAllowedUserIds.mockReset();
+    mocked.getGroupAllowedUserIds.mockReturnValue([]);
   });
 
   function createPrivateContext(userId: number, chatId: number): Context {
@@ -136,5 +189,19 @@ describe("authMiddleware allowed user list", () => {
     expect(ctx.api.setMyCommands).toHaveBeenCalledWith([], {
       scope: { type: "chat", chat_id: 999999999 },
     });
+  });
+
+  it("does not clear the group command menu when an unauthorized member writes", async () => {
+    const ctx = {
+      ...createPrivateContext(999999999, -100777),
+      chat: { id: -100777, type: "supergroup" },
+    } as unknown as Context;
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+
+    await authMiddleware(ctx, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.api.setMyCommands).not.toHaveBeenCalled();
   });
 });

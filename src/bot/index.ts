@@ -291,7 +291,11 @@ function getTargetBySessionRoute(
   sessionRoute: SessionRoute | string,
 ): { chatId: number; threadId: number | null; scopeKey: string } | null {
   const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
-  const target = getSessionRouteTarget(route.serverId, route.sessionId);
+  // Subagent (child) sessions have no topic binding: route them to the topic of their root session.
+  const rootRoute = summaryAggregator.getRootSessionRoute(route);
+  const target =
+    getSessionRouteTarget(route.serverId, route.sessionId) ??
+    (rootRoute ? getSessionRouteTarget(rootRoute.serverId, rootRoute.sessionId) : null);
   if (!target) {
     return null;
   }
@@ -1855,7 +1859,7 @@ export function createBot(): Bot<Context> {
     if (text) {
       const isCommand = text.startsWith("/");
       logger.debug(
-        `[Bot] Received text message: ${isCommand ? `command="${text}"` : `prompt (length=${text.length})`}, chatId=${ctx.chat.id}`,
+        `[Bot] Received text message: ${isCommand ? `command="${text}"` : `prompt (length=${text.length})`}, chatId=${ctx.chat.id}, threadId=${ctx.message?.message_thread_id ?? "none"}, isTopicMessage=${ctx.message?.is_topic_message === true}, scope=${getScopeFromContext(ctx)?.key ?? "none"}`,
       );
     }
     await next();
@@ -2106,16 +2110,19 @@ export function createBot(): Bot<Context> {
 
     const handledRename = await handleRenameTextAnswer(ctx);
     if (handledRename) {
+      logger.debug(`[Bot] Text consumed as rename answer: scope=${scopeKey}`);
       return;
     }
 
     const handledTask = await handleTaskTextAnswer(ctx);
     if (handledTask) {
+      logger.debug(`[Bot] Text consumed as task answer: scope=${scopeKey}`);
       return;
     }
 
     const handledModelSearch = await handleModelSearchTextInput(ctx);
     if (handledModelSearch) {
+      logger.debug(`[Bot] Text consumed as model search: scope=${scopeKey}`);
       return;
     }
 
@@ -2136,14 +2143,17 @@ export function createBot(): Bot<Context> {
     }
 
     if (isUnboundGroupTopicScope(ctx)) {
+      logger.info(`[Bot] Ignoring prompt: topic has no session binding, scope=${scopeKey}`);
       return;
     }
 
     if (isUnconfiguredGroupScope(ctx)) {
+      logger.info(`[Bot] Ignoring prompt: group scope has no project, scope=${scopeKey}`);
       return;
     }
 
     if (shouldSilentlyIgnoreGroupGeneralPrompt(ctx)) {
+      logger.debug(`[Bot] Ignoring prompt in General control topic, scope=${scopeKey}`);
       return;
     }
 

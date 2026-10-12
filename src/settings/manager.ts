@@ -114,6 +114,8 @@ export interface TopicScopeState extends ScopeState {
 export interface GroupSettings {
   general?: ScopeState;
   topics?: Record<string, TopicScopeState>;
+  /** Users allowed to work in this group's topics without global access (set by /remote_se). */
+  allowedUserIds?: number[];
 }
 
 export interface ServerAvailabilityNotificationTarget {
@@ -965,14 +967,25 @@ function sanitizeGroupSettings(value: unknown, chatId: number): GroupSettings | 
       )
     : undefined;
 
-  if (!general && (!topics || Object.keys(topics).length === 0)) {
+  const allowedUserIds = sanitizeUserIds(value.allowedUserIds);
+
+  if (!general && (!topics || Object.keys(topics).length === 0) && !allowedUserIds) {
     return undefined;
   }
 
   return {
     general,
     topics: topics && Object.keys(topics).length > 0 ? topics : undefined,
+    allowedUserIds,
   };
+}
+
+function sanitizeUserIds(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const ids = value.filter((id): id is number => Number.isInteger(id) && id > 0);
+  return ids.length > 0 ? [...new Set(ids)] : undefined;
 }
 
 function sanitizeSettingsV2(value: unknown): Settings {
@@ -1126,7 +1139,7 @@ function pruneEmptySettings(settings: Settings, scopeKey?: string): void {
           group.general = undefined;
         }
 
-        if (!group.general && !group.topics) {
+        if (!group.general && !group.topics && !group.allowedUserIds) {
           delete settings.groups[chatId];
         }
       }
@@ -1181,7 +1194,7 @@ function pruneEmptySettings(settings: Settings, scopeKey?: string): void {
     }
   }
 
-  if (!group.general && !group.topics) {
+  if (!group.general && !group.topics && !group.allowedUserIds) {
     delete settings.groups?.[chatIdKey];
     if (settings.groups && Object.keys(settings.groups).length === 0) {
       settings.groups = undefined;
@@ -1828,6 +1841,20 @@ export function clearSessionDirectoryCache(): void {
   }
 
   currentSettings.sessionDirectoryCache = undefined;
+  void writeSettingsFile(currentSettings);
+}
+
+export function getGroupAllowedUserIds(chatId: number): number[] {
+  return [...(currentSettings.groups?.[String(chatId)]?.allowedUserIds ?? [])];
+}
+
+export function setGroupAllowedUserIds(chatId: number, userIds: readonly number[]): void {
+  if (!guardWritableSettings(`group allowed users update for ${chatId}`)) {
+    return;
+  }
+  const group = getOrCreateGroup(currentSettings, chatId);
+  group.allowedUserIds = sanitizeUserIds(userIds);
+  pruneEmptySettings(currentSettings);
   void writeSettingsFile(currentSettings);
 }
 

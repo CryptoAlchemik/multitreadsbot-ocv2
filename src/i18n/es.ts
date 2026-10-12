@@ -141,6 +141,8 @@ export const es: I18nDictionary = {
   "bot.prompt_send_error_session_not_found":
     "⚠️ No pude entregar este mensaje porque la sesión activa ya no está disponible.\n\nPor qué pasó: la sesión pudo haberse reiniciado, cambiado o eliminado.\nQué hacer: selecciona una sesión con /sessions o crea una nueva con /new, y vuelve a enviar el mensaje.",
   "bot.session_error": "🔴 OpenCode devolvió un error: {message}",
+  "bot.session_interrupted":
+    "el servidor detuvo la ejecución ({reason}): la sesión estuvo inactiva demasiado tiempo, quizá esperando una solicitud de permiso sin respuesta. Envía un mensaje para continuar.",
   "bot.session_retry":
     "🔁 {message}\n\nEl proveedor devuelve el mismo error en intentos repetidos. Usa /abort para detenerlo.",
   "bot.unknown_command":

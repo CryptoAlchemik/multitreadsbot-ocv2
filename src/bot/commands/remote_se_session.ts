@@ -13,9 +13,11 @@ import { setCurrentSession } from "../../session/manager.js";
 import {
   TOPIC_SESSION_STATUS,
   clearTopicSessionBinding,
+  getGroupAllowedUserIds,
   setCurrentAgent,
   setCurrentModel,
   setCurrentProject,
+  setGroupAllowedUserIds,
   setTopicSessionBinding,
 } from "../../settings/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
@@ -93,14 +95,15 @@ export async function createRemoteSession(
       topicName: topicTitle,
       status: TOPIC_SESSION_STATUS.ACTIVE,
     });
+    const remoteUserIds = allowedUserIds.filter((value): value is number => typeof value === "number");
+    // Access is granted per group so it survives /end of this topic and covers new topics.
+    setGroupAllowedUserIds(targetChatId, [...getGroupAllowedUserIds(targetChatId), ...remoteUserIds]);
     const binding = getTopicBinding(targetChatId, topic.message_thread_id);
     if (binding) {
       setTopicSessionBinding(`${targetChatId}:${topic.message_thread_id}`, {
         ...binding,
         isRemote: true,
-        allowedUserIds: allowedUserIds.filter(
-          (value): value is number => typeof value === "number",
-        ),
+        allowedUserIds: remoteUserIds,
         originChatId,
         originThreadId: typeof originThreadId === "number" ? originThreadId : null,
         approvalMode: options.approvalMode,

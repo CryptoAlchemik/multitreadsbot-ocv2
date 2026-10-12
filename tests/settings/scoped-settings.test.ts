@@ -16,6 +16,10 @@ import {
   setTtsEnabled,
   getOrchestrationSettings,
   setOrchestrationSettings,
+  getGroupAllowedUserIds,
+  setGroupAllowedUserIds,
+  setTopicSessionBinding,
+  clearTopicSessionBinding,
 } from "../../src/settings/manager.js";
 
 describe("settings scoped values", () => {
@@ -121,5 +125,24 @@ describe("settings scoped values", () => {
 
     setOrchestrationSettings(undefined, "chat:1:10");
     expect(getOrchestrationSettings("chat:1:10")).toBeUndefined();
+  });
+
+  it("keeps group allowed users when the last topic binding is removed", () => {
+    setGroupAllowedUserIds(-1001, [5, 5, 7, -1]);
+    setTopicSessionBinding("-1001:3", {
+      scopeKey: "-1001:3",
+      chatId: -1001,
+      threadId: 3,
+      sessionId: "s1",
+      projectId: "p1",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    clearTopicSessionBinding("-1001:3");
+
+    expect(getGroupAllowedUserIds(-1001)).toEqual([5, 7]);
+    expect(getGroupAllowedUserIds(-1002)).toEqual([]);
   });
 });
