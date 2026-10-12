@@ -11,6 +11,12 @@ const mocked = vi.hoisted(() => ({
   getServer: vi.fn(),
   runService: vi.fn(),
   editBotText: vi.fn(),
+  fetchStackServices: vi.fn(),
+}));
+
+vi.mock("../../../src/service/stack-services.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/service/stack-services.js")>()),
+  fetchStackServices: mocked.fetchStackServices,
 }));
 
 vi.mock("../../../src/server/scope.js", () => ({
@@ -57,6 +63,8 @@ describe("bot/commands/service", () => {
     mocked.getServer.mockReset();
     mocked.runService.mockReset();
     mocked.editBotText.mockReset();
+    mocked.fetchStackServices.mockReset();
+    mocked.fetchStackServices.mockResolvedValue([]);
     mocked.getCurrentServerId.mockReturnValue("staging");
     mocked.resolveCurrentServerId.mockResolvedValue("staging");
     mocked.getServer.mockReturnValue(stagingServer);
@@ -104,5 +112,53 @@ describe("bot/commands/service", () => {
       "restart",
       "opencode-rewind",
     );
+  });
+
+  it("resolves the display name shown in /status to the stack service id", async () => {
+    mocked.fetchStackServices.mockResolvedValue([
+      { id: "supervisor", name: "supervisor", enabled: true, running: true, healthy: null, version: null },
+      { id: "opencode-v2", name: "OpenCode V2 (secondary)", enabled: true, running: true, healthy: true, version: "2.0.22" },
+      { id: "ocv2-bot", name: "multitreadsbot-ocv2", enabled: true, running: true, healthy: null, version: "0.20.0" },
+    ]);
+    const { serviceCommand } = await import("../../../src/bot/commands/service.js");
+
+    await serviceCommand(createContext("/service restart OpenCode V2 (secondary)") as never);
+    await serviceCommand(createContext("/service stop multitreadsbot-ocv2") as never);
+
+    expect(mocked.runService).toHaveBeenNthCalledWith(1, stagingServer, "restart", "opencode-v2");
+    expect(mocked.runService).toHaveBeenNthCalledWith(2, stagingServer, "stop", "ocv2-bot");
+  });
+
+  it("rejects unknown services and lists the services from /status", async () => {
+    mocked.fetchStackServices.mockResolvedValue([
+      { id: "supervisor", name: "supervisor", enabled: true, running: true, healthy: null, version: null },
+      { id: "opencode-v2", name: "OpenCode V2 (secondary)", enabled: true, running: true, healthy: true, version: null },
+      { id: "agentmemory", name: "AgentMemory", enabled: true, running: true, healthy: true, version: null },
+    ]);
+    const ctx = createContext("/service restart cli-tg-bot");
+    const { serviceCommand } = await import("../../../src/bot/commands/service.js");
+
+    await serviceCommand(ctx as never);
+
+    expect(mocked.runService).not.toHaveBeenCalled();
+    const reply = vi.mocked(ctx.reply).mock.calls[0]?.[0] as string;
+    expect(reply).toContain("cli-tg-bot");
+    expect(reply).toContain("opencode-v2 (OpenCode V2 (secondary))");
+    expect(reply).toContain("agentmemory (AgentMemory)");
+    expect(reply).not.toContain("supervisor");
+  });
+
+  it("shows the live service list in usage", async () => {
+    mocked.fetchStackServices.mockResolvedValue([
+      { id: "ocv2-bot", name: "multitreadsbot-ocv2", enabled: true, running: true, healthy: null, version: null },
+    ]);
+    const ctx = createContext("/service");
+    const { serviceCommand } = await import("../../../src/bot/commands/service.js");
+
+    await serviceCommand(ctx as never);
+
+    const reply = vi.mocked(ctx.reply).mock.calls[0]?.[0] as string;
+    expect(reply).toContain("ocv2-bot (multitreadsbot-ocv2)");
+    expect(reply).not.toContain("cli-tg-bot");
   });
 });

@@ -79,7 +79,14 @@ OpenCode Server
 
 ### Git
 
-- **Commits:** Never create commits automatically. Commit only when the user explicitly asks.
+- **Commits:** Commit each completed, verified change set together with its version bump (see
+  Versioning). Do not create other commits unless the user explicitly asks.
+- **Versioning (user rule, 2026-10-12):** Every completed change set bumps the minor version
+  (`npm version minor --no-git-tag-version`, updates `package.json` + `package-lock.json`).
+  Record the version, date, and the list of changes in [CHANGELOG.md](./CHANGELOG.md), commit
+  the change set with the bump, then add the resulting commit id(s) to that version's entry
+  in CHANGELOG.md (follow-up commit). Stage only files belonging to the change set; never sweep
+  unrelated working-tree changes into the commit.
 
 ### Process Management & Lifecycle
 
