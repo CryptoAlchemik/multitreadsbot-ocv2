@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.22.0] - 2026-10-12
 
+Commits: `0c3b51e` (0c3b51e98ff94624291eadf4e1f9fea34ac48c19)
+
 ### Added
 
 - Orchestration mode: a `🎼 Orchestration` reply-keyboard button (in General it replaces the
