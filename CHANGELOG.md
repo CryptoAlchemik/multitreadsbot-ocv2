@@ -9,6 +9,14 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-10-14
+
+### Added
+
+- `/remote_se` now checks that the bot is an anonymous administrator ("Remain Anonymous") in the
+  target group, so its messages are signed with the group name. If not, the wizard explains how to
+  enable it and offers Retry or "Continue anyway"; other permission problems still block the wizard.
+
 ## [0.22.1] - 2026-10-12
 
 Commits: `2bff784` (2bff784356709c3a2fac346feb8cff8c32bba62d)
@@ -77,7 +85,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/releases/tag/v0.21.0

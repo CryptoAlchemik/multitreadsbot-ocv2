@@ -29,11 +29,17 @@ export const INTERACTION_STAGE = {
   EDIT_USERS: "remote_se:edit_users",
 } as const;
 
-export function buildPermissionsKeyboard(): InlineKeyboard {
-  return new InlineKeyboard()
-    .text(t("remote_se.button.retry"), "remote_se:permissions:retry")
-    .row()
-    .text(t("inline.button.cancel"), "remote_se:action:cancel");
+export function buildPermissionsKeyboard(
+  result?: RemoteSePermissionsValidationResult,
+): InlineKeyboard {
+  const keyboard = new InlineKeyboard().text(
+    t("remote_se.button.retry"),
+    "remote_se:permissions:retry",
+  );
+  if (result?.kind === "not_anonymous") {
+    keyboard.row().text(t("remote_se.button.continue_anyway"), "remote_se:permissions:skip");
+  }
+  return keyboard.row().text(t("inline.button.cancel"), "remote_se:action:cancel");
 }
 
 export function getPermissionsPrompt(result: RemoteSePermissionsValidationResult): string {
@@ -48,6 +54,8 @@ export function getPermissionsPrompt(result: RemoteSePermissionsValidationResult
       return t("remote_se.not_admin");
     case "missing_manage_topics":
       return t("remote_se.missing_manage_topics");
+    case "not_anonymous":
+      return t("remote_se.not_anonymous");
     case "valid":
       return t("remote_se.prompt_users");
   }
@@ -162,7 +170,9 @@ export async function handleRemoteSeInput(ctx: Context): Promise<boolean> {
         },
         scopeKey,
       );
-      await ctx.reply(getPermissionsPrompt(permissions), { reply_markup: buildPermissionsKeyboard() });
+      await ctx.reply(getPermissionsPrompt(permissions), {
+        reply_markup: buildPermissionsKeyboard(permissions),
+      });
       return true;
     }
     interactionManager.transition(
