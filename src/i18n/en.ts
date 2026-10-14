@@ -346,6 +346,9 @@ export const en = {
   "remote_se.not_admin": "❌ The bot must be the chat creator or an administrator.",
   "remote_se.missing_manage_topics":
     "❌ The bot administrator account needs the Manage Topics permission.",
+  "remote_se.not_anonymous":
+    "⚠️ The bot is not anonymous in this chat, so its messages will show the bot name instead of the group name. Enable “Remain Anonymous” in the bot's administrator rights, then press Retry.",
+  "remote_se.button.continue_anyway": "➡️ Continue anyway",
   "remote_se.button.retry": "🔄 Retry",
   "remote_se.prompt_users":
     "Step 2/3: Send the allowed Telegram user IDs separated by commas.",
