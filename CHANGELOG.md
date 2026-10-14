@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.23.0] - 2026-10-14
 
+Commits: `6944df0` (6944df03f18c63e3277fcafc043a47161ea565ba)
+
 ### Added
 
 - `/remote_se` now checks that the bot is an anonymous administrator ("Remain Anonymous") in the
