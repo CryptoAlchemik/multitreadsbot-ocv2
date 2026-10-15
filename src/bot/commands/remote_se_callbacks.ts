@@ -67,19 +67,16 @@ export async function handleRemoteSeCallback(
     await ctx.editMessageText(t("inline.cancelled_callback"));
     return true;
   }
-  if (data === "remote_se:permissions:retry" || data === "remote_se:permissions:skip") {
+  if (data === "remote_se:permissions:retry") {
     const targetChatId = state?.metadata.targetChatId;
     if (typeof targetChatId !== "number") {
       return false;
     }
     await ctx.answerCallbackQuery();
-    // "skip" re-validates too, so only the anonymity warning can be bypassed.
     const permissions = await validateRemoteSePermissions(ctx.api, targetChatId);
-    const skipAnonymity =
-      data === "remote_se:permissions:skip" && permissions.kind === "not_anonymous";
-    if (permissions.kind !== "valid" && !skipAnonymity) {
+    if (permissions.kind !== "valid") {
       await ctx.editMessageText(getPermissionsPrompt(permissions), {
-        reply_markup: buildPermissionsKeyboard(permissions),
+        reply_markup: buildPermissionsKeyboard(),
       });
       return true;
     }

@@ -9,6 +9,14 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-10-15
+
+### Removed
+
+- The "Remain Anonymous" check in the `/remote_se` wizard (added in 0.23.0) and its Retry /
+  "Continue anyway" prompt. Telegram ignores this right for bots, so it cannot make the bot write
+  on behalf of the group; the wizard no longer asks about it.
+
 ## [0.25.0] - 2026-10-15
 
 Commits: `951b0db` (951b0db098523fbe0c4cf7375fa82a1f7156a523)
@@ -128,7 +136,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.1...HEAD
+[0.25.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.1...v0.23.0
