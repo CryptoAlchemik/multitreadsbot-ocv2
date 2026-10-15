@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.25.1] - 2026-10-15
 
+Commits: `3ae5c33` (3ae5c33a630c96579119ed9abb9ab72a9c2f025b)
+
 ### Removed
 
 - The "Remain Anonymous" check in the `/remote_se` wizard (added in 0.23.0) and its Retry /
