@@ -7,6 +7,7 @@ const mocked = vi.hoisted(() => ({
   getTopicSessionBindings: vi.fn(),
   getTopicBinding: vi.fn(),
   setTopicSessionBinding: vi.fn(),
+  clearTopicSessionBinding: vi.fn(),
   getGroupAllowedUserIds: vi.fn(() => [] as number[]),
   setGroupAllowedUserIds: vi.fn(),
   setCurrentProject: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("../../../src/settings/manager.js", async (importOriginal) => {
     getCurrentProject: mocked.getCurrentProject,
     getTopicSessionBindings: mocked.getTopicSessionBindings,
     setTopicSessionBinding: mocked.setTopicSessionBinding,
+    clearTopicSessionBinding: mocked.clearTopicSessionBinding,
     getGroupAllowedUserIds: mocked.getGroupAllowedUserIds,
     setGroupAllowedUserIds: mocked.setGroupAllowedUserIds,
     setCurrentProject: mocked.setCurrentProject,
@@ -258,9 +260,12 @@ describe("bot/commands/remote_se", () => {
 
     const keyboard = reply.mock.calls[0]?.[1]?.reply_markup;
     const buttonText = keyboard?.inline_keyboard?.[0]?.[0]?.text;
-    expect(buttonText).toBe("Feature Planning");
+    expect(buttonText).toContain("Feature Planning");
     expect(buttonText).not.toContain("222");
-    expect(buttonText).not.toContain("2");
+    expect(buttonText).not.toMatch(/\d/);
+    const labels = keyboard?.inline_keyboard?.flat().map((button: { text: string }) => button.text);
+    expect(labels).toHaveLength(3);
+    expect(labels?.[1]).not.toBe(buttonText);
   });
 
   it("shows selected chat and topic ids before the edit-users quiz question", async () => {
@@ -293,7 +298,7 @@ describe("bot/commands/remote_se", () => {
     const reply = vi.fn();
     const ctx = {
       chat: { id: 111, type: "supergroup" },
-      callbackQuery: { data: "remote_se:edit:222:2" },
+      callbackQuery: { data: "remote_se:users:222:2" },
       answerCallbackQuery: mocked.answerCallbackQuery,
       reply,
     } as unknown as Context;
@@ -311,6 +316,89 @@ describe("bot/commands/remote_se", () => {
       stage: "remote_se:edit_users",
       editChatId: 222,
       editThreadId: 2,
+    });
+  });
+
+  describe("remote session settings menu", () => {
+    const binding = {
+      serverId: "staging",
+      scopeKey: "222:2",
+      chatId: 222,
+      threadId: 2,
+      sessionId: "s1",
+      projectId: "p1",
+      topicName: "Feature Planning",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+      isRemote: true,
+      allowedUserIds: [123],
+      approvalMode: "local",
+    } as const;
+
+    async function click(data: string) {
+      interactionManager.start(
+        {
+          kind: "custom",
+          expectedInput: "callback",
+          metadata: { projectId: "p1", projectWorktree: "/repo", originChatId: 111 },
+        },
+        "chat:111",
+      );
+      mocked.getTopicBinding.mockReturnValue(binding);
+      mocked.getTopicSessionBindings.mockReturnValue({ "222:2": binding });
+      const { handleRemoteSeCallback } = await import("../../../src/bot/commands/remote_se.js");
+      const handled = await handleRemoteSeCallback(
+        {
+          chat: { id: 111, type: "supergroup" },
+          callbackQuery: { data },
+          answerCallbackQuery: mocked.answerCallbackQuery,
+          editMessageText: mocked.editMessageText,
+          reply: vi.fn(),
+        } as unknown as Context,
+        { ensureEventSubscription: mocked.ensureEventSubscription },
+      );
+      return handled;
+    }
+
+    it("opens a details card with users, mode and the edit/delete/back actions", async () => {
+      expect(await click("remote_se:edit:222:2")).toBe(true);
+
+      const [text, options] = mocked.editMessageText.mock.calls[0] ?? [];
+      expect(text).toContain("123");
+      expect(text).toContain("local");
+      const callbacks = JSON.stringify(options?.reply_markup);
+      for (const action of [
+        "remote_se:users:222:2",
+        "remote_se:mode_menu:222:2",
+        "remote_se:delete:222:2",
+        "remote_se:action:list",
+      ]) {
+        expect(callbacks).toContain(action);
+      }
+    });
+
+    it("saves the approval mode on the binding", async () => {
+      expect(await click("remote_se:save_mode:222:2:admin")).toBe(true);
+
+      expect(mocked.setTopicSessionBinding).toHaveBeenCalledWith(
+        "222:2",
+        expect.objectContaining({ approvalMode: "admin", allowedUserIds: [123] }),
+      );
+    });
+
+    it("removes the binding on delete", async () => {
+      expect(await click("remote_se:delete:222:2")).toBe(true);
+
+      expect(mocked.clearTopicSessionBinding).toHaveBeenCalledWith("222:2");
+    });
+
+    it("returns to the list from the details card", async () => {
+      expect(await click("remote_se:action:list")).toBe(true);
+
+      expect(JSON.stringify(mocked.editMessageText.mock.calls[0]?.[1]?.reply_markup)).toContain(
+        "remote_se:edit:222:2",
+      );
     });
   });
 
