@@ -25,6 +25,16 @@ const mocked = vi.hoisted(() => ({
   switchToProjectMock: vi.fn().mockResolvedValue({ keyboard: [[{ text: "mock" }]] }),
   getProjectLockStateMock: vi.fn(() => ({ locked: false })),
   getClientForScopeMock: vi.fn(),
+  mkdirMock: vi.fn().mockResolvedValue(undefined),
+  retagProjectTopicsMock: vi.fn().mockResolvedValue({ updated: 2, failed: 0 }),
+}));
+
+vi.mock("node:fs/promises", () => ({
+  mkdir: mocked.mkdirMock,
+}));
+
+vi.mock("../../../src/topic/title-sync.js", () => ({
+  retagProjectTopics: mocked.retagProjectTopicsMock,
 }));
 
 vi.mock("../../../src/bot/utils/file-tree.js", () => ({
@@ -43,6 +53,7 @@ vi.mock("../../../src/bot/utils/browser-roots.js", () => ({
 }));
 
 vi.mock("../../../src/bot/handlers/inline-menu.js", () => ({
+  activateInlineMenu: vi.fn(),
   appendInlineMenuCancelButton: mocked.appendInlineMenuCancelButtonMock,
   ensureActiveInlineMenu: mocked.ensureActiveInlineMenuMock,
   replyWithInlineMenu: mocked.replyWithInlineMenuMock,
@@ -76,8 +87,26 @@ vi.mock("../../../src/utils/logger.js", () => ({
 import {
   clearOpenPathIndex,
   handleOpenCallback,
+  handleOpenTextInput,
   openCommand,
 } from "../../../src/bot/commands/open.js";
+import { interactionManager } from "../../../src/interaction/manager.js";
+import {
+  __resetSettingsForTests,
+  getProjectTag,
+  setCurrentProject,
+} from "../../../src/settings/manager.js";
+
+function createTextContext(text: string): Context {
+  return {
+    chat: { id: 123, type: "supergroup" },
+    message: { text, message_thread_id: 7 },
+    reply: vi.fn().mockResolvedValue({ message_id: 50 }),
+    api: {
+      editMessageText: vi.fn().mockResolvedValue(undefined),
+    },
+  } as unknown as Context;
+}
 
 function createCommandContext(): Context {
   return {
@@ -121,6 +150,10 @@ function makeScanResult(
 describe("bot/commands/open", () => {
   beforeEach(() => {
     clearOpenPathIndex();
+    interactionManager.clear("test", "123:7");
+    __resetSettingsForTests();
+    mocked.mkdirMock.mockReset().mockResolvedValue(undefined);
+    mocked.retagProjectTopicsMock.mockReset().mockResolvedValue({ updated: 2, failed: 0 });
     mocked.scanDirectoryMock.mockReset();
     mocked.getBrowserRootsMock.mockReset().mockReturnValue(["/home/user"]);
     mocked.isWithinAllowedRootMock.mockReset().mockReturnValue(true);
@@ -287,6 +320,135 @@ describe("bot/commands/open", () => {
     await expect(handleOpenCallback(ctx)).resolves.toBe(true);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: t("callback.processing_error") });
     expect(ctx.reply).toHaveBeenCalledWith(t("open.select_error"), { message_thread_id: 7 });
+  });
+
+  describe("create folder", () => {
+    async function startFolderPrompt(): Promise<Context> {
+      const ctx = createCallbackContext("open:new:/home/user/projects");
+      await expect(handleOpenCallback(ctx)).resolves.toBe(true);
+      return ctx;
+    }
+
+    it("asks for a folder name instead of creating one immediately", async () => {
+      const ctx = await startFolderPrompt();
+
+      expect(mocked.mkdirMock).not.toHaveBeenCalled();
+      expect(ctx.editMessageText).toHaveBeenCalledWith(
+        t("open.folder_name_prompt", { parent: "/home/user/projects".replace("/home/user", "~") }),
+        expect.anything(),
+      );
+      expect(interactionManager.getSnapshot("123:7")?.metadata.stage).toBe("open:folder_name");
+    });
+
+    it("creates the folder with the typed name and restores the browser", async () => {
+      mocked.scanDirectoryMock.mockResolvedValue(makeScanResult([], "/home/user/projects"));
+      await startFolderPrompt();
+
+      const textCtx = createTextContext("my-app");
+      await expect(handleOpenTextInput(textCtx)).resolves.toBe(true);
+
+      expect(mocked.mkdirMock).toHaveBeenCalledWith("/home/user/projects/my-app", {
+        recursive: false,
+      });
+      expect(textCtx.api.editMessageText).toHaveBeenCalledWith(
+        123,
+        42,
+        expect.any(String),
+        expect.anything(),
+      );
+      expect(interactionManager.getSnapshot("123:7")).toBeNull();
+    });
+
+    it("rejects invalid folder names and keeps waiting", async () => {
+      await startFolderPrompt();
+
+      const textCtx = createTextContext("../evil");
+      await expect(handleOpenTextInput(textCtx)).resolves.toBe(true);
+
+      expect(mocked.mkdirMock).not.toHaveBeenCalled();
+      expect(textCtx.reply).toHaveBeenCalledWith(t("open.folder_name_invalid"), expect.anything());
+      expect(interactionManager.getSnapshot("123:7")?.metadata.stage).toBe("open:folder_name");
+    });
+
+    it("reports an existing folder and keeps waiting", async () => {
+      await startFolderPrompt();
+      mocked.mkdirMock.mockRejectedValue(Object.assign(new Error("exists"), { code: "EEXIST" }));
+
+      const textCtx = createTextContext("dup");
+      await expect(handleOpenTextInput(textCtx)).resolves.toBe(true);
+
+      expect(textCtx.reply).toHaveBeenCalledWith(
+        t("open.folder_exists", { name: "dup" }),
+        expect.anything(),
+      );
+      expect(interactionManager.getSnapshot("123:7")?.metadata.stage).toBe("open:folder_name");
+    });
+
+    it("ignores text when no open input is pending", async () => {
+      await expect(handleOpenTextInput(createTextContext("hello"))).resolves.toBe(false);
+    });
+  });
+
+  describe("project tag", () => {
+    const project = { id: "proj-1", worktree: "/home/user/my-project", serverId: "staging" };
+
+    async function startTagPrompt(): Promise<void> {
+      setCurrentProject(project, "123:7");
+      await expect(handleOpenCallback(createCallbackContext("open:tag"))).resolves.toBe(true);
+    }
+
+    it("offers a tag button after the project is selected", async () => {
+      const ctx = createCallbackContext("open:sel:/home/user/my-project");
+      mocked.getProjectByWorktreeMock.mockResolvedValue({ ...project, name: "my-project" });
+
+      await handleOpenCallback(ctx);
+
+      expect(ctx.reply).toHaveBeenLastCalledWith(
+        t("open.tag_offer", { current: t("open.tag_none") }),
+        expect.objectContaining({ reply_markup: expect.anything() }),
+      );
+    });
+
+    it("saves the tag for new sessions only without renaming topics", async () => {
+      await startTagPrompt();
+
+      const textCtx = createTextContext("❤️");
+      await expect(handleOpenTextInput(textCtx)).resolves.toBe(true);
+      expect(interactionManager.getSnapshot("123:7")?.metadata.stage).toBe("open:tag_scope");
+
+      const scopeCtx = createCallbackContext("open:tag_new");
+      await expect(handleOpenCallback(scopeCtx)).resolves.toBe(true);
+
+      expect(getProjectTag("staging", project.worktree)).toBe("❤️");
+      expect(mocked.retagProjectTopicsMock).not.toHaveBeenCalled();
+    });
+
+    it("renames existing topics when applied to new and existing sessions", async () => {
+      await startTagPrompt();
+      await handleOpenTextInput(createTextContext("🔥"));
+
+      const scopeCtx = createCallbackContext("open:tag_all");
+      await handleOpenCallback(scopeCtx);
+
+      expect(getProjectTag("staging", project.worktree)).toBe("🔥");
+      expect(mocked.retagProjectTopicsMock).toHaveBeenCalledWith(
+        scopeCtx.api,
+        "staging",
+        project.worktree,
+        undefined,
+        "🔥",
+      );
+    });
+
+    it("rejects multi-line tags", async () => {
+      await startTagPrompt();
+
+      const textCtx = createTextContext("a\nb");
+      await handleOpenTextInput(textCtx);
+
+      expect(textCtx.reply).toHaveBeenCalledWith(t("open.tag_invalid"), expect.anything());
+      expect(interactionManager.getSnapshot("123:7")?.metadata.stage).toBe("open:tag");
+    });
   });
 
   it("invalidates indexed paths after reset", async () => {

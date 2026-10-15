@@ -8,6 +8,7 @@ import {
   TOPIC_SESSION_STATUS,
   getCurrentProject,
   getOrchestrationSettings,
+  getProjectTag,
   setCurrentAgent,
   setCurrentModel,
   setCurrentProject,
@@ -200,7 +201,11 @@ export function createNewCommand(deps: NewCommandDeps) {
 
       const sessionTitle = session.title ?? t("session.default_title");
       const initialPrompt = parseNewCommandPrompt(ctx);
-      const topicTitle = formatTopicTitle(sessionTitle, sessionTitle);
+      const topicTitle = formatTopicTitle(
+        sessionTitle,
+        sessionTitle,
+        getProjectTag(serverId, currentProject.worktree),
+      );
 
       const createdTopic = await (async () => {
         try {

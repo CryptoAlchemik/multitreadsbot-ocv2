@@ -41,6 +41,7 @@ vi.mock("../../src/bot/commands/projects.js", () => ({
 
 vi.mock("../../src/bot/commands/open.js", () => ({
   handleOpenCallback: vi.fn().mockResolvedValue(false),
+  handleOpenTextInput: vi.fn().mockResolvedValue(false),
   openCommand: mocked.openCommand,
 }));
 

@@ -6,6 +6,7 @@ import {
   TOPIC_SESSION_STATUS,
   getCurrentProject,
   getOrchestrationSettings,
+  getProjectTag,
   setCurrentAgent,
   setCurrentModel,
   setOrchestrationSettings,
@@ -416,13 +417,14 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         }
       }
 
-      const createdTopic = await ctx.api.createForumTopic(
-        ctx.chat.id,
-        formatTopicTitle(sessionTitle, sessionTitle),
-        {
-          icon_color: TOPIC_COLORS.BLUE,
-        },
+      const topicTitle = formatTopicTitle(
+        sessionTitle,
+        sessionTitle,
+        getProjectTag(serverId, currentProject.worktree),
       );
+      const createdTopic = await ctx.api.createForumTopic(ctx.chat.id, topicTitle, {
+        icon_color: TOPIC_COLORS.BLUE,
+      });
 
       const topicThreadId = createdTopic.message_thread_id;
       const topicScopeKey = createScopeKeyFromParams({
@@ -458,7 +460,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         sessionId: session.id,
         projectId: currentProject.id,
         projectWorktree: currentProject.worktree,
-        topicName: formatTopicTitle(sessionTitle, sessionTitle),
+        topicName: topicTitle,
         status: TOPIC_SESSION_STATUS.ACTIVE,
       });
 
@@ -518,7 +520,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
       await ctx.reply(
         `${t(BOT_I18N_KEY.SESSIONS_CREATED_TOPIC_LINK, {
           title: sessionTitle,
-          topic: formatTopicTitle(sessionTitle, sessionTitle),
+          topic: topicTitle,
           url: topicLink,
         })}\n${formatServerLabel(server)}`,
         getThreadSendOptions(scope?.threadId ?? null),

@@ -103,7 +103,7 @@ Current command set:
 - [x] `/abort` - stop the current task
 - [x] `/sessions` - show and switch recent sessions
 - [x] `/projects` - show and switch projects
-- [x] `/open` - add and select a project by browsing allowed directories
+- [x] `/open` - add and select a project by browsing allowed directories; create a folder by typing its name; set a per-project topic tag (`<tag>: <session title>`) for new or new and existing sessions
 - [x] `/ls` - interactive file browser for the current project directory
 - [x] `/rename` - rename current session
 - [x] `/commands` - browse and run custom commands (plus built-ins like `init` and `review`)
@@ -193,6 +193,6 @@ Open tasks for upcoming iterations:
 
 Optional or longer-term enhancements:
 
-- [ ] Create new OpenCode projects directly from Telegram
+- [x] Create new OpenCode projects directly from Telegram (`/open` → create folder with a typed name)
 - [x] Add project file browsing helpers (for example, `ls` and `open` flows)
 - [ ] Improve support for git worktree-based workflows

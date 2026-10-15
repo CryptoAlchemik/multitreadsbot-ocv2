@@ -90,6 +90,7 @@ vi.mock("../../../src/settings/manager.js", () => ({
     ACTIVE: "active",
   },
   getCurrentProject: mocked.getCurrentProjectMock,
+  getProjectTag: vi.fn(() => undefined),
   setCurrentProject: mocked.setCurrentProjectMock,
   setCurrentAgent: mocked.setCurrentAgentMock,
   getOrchestrationSettings: vi.fn(() => undefined),

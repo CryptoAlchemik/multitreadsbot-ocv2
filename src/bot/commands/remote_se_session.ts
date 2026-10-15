@@ -14,6 +14,7 @@ import {
   TOPIC_SESSION_STATUS,
   clearTopicSessionBinding,
   getGroupAllowedUserIds,
+  getProjectTag,
   setCurrentAgent,
   setCurrentModel,
   setCurrentProject,
@@ -65,7 +66,11 @@ export async function createRemoteSession(
     const session = await client.session.create({ location: { directory: projectWorktree } });
     const sessionTitle = session.title ?? t("session.default_title");
 
-    const topicTitle = formatTopicTitle(sessionTitle, sessionTitle);
+    const topicTitle = formatTopicTitle(
+      sessionTitle,
+      sessionTitle,
+      getProjectTag(serverId, projectWorktree),
+    );
     const topic = await ctx.api.createForumTopic(targetChatId, topicTitle, {
       icon_color: TOPIC_COLORS.BLUE,
     });
