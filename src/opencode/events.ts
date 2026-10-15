@@ -12,6 +12,7 @@ type EventSubscriberClient = {
 interface ServerStreamWorker {
   readonly serverId: string;
   readonly callbacksByDirectory: Map<string, Set<EventCallback>>;
+  readonly directoryBySession: Map<string, string>;
   readonly abortController: AbortController;
   loopPromise: Promise<void> | null;
 }
@@ -19,6 +20,7 @@ interface ServerStreamWorker {
 const RECONNECT_BASE_DELAY_MS = 100;
 const RECONNECT_MAX_DELAY_MS = 15_000;
 const MAX_TRACKED_AGGREGATES = 1_000;
+const MAX_TRACKED_SESSIONS = 2_000;
 const workersByServer = new Map<string, ServerStreamWorker>();
 
 function waitWithAbort(ms: number, signal: AbortSignal): Promise<boolean> {
@@ -67,14 +69,59 @@ function isDuplicate(seenSequences: Map<string, number>, event: V2Event): boolea
   return false;
 }
 
-async function dispatchEvent(worker: ServerStreamWorker, event: V2Event): Promise<void> {
+function eventSessionID(event: V2Event): string | undefined {
+  const data: unknown = event.data;
+  if (typeof data !== "object" || data === null || !("sessionID" in data)) {
+    return undefined;
+  }
+  return typeof data.sessionID === "string" ? data.sessionID : undefined;
+}
+
+function rememberSessionDirectory(worker: ServerStreamWorker, sessionID: string, directory: string): void {
+  worker.directoryBySession.delete(sessionID);
+  worker.directoryBySession.set(sessionID, directory);
+  if (worker.directoryBySession.size > MAX_TRACKED_SESSIONS) {
+    const oldestSessionID = worker.directoryBySession.keys().next().value;
+    if (oldestSessionID !== undefined) {
+      worker.directoryBySession.delete(oldestSessionID);
+    }
+  }
+}
+
+function allCallbacks(worker: ServerStreamWorker): EventCallback[] {
+  return Array.from(worker.callbacksByDirectory.values()).flatMap((entries) => Array.from(entries));
+}
+
+// Some session events (e.g. session.execution.started/succeeded) carry no location, so route them
+// by the directory last seen for the same session, falling back to every subscriber.
+function resolveCallbacks(worker: ServerStreamWorker, event: V2Event): EventCallback[] {
+  if (event.type === "server.connected") {
+    return allCallbacks(worker);
+  }
+
+  const sessionID = eventSessionID(event);
   const directory = eventDirectory(event);
-  const callbacks =
-    event.type === "server.connected"
-      ? Array.from(worker.callbacksByDirectory.values()).flatMap((entries) => Array.from(entries))
-      : directory
-        ? Array.from(worker.callbacksByDirectory.get(directory) ?? [])
-        : [];
+  if (directory) {
+    if (sessionID) {
+      rememberSessionDirectory(worker, sessionID, directory);
+    }
+    return Array.from(worker.callbacksByDirectory.get(directory) ?? []);
+  }
+
+  if (!sessionID) {
+    return [];
+  }
+
+  const knownDirectory = worker.directoryBySession.get(sessionID);
+  if (knownDirectory) {
+    return Array.from(worker.callbacksByDirectory.get(knownDirectory) ?? []);
+  }
+
+  return allCallbacks(worker);
+}
+
+async function dispatchEvent(worker: ServerStreamWorker, event: V2Event): Promise<void> {
+  const callbacks = resolveCallbacks(worker, event);
 
   for (const callback of callbacks) {
     try {
@@ -145,6 +192,7 @@ function getOrCreateWorker(serverId: string, signal?: AbortController): ServerSt
   const worker: ServerStreamWorker = {
     serverId,
     callbacksByDirectory: new Map(),
+    directoryBySession: new Map(),
     abortController: signal ?? new AbortController(),
     loopPromise: null,
   };

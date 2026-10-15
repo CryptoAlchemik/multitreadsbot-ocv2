@@ -9,6 +9,20 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-10-15
+
+### Fixed
+
+- Final delivery never ran for V2 sessions, so the TTS reply buttons and automatic voice replies
+  did not appear. Session events without a `location` (such as `session.execution.succeeded`) were
+  dropped by the event dispatcher; they are now routed by the last known directory of their
+  session, or to all subscribers when the session is unknown.
+- `session.execution.succeeded` is now treated as a completion signal by the summary aggregator.
+
+### Changed
+
+- Added debug logs for completion signals and final delivery.
+
 ## [0.25.1] - 2026-10-15
 
 Commits: `3ae5c33` (3ae5c33a630c96579119ed9abb9ab72a9c2f025b)
@@ -138,7 +152,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...HEAD
+[0.25.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.23.0...v0.24.0
