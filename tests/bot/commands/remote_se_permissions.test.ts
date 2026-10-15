@@ -11,12 +11,8 @@ type Chat = {
 
 type Membership =
   | { readonly status: "member" }
-  | {
-      readonly status: "administrator";
-      readonly can_manage_topics?: boolean;
-      readonly is_anonymous?: boolean;
-    }
-  | { readonly status: "creator"; readonly is_anonymous?: boolean };
+  | { readonly status: "administrator"; readonly can_manage_topics?: boolean }
+  | { readonly status: "creator" };
 
 type RemoteSeTestApi = {
   readonly getChat: (chatId: number) => Promise<Chat>;
@@ -97,46 +93,16 @@ describe("validateRemoteSePermissions", () => {
     });
   });
 
-  it("returns valid for an anonymous administrator with topic rights", async () => {
+  it("returns valid for an administrator with topic rights", async () => {
     const api = createApi({
       getChatMember: vi.fn(async (): Promise<Membership> => ({
         status: "administrator",
         can_manage_topics: true,
-        is_anonymous: true,
       })),
     });
 
     const result = await validateRemoteSePermissions(api, 123);
 
     expect(result).toEqual<RemoteSePermissionsValidationResult>({ kind: "valid" });
-  });
-
-  it("returns not_anonymous for an administrator that is visible", async () => {
-    const api = createApi({
-      getChatMember: vi.fn(async (): Promise<Membership> => ({
-        status: "administrator",
-        can_manage_topics: true,
-        is_anonymous: false,
-      })),
-    });
-
-    const result = await validateRemoteSePermissions(api, 123);
-
-    expect(result).toEqual<RemoteSePermissionsValidationResult>({ kind: "not_anonymous" });
-  });
-
-  it("checks anonymity for the chat creator too", async () => {
-    const anonymous = createApi({
-      getChatMember: vi.fn(async (): Promise<Membership> => ({
-        status: "creator",
-        is_anonymous: true,
-      })),
-    });
-    const visible = createApi({
-      getChatMember: vi.fn(async (): Promise<Membership> => ({ status: "creator" })),
-    });
-
-    expect(await validateRemoteSePermissions(anonymous, 123)).toEqual({ kind: "valid" });
-    expect(await validateRemoteSePermissions(visible, 123)).toEqual({ kind: "not_anonymous" });
   });
 });
