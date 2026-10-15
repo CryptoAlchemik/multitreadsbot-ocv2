@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.24.0] - 2026-10-15
 
+Commits: `db4aa27` (db4aa27dfd1e73887a9d77f2d84e17ba90021de2)
+
 ### Added
 
 - `/remote_se` settings card for an existing remote session: shows the chat, topic, allowed users and
