@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.25.2] - 2026-10-15
 
+Commits: `c07e21f` (c07e21f27bc3239152c713abc5ed287bc87558f1)
+
 ### Fixed
 
 - Final delivery never ran for V2 sessions, so the TTS reply buttons and automatic voice replies
