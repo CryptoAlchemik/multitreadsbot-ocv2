@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.25.0] - 2026-10-15
 
+Commits: `951b0db` (951b0db098523fbe0c4cf7375fa82a1f7156a523)
+
 ### Added
 
 - Per-project topic tag in `/open`: after a project is selected, a "Project tag" button asks for an
