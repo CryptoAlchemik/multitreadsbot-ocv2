@@ -26,12 +26,23 @@ export function formatBotVersion(version: string, branch: string | null): string
   return `${version}-${branch}`;
 }
 
+async function readVersionFile(url: URL): Promise<string | null> {
+  const content = await readFile(url, "utf-8");
+  const parsed = JSON.parse(content) as { version?: string };
+  return parsed.version ?? null;
+}
+
+// Prefer the version recorded at build time (dist/build-info.json) so the reported
+// version always matches the compiled code; package.json is only a fallback for
+// runs that were not produced by `npm run build`.
 async function readPackageJsonVersion(): Promise<string | null> {
   try {
-    const packageJsonPath = new URL("../../package.json", import.meta.url);
-    const content = await readFile(packageJsonPath, "utf-8");
-    const parsed = JSON.parse(content) as { version?: string };
-    return parsed.version ?? null;
+    return await readVersionFile(new URL("../build-info.json", import.meta.url));
+  } catch {
+    // No build info next to the compiled code; fall back to package.json.
+  }
+  try {
+    return await readVersionFile(new URL("../../package.json", import.meta.url));
   } catch (error) {
     logger.warn("[BotVersion] Failed to read package.json version", error);
     return null;

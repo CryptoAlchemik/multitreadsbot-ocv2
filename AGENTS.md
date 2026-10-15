@@ -93,6 +93,9 @@ OpenCode Server
     only with explicit user approval;
   - `docs`/`test`/`chore`/`ci`/`refactor`-only changes do not require a bump unless the user asks.
   The bump updates `package.json` + `package-lock.json`.
+  The running bot reports the version from `dist/build-info.json`, written by `npm run build`, so
+  always run `npm run build` after the bump and before deploying/restarting; never deploy a `dist/`
+  built before the bump.
 - **Changelog:** [CHANGELOG.md](./CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/).
   Add a `## [X.Y.Z] - YYYY-MM-DD` section (newest on top, below `## [Unreleased]`) with groups
   `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security` (only non-empty ones), and

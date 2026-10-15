@@ -9,6 +9,22 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-10-15
+
+### Added
+
+- `/remote_se` settings card for an existing remote session: shows the chat, topic, allowed users and
+  approval mode, with buttons to edit users, switch the approval mode (admin/local), delete the
+  binding, and go back to the list. The edit/mode/delete flow had been lost in the multi-server port.
+
+### Changed
+
+- `/remote_se` menu labels are clearer: existing sessions are listed as "Configure: <topic name>" and
+  the create button reads "Connect a new remote session", so they no longer look like two "new
+  session" menus.
+- The bot version is now read from `dist/build-info.json` written by `npm run build`, so the reported
+  version always matches the compiled code (it falls back to `package.json` only without a build).
+
 ## [0.23.0] - 2026-10-14
 
 Commits: `6944df0` (6944df03f18c63e3277fcafc043a47161ea565ba)
@@ -87,7 +103,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.21.0...v0.22.0
