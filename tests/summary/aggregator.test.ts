@@ -176,6 +176,18 @@ describe("summary/aggregator V2 events", () => {
     expect(onIdle).toHaveBeenCalledWith("session-1");
   });
 
+  it("treats execution.succeeded as session completion when no idle event arrives", () => {
+    const onIdle = vi.fn();
+    summaryAggregator.setOnSessionIdle(onIdle);
+    summaryAggregator.setSession("session-1");
+    const succeeded: EventOf<"session.execution.succeeded"> = {
+      id: "evt-succeeded", created: Date.now(), type: "session.execution.succeeded", durable,
+      data: { sessionID: "session-1" },
+    };
+    summaryAggregator.processEvent(succeeded);
+    expect(onIdle).toHaveBeenCalledWith("session-1");
+  });
+
   it("bridges V2 form and permission requests", () => {
     const onQuestion = vi.fn();
     const onPermission = vi.fn();

@@ -135,6 +135,62 @@ describe("opencode/events", () => {
     expect(onEvent).toHaveBeenCalledWith(serverConnected());
   });
 
+  it("routes location-less session events by the last known session directory", async () => {
+    // Given: a session emitted a located event, then a completion event without location
+    const located = sessionIdle("s1", "/repo/a", "session:s1", 1);
+    const locationless = {
+      id: "succeeded",
+      created: 2,
+      type: "session.execution.succeeded",
+      durable: { aggregateID: "session:s1", seq: 2, version: 1 },
+      data: { sessionID: "s1" },
+    } as unknown as V2Event;
+    const controller = new AbortController();
+    mocked.getClientForServer.mockResolvedValue({
+      client: clientWith(() => stream([located, locationless])),
+    });
+    const callbackA = vi.fn();
+    const callbackB = vi.fn();
+
+    // When: both directories subscribe and the stream is consumed
+    await subscribeToServerEvents("routing", "/repo/a", callbackA);
+    await subscribeToServerEvents("routing", "/repo/b", callbackB);
+    await vi.waitFor(() => expect(callbackA).toHaveBeenCalledTimes(2));
+    controller.abort();
+
+    // Then: only the owning directory receives the location-less event
+    expect(callbackA).toHaveBeenLastCalledWith(locationless);
+    expect(callbackB).not.toHaveBeenCalled();
+
+    unsubscribeFromServerEvents("routing", "/repo/a", callbackA);
+    unsubscribeFromServerEvents("routing", "/repo/b", callbackB);
+  });
+
+  it("falls back to all subscribers for a location-less event of an unknown session", async () => {
+    // Given: a completion event without location for a session never seen before
+    const locationless = {
+      id: "succeeded",
+      created: 2,
+      type: "session.execution.succeeded",
+      durable: { aggregateID: "session:s9", seq: 2, version: 1 },
+      data: { sessionID: "s9" },
+    } as unknown as V2Event;
+    mocked.getClientForServer.mockResolvedValue({ client: clientWith(() => stream([locationless])) });
+    const callbackA = vi.fn();
+    const callbackB = vi.fn();
+
+    // When: both directories are subscribed
+    await subscribeToServerEvents("fallback", "/repo/a", callbackA);
+    await subscribeToServerEvents("fallback", "/repo/b", callbackB);
+    await vi.waitFor(() => expect(callbackA).toHaveBeenCalledTimes(1));
+
+    // Then: every subscriber gets the event so no completion is lost
+    expect(callbackB).toHaveBeenCalledWith(locationless);
+
+    unsubscribeFromServerEvents("fallback", "/repo/a", callbackA);
+    unsubscribeFromServerEvents("fallback", "/repo/b", callbackB);
+  });
+
   it("uses one global stream for multiple locations on the same server", async () => {
     // Given: two forum lanes routed through one server
     const controller = new AbortController();

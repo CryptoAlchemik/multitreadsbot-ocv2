@@ -613,7 +613,7 @@ class SummaryAggregator {
       case "session.tool.failed": return this.handleV2ToolTerminal(event, "error");
       case "session.step.ended": return this.handleV2StepEnded(event);
       case "session.step.failed": return this.handleV2Failure(event.data.sessionID, event.data.error.message);
-      case "session.execution.succeeded": return;
+      case "session.execution.succeeded": return this.handleV2Idle(event);
       case "session.execution.failed": return this.handleV2Failure(event.data.sessionID, event.data.error.message);
       case "session.execution.interrupted": return this.handleV2Interrupted(event);
       case "session.retry.scheduled": return this.handleV2Retry(event);
@@ -815,8 +815,13 @@ class SummaryAggregator {
     this.onSessionRetryCallback({ sessionId: sessionID, attempt, message: error.message, next: at, ...(this.isDefaultRoute(route) ? {} : { route }) });
   }
 
-  private handleV2Idle(event: Extract<AggregatorEvent, { type: "session.idle" }>): void {
+  private handleV2Idle(
+    event: Extract<AggregatorEvent, { type: "session.idle" | "session.execution.succeeded" }>,
+  ): void {
     const { sessionID } = event.data;
+    logger.debug(
+      `[Aggregator] Session completion signal: type=${event.type}, session=${sessionID}, tracked=${this.isTrackedSession(sessionID)}, child=${this.isTrackedChildSession(sessionID)}`,
+    );
     if (this.isTrackedChildSession(sessionID)) {
       this.setV2SubagentTerminalStatus(sessionID, "completed");
       return;

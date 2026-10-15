@@ -341,6 +341,10 @@ export class SessionOutputCoordinator {
   private async runFinalDelivery(sessionRoute: SessionRoute): Promise<boolean> {
     const routeKey = sessionRouteKey(sessionRoute);
     const completionSnapshot = this.pendingAssistantCompletions.get(routeKey) ?? null;
+    logger.debug("[Bot] Running final delivery", {
+      sessionRoute,
+      hasCompletion: completionSnapshot !== null,
+    });
     const finalized = await this.onFinalizeSession(
       this.callbackSessionRoute(sessionRoute),
       completionSnapshot?.text ?? null,
