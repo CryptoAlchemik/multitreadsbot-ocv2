@@ -105,6 +105,22 @@ OpenCode Server
   version's changelog entry (follow-up `docs(changelog)` commit). Stage only files belonging to
   the change set; never sweep unrelated working-tree changes into the commit. Push commits/tags
   only when the user asks.
+- **Parallel agents:** several agents may work in this repo at once, so never compute the next
+  version, tag or changelog section by hand; use the lock-serialised helpers from
+  `/var/opt/release-tools/scripts/` (local repo, see its README):
+  - **Default — branch + worktree:** `new-change.sh <type>/<name>` creates the branch from the
+    current `main` and a worktree at `../multitreadsbot-ocv2-worktrees/<name>` (`node_modules` is not
+    shared: pass `--npm-ci`, or `--link-node-modules` if dependencies do not change). Commit the
+    work there, then run `release.sh <patch|minor> --added "..." --fixed "..."` from the
+    worktree: under the lock it rebases onto `main`, runs `npm run build`/`lint`/`test`, bumps,
+    writes the changelog section and links, commits, tags `vX.Y.Z`, adds the `docs(changelog)`
+    commit-id follow-up and fast-forwards `main`.
+  - **Accepted — directly on `main`:** `release.sh <patch|minor> --direct --file <path>...
+    --message "type(scope): summary" --fixed "..."` stages only the given paths plus
+    `package.json`, `package-lock.json` and `CHANGELOG.md`.
+  - `--dry-run` previews without changing anything; `major` needs `--allow-major` (and user
+    approval). The scripts never push. A release does not deploy: still rebuild/restart via the
+    stack script when the user asks.
 
 ### Process Management & Lifecycle
 
