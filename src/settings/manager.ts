@@ -142,6 +142,7 @@ export interface Settings {
   sessionDirectoryCache?: SessionDirectoryCacheInfo;
   unavailableServers?: Record<string, ServerAvailabilityRecord>;
   devops?: DevopsSettings;
+  projectTags?: Record<string, string>;
 }
 
 interface LegacySettings {
@@ -688,6 +689,18 @@ function sanitizeScheduledTasks(value: unknown): ScheduledTask[] | undefined {
   return tasks.length > 0 ? tasks : undefined;
 }
 
+function sanitizeProjectTags(value: unknown): Record<string, string> | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim().length > 0,
+  );
+
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 function sanitizeSessionDirectoryCacheInfo(value: unknown): SessionDirectoryCacheInfo | undefined {
   if (!isObject(value)) {
     return undefined;
@@ -1045,6 +1058,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
     unavailableServers:
       unavailableServers && Object.keys(unavailableServers).length > 0 ? unavailableServers : undefined,
     devops: sanitizeDevopsSettings(value.devops),
+    projectTags: sanitizeProjectTags(value.projectTags),
   };
 }
 
@@ -1844,6 +1858,36 @@ export function clearSessionDirectoryCache(): void {
   void writeSettingsFile(currentSettings);
 }
 
+function createProjectTagKey(serverId: string | undefined, worktree: string): string {
+  return `${normalizeServerId(serverId)}:${worktree}`;
+}
+
+export function getProjectTag(serverId: string | undefined, worktree: string): string | undefined {
+  return currentSettings.projectTags?.[createProjectTagKey(serverId, worktree)];
+}
+
+export function setProjectTag(
+  serverId: string | undefined,
+  worktree: string,
+  tag: string | undefined,
+): Promise<void> {
+  if (!guardWritableSettings("project tag update")) {
+    return Promise.resolve();
+  }
+
+  const key = createProjectTagKey(serverId, worktree);
+  const normalizedTag = tag?.trim();
+  const nextTags = { ...currentSettings.projectTags };
+  if (normalizedTag) {
+    nextTags[key] = normalizedTag;
+  } else {
+    delete nextTags[key];
+  }
+
+  currentSettings.projectTags = Object.keys(nextTags).length > 0 ? nextTags : undefined;
+  return writeSettingsFile(currentSettings);
+}
+
 export function getGroupAllowedUserIds(chatId: number): number[] {
   return [...(currentSettings.groups?.[String(chatId)]?.allowedUserIds ?? [])];
 }
@@ -1897,6 +1941,7 @@ function sanitizeDevopsSettings(value: unknown): DevopsSettings | undefined {
       value.checkIntervalMinutes >= 1
         ? value.checkIntervalMinutes
         : DEFAULT_DEVOPS_SETTINGS.checkIntervalMinutes,
+    chatId: typeof value.chatId === "number" ? value.chatId : undefined,
     threadId: typeof value.threadId === "number" ? value.threadId : undefined,
     pinnedMessageId: typeof value.pinnedMessageId === "number" ? value.pinnedMessageId : undefined,
     cliPath: typeof value.cliPath === "string" ? value.cliPath : undefined,
@@ -1974,10 +2019,19 @@ export async function setDevopsPinnedMessageId(pinnedMessageId?: number): Promis
   await writeSettingsFile(currentSettings);
 }
 
+export async function setDevopsChatId(chatId?: number): Promise<void> {
+  currentSettings.devops = {
+    ...getDevopsSettings(),
+    chatId,
+  };
+  await writeSettingsFile(currentSettings);
+}
+
 export const devopsSettingsManager = {
   getDevopsSettings,
   setDevopsThreadId,
   setDevopsPinnedMessageId,
+  setDevopsChatId,
 };
 
 export async function loadSettings(): Promise<void> {

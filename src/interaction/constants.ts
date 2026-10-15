@@ -17,6 +17,8 @@ export const INTERACTION_CLEAR_REASON = {
   RENAME_CANCELLED: "rename_cancelled",
   RENAME_MISSING_SESSION_INFO: "rename_missing_session_info",
   RENAME_COMPLETED: "rename_completed",
+  OPEN_INPUT_CANCELLED: "open_input_cancelled",
+  OPEN_INPUT_COMPLETED: "open_input_completed",
   PROJECT_SWITCHED: "project_switched",
   PROJECT_SELECT_ERROR: "project_select_error",
   SESSION_SELECT_ERROR: "session_select_error",

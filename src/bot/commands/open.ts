@@ -4,10 +4,15 @@ import { mkdir } from "node:fs/promises";
 import { promisify } from "node:util";
 import { CommandContext, Context, InlineKeyboard } from "grammy";
 import {
+  activateInlineMenu,
   appendInlineMenuCancelButton,
   ensureActiveInlineMenu,
   replyWithInlineMenu,
 } from "../handlers/inline-menu.js";
+import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
+import { interactionManager } from "../../interaction/manager.js";
+import { getCurrentProject, getProjectTag, setProjectTag } from "../../settings/manager.js";
+import { retagProjectTopics } from "../../topic/title-sync.js";
 import {
   pathToDisplayPath,
   scanDirectory,
@@ -36,6 +41,18 @@ const CALLBACK_SELECT_PREFIX = "open:sel:";
 const CALLBACK_CREATE_PREFIX = "open:new:";
 const CALLBACK_PAGE_PREFIX = "open:pg:";
 const CALLBACK_ROOTS = "open:roots";
+const CALLBACK_FOLDER_CANCEL = "open:folder_cancel";
+const CALLBACK_TAG_START = "open:tag";
+const CALLBACK_TAG_REMOVE = "open:tag_rm";
+const CALLBACK_TAG_SCOPE_NEW = "open:tag_new";
+const CALLBACK_TAG_SCOPE_ALL = "open:tag_all";
+const CALLBACK_TAG_CANCEL = "open:tag_cancel";
+const STAGE_FOLDER_NAME = "open:folder_name";
+const STAGE_TAG = "open:tag";
+const STAGE_TAG_SCOPE = "open:tag_scope";
+const OPEN_INPUT_EXPIRES_IN_MS = 10 * 60 * 1000;
+const MAX_FOLDER_NAME_LENGTH = 100;
+const MAX_TAG_LENGTH = 16;
 const MAX_BUTTON_LABEL_LENGTH = 64;
 const PAGE_SEPARATOR = "|";
 const execFileAsync = promisify(execFile);
@@ -297,36 +314,390 @@ function buildRootsKeyboard(): InlineKeyboard {
   return keyboard;
 }
 
-function buildNewFolderName(): string {
-  const now = new Date();
-  const iso = now.toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
-  return `new-project-${iso}`;
+function isValidFolderName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name.length <= MAX_FOLDER_NAME_LENGTH &&
+    !name.startsWith(".") &&
+    !/[\\/\0\n\r]/.test(name)
+  );
 }
 
-async function createFolderAndRefresh(ctx: Context, parentPath: string): Promise<void> {
+function isAlreadyExistsError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const { code, message, stderr } = error as { code?: unknown; message?: unknown; stderr?: unknown };
+  return (
+    code === "EEXIST" ||
+    [message, stderr].some((value) => typeof value === "string" && value.includes("File exists"))
+  );
+}
+
+function buildCancelKeyboard(callbackData: string): InlineKeyboard {
+  return new InlineKeyboard().text(t("inline.button.cancel"), callbackData);
+}
+
+function getCallbackMessageId(ctx: Context): number | null {
+  const message = ctx.callbackQuery?.message;
+  return message && "message_id" in message ? message.message_id : null;
+}
+
+async function promptFolderName(ctx: Context, parentPath: string): Promise<void> {
   if (!isWithinAllowedRoot(parentPath)) {
     await ctx.answerCallbackQuery({ text: t("open.access_denied") });
     return;
   }
 
-  const newFolderPath = path.join(parentPath, buildNewFolderName());
+  const messageId = getCallbackMessageId(ctx);
+  if (messageId === null || !ctx.chat) {
+    await ctx.answerCallbackQuery({ text: t("callback.processing_error") });
+    return;
+  }
+
+  interactionManager.start(
+    {
+      kind: "custom",
+      expectedInput: "mixed",
+      expiresInMs: OPEN_INPUT_EXPIRES_IN_MS,
+      metadata: { stage: STAGE_FOLDER_NAME, parentPath, messageId, chatId: ctx.chat.id },
+    },
+    getScopeKeyFromContext(ctx),
+  );
+
+  await ctx.answerCallbackQuery();
+  await ctx.editMessageText(
+    t("open.folder_name_prompt", { parent: pathToDisplayPath(parentPath) }),
+    { reply_markup: buildCancelKeyboard(CALLBACK_FOLDER_CANCEL) },
+  );
+}
+
+async function restoreBrowseMenu(
+  ctx: Context,
+  scopeKey: string,
+  chatId: number,
+  messageId: number,
+  parentPath: string,
+): Promise<boolean> {
+  const server = await getOpenServer(ctx);
+  const view = await renderBrowseView(parentPath, 0, server);
+  if ("error" in view) {
+    await ctx.api.editMessageText(chatId, messageId, t("open.scan_error", { error: view.error }));
+    return false;
+  }
+
+  await ctx.api.editMessageText(chatId, messageId, formatBrowseText(view.text, server), {
+    reply_markup: appendInlineMenuCancelButton(view.keyboard, "open"),
+  });
+  activateInlineMenu(scopeKey, "open", messageId);
+  return true;
+}
+
+async function cancelFolderName(ctx: Context): Promise<void> {
+  const scopeKey = getScopeKeyFromContext(ctx);
+  const state = interactionManager.getSnapshot(scopeKey);
+  const { parentPath, messageId, chatId } = state?.metadata ?? {};
+  if (
+    state?.metadata.stage !== STAGE_FOLDER_NAME ||
+    typeof parentPath !== "string" ||
+    typeof messageId !== "number" ||
+    typeof chatId !== "number"
+  ) {
+    await ctx.answerCallbackQuery({ text: t("inline.inactive_callback"), show_alert: true });
+    return;
+  }
+
+  interactionManager.clear(INTERACTION_CLEAR_REASON.OPEN_INPUT_CANCELLED, scopeKey);
+  await ctx.answerCallbackQuery({ text: t("inline.cancelled_callback") });
+  await restoreBrowseMenu(ctx, scopeKey, chatId, messageId, parentPath);
+}
+
+async function handleFolderNameInput(
+  ctx: Context,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  const scopeKey = getScopeKeyFromContext(ctx);
+  const sendOptions = getThreadSendOptions(getScopeFromContext(ctx)?.threadId ?? null);
+  const { parentPath, messageId, chatId } = metadata;
+  if (
+    typeof parentPath !== "string" ||
+    typeof messageId !== "number" ||
+    typeof chatId !== "number"
+  ) {
+    interactionManager.clear(INTERACTION_CLEAR_REASON.OPEN_INPUT_CANCELLED, scopeKey);
+    return;
+  }
+
+  const name = (ctx.message?.text ?? "").trim();
+  if (!isValidFolderName(name)) {
+    await ctx.reply(t("open.folder_name_invalid"), sendOptions);
+    return;
+  }
+
+  const newFolderPath = path.join(parentPath, name);
+  if (!isWithinAllowedRoot(parentPath) || !isWithinAllowedRoot(newFolderPath)) {
+    await ctx.reply(t("open.access_denied"), sendOptions);
+    return;
+  }
 
   try {
     const server = await getOpenServer(ctx);
     await createDirectoryForServer(newFolderPath, server);
-    const view = await renderBrowseView(parentPath, 0, server);
-    if ("error" in view) {
-      await ctx.answerCallbackQuery({ text: view.error });
+    interactionManager.clear(INTERACTION_CLEAR_REASON.OPEN_INPUT_COMPLETED, scopeKey);
+    await restoreBrowseMenu(ctx, scopeKey, chatId, messageId, parentPath);
+  } catch (error) {
+    if (isAlreadyExistsError(error)) {
+      await ctx.reply(t("open.folder_exists", { name }), sendOptions);
       return;
     }
 
-    await ctx.answerCallbackQuery({ text: t("open.folder_created") });
-    await ctx.editMessageText(formatBrowseText(view.text, server), {
-      reply_markup: appendInlineMenuCancelButton(view.keyboard, "open"),
-    });
-  } catch (error) {
     logger.error("[Bot] Error creating folder from open menu:", error);
-    await ctx.answerCallbackQuery({ text: t("open.folder_create_error") });
+    await ctx.reply(t("open.folder_create_error"), sendOptions);
+  }
+}
+
+function formatProjectTag(tag: string | undefined): string {
+  return tag ?? t("open.tag_none");
+}
+
+function isValidTag(tag: string): boolean {
+  return tag.length > 0 && Array.from(tag).length <= MAX_TAG_LENGTH && !/[\r\n]/.test(tag);
+}
+
+async function offerProjectTag(
+  ctx: Context,
+  project: { serverId?: string; worktree: string },
+): Promise<void> {
+  const scope = getScopeFromContext(ctx);
+  await ctx.reply(
+    t("open.tag_offer", { current: formatProjectTag(getProjectTag(project.serverId, project.worktree)) }),
+    {
+      reply_markup: new InlineKeyboard().text(t("open.tag_button"), CALLBACK_TAG_START),
+      ...getThreadSendOptions(scope?.threadId ?? null),
+    },
+  );
+}
+
+async function promptProjectTag(ctx: Context): Promise<void> {
+  const scopeKey = getScopeKeyFromContext(ctx);
+  const project = getCurrentProject(scopeKey);
+  const messageId = getCallbackMessageId(ctx);
+  if (!project || messageId === null || !ctx.chat) {
+    await ctx.answerCallbackQuery({ text: t("open.tag_expired"), show_alert: true });
+    return;
+  }
+
+  const currentTag = getProjectTag(project.serverId, project.worktree);
+  interactionManager.start(
+    {
+      kind: "custom",
+      expectedInput: "mixed",
+      expiresInMs: OPEN_INPUT_EXPIRES_IN_MS,
+      metadata: {
+        stage: STAGE_TAG,
+        serverId: project.serverId,
+        worktree: project.worktree,
+        projectName: project.name ?? pathToDisplayPath(project.worktree),
+        messageId,
+        chatId: ctx.chat.id,
+      },
+    },
+    scopeKey,
+  );
+
+  const keyboard = new InlineKeyboard();
+  if (currentTag) {
+    keyboard.text(t("open.tag_remove"), CALLBACK_TAG_REMOVE).row();
+  }
+  keyboard.text(t("inline.button.cancel"), CALLBACK_TAG_CANCEL);
+
+  await ctx.answerCallbackQuery();
+  await ctx.editMessageText(
+    t("open.tag_prompt", {
+      project: project.name ?? pathToDisplayPath(project.worktree),
+      current: formatProjectTag(currentTag),
+    }),
+    { reply_markup: keyboard },
+  );
+}
+
+async function askTagScope(
+  ctx: Context,
+  scopeKey: string,
+  metadata: Record<string, unknown>,
+  tag: string,
+): Promise<void> {
+  const { messageId, chatId, projectName } = metadata;
+  if (typeof messageId !== "number" || typeof chatId !== "number") {
+    interactionManager.clear(INTERACTION_CLEAR_REASON.OPEN_INPUT_CANCELLED, scopeKey);
+    return;
+  }
+
+  interactionManager.transition(
+    {
+      expectedInput: "callback",
+      metadata: { ...metadata, stage: STAGE_TAG_SCOPE, tag },
+    },
+    scopeKey,
+  );
+
+  const project = typeof projectName === "string" ? projectName : "";
+  const text = tag
+    ? t("open.tag_scope_prompt", { project, tag })
+    : t("open.tag_scope_prompt_removed", { project });
+  const keyboard = new InlineKeyboard()
+    .text(t("open.tag_scope_new"), CALLBACK_TAG_SCOPE_NEW)
+    .row()
+    .text(t("open.tag_scope_all"), CALLBACK_TAG_SCOPE_ALL)
+    .row()
+    .text(t("inline.button.cancel"), CALLBACK_TAG_CANCEL);
+  await ctx.api.editMessageText(chatId, messageId, text, { reply_markup: keyboard });
+}
+
+async function handleTagInput(ctx: Context, metadata: Record<string, unknown>): Promise<void> {
+  const tag = (ctx.message?.text ?? "").trim();
+  if (!isValidTag(tag)) {
+    await ctx.reply(
+      t("open.tag_invalid"),
+      getThreadSendOptions(getScopeFromContext(ctx)?.threadId ?? null),
+    );
+    return;
+  }
+
+  await askTagScope(ctx, getScopeKeyFromContext(ctx), metadata, tag);
+}
+
+async function removeProjectTagRequest(ctx: Context): Promise<void> {
+  const scopeKey = getScopeKeyFromContext(ctx);
+  const state = interactionManager.getSnapshot(scopeKey);
+  if (state?.metadata.stage !== STAGE_TAG) {
+    await ctx.answerCallbackQuery({ text: t("open.tag_expired"), show_alert: true });
+    return;
+  }
+
+  await ctx.answerCallbackQuery();
+  await askTagScope(ctx, scopeKey, state.metadata, "");
+}
+
+async function applyProjectTag(ctx: Context, applyToExisting: boolean): Promise<void> {
+  const scopeKey = getScopeKeyFromContext(ctx);
+  const state = interactionManager.getSnapshot(scopeKey);
+  const { serverId, worktree, projectName, tag } = state?.metadata ?? {};
+  if (
+    state?.metadata.stage !== STAGE_TAG_SCOPE ||
+    typeof worktree !== "string" ||
+    typeof tag !== "string"
+  ) {
+    await ctx.answerCallbackQuery({ text: t("open.tag_expired"), show_alert: true });
+    return;
+  }
+
+  const project = typeof projectName === "string" ? projectName : pathToDisplayPath(worktree);
+  const resolvedServerId = typeof serverId === "string" ? serverId : undefined;
+  const nextTag = tag || undefined;
+  interactionManager.clear(INTERACTION_CLEAR_REASON.OPEN_INPUT_COMPLETED, scopeKey);
+
+  try {
+    await ctx.answerCallbackQuery();
+    const previousTag = getProjectTag(resolvedServerId, worktree);
+    await setProjectTag(resolvedServerId, worktree, nextTag);
+
+    if (!applyToExisting) {
+      await ctx.editMessageText(
+        nextTag
+          ? t("open.tag_saved_new", { project, tag: nextTag })
+          : t("open.tag_removed_new", { project }),
+      );
+      return;
+    }
+
+    const result = await retagProjectTopics(
+      ctx.api,
+      resolvedServerId ?? "default",
+      worktree,
+      previousTag,
+      nextTag,
+    );
+    const params = { project, tag: nextTag ?? "", updated: result.updated, failed: result.failed };
+    await ctx.editMessageText(
+      nextTag ? t("open.tag_saved_all", params) : t("open.tag_removed_all", params),
+    );
+  } catch (error) {
+    logger.error("[Bot] Error updating project tag:", error);
+    await ctx.editMessageText(t("open.tag_error")).catch(() => {});
+  }
+}
+
+async function cancelTagRequest(ctx: Context): Promise<void> {
+  const scopeKey = getScopeKeyFromContext(ctx);
+  const stage = interactionManager.getSnapshot(scopeKey)?.metadata.stage;
+  if (stage === STAGE_TAG || stage === STAGE_TAG_SCOPE) {
+    interactionManager.clear(INTERACTION_CLEAR_REASON.OPEN_INPUT_CANCELLED, scopeKey);
+  }
+
+  await ctx.answerCallbackQuery({ text: t("inline.cancelled_callback") });
+  await ctx.deleteMessage().catch(() => {});
+}
+
+export async function handleOpenTextInput(ctx: Context): Promise<boolean> {
+  const state = interactionManager.getSnapshot(getScopeKeyFromContext(ctx));
+  const stage = state?.metadata.stage;
+  if (state?.kind !== "custom" || typeof stage !== "string" || !stage.startsWith("open:")) {
+    return false;
+  }
+
+  try {
+    if (stage === STAGE_FOLDER_NAME) {
+      await handleFolderNameInput(ctx, state.metadata);
+    } else if (stage === STAGE_TAG) {
+      await handleTagInput(ctx, state.metadata);
+    } else {
+      return false;
+    }
+  } catch (error) {
+    logger.error("[Bot] Error handling open text input:", error);
+    interactionManager.clear(
+      INTERACTION_CLEAR_REASON.MESSAGE_HANDLER_ERROR,
+      getScopeKeyFromContext(ctx),
+    );
+    await ctx.reply(
+      t("callback.processing_error"),
+      getThreadSendOptions(getScopeFromContext(ctx)?.threadId ?? null),
+    );
+  }
+
+  return true;
+}
+
+async function handleStatelessOpenCallback(ctx: Context, data: string): Promise<boolean> {
+  try {
+    switch (data) {
+      case CALLBACK_TAG_START:
+        await promptProjectTag(ctx);
+        return true;
+      case CALLBACK_TAG_REMOVE:
+        await removeProjectTagRequest(ctx);
+        return true;
+      case CALLBACK_TAG_SCOPE_NEW:
+        await applyProjectTag(ctx, false);
+        return true;
+      case CALLBACK_TAG_SCOPE_ALL:
+        await applyProjectTag(ctx, true);
+        return true;
+      case CALLBACK_TAG_CANCEL:
+        await cancelTagRequest(ctx);
+        return true;
+      case CALLBACK_FOLDER_CANCEL:
+        await cancelFolderName(ctx);
+        return true;
+      default:
+        return false;
+    }
+  } catch (error) {
+    logger.error("[Bot] Error handling open input callback:", error);
+    await ctx.answerCallbackQuery({ text: t("callback.processing_error") }).catch(() => {});
+    return true;
   }
 }
 
@@ -374,6 +745,7 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
     });
     await ctx.deleteMessage();
     clearOpenPathIndex();
+    await offerProjectTag(ctx, projectInfo);
   } catch (error) {
     logger.error("[Bot] Error selecting directory:", error);
     await ctx.answerCallbackQuery({ text: t("callback.processing_error") });
@@ -430,6 +802,10 @@ export async function handleOpenCallback(ctx: Context): Promise<boolean> {
     return false;
   }
 
+  if (await handleStatelessOpenCallback(ctx, data)) {
+    return true;
+  }
+
   const isActiveMenu = await ensureActiveInlineMenu(ctx, "open");
   if (!isActiveMenu) {
     return true;
@@ -443,7 +819,7 @@ export async function handleOpenCallback(ctx: Context): Promise<boolean> {
 
     const createPath = decodePathFromCallback(CALLBACK_CREATE_PREFIX, data);
     if (createPath !== null) {
-      await createFolderAndRefresh(ctx, createPath);
+      await promptFolderName(ctx, createPath);
       return true;
     }
 

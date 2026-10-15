@@ -65,6 +65,7 @@ vi.mock("../../../src/opencode/client.js", () => ({
 
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: vi.fn(() => mocked.currentProject),
+  getProjectTag: vi.fn(() => undefined),
   setCurrentProject: mocked.setCurrentProjectMock,
   setCurrentAgent: vi.fn(),
   setCurrentModel: mocked.setCurrentModelMock,

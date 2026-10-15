@@ -20,7 +20,31 @@ import {
   setGroupAllowedUserIds,
   setTopicSessionBinding,
   clearTopicSessionBinding,
+  getProjectTag,
+  setProjectTag,
 } from "../../src/settings/manager.js";
+
+describe("project tags", () => {
+  beforeEach(() => {
+    __resetSettingsForTests();
+  });
+
+  it("stores tags per server and worktree", async () => {
+    await setProjectTag("staging", "/a", "❤️");
+    await setProjectTag(undefined, "/a", "🔥");
+
+    expect(getProjectTag("staging", "/a")).toBe("❤️");
+    expect(getProjectTag("default", "/a")).toBe("🔥");
+    expect(getProjectTag("staging", "/b")).toBeUndefined();
+  });
+
+  it("removes a tag when set to empty", async () => {
+    await setProjectTag("staging", "/a", "❤️");
+    await setProjectTag("staging", "/a", undefined);
+
+    expect(getProjectTag("staging", "/a")).toBeUndefined();
+  });
+});
 
 describe("settings scoped values", () => {
   beforeEach(() => {

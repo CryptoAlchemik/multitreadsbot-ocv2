@@ -9,6 +9,27 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-10-15
+
+### Added
+
+- Per-project topic tag in `/open`: after a project is selected, a "Project tag" button asks for an
+  emoji or short text (sent as a message). Topics of that project are named `<tag>: <session title>`
+  (for example `❤️: Fix bug`). When the tag changes, the bot asks whether to apply it to new
+  sessions only or to new and existing sessions (existing topics are renamed). The tag can be removed
+  the same way. Tags are stored per server and project in `settings.json` (`projectTags`) and are kept
+  when a session is renamed.
+- `/open` → "Create folder" now asks for the folder name as a text message (validated, with a cancel
+  button and a message when the folder already exists) and then returns to the folder browser.
+
+### Changed
+
+- `formatTopicTitle` accepts an optional project tag and keeps it when the title is truncated.
+
+### Removed
+
+- The auto-generated `new-project-<time>` folder name in `/open`.
+
 ## [0.24.0] - 2026-10-15
 
 Commits: `db4aa27` (db4aa27dfd1e73887a9d77f2d84e17ba90021de2)
@@ -105,7 +126,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.22.0...v0.22.1

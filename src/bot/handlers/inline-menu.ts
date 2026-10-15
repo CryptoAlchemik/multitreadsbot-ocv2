@@ -198,6 +198,21 @@ export async function replyWithInlineMenu(
   return message.message_id;
 }
 
+export function activateInlineMenu(
+  scopeKey: string,
+  menuKind: InlineMenuKind,
+  messageId: number,
+): void {
+  interactionManager.start(
+    {
+      kind: "inline",
+      expectedInput: "callback",
+      metadata: { menuKind, messageId },
+    },
+    scopeKey,
+  );
+}
+
 export async function ensureActiveInlineMenu(
   ctx: Context,
   menuKind: InlineMenuKind,

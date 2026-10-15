@@ -20,7 +20,7 @@ import { sessionsCommand, handleSessionSelect } from "./commands/sessions.js";
 import { createNewCommand } from "./commands/new.js";
 import { projectsCommand, handleProjectSelect } from "./commands/projects.js";
 import { handleWorktreeCallback, worktreeCommand } from "./commands/worktree.js";
-import { openCommand, handleOpenCallback } from "./commands/open.js";
+import { openCommand, handleOpenCallback, handleOpenTextInput } from "./commands/open.js";
 import { taskCommand, handleTaskTextAnswer } from "./commands/task.js";
 import { handleTaskListCallback, taskListCommand } from "./commands/tasklist.js";
 import { abortCommand } from "./commands/abort.js";
@@ -2102,6 +2102,11 @@ export function createBot(): Bot<Context> {
     }
 
     if (questionManager.isActive(scopeKey)) {
+    const handledOpenInput = await handleOpenTextInput(ctx);
+    if (handledOpenInput) {
+      return;
+    }
+
       if (!(await releaseDetachedQuestionForText(ctx, text))) {
         await handleQuestionTextAnswer(ctx);
         return;
