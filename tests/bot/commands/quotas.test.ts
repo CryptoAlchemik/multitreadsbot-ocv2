@@ -7,6 +7,13 @@ import { BOT_COMMAND } from "../../../src/bot/commands/constants.js";
 
 const mocked = vi.hoisted(() => ({
   readUsageMock: vi.fn(),
+  loadCliproxySectionMock: vi.fn(),
+  loadProviderQuotasMock: vi.fn(),
+  quotasConfig: {
+    opencodeDbPath: "/nonexistent/opencode.db",
+    cliproxyManagementUrl: "http://cliproxy.test:8317",
+    cliproxyManagementKey: "",
+  },
 }));
 
 vi.mock("../../../src/quotas/usage.js", async (importOriginal) => {
@@ -14,17 +21,22 @@ vi.mock("../../../src/quotas/usage.js", async (importOriginal) => {
   return { ...actual, readUsage: mocked.readUsageMock };
 });
 
+vi.mock("../../../src/quotas/cliproxy.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/quotas/cliproxy.js")>();
+  return { ...actual, loadCliproxySection: mocked.loadCliproxySectionMock };
+});
+
+vi.mock("../../../src/quotas/provider-quotas.js", () => ({
+  loadProviderQuotas: mocked.loadProviderQuotasMock,
+}));
+
 vi.mock("../../../src/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/config.js")>();
   return {
     ...actual,
     config: {
       ...actual.config,
-      quotas: {
-        opencodeDbPath: "/nonexistent/opencode.db",
-        cliproxyManagementUrl: "http://cliproxy.test:8317",
-        cliproxyManagementKey: "",
-      },
+      quotas: mocked.quotasConfig,
     },
   };
 });
@@ -70,6 +82,13 @@ describe("quotas command", () => {
   beforeEach(() => {
     setRuntimeLocale("en");
     mocked.readUsageMock.mockReturnValue(emptyReport());
+    mocked.quotasConfig.cliproxyManagementKey = "";
+    mocked.loadCliproxySectionMock.mockResolvedValue({ status: "disabled" });
+    mocked.loadProviderQuotasMock.mockResolvedValue({
+      status: "disabled",
+      providers: [],
+      fetchedAt: 0,
+    });
   });
 
   afterEach(() => {
@@ -78,6 +97,24 @@ describe("quotas command", () => {
 
   it("is registered in the command definitions", () => {
     expect(COMMAND_DEFINITIONS.map((c) => c.command)).toContain(BOT_COMMAND.QUOTAS);
+  });
+
+  it("loads provider quotas with the same client as the CLIProxy section", async () => {
+    mocked.quotasConfig.cliproxyManagementKey = "management-key";
+
+    await handleQuotasCommand(makeCommandCtx("24h"));
+
+    expect(mocked.loadProviderQuotasMock).toHaveBeenCalledTimes(1);
+    const cliproxyClient = mocked.loadCliproxySectionMock.mock.calls[0]?.[0];
+    const providerClient = mocked.loadProviderQuotasMock.mock.calls[0]?.[0];
+    expect(cliproxyClient).toBeDefined();
+    expect(providerClient).toBe(cliproxyClient);
+  });
+
+  it("passes a null client to provider quotas when CLIProxy is not configured", async () => {
+    await handleQuotasCommand(makeCommandCtx("24h"));
+
+    expect(mocked.loadProviderQuotasMock).toHaveBeenCalledWith(null);
   });
 
   it("replies with the 24h report and window buttons by default", async () => {
@@ -128,6 +165,12 @@ describe("quotas callback", () => {
   beforeEach(() => {
     setRuntimeLocale("en");
     mocked.readUsageMock.mockReturnValue(emptyReport());
+    mocked.loadCliproxySectionMock.mockResolvedValue({ status: "disabled" });
+    mocked.loadProviderQuotasMock.mockResolvedValue({
+      status: "disabled",
+      providers: [],
+      fetchedAt: 0,
+    });
   });
 
   afterEach(() => {

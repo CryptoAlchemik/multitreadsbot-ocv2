@@ -72,6 +72,8 @@ export interface CliproxyAccount {
   status_message?: string;
   disabled?: boolean;
   unavailable?: boolean;
+  auth_index?: string;
+  project_id?: string;
   success?: number;
   failed?: number;
   next_retry_after?: string;
@@ -101,3 +103,37 @@ export type CliproxySection =
   | { status: "rejected" }
   | { status: "error"; message: string }
   | { status: "ok"; providers: CliproxyProviderSummary[] };
+
+/** One usage window (e.g. 5h, 7d) or model bucket of a provider account. */
+export interface QuotaWindow {
+  label: string;
+  usedPercent: number | null;
+  remainingPercent: number | null;
+  /** Epoch milliseconds. */
+  resetsAt: number | null;
+  note?: string;
+}
+
+export type ProviderQuotaStatus = "ok" | "limited" | "error" | "no_account" | "all_disabled";
+
+export interface AccountQuota {
+  /** Masked label, e.g. `ab***@domain`. Never a full email or user id. */
+  accountLabel: string;
+  plan?: string;
+  status: ProviderQuotaStatus;
+  message?: string;
+  windows: QuotaWindow[];
+}
+
+export interface ProviderQuota {
+  provider: string;
+  status: ProviderQuotaStatus;
+  accounts: AccountQuota[];
+  message?: string;
+}
+
+export interface ProviderQuotasSection {
+  status: "ok" | "disabled" | "auth_rejected" | "unreachable";
+  providers: ProviderQuota[];
+  fetchedAt: number;
+}

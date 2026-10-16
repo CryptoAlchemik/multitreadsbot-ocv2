@@ -22,6 +22,24 @@ export class CliproxyAuthError extends Error {
 
 type FetchImpl = typeof fetch;
 
+export interface CliproxyApiCallRequest {
+  method: "GET" | "POST";
+  url: string;
+  header?: Record<string, string>;
+  /** String request body, sent as-is by CLIProxy. */
+  data?: string;
+}
+
+/** Provider response relayed by CLIProxy `POST /v0/management/api-call`. */
+export interface CliproxyApiCallResponse {
+  status_code: number;
+  header?: Record<string, string[] | string>;
+  /** Raw response body text (provider JSON, usually a string). */
+  body: string;
+}
+
+const API_CALL_MAX_CONCURRENT = 2;
+
 interface CacheEntry {
   fetchedAt: number;
   files?: CliproxyAccount[];
@@ -31,12 +49,76 @@ interface CacheEntry {
 /** Read-only client for CLIProxy `GET /v0/management/auth-files` with a 60s response cache. */
 export class CliproxyManagementClient {
   private cache: CacheEntry | null = null;
+  private apiCallsInFlight = 0;
+  private readonly apiCallQueue: Array<() => void> = [];
 
   constructor(
     private readonly baseUrl: string,
     private readonly key: string,
     private readonly fetchImpl: FetchImpl = fetch,
   ) {}
+
+  private managementUrl(path: string): string {
+    return `${this.baseUrl.replace(/\/+$/, "")}/v0/management/${path}`;
+  }
+
+  /** Performs a provider HTTP request through CLIProxy using the account's `auth_index`. */
+  async apiCall(
+    authIndex: string,
+    request: CliproxyApiCallRequest,
+  ): Promise<CliproxyApiCallResponse> {
+    await this.acquireApiCallSlot();
+    try {
+      return await this.postApiCall(authIndex, request);
+    } finally {
+      this.releaseApiCallSlot();
+    }
+  }
+
+  private async postApiCall(
+    authIndex: string,
+    request: CliproxyApiCallRequest,
+  ): Promise<CliproxyApiCallResponse> {
+    const response = await this.fetchImpl(this.managementUrl("api-call"), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ authIndex, ...request }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      this.cache = { fetchedAt: Date.now(), authRejected: true };
+      logger.warn(
+        `[Quotas] CLIProxy management key rejected on api-call (HTTP ${response.status})`,
+      );
+      throw new CliproxyAuthError();
+    }
+    if (!response.ok) {
+      throw new Error(`CLIProxy api-call returned HTTP ${response.status}`);
+    }
+    return (await response.json()) as CliproxyApiCallResponse;
+  }
+
+  private acquireApiCallSlot(): Promise<void> {
+    if (this.apiCallsInFlight < API_CALL_MAX_CONCURRENT) {
+      this.apiCallsInFlight += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.apiCallQueue.push(() => {
+        this.apiCallsInFlight += 1;
+        resolve();
+      });
+    });
+  }
+
+  private releaseApiCallSlot(): void {
+    this.apiCallsInFlight -= 1;
+    this.apiCallQueue.shift()?.();
+  }
 
   async listAccounts(now: number = Date.now()): Promise<CliproxyAccount[]> {
     if (this.cache && now - this.cache.fetchedAt < CACHE_TTL_MS) {

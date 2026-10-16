@@ -3,6 +3,7 @@ import { config } from "../../config.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 import { CliproxyManagementClient, loadCliproxySection } from "../../quotas/cliproxy.js";
+import { loadProviderQuotas } from "../../quotas/provider-quotas.js";
 import { renderQuotasReport } from "../../quotas/formatter.js";
 import {
   QUOTAS_CALLBACK_PREFIX,
@@ -10,7 +11,11 @@ import {
   buildQuotasKeyboard,
 } from "../../quotas/keyboard.js";
 import { parseWindow, readUsage } from "../../quotas/usage.js";
-import type { CliproxySection, UsageReport } from "../../quotas/types.js";
+import type {
+  CliproxySection,
+  ProviderQuotasSection,
+  UsageReport,
+} from "../../quotas/types.js";
 
 const DEFAULT_WINDOW_LABEL = "24h";
 
@@ -34,9 +39,11 @@ function getCliproxyClient(): CliproxyManagementClient | null {
 async function buildReport(windowLabel: string): Promise<{ html: string; keyboardWindow: string }> {
   const sinceMs = Date.now() - parseWindow(windowLabel);
   const report: UsageReport = readUsage(config.quotas.opencodeDbPath, sinceMs);
-  const cliproxy: CliproxySection = await loadCliproxySection(getCliproxyClient());
+  const client = getCliproxyClient();
+  const cliproxy: CliproxySection = await loadCliproxySection(client);
+  const providerQuotas: ProviderQuotasSection = await loadProviderQuotas(client);
   return {
-    html: renderQuotasReport(report, windowLabel, cliproxy),
+    html: renderQuotasReport(report, windowLabel, cliproxy, providerQuotas),
     keyboardWindow: windowLabel,
   };
 }
