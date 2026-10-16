@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   DevopsSettings,
+  DiscoverResult,
   DevopsStatusResult,
   GithubSyncResult,
   TaskExtractResult,
@@ -17,6 +18,14 @@ export const DEFAULT_DEVOPS_CLI_PATH = `${DEFAULT_DEVOPS_ROOT}/bin/opencode-devo
 
 const DEFAULT_TIMEOUT = 30_000;
 const LONG_TIMEOUT = 120_000;
+const SYNC_TIMEOUT = 600_000;
+
+/** The CLI shells out to `gh`; its auth lives in /root/.config/gh, not under OpenCode's XDG dir. */
+export const DEFAULT_GH_CONFIG_DIR = "/root/.config/gh";
+
+function cliEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, GH_CONFIG_DIR: process.env.GH_CONFIG_DIR ?? DEFAULT_GH_CONFIG_DIR };
+}
 
 function run(
   cliPath: string,
@@ -28,9 +37,14 @@ function run(
     execFile(
       cliPath,
       args,
-      { cwd, timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
-      (error, stdout) => {
+      { cwd, timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: cliEnv() },
+      (error, stdout, stderr) => {
         if (error) {
+          const details = String(stderr ?? "").trim() || String(stdout ?? "").trim();
+          if (details) {
+            error.message = `${error.message}\n${details.slice(-500)}`;
+          }
+          Object.assign(error, { stdout: String(stdout ?? "") });
           reject(error);
           return;
         }
@@ -81,36 +95,77 @@ export function parseStatusOutput(stdout: string): DevopsStatusResult {
     blocked: readNumberField(stdout, "blocked"),
     watchdogConfigPresent: /^watchdog config:\s*present/mi.test(stdout),
     systemdUnits: unitsMatch?.[1],
+    activeTasks: readOptionalNumberField(stdout, "active tasks"),
+    trackedIssues: readOptionalNumberField(stdout, "tracked issues"),
+    lastSync: /^last sync:\s*(\S+)/mi.exec(stdout)?.[1],
+    boardsUrl: /^boards:\s*(https?:\/\/\S+)/mi.exec(stdout)?.[1],
+    rawOutput: stdout,
+  };
+}
+
+function readOptionalNumberField(stdout: string, field: string): number | undefined {
+  const match = new RegExp(`^${field}:\\s*(\\d+)`, "mi").exec(stdout);
+  return match ? Number.parseInt(match[1], 10) : undefined;
+}
+
+export function parseDiscoverOutput(stdout: string): DiscoverResult {
+  const total = /wrote\s+(\d+)\s+projects?/i.exec(stdout);
+  const repos = /with github repo:\s*(\d+)\s+without:\s*(\d+)/i.exec(stdout);
+  return {
+    projects: total ? Number.parseInt(total[1], 10) : 0,
+    withRepo: repos ? Number.parseInt(repos[1], 10) : 0,
+    withoutRepo: repos ? Number.parseInt(repos[2], 10) : 0,
     rawOutput: stdout,
   };
 }
 
 export function parseExtractOutput(stdout: string): TaskExtractResult {
   const match = /extracted\s+(\d+)\s+tasks?\s+to\s+(\S+)/i.exec(stdout);
+  const byStatus: Record<string, number> = {};
+  const statusLine = /^by status:\s*(.*)$/mi.exec(stdout)?.[1] ?? "";
+  for (const pair of statusLine.split(/\s+/)) {
+    const [key, value] = pair.split("=");
+    if (key && value && /^\d+$/.test(value)) {
+      byStatus[key] = Number.parseInt(value, 10);
+    }
+  }
   return {
     extractedTasks: match ? Number.parseInt(match[1], 10) : 0,
     outputPath: match?.[2],
+    byStatus,
+    withoutRepo: readNumberField(stdout, "without github repo"),
     rawOutput: stdout,
   };
 }
 
 export function parseSyncOutput(stdout: string): GithubSyncResult {
   const match =
-    /\[(DRY RUN|LIVE)\]\s+created=(\d+)\s+updated=(\d+)\s+skipped=(\d+)\s+errors=(\d+)/.exec(stdout);
+    /\[(DRY RUN|LIVE)\]\s+created=(\d+)\s+updated=(\d+)\s+skipped=(\d+)\s+errors=(\d+)(?:\s+unchanged=(\d+))?/.exec(
+      stdout,
+    );
+  const lines = stdout.split(/\r?\n/).map((line) => line.trim());
+  const valuesAfter = (prefix: string): string[] =>
+    lines.filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length).trim());
   return {
     dryRun: match ? match[1] === "DRY RUN" : true,
     created: match ? Number.parseInt(match[2], 10) : 0,
     updated: match ? Number.parseInt(match[3], 10) : 0,
     skipped: match ? Number.parseInt(match[4], 10) : 0,
     errors: match ? Number.parseInt(match[5], 10) : 0,
+    unchanged: match?.[6] ? Number.parseInt(match[6], 10) : 0,
+    changes: [...valuesAfter("created:"), ...valuesAfter("updated:")],
+    issuesDisabled: valuesAfter("issues disabled:").map((value) => value.split(/\s+/)[0]),
+    errorLines: [...valuesAfter("error:"), ...valuesAfter("board error:")],
+    boards: valuesAfter("boards:")[0],
     rawOutput: stdout,
   };
 }
 
 /**
  * Thin wrapper around the `opencode-devops` CLI (/var/opt/opencode-devops).
- * Mutating operations default to dry-run: the live watchdog runs from its own
- * systemd timer and GitHub sync must not create issues from a button press.
+ * The live watchdog and the periodic GitHub sync run from their own systemd
+ * timers; the bot previews the sync and pushes it live only on an explicit
+ * operator confirmation.
  */
 export class DevopsCliClient {
   private readonly cliPath: string;
@@ -140,14 +195,39 @@ export class DevopsCliClient {
     return parseWatchdogOutput(stdout);
   }
 
+  async discover(): Promise<DiscoverResult> {
+    const stdout = await run(this.cliPath, ["discover"], this.cwd, LONG_TIMEOUT);
+    return parseDiscoverOutput(stdout);
+  }
+
   async extractTasks(): Promise<TaskExtractResult> {
     const stdout = await run(this.cliPath, ["extract-tasks"], this.cwd, LONG_TIMEOUT);
     return parseExtractOutput(stdout);
   }
 
   async syncGithubPreview(): Promise<GithubSyncResult> {
-    const stdout = await run(this.cliPath, ["sync-github", "--dry-run"], this.cwd, LONG_TIMEOUT);
+    const stdout = await run(
+      this.cliPath,
+      ["sync-github", "--sync-projects", "--dry-run"],
+      this.cwd,
+      LONG_TIMEOUT,
+    );
     return parseSyncOutput(stdout);
+  }
+
+  /** Creates/updates GitHub issues and places them on the project boards. */
+  async syncGithubLive(): Promise<GithubSyncResult> {
+    try {
+      const stdout = await run(this.cliPath, ["sync-github", "--sync-projects"], this.cwd, SYNC_TIMEOUT);
+      return parseSyncOutput(stdout);
+    } catch (error) {
+      // Exit code 1 means "finished with per-task errors"; the summary is still on stdout.
+      const stdout = (error as { stdout?: unknown }).stdout;
+      if (typeof stdout === "string" && /\[(?:DRY RUN|LIVE)\]\s+created=/.test(stdout)) {
+        return parseSyncOutput(stdout);
+      }
+      throw error;
+    }
   }
 
   async generateReport(since = "24h"): Promise<string> {
