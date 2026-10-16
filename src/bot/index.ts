@@ -60,12 +60,17 @@ import { handleServersCallback, serversCommand } from "./commands/servers.js";
 import {
   handleDevopsCommand,
   handleDevopsCheckCommand,
+  handleDevopsDiscoverCommand,
+  handleDevopsGuideCommand,
+  handleDevopsStatusCommand,
   handleDevopsSyncCommand,
+  handleDevopsTasksCommand,
   handleDevopsReportCommand,
   handleDevopsCallback,
 } from "./commands/devops.js";
 import { DevopsManager } from "../devops/manager.js";
-import { devopsSettingsManager } from "../settings/manager.js";
+import { handleQuotasCallback, handleQuotasCommand } from "./commands/quotas.js";
+import { devopsSettingsManager, getKnownGroupChatIds } from "../settings/manager.js";
 import {
   dismissQuestionRequest,
   handleQuestionCallback,
@@ -246,7 +251,8 @@ function getDevopsManager(chatId?: number, api?: Api): DevopsManager | null {
   if (!devopsSettings.enabled) {
     return null;
   }
-  const targetChatId = chatId ?? listAllTopicBindings()[0]?.chatId;
+  const targetChatId =
+    chatId ?? devopsSettings.chatId ?? config.telegram.primaryChatId ?? listAllTopicBindings()[0]?.chatId;
   const targetApi = api ?? botInstance?.api;
   if (!targetChatId || !targetApi) {
     return null;
@@ -254,6 +260,11 @@ function getDevopsManager(chatId?: number, api?: Api): DevopsManager | null {
 
   const manager = new DevopsManager(targetApi, targetChatId, devopsSettingsManager, devopsSettings);
   devopsManager = manager;
+  if (devopsSettings.chatId !== targetChatId) {
+    void devopsSettingsManager.setDevopsChatId(targetChatId).catch((err: unknown) => {
+      logger.warn("[DevopsManager] Failed to persist devops chat id:", err);
+    });
+  }
   void manager.start().catch((err) => {
     logger.error("[DevopsManager] Error starting, run /devops to retry:", err);
     manager.stop();
@@ -264,16 +275,22 @@ function getDevopsManager(chatId?: number, api?: Api): DevopsManager | null {
   return manager;
 }
 
-/** Starts the DevOps watchdog at boot when a primary forum chat is configured. */
+/**
+ * Starts the DevOps watchdog at boot. The forum chat comes from the persisted
+ * devops settings, then TELEGRAM_PRIMARY_CHAT_ID, then the first known group.
+ */
 export function startDevopsRuntime(): void {
-  const chatId = config.telegram.primaryChatId;
+  const chatId =
+    devopsSettingsManager.getDevopsSettings().chatId ??
+    config.telegram.primaryChatId ??
+    getKnownGroupChatIds()[0];
   if (chatId === undefined) {
-    logger.debug(
-      "[DevopsManager] TELEGRAM_PRIMARY_CHAT_ID not set, devops starts on first /devops",
-    );
+    logger.info("[DevopsManager] No forum chat known yet, devops starts on first /devops");
     return;
   }
-  getDevopsManager(chatId);
+  if (getDevopsManager(chatId)) {
+    logger.info(`[DevopsManager] DevOps runtime started for chat ${chatId}`);
+  }
 }
 
 function configureRemoteServerAvailability(bot: Bot<Context>): void {
@@ -1674,38 +1691,27 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.SERVERS, serversCommand);
   bot.command(BOT_COMMAND.SERVER, serverCommand);
   bot.command(BOT_COMMAND.SERVER_DELETE, serverDeleteCommand);
-  bot.command(BOT_COMMAND.DEVOPS, async (ctx) => {
-    const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
-    if (mgr) {
-      await handleDevopsCommand(ctx, mgr.topicManager);
-    } else {
-      await ctx.reply(t("devops.command.unavailable"));
-    }
-  });
-  bot.command(BOT_COMMAND.DEVOPS_CHECK, async (ctx) => {
-    const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
-    if (mgr) {
-      await handleDevopsCheckCommand(ctx, mgr.scheduler);
-    } else {
-      await ctx.reply(t("devops.command.unavailable"));
-    }
-  });
-  bot.command(BOT_COMMAND.DEVOPS_SYNC, async (ctx) => {
-    const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
-    if (mgr) {
-      await handleDevopsSyncCommand(ctx, mgr.client, mgr.topicManager);
-    } else {
-      await ctx.reply(t("devops.command.unavailable"));
-    }
-  });
-  bot.command(BOT_COMMAND.DEVOPS_REPORT, async (ctx) => {
-    const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
-    if (mgr) {
-      await handleDevopsReportCommand(ctx, mgr.client);
-    } else {
-      await ctx.reply(t("devops.command.unavailable"));
-    }
-  });
+  const devopsCommands: Array<[string, (ctx: Context, mgr: DevopsManager) => Promise<void>]> = [
+    [BOT_COMMAND.DEVOPS, (ctx, mgr) => handleDevopsCommand(ctx, mgr.topicManager)],
+    [BOT_COMMAND.DEVOPS_GUIDE, (ctx) => handleDevopsGuideCommand(ctx)],
+    [BOT_COMMAND.DEVOPS_STATUS, (ctx, mgr) => handleDevopsStatusCommand(ctx, mgr.client, mgr.topicManager)],
+    [BOT_COMMAND.DEVOPS_CHECK, (ctx, mgr) => handleDevopsCheckCommand(ctx, mgr.scheduler)],
+    [BOT_COMMAND.DEVOPS_DISCOVER, (ctx, mgr) => handleDevopsDiscoverCommand(ctx, mgr.client)],
+    [BOT_COMMAND.DEVOPS_TASKS, (ctx, mgr) => handleDevopsTasksCommand(ctx, mgr.client)],
+    [BOT_COMMAND.DEVOPS_SYNC, (ctx, mgr) => handleDevopsSyncCommand(ctx, mgr.client)],
+    [BOT_COMMAND.DEVOPS_REPORT, (ctx, mgr) => handleDevopsReportCommand(ctx, mgr.client)],
+  ];
+  for (const [command, handler] of devopsCommands) {
+    bot.command(command, async (ctx) => {
+      const mgr = getDevopsManager(getForumChatId(ctx), ctx.api);
+      if (mgr) {
+        await handler(ctx, mgr);
+      } else {
+        await ctx.reply(t("devops.command.unavailable"));
+      }
+    });
+  }
+  bot.command(BOT_COMMAND.QUOTAS, handleQuotasCommand);
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1751,6 +1757,7 @@ export function createBot(): Bot<Context> {
       const handledMcps = await handleMcpsCallback(ctx);
       const handledServers = await handleServersCallback(ctx);
       const handledRemoteSe = await handleRemoteSeCallback(ctx, { ensureEventSubscription });
+      const handledQuotas = await handleQuotasCallback(ctx);
       let handledDevops = false;
       const callbackData = ctx.callbackQuery?.data;
       if (callbackData?.startsWith("devops:")) {
@@ -1796,7 +1803,8 @@ export function createBot(): Bot<Context> {
         !handledMcps &&
         !handledServers &&
         !handledRemoteSe &&
-        !handledDevops
+        !handledDevops &&
+        !handledQuotas
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
@@ -2141,6 +2149,11 @@ export function createBot(): Bot<Context> {
 
     const handledRemoteSe = await handleRemoteSeInput(ctx);
     if (handledRemoteSe) {
+      return;
+    }
+
+    const handledOpenInput = await handleOpenTextInput(ctx);
+    if (handledOpenInput) {
       return;
     }
 
