@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.28.0] - 2026-10-16
 
+Commits: `98c70b1` (98c70b155bc1f9a29156f18844164ef96ebc1e4a)
+
 ### Added
 
 - `/quotas` command: model usage report from the OpenCode database for the last 1h, 24h or 7d
