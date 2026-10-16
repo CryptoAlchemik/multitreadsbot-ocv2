@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.27.0] - 2026-10-16
 
+Commits: `5eb799b` (5eb799bc8a151834a81fc42f0b5aca70d606a1ea)
+
 ### Added
 
 - DevOps topic covers every `opencode-devops` CLI step: `/devops_guide` (where to start and the step
