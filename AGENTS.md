@@ -107,7 +107,8 @@ OpenCode Server
   only when the user asks.
 - **Parallel agents:** several agents may work in this repo at once, so never compute the next
   version, tag or changelog section by hand; use the lock-serialised helpers from
-  `/var/opt/release-tools/scripts/` (local repo, see its README):
+  `/var/opt/release-tools/scripts/` (clone of
+  [CryptoAlchemik/release-tools](https://github.com/CryptoAlchemik/release-tools), see its README):
   - **Default — branch + worktree:** `new-change.sh <type>/<name>` creates the branch from the
     current `main` and a worktree at `../multitreadsbot-ocv2-worktrees/<name>` (`node_modules` is not
     shared: pass `--npm-ci`, or `--link-node-modules` if dependencies do not change). Commit the
