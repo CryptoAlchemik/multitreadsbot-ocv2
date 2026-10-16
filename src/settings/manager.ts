@@ -6,6 +6,13 @@ import type {
   ScheduledTaskTopicBinding,
 } from "../scheduled-task/types.js";
 import type { DevopsSettings } from "../devops/types.js";
+import {
+  ORCHESTRATOR_AUTONOMY_LEVELS,
+  ORCHESTRATOR_MODES,
+  ORCHESTRATOR_PRIORITY_LEVELS,
+  type OrchestratorPriorityLevel,
+  type OrchestratorSettings,
+} from "../orchestrator/types.js";
 import path from "node:path";
 import {
   GLOBAL_SCOPE_KEY,
@@ -147,6 +154,7 @@ export interface Settings {
   sessionDirectoryCache?: SessionDirectoryCacheInfo;
   unavailableServers?: Record<string, ServerAvailabilityRecord>;
   devops?: DevopsSettings;
+  orchestrator?: OrchestratorSettings;
   projectTags?: Record<string, string>;
   /** Tool output mode set from the General topic; applies to every topic of the project. */
   projectToolOutputModes?: Record<string, ToolOutputMode>;
@@ -1084,6 +1092,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
     unavailableServers:
       unavailableServers && Object.keys(unavailableServers).length > 0 ? unavailableServers : undefined,
     devops: sanitizeDevopsSettings(value.devops),
+    orchestrator: sanitizeOrchestratorSettings(value.orchestrator),
     projectTags: sanitizeProjectTags(value.projectTags),
     projectToolOutputModes: sanitizeProjectToolOutputModes(value.projectToolOutputModes),
   };
@@ -2043,6 +2052,64 @@ function sanitizeDevopsSettings(value: unknown): DevopsSettings | undefined {
   };
 }
 
+const DEFAULT_ORCHESTRATOR_SETTINGS: OrchestratorSettings = {
+  enabled: false,
+  mode: "manual",
+  checkIntervalMinutes: 15,
+  autonomy: "propose",
+  priorities: {},
+};
+
+const MIN_ORCHESTRATOR_CHECK_INTERVAL_MINUTES = 5;
+
+function sanitizeOrchestratorPriorities(value: unknown): Record<string, OrchestratorPriorityLevel> {
+  if (!isObject(value)) {
+    return {};
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, OrchestratorPriorityLevel] =>
+        entry[0].trim().length > 0 &&
+        ORCHESTRATOR_PRIORITY_LEVELS.includes(entry[1] as OrchestratorPriorityLevel),
+    ),
+  );
+}
+
+function sanitizeOrchestratorSettings(value: unknown): OrchestratorSettings | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  return {
+    enabled:
+      typeof value.enabled === "boolean" ? value.enabled : DEFAULT_ORCHESTRATOR_SETTINGS.enabled,
+    mode: ORCHESTRATOR_MODES.includes(value.mode as (typeof ORCHESTRATOR_MODES)[number])
+      ? (value.mode as OrchestratorSettings["mode"])
+      : DEFAULT_ORCHESTRATOR_SETTINGS.mode,
+    checkIntervalMinutes:
+      typeof value.checkIntervalMinutes === "number" &&
+      Number.isFinite(value.checkIntervalMinutes) &&
+      value.checkIntervalMinutes >= MIN_ORCHESTRATOR_CHECK_INTERVAL_MINUTES
+        ? value.checkIntervalMinutes
+        : DEFAULT_ORCHESTRATOR_SETTINGS.checkIntervalMinutes,
+    chatId: typeof value.chatId === "number" ? value.chatId : undefined,
+    threadId: typeof value.threadId === "number" ? value.threadId : undefined,
+    pinnedMessageId: typeof value.pinnedMessageId === "number" ? value.pinnedMessageId : undefined,
+    sessionId: typeof value.sessionId === "string" ? value.sessionId : undefined,
+    serverId: typeof value.serverId === "string" ? value.serverId : undefined,
+    directory: typeof value.directory === "string" ? value.directory : undefined,
+    lastDigestSignature:
+      typeof value.lastDigestSignature === "string" ? value.lastDigestSignature : undefined,
+    autonomy: ORCHESTRATOR_AUTONOMY_LEVELS.includes(
+      value.autonomy as (typeof ORCHESTRATOR_AUTONOMY_LEVELS)[number],
+    )
+      ? (value.autonomy as OrchestratorSettings["autonomy"])
+      : DEFAULT_ORCHESTRATOR_SETTINGS.autonomy,
+    priorities: sanitizeOrchestratorPriorities(value.priorities),
+  };
+}
+
 export class SettingsManager {
   private filePath: string;
   private settings: Settings;
@@ -2126,6 +2193,46 @@ export const devopsSettingsManager = {
   setDevopsThreadId,
   setDevopsPinnedMessageId,
   setDevopsChatId,
+};
+
+export function getOrchestratorSettings(): OrchestratorSettings {
+  return (
+    sanitizeOrchestratorSettings(currentSettings.orchestrator) ?? {
+      ...DEFAULT_ORCHESTRATOR_SETTINGS,
+      priorities: {},
+    }
+  );
+}
+
+export async function setOrchestratorSettings(
+  partial: Partial<OrchestratorSettings>,
+): Promise<void> {
+  currentSettings.orchestrator = sanitizeOrchestratorSettings({
+    ...getOrchestratorSettings(),
+    ...partial,
+  });
+  await writeSettingsFile(currentSettings);
+}
+
+export async function setOrchestratorPriority(
+  project: string,
+  level: OrchestratorPriorityLevel | null,
+): Promise<void> {
+  const current = getOrchestratorSettings();
+  const priorities = { ...current.priorities };
+  if (level === null) {
+    delete priorities[project];
+  } else {
+    priorities[project] = level;
+  }
+  currentSettings.orchestrator = { ...current, priorities };
+  await writeSettingsFile(currentSettings);
+}
+
+export const orchestratorSettingsManager = {
+  getOrchestratorSettings,
+  setOrchestratorSettings,
+  setOrchestratorPriority,
 };
 
 export async function loadSettings(): Promise<void> {

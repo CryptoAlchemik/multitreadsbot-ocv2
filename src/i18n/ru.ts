@@ -42,6 +42,7 @@ export const ru: I18nDictionary = {
   "cmd.description.devops_sync": "Предпросмотр синхронизации задач с GitHub (затем подтвердить)",
   "cmd.description.devops_report": "Посмотреть отчет DevOps системы",
   "cmd.description.quotas": "Расход токенов, попадания в квоту и аккаунты CLIProxy",
+  "cmd.description.orchestrator": "Глобальный оркестратор: проекты, квоты провайдеров, приоритеты",
 
   "last.assistant_fragment_title": "Фрагмент ответа LLM на запрос:",
   "last.user_fragment_title": "Фрагмент сообщения пользователя:",
@@ -944,6 +945,54 @@ export const ru: I18nDictionary = {
   "devops.report.failed": "❌ Ошибка при создании отчета DevOps: {error}",
   "devops.refresh.done": "♻️ Панель обновлена.",
   "devops.refresh.failed": "❌ Не удалось обновить панель.",
+  "orchestrator.topic_name": "🧭 Оркестратор",
+  "orchestrator.card.header":
+    "🧭 Оркестратор · режим: {mode} · автономность: {autonomy} · каждые {interval} мин · нагрузка: {pressure}",
+  "orchestrator.alert.critical": "🚨 Оркестратор: критическая нагрузка\n{alerts}",
+  "orchestrator.button.tick": "🔄 Сводка сейчас",
+  "orchestrator.button.mode": "🔀 Режим",
+  "orchestrator.button.quotas": "📊 Квоты",
+  "orchestrator.status":
+    "🧭 Оркестратор: {enabled}\nРежим: {mode}\nАвтономность: {autonomy}\nИнтервал: {interval} мин\nСессия: {session}\nПриоритеты: {priorities}",
+  "orchestrator.unavailable":
+    "⚠️ Оркестратору нужен форум-чат. Запустите команду в группе с топиками.",
+  "orchestrator.disabled": "Оркестратор выключен. Включите: /orchestrator on",
+  "orchestrator.on.starting": "⏳ Запускаю оркестратор: создаю топик и сессию...",
+  "orchestrator.on.session_failed":
+    "❌ Не удалось создать сессию оркестратора. Проверьте, что сервер OpenCode работает, и повторите /orchestrator on",
+  "orchestrator.on.done":
+    "✅ Оркестратор включён. Откройте топик 🧭 Оркестратор. Дальше: /orchestrator mode auto для проактивного режима, /orchestrator prio <проект> high для приоритетов.",
+  "orchestrator.off.done":
+    "Оркестратор остановлен. Топик и сессия сохранены; /orchestrator on запустит снова.",
+  "orchestrator.mode.usage":
+    "Использование: /orchestrator mode manual|auto\nmanual: сводка по запросу и при критических алертах\nauto: оркестратор получает запрос при каждом изменении ситуации",
+  "orchestrator.mode.set": "✅ Режим: {mode}",
+  "orchestrator.autonomy.usage":
+    "Использование: /orchestrator autonomy propose|autonomous\npropose: только предложения, подтверждаете вы\nautonomous: вы явно разрешаете действовать в рамках его полномочий",
+  "orchestrator.autonomy.set": "✅ Автономность: {autonomy}",
+  "orchestrator.interval.invalid": "Использование: /orchestrator interval <минуты>, от {min} до {max}",
+  "orchestrator.interval.set": "✅ Интервал проверки: {minutes} мин",
+  "orchestrator.prio.usage":
+    "Использование: /orchestrator prio <проект> high|normal|low|paused|clear",
+  "orchestrator.prio.set": "✅ Приоритет {project}: {level}",
+  "orchestrator.prio.cleared": "✅ Приоритет {project} сброшен",
+  "orchestrator.tick.started": "⏳ Собираю сводку...",
+  "orchestrator.quotas_hint": "Подробности: /quotas",
+  "orchestrator.unknown": "Неизвестная подкоманда: {subcommand}. См. /orchestrator help",
+  "orchestrator.failed": "❌ Команда оркестратора не выполнена. Подробности в логе бота.",
+  "orchestrator.guide": [
+    "🧭 Оркестратор: один топик, который следит за всеми проектами, квотами провайдеров и приоритетами.",
+    "",
+    "Порядок шагов:",
+    "1. /orchestrator on: создаёт топик и сессию, присылает первую сводку",
+    "2. /orchestrator prio <проект> high|normal|low|paused|clear: приоритеты проектов",
+    "3. /orchestrator mode manual|auto: auto будит оркестратор при каждом изменении",
+    "4. /orchestrator autonomy propose|autonomous: propose = каждое действие подтверждаете вы",
+    "5. /orchestrator interval <минуты>: как часто собирается сводка (5-1440)",
+    "",
+    "Ещё: /orchestrator tick (сводка сейчас), /orchestrator status, /orchestrator off",
+    "Общайтесь с оркестратором в его топике. Детали квот: /quotas.",
+  ].join("\n"),
   "cmd.description.devops_guide": "DevOps: с чего начать и порядок шагов",
   "cmd.description.devops_status": "DevOps: проекты, синхронизация с GitHub и таймеры",
   "cmd.description.devops_discover": "DevOps: заново найти проекты OpenCode и репозитории",
