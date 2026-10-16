@@ -2,9 +2,45 @@ import type { Context } from "grammy";
 import type { DevopsTopicManager } from "../../devops/topic-manager.js";
 import type { DevopsCliClient } from "../../devops/client.js";
 import type { DevopsScheduler } from "../../devops/scheduler.js";
-import { buildDevopsKeyboard } from "../../devops/keyboard.js";
+import type { GithubSyncResult, WatchdogCheckResult } from "../../devops/types.js";
+import {
+  buildDevopsKeyboard,
+  buildDevopsSyncConfirmKeyboard,
+  DEVOPS_CALLBACKS,
+} from "../../devops/keyboard.js";
+import { esc, renderWatchdogFinding } from "../../devops/formatter.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
+
+const MAX_LISTED_LINES = 10;
+const MAX_REPLY_LENGTH = 4000;
+
+export interface DevopsHandlerDeps {
+  client: DevopsCliClient;
+  topicManager: DevopsTopicManager;
+  scheduler: DevopsScheduler;
+}
+
+function errorText(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  return esc(message.split("\n").slice(-3).join(" ").slice(0, 300));
+}
+
+async function replyHtml(ctx: Context, text: string): Promise<void> {
+  const safe =
+    text.length > MAX_REPLY_LENGTH
+      ? esc(text.slice(0, MAX_REPLY_LENGTH / 2)) + "\n" + t("devops.truncated")
+      : text;
+  await ctx.reply(safe, { parse_mode: "HTML" });
+}
+
+function listLines(items: string[]): string {
+  const shown = items.slice(0, MAX_LISTED_LINES).map((item) => `• ${esc(item)}`);
+  if (items.length > MAX_LISTED_LINES) {
+    shown.push(t("devops.more", { count: items.length - MAX_LISTED_LINES }));
+  }
+  return shown.join("\n");
+}
 
 export async function handleDevopsCommand(
   ctx: Context,
@@ -23,6 +59,18 @@ export async function handleDevopsCommand(
   }
 }
 
+export async function handleDevopsGuideCommand(ctx: Context): Promise<void> {
+  await ctx.reply(t("devops.guide"), { parse_mode: "HTML", reply_markup: buildDevopsKeyboard() });
+}
+
+function renderCheckResult(result: WatchdogCheckResult): string {
+  if (result.healthy) {
+    return t("devops.check.healthy_details", { checked: result.checked, targets: result.targets });
+  }
+  const findings = result.events.slice(0, MAX_LISTED_LINES).map(renderWatchdogFinding).join("\n");
+  return t("devops.check.findings_details", { count: result.events.length, findings });
+}
+
 export async function handleDevopsCheckCommand(
   ctx: Context,
   scheduler: DevopsScheduler,
@@ -30,43 +78,172 @@ export async function handleDevopsCheckCommand(
   await ctx.reply(t("devops.check.running"));
   try {
     const result = await scheduler.triggerCheckNow();
-    if (result) {
-      if (result.healthy) {
-        await ctx.reply(t("devops.check.healthy"));
-      } else {
-        await ctx.reply(t("devops.check.findings", { count: result.events.length }));
-      }
-    } else {
+    if (!result) {
       await ctx.reply(t("devops.check.in_progress"));
+      return;
     }
+    await replyHtml(ctx, renderCheckResult(result));
   } catch (err) {
     logger.error("[DevopsCheckCommand] Error running check:", err);
-    await ctx.reply(t("devops.check.failed"));
+    await replyHtml(ctx, t("devops.check.failed", { error: errorText(err) }));
   }
 }
 
-export async function handleDevopsSyncCommand(
+export async function handleDevopsStatusCommand(
   ctx: Context,
   client: DevopsCliClient,
   topicManager: DevopsTopicManager,
 ): Promise<void> {
-  await ctx.reply(t("devops.sync.running"));
   try {
-    // extractTasks runs `extract-tasks`, which refreshes state/tasks.json; the systemd sync also reads that file.
-    const extracted = await client.extractTasks();
-    const result = await client.syncGithubPreview();
-    const msg = t("devops.sync.preview", {
-      extracted: extracted.extractedTasks,
+    const status = await client.status();
+    await topicManager.updatePinnedDashboard(status);
+    const hints: string[] = [];
+    if (status.systemdUnits && !/^(\d+)\/\1$/.test(status.systemdUnits)) {
+      hints.push(t("devops.status.hint_units"));
+    }
+    if (status.projects === 0) {
+      hints.push(t("devops.status.hint_discover"));
+    } else if (status.tasks === 0) {
+      hints.push(t("devops.status.hint_tasks"));
+    } else if (status.lastSync === "never") {
+      hints.push(t("devops.status.hint_sync"));
+    }
+    await replyHtml(
+      ctx,
+      t("devops.status.summary", {
+        projects: status.projects,
+        tasks: status.tasks,
+        active: status.activeTasks ?? "—",
+        blocked: status.blocked,
+        tracked: status.trackedIssues ?? "—",
+        lastSync: esc(status.lastSync ?? "—"),
+        units: esc(status.systemdUnits ?? "—"),
+        boards: esc(status.boardsUrl ?? "—"),
+        next: hints.length > 0 ? hints.join("\n") : t("devops.status.hint_ok"),
+      }),
+    );
+  } catch (err) {
+    logger.error("[DevopsStatusCommand] Error reading status:", err);
+    await replyHtml(ctx, t("devops.status.failed", { error: errorText(err) }));
+  }
+}
+
+export async function handleDevopsDiscoverCommand(
+  ctx: Context,
+  client: DevopsCliClient,
+): Promise<void> {
+  await ctx.reply(t("devops.discover.running"));
+  try {
+    const result = await client.discover();
+    await replyHtml(
+      ctx,
+      t("devops.discover.done", {
+        projects: result.projects,
+        withRepo: result.withRepo,
+        withoutRepo: result.withoutRepo,
+      }),
+    );
+  } catch (err) {
+    logger.error("[DevopsDiscoverCommand] Error discovering projects:", err);
+    await replyHtml(ctx, t("devops.discover.failed", { error: errorText(err) }));
+  }
+}
+
+export async function handleDevopsTasksCommand(
+  ctx: Context,
+  client: DevopsCliClient,
+): Promise<void> {
+  await ctx.reply(t("devops.tasks.running"));
+  try {
+    const result = await client.extractTasks();
+    const byStatus =
+      Object.entries(result.byStatus)
+        .map(([status, count]) => `${status}=${count}`)
+        .join(", ") || "—";
+    await replyHtml(
+      ctx,
+      t("devops.tasks.done", {
+        count: result.extractedTasks,
+        byStatus: esc(byStatus),
+        withoutRepo: result.withoutRepo,
+      }),
+    );
+  } catch (err) {
+    logger.error("[DevopsTasksCommand] Error extracting tasks:", err);
+    await replyHtml(ctx, t("devops.tasks.failed", { error: errorText(err) }));
+  }
+}
+
+function renderSyncResult(result: GithubSyncResult, extracted?: number): string {
+  const parts = [
+    t(result.dryRun ? "devops.sync.preview_title" : "devops.sync.live_title"),
+    extracted !== undefined ? t("devops.sync.extracted", { extracted }) : "",
+    t("devops.sync.counts", {
       created: result.created,
       updated: result.updated,
+      unchanged: result.unchanged,
       skipped: result.skipped,
       errors: result.errors,
+    }),
+  ];
+  if (result.changes.length > 0) {
+    parts.push(listLines(result.changes));
+  }
+  if (result.boards) {
+    parts.push(t("devops.sync.boards", { boards: esc(result.boards) }));
+  }
+  if (result.issuesDisabled.length > 0) {
+    parts.push(t("devops.sync.issues_disabled", { repos: esc(result.issuesDisabled.join(", ")) }));
+  }
+  if (result.errorLines.length > 0) {
+    parts.push(t("devops.sync.error_lines"), listLines(result.errorLines));
+  }
+  if (result.dryRun) {
+    parts.push(
+      result.created + result.updated > 0
+        ? t("devops.sync.next_confirm")
+        : t("devops.sync.next_nothing"),
+    );
+  } else {
+    parts.push(t("devops.sync.next_live"));
+  }
+  return parts.filter(Boolean).join("\n");
+}
+
+export async function handleDevopsSyncCommand(ctx: Context, client: DevopsCliClient): Promise<void> {
+  await ctx.reply(t("devops.sync.running"));
+  try {
+    // extract-tasks refreshes state/tasks.json, which the systemd sync timer also reads.
+    const extracted = await client.extractTasks();
+    const result = await client.syncGithubPreview();
+    const msg = renderSyncResult(result, extracted.extractedTasks);
+    const hasChanges = result.created + result.updated > 0;
+    await ctx.reply(msg, {
+      parse_mode: "HTML",
+      ...(hasChanges ? { reply_markup: buildDevopsSyncConfirmKeyboard() } : {}),
     });
-    await ctx.reply(msg, { parse_mode: "HTML" });
-    await topicManager.sendAlert(`🔄 ${msg}`);
   } catch (err) {
-    logger.error("[DevopsSyncCommand] Error syncing tasks:", err);
-    await ctx.reply(t("devops.sync.failed"));
+    logger.error("[DevopsSyncCommand] Error previewing sync:", err);
+    await replyHtml(ctx, t("devops.sync.failed", { error: errorText(err) }));
+  }
+}
+
+export async function handleDevopsSyncLive(
+  ctx: Context,
+  client: DevopsCliClient,
+  topicManager: DevopsTopicManager,
+): Promise<void> {
+  await ctx.reply(t("devops.sync.live_running"));
+  try {
+    const result = await client.syncGithubLive();
+    const msg = renderSyncResult(result);
+    await replyHtml(ctx, msg);
+    if (result.created + result.updated + result.errors > 0) {
+      await topicManager.sendAlert(`🔄 ${msg}`);
+    }
+  } catch (err) {
+    logger.error("[DevopsSyncLive] Error syncing tasks to GitHub:", err);
+    await replyHtml(ctx, t("devops.sync.failed", { error: errorText(err) }));
   }
 }
 
@@ -78,24 +255,18 @@ export async function handleDevopsReportCommand(
   try {
     const reportText = await client.generateReport();
     let text = reportText;
-    if (text.length > 4000) {
+    if (text.length > MAX_REPLY_LENGTH) {
       text = text.slice(0, 3950) + "\n\n" + t("devops.truncated");
     }
     await ctx.reply(text);
+    await ctx.reply(t("devops.report.next"), { parse_mode: "HTML" });
   } catch (err) {
     logger.error("[DevopsReportCommand] Error generating report:", err);
-    await ctx.reply(t("devops.report.failed"));
+    await replyHtml(ctx, t("devops.report.failed", { error: errorText(err) }));
   }
 }
 
-export async function handleDevopsCallback(
-  ctx: Context,
-  deps: {
-    client: DevopsCliClient;
-    topicManager: DevopsTopicManager;
-    scheduler: DevopsScheduler;
-  },
-): Promise<boolean> {
+export async function handleDevopsCallback(ctx: Context, deps: DevopsHandlerDeps): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
   if (!data || !data.startsWith("devops:")) {
     return false;
@@ -107,49 +278,47 @@ export async function handleDevopsCallback(
     logger.debug("[DevopsCallback] answerCallbackQuery failed:", err);
   }
 
-  if (data === "devops:check") {
-    try {
-      await ctx.reply(t("devops.check.running"));
-      const res = await deps.scheduler.triggerCheckNow();
-      if (res) {
-        await ctx.reply(
-          res.healthy
-            ? t("devops.callback.check_healthy")
-            : t("devops.callback.check_findings", { count: res.events.length }),
-        );
-      } else {
-        await ctx.reply(t("devops.callback.check_in_progress"));
+  switch (data) {
+    case DEVOPS_CALLBACKS.CHECK:
+      await handleDevopsCheckCommand(ctx, deps.scheduler);
+      return true;
+    case DEVOPS_CALLBACKS.STATUS:
+      await handleDevopsStatusCommand(ctx, deps.client, deps.topicManager);
+      return true;
+    case DEVOPS_CALLBACKS.DISCOVER:
+      await handleDevopsDiscoverCommand(ctx, deps.client);
+      return true;
+    case DEVOPS_CALLBACKS.TASKS:
+      await handleDevopsTasksCommand(ctx, deps.client);
+      return true;
+    case DEVOPS_CALLBACKS.SYNC:
+      await handleDevopsSyncCommand(ctx, deps.client);
+      return true;
+    case DEVOPS_CALLBACKS.SYNC_LIVE:
+      try {
+        await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+      } catch (err) {
+        logger.debug("[DevopsCallback] Failed to remove sync confirm button:", err);
       }
-    } catch (err) {
-      logger.error("[DevopsCallback] Error running check:", err);
-      await ctx.reply(t("devops.check.failed")).catch((replyError: unknown) => {
-        logger.debug("[DevopsCallback] Failed to send check error reply:", replyError);
-      });
-    }
-    return true;
+      await handleDevopsSyncLive(ctx, deps.client, deps.topicManager);
+      return true;
+    case DEVOPS_CALLBACKS.REPORT:
+      await handleDevopsReportCommand(ctx, deps.client);
+      return true;
+    case DEVOPS_CALLBACKS.GUIDE:
+      await handleDevopsGuideCommand(ctx);
+      return true;
+    case DEVOPS_CALLBACKS.REFRESH:
+      try {
+        const status = await deps.client.status();
+        await deps.topicManager.updatePinnedDashboard(status);
+        await ctx.reply(t("devops.refresh.done"));
+      } catch (err) {
+        logger.error("[DevopsCallback] Error refreshing dashboard:", err);
+        await ctx.reply(t("devops.refresh.failed"));
+      }
+      return true;
+    default:
+      return false;
   }
-
-  if (data === "devops:sync") {
-    await handleDevopsSyncCommand(ctx, deps.client, deps.topicManager);
-    return true;
-  }
-
-  if (data === "devops:report") {
-    await handleDevopsReportCommand(ctx, deps.client);
-    return true;
-  }
-
-  if (data === "devops:refresh") {
-    try {
-      const status = await deps.client.status();
-      await deps.topicManager.updatePinnedDashboard(status);
-      await ctx.reply(t("devops.refresh.done"));
-    } catch (err) {
-      logger.error("[DevopsCallback] Error refreshing dashboard:", err);
-      await ctx.reply(t("devops.refresh.failed"));
-    }
-    return true;
-  }
-
-  return false;
 }
