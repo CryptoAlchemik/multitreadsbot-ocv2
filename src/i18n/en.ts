@@ -41,6 +41,7 @@ export const en = {
   "cmd.description.devops_sync": "Preview task sync to GitHub (then confirm)",
   "cmd.description.devops_report": "View full DevOps system report",
   "cmd.description.quotas": "Token usage, quota hits and CLIProxy accounts",
+  "cmd.description.orchestrator": "Global orchestrator: projects, provider quotas, priorities",
 
   "last.assistant_fragment_title": "LLM answer fragment for request:",
   "last.user_fragment_title": "User message fragment:",
@@ -956,6 +957,53 @@ export const en = {
   "devops.report.failed": "❌ Error generating DevOps report: {error}",
   "devops.refresh.done": "♻️ Dashboard refreshed.",
   "devops.refresh.failed": "❌ Failed to refresh dashboard.",
+  "orchestrator.topic_name": "🧭 Orchestrator",
+  "orchestrator.card.header":
+    "🧭 Orchestrator · mode: {mode} · autonomy: {autonomy} · every {interval} min · pressure: {pressure}",
+  "orchestrator.alert.critical": "🚨 Orchestrator: critical pressure\n{alerts}",
+  "orchestrator.button.tick": "🔄 Digest now",
+  "orchestrator.button.mode": "🔀 Mode",
+  "orchestrator.button.quotas": "📊 Quotas",
+  "orchestrator.status":
+    "🧭 Orchestrator: {enabled}\nMode: {mode}\nAutonomy: {autonomy}\nInterval: {interval} min\nSession: {session}\nPriorities: {priorities}",
+  "orchestrator.unavailable":
+    "⚠️ Orchestrator needs a forum chat. Run the command in the group with topics.",
+  "orchestrator.disabled": "Orchestrator is off. Enable it with /orchestrator on",
+  "orchestrator.on.starting": "⏳ Starting orchestrator: creating topic and session...",
+  "orchestrator.on.session_failed":
+    "❌ Could not create the orchestrator session. Check that the OpenCode server is running and retry /orchestrator on",
+  "orchestrator.on.done":
+    "✅ Orchestrator is on. Open the 🧭 Orchestrator topic. Next: /orchestrator mode auto for proactive mode, /orchestrator prio <project> high to set priorities.",
+  "orchestrator.off.done": "Orchestrator stopped. The topic and session are kept; /orchestrator on resumes it.",
+  "orchestrator.mode.usage":
+    "Usage: /orchestrator mode manual|auto\nmanual: digest only on request or critical alerts\nauto: the orchestrator is prompted whenever the situation changes",
+  "orchestrator.mode.set": "✅ Mode: {mode}",
+  "orchestrator.autonomy.usage":
+    "Usage: /orchestrator autonomy propose|autonomous\npropose: only proposals, you confirm\nautonomous: you explicitly allow it to act within its scope",
+  "orchestrator.autonomy.set": "✅ Autonomy: {autonomy}",
+  "orchestrator.interval.invalid": "Usage: /orchestrator interval <minutes>, from {min} to {max}",
+  "orchestrator.interval.set": "✅ Check interval: {minutes} min",
+  "orchestrator.prio.usage":
+    "Usage: /orchestrator prio <project> high|normal|low|paused|clear",
+  "orchestrator.prio.set": "✅ Priority of {project}: {level}",
+  "orchestrator.prio.cleared": "✅ Priority of {project} cleared",
+  "orchestrator.tick.started": "⏳ Collecting the digest...",
+  "orchestrator.quotas_hint": "Details: /quotas",
+  "orchestrator.unknown": "Unknown subcommand: {subcommand}. See /orchestrator help",
+  "orchestrator.failed": "❌ Orchestrator command failed. See the bot log.",
+  "orchestrator.guide": [
+    "🧭 Orchestrator: one topic that watches all projects, provider quotas and priorities.",
+    "",
+    "Order of steps:",
+    "1. /orchestrator on: creates the topic and its session, sends the first digest",
+    "2. /orchestrator prio <project> high|normal|low|paused|clear: set project priorities",
+    "3. /orchestrator mode manual|auto: auto prompts the orchestrator on every change",
+    "4. /orchestrator autonomy propose|autonomous: propose = you confirm every action",
+    "5. /orchestrator interval <minutes>: how often the digest is collected (5-1440)",
+    "",
+    "Also: /orchestrator tick (digest now), /orchestrator status, /orchestrator off",
+    "Talk to the orchestrator in its topic. Quota details: /quotas.",
+  ].join("\n"),
   "cmd.description.devops_guide": "DevOps: where to start and step order",
   "cmd.description.devops_status": "DevOps: inventory, GitHub sync and timers status",
   "cmd.description.devops_discover": "DevOps: rediscover OpenCode projects and repos",
