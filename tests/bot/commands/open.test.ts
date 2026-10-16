@@ -95,6 +95,7 @@ import {
   __resetSettingsForTests,
   getProjectTag,
   setCurrentProject,
+  setProjectTag,
 } from "../../../src/settings/manager.js";
 
 function createTextContext(text: string): Context {
@@ -225,6 +226,31 @@ describe("bot/commands/open", () => {
     );
   });
 
+  it("prefixes project folders with their assigned tag in the browser", async () => {
+    await setProjectTag("staging", "/home/user/tagged", "❤️");
+    await setProjectTag("other", "/home/user/foreign", "🔥");
+    mocked.scanDirectoryMock.mockResolvedValue(
+      makeScanResult(
+        [
+          { name: "tagged", fullPath: "/home/user/tagged" },
+          { name: "plain", fullPath: "/home/user/plain" },
+          { name: "foreign", fullPath: "/home/user/foreign" },
+        ],
+        "/home/user",
+      ),
+    );
+
+    await openCommand(createCommandContext() as never);
+
+    const { keyboard } = mocked.replyWithInlineMenuMock.mock.calls[0][1] as {
+      keyboard: { inline_keyboard: Array<Array<{ text: string }>> };
+    };
+    const labels = keyboard.inline_keyboard.map((row) => row[0].text);
+    expect(labels).toContain("❤️ 📁 tagged");
+    expect(labels).toContain("📁 plain");
+    expect(labels).toContain("📁 foreign");
+  });
+
   it("blocks in locked project scopes", async () => {
     mocked.getProjectLockStateMock.mockReturnValue({
       locked: true,
@@ -301,7 +327,10 @@ describe("bot/commands/open", () => {
   it("uses the callback scope client when selecting a directory", async () => {
     const ctx = createCallbackContext("open:sel:/home/user/my-project");
     const alternateClient = { project: { list: vi.fn() } };
-    mocked.getClientForScopeMock.mockResolvedValue({ client: alternateClient, serverId: "staging" });
+    mocked.getClientForScopeMock.mockResolvedValue({
+      client: alternateClient,
+      serverId: "staging",
+    });
 
     await expect(handleOpenCallback(ctx)).resolves.toBe(true);
 

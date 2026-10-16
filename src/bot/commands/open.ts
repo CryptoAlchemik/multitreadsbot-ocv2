@@ -203,9 +203,14 @@ async function createDirectoryForServer(
   await execFileAsync("ssh", [sshAlias, `mkdir ${shellQuote(directory)}`], { timeout: 10000 });
 }
 
-async function getOpenServer(ctx: Context): Promise<ServerConfig | undefined> {
-  const { server } = await getClientForScope(getScopeKeyFromContext(ctx));
-  return server;
+interface OpenTarget {
+  server: ServerConfig | undefined;
+  serverId: string | undefined;
+}
+
+async function getOpenTarget(ctx: Context): Promise<OpenTarget> {
+  const { server, serverId } = await getClientForScope(getScopeKeyFromContext(ctx));
+  return { server, serverId };
 }
 
 function formatBrowseText(text: string, server: ServerConfig | undefined): string {
@@ -218,16 +223,16 @@ function buildBrowseKeyboard(
   hasParent: boolean,
   page: number,
   totalCount: number,
+  serverId?: string,
 ): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   const totalPages = Math.max(1, Math.ceil(totalCount / MAX_ENTRIES_PER_PAGE));
 
   for (const entry of entries) {
+    const tag = getProjectTag(serverId, entry.fullPath);
+    const label = tag ? `${tag} ${buildEntryLabel(entry)}` : buildEntryLabel(entry);
     keyboard
-      .text(
-        truncateLabel(buildEntryLabel(entry)),
-        encodePathForCallback(CALLBACK_NAV_PREFIX, entry.fullPath),
-      )
+      .text(truncateLabel(label), encodePathForCallback(CALLBACK_NAV_PREFIX, entry.fullPath))
       .row();
   }
 
@@ -267,10 +272,9 @@ function buildBrowseKeyboard(
     encodePathForCallback(CALLBACK_SELECT_PREFIX, currentPath),
   );
 
-  keyboard.row().text(
-    t("open.create_folder"),
-    encodePathForCallback(CALLBACK_CREATE_PREFIX, currentPath),
-  );
+  keyboard
+    .row()
+    .text(t("open.create_folder"), encodePathForCallback(CALLBACK_CREATE_PREFIX, currentPath));
 
   return keyboard;
 }
@@ -278,7 +282,7 @@ function buildBrowseKeyboard(
 async function renderBrowseView(
   dirPath: string,
   page: number = 0,
-  server?: ServerConfig,
+  { server, serverId }: Partial<OpenTarget> = {},
 ) {
   const result = await scanDirectoryForServer(dirPath, page, server);
   if (isScanError(result)) {
@@ -295,6 +299,7 @@ async function renderBrowseView(
       result.hasParent,
       result.page,
       result.totalCount,
+      serverId,
     ),
   };
 }
@@ -328,7 +333,11 @@ function isAlreadyExistsError(error: unknown): boolean {
     return false;
   }
 
-  const { code, message, stderr } = error as { code?: unknown; message?: unknown; stderr?: unknown };
+  const { code, message, stderr } = error as {
+    code?: unknown;
+    message?: unknown;
+    stderr?: unknown;
+  };
   return (
     code === "EEXIST" ||
     [message, stderr].some((value) => typeof value === "string" && value.includes("File exists"))
@@ -380,14 +389,14 @@ async function restoreBrowseMenu(
   messageId: number,
   parentPath: string,
 ): Promise<boolean> {
-  const server = await getOpenServer(ctx);
-  const view = await renderBrowseView(parentPath, 0, server);
+  const target = await getOpenTarget(ctx);
+  const view = await renderBrowseView(parentPath, 0, target);
   if ("error" in view) {
     await ctx.api.editMessageText(chatId, messageId, t("open.scan_error", { error: view.error }));
     return false;
   }
 
-  await ctx.api.editMessageText(chatId, messageId, formatBrowseText(view.text, server), {
+  await ctx.api.editMessageText(chatId, messageId, formatBrowseText(view.text, target.server), {
     reply_markup: appendInlineMenuCancelButton(view.keyboard, "open"),
   });
   activateInlineMenu(scopeKey, "open", messageId);
@@ -442,7 +451,7 @@ async function handleFolderNameInput(
   }
 
   try {
-    const server = await getOpenServer(ctx);
+    const { server } = await getOpenTarget(ctx);
     await createDirectoryForServer(newFolderPath, server);
     interactionManager.clear(INTERACTION_CLEAR_REASON.OPEN_INPUT_COMPLETED, scopeKey);
     await restoreBrowseMenu(ctx, scopeKey, chatId, messageId, parentPath);
@@ -471,7 +480,9 @@ async function offerProjectTag(
 ): Promise<void> {
   const scope = getScopeFromContext(ctx);
   await ctx.reply(
-    t("open.tag_offer", { current: formatProjectTag(getProjectTag(project.serverId, project.worktree)) }),
+    t("open.tag_offer", {
+      current: formatProjectTag(getProjectTag(project.serverId, project.worktree)),
+    }),
     {
       reply_markup: new InlineKeyboard().text(t("open.tag_button"), CALLBACK_TAG_START),
       ...getThreadSendOptions(scope?.threadId ?? null),
@@ -709,15 +720,15 @@ async function showRoots(ctx: Context): Promise<void> {
 }
 
 async function navigateTo(ctx: Context, dirPath: string, page: number = 0): Promise<void> {
-  const server = await getOpenServer(ctx);
-  const view = await renderBrowseView(dirPath, page, server);
+  const target = await getOpenTarget(ctx);
+  const view = await renderBrowseView(dirPath, page, target);
   if ("error" in view) {
     await ctx.answerCallbackQuery({ text: view.error });
     return;
   }
 
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText(formatBrowseText(view.text, server), {
+  await ctx.editMessageText(formatBrowseText(view.text, target.server), {
     reply_markup: appendInlineMenuCancelButton(view.keyboard, "open"),
   });
 }
@@ -739,10 +750,13 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
     );
 
     await ctx.answerCallbackQuery();
-    await ctx.reply(`${t("open.selected", { project: displayPath })}\n${formatServerLabel(server)}`, {
-      reply_markup: replyKeyboard,
-      ...getThreadSendOptions(scope?.threadId ?? null),
-    });
+    await ctx.reply(
+      `${t("open.selected", { project: displayPath })}\n${formatServerLabel(server)}`,
+      {
+        reply_markup: replyKeyboard,
+        ...getThreadSendOptions(scope?.threadId ?? null),
+      },
+    );
     await ctx.deleteMessage();
     clearOpenPathIndex();
     await offerProjectTag(ctx, projectInfo);
@@ -778,8 +792,8 @@ export async function openCommand(ctx: CommandContext<Context>): Promise<void> {
       return;
     }
 
-    const server = await getOpenServer(ctx);
-    const view = await renderBrowseView(initialPath, 0, server);
+    const target = await getOpenTarget(ctx);
+    const view = await renderBrowseView(initialPath, 0, target);
     if ("error" in view) {
       await ctx.reply(t("open.scan_error", { error: view.error }));
       return;
@@ -787,7 +801,7 @@ export async function openCommand(ctx: CommandContext<Context>): Promise<void> {
 
     await replyWithInlineMenu(ctx, {
       menuKind: "open",
-      text: formatBrowseText(view.text, server),
+      text: formatBrowseText(view.text, target.server),
       keyboard: view.keyboard,
     });
   } catch (error) {
