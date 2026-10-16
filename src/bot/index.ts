@@ -63,6 +63,7 @@ import {
   handleDevopsCallback,
 } from "./commands/devops.js";
 import { DevopsManager } from "../devops/manager.js";
+import { handleQuotasCallback, handleQuotasCommand } from "./commands/quotas.js";
 import { devopsSettingsManager, getKnownGroupChatIds } from "../settings/manager.js";
 import {
   dismissQuestionRequest,
@@ -1669,6 +1670,7 @@ export function createBot(): Bot<Context> {
       }
     });
   }
+  bot.command(BOT_COMMAND.QUOTAS, handleQuotasCommand);
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1711,6 +1713,7 @@ export function createBot(): Bot<Context> {
       const handledMcps = await handleMcpsCallback(ctx);
       const handledServers = await handleServersCallback(ctx);
       const handledRemoteSe = await handleRemoteSeCallback(ctx, { ensureEventSubscription });
+      const handledQuotas = await handleQuotasCallback(ctx);
       let handledDevops = false;
       const callbackData = ctx.callbackQuery?.data;
       if (callbackData?.startsWith("devops:")) {
@@ -1754,7 +1757,8 @@ export function createBot(): Bot<Context> {
           !handledMcps &&
           !handledServers &&
           !handledRemoteSe &&
-          !handledDevops
+          !handledDevops &&
+          !handledQuotas
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });

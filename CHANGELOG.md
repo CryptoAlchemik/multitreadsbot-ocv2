@@ -9,6 +9,17 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-10-16
+
+### Added
+
+- `/quotas` command: model usage report from the OpenCode database for the last 1h, 24h or 7d
+  (tokens per provider/model and per project, provider quota errors) with window and refresh
+  buttons.
+- Optional CLIProxy account section in `/quotas` (account status, failures, retry times) enabled by
+  `CLIPROXY_MANAGEMENT_KEY` (`CLIPROXY_MANAGEMENT_URL`, `OPENCODE_DB_PATH` are configurable); a
+  rejected key is cached and never retried in a loop.
+
 ## [0.27.0] - 2026-10-16
 
 Commits: `5eb799b` (5eb799bc8a151834a81fc42f0b5aca70d606a1ea)
@@ -184,7 +195,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.1...v0.25.2

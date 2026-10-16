@@ -170,6 +170,12 @@ Model picker behavior:
   - GitHub sync preview with an explicit "Push to GitHub" confirmation (issues + `OC: <repo>` and
     `OC: Priorities` project boards); the periodic sync runs from the `opencode-devops-sync` timer
   - Watchdog scheduler starts at boot from the remembered DevOps chat (no `/devops` needed)
+- [x] Quotas & usage report (`/quotas [30m|1h|24h|7d]`, default 24h):
+  - Token usage read-only from the OpenCode DB, by provider/model and by project, with totals
+  - Provider quota hits (`provider.quota` errors) per model with last time and message
+  - Optional CLIProxy account state (per provider: active / unavailable / disabled, unavailable
+    accounts with retry time); shown only when `CLIPROXY_MANAGEMENT_KEY` is set
+  - Inline window buttons (1h / 24h / 7d) and refresh that edit the report in place
 
 ## Current Task List
 

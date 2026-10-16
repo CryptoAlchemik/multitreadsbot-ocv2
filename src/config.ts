@@ -266,6 +266,13 @@ export const config = {
   pdf: {
     fallbackModel: getOptionalModelRefEnvVar("PDF_MODEL", "opencode/muse-spark-1.3-contributor-free"),
   },
+  quotas: {
+    opencodeDbPath:
+      getEnvVar("OPENCODE_DB_PATH", false) || "/root/.local/share/opencode/opencode.db",
+    cliproxyManagementUrl:
+      getEnvVar("CLIPROXY_MANAGEMENT_URL", false) || "http://164.215.97.195:8317",
+    cliproxyManagementKey: getEnvVar("CLIPROXY_MANAGEMENT_KEY", false),
+  },
   serverMonitor: {
     enabled: getOptionalBooleanEnvVar("SERVER_MONITOR_ENABLED", false),
     intervalMs: getOptionalPositiveIntEnvVar("SERVER_MONITOR_INTERVAL_MS", 3600000),
