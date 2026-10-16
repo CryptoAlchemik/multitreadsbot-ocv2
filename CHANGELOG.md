@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.29.0] - 2026-10-16
 
+Commits: `51330ba` (51330bac2f6c3b65b247d8b7ba4531e6a2c59004)
+
 ### Added
 
 - The "message queued" notice now has a "⚡ Send now" button that removes the message from the bot
