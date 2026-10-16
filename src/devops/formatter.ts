@@ -36,6 +36,18 @@ export function renderStatusCard(
     t("devops.card.watchdog_config", { icon: configIcon }),
     t("devops.card.systemd_units", { units: esc(status.systemdUnits ?? "—") }),
   ];
+  if (status.activeTasks !== undefined) {
+    lines.push(
+      t("devops.card.github", {
+        active: status.activeTasks,
+        tracked: status.trackedIssues ?? 0,
+        lastSync: esc(status.lastSync ?? "—"),
+      }),
+    );
+  }
+  if (status.boardsUrl) {
+    lines.push(t("devops.card.boards", { url: esc(status.boardsUrl) }));
+  }
 
   if (lastCheck) {
     const checkIcon = lastCheck.healthy ? "✅" : "⚠️";

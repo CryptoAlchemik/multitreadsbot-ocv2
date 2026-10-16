@@ -30,9 +30,14 @@ export const BOT_COMMAND = {
   SERVICE: "service",
   REMOTE_SE: "remote_se",
   DEVOPS: "devops",
+  DEVOPS_GUIDE: "devops_guide",
+  DEVOPS_STATUS: "devops_status",
   DEVOPS_CHECK: "devops_check",
+  DEVOPS_DISCOVER: "devops_discover",
+  DEVOPS_TASKS: "devops_tasks",
   DEVOPS_SYNC: "devops_sync",
   DEVOPS_REPORT: "devops_report",
+  QUOTAS: "quotas",
 } as const;
 
 export type BotCommandName = (typeof BOT_COMMAND)[keyof typeof BOT_COMMAND];
