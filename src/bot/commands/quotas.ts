@@ -23,7 +23,7 @@ let cliproxyClient: CliproxyManagementClient | null = null;
 let cliproxyClientKey = "";
 
 /** Reuses one client so its 60s response cache survives repeated button presses. */
-function getCliproxyClient(): CliproxyManagementClient | null {
+export function getCliproxyClient(): CliproxyManagementClient | null {
   const { cliproxyManagementUrl, cliproxyManagementKey } = config.quotas;
   if (!cliproxyManagementKey) {
     return null;
