@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.26.0] - 2026-10-16
 
+Commits: `1829c00` (1829c0022ef3d4de876b0662c94e7967cde36995)
+
 ### Added
 
 - `/open` folder browser shows the assigned project tag in front of folders that are projects with
