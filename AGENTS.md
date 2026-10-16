@@ -92,10 +92,10 @@ OpenCode Server
   - breaking change (`!` / `BREAKING CHANGE`: config/CLI/command incompatibilities) → major,
     only with explicit user approval;
   - `docs`/`test`/`chore`/`ci`/`refactor`-only changes do not require a bump unless the user asks.
-  The bump updates `package.json` + `package-lock.json`.
-  The running bot reports the version from `dist/build-info.json`, written by `npm run build`, so
-  always run `npm run build` after the bump and before deploying/restarting; never deploy a `dist/`
-  built before the bump.
+  - the bump updates `package.json` + `package-lock.json`;
+  - the running bot reports the version from `dist/build-info.json`, written by `npm run build`, so
+    always run `npm run build` after the bump and before deploying/restarting; never deploy a
+    `dist/` built before the bump.
 - **Changelog:** [CHANGELOG.md](./CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/).
   Add a `## [X.Y.Z] - YYYY-MM-DD` section (newest on top, below `## [Unreleased]`) with groups
   `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security` (only non-empty ones), and
@@ -115,9 +115,10 @@ OpenCode Server
     worktree: under the lock it rebases onto `main`, runs `npm run build`/`lint`/`test`, bumps,
     writes the changelog section and links, commits, tags `vX.Y.Z`, adds the `docs(changelog)`
     commit-id follow-up and fast-forwards `main`.
-  - **Accepted — directly on `main`:** `release.sh <patch|minor> --direct --file <path>...
-    --message "type(scope): summary" --fixed "..."` stages only the given paths plus
-    `package.json`, `package-lock.json` and `CHANGELOG.md`.
+  - **Accepted — directly on `main`:**
+    `release.sh <patch|minor> --direct --file <path> --message "type(scope): summary" --fixed "..."`
+    (`--file` is repeatable) stages only the given paths plus `package.json`, `package-lock.json`
+    and `CHANGELOG.md`.
   - `--dry-run` previews without changing anything; `major` needs `--allow-major` (and user
     approval). The scripts never push. A release does not deploy: still rebuild/restart via the
     stack script when the user asks.
@@ -126,6 +127,7 @@ OpenCode Server
 
 - **Start/Stop/Restart:** Always start, stop, and restart the bot or the OpenCode server on this host using the `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh` helper script (e.g., `opencode-stack.sh start`, `opencode-stack.sh stop`, `opencode-stack.sh supervisor`).
 - **Do NOT** execute raw background `npm start`, `node dist/index.js`, or manual process kills (`kill -9`) directly, as the supervisor process will auto-restart the bot causing multiple conflicting instances ('getUpdates' 409 Conflict errors). Always invoke the lifecycle commands through the stack script.
+
 ## Coding rules
 
 ### Language
@@ -229,14 +231,20 @@ V2 methods take flat parameters, return data directly, and throw on errors
 ```typescript
 import { OpenCode } from "@opencode/client";
 
-const client = OpenCode.make({ baseUrl: "http://localhost:4097", headers: { Authorization: "Basic ..." } });
+const client = OpenCode.make({
+  baseUrl: "http://localhost:4097",
+  headers: { Authorization: "Basic ..." },
+});
 
 const location = { directory: "/path/to/project" };
 
 await client.session.list({ directory: location.directory, limit: 50 });
 const session = await client.session.create({ location, title: "My session" });
 await client.session.switchAgent({ sessionID: session.id, agent: "build" });
-await client.session.switchModel({ sessionID: session.id, model: { id: "gpt-5.5", providerID: "cliproxy" } });
+await client.session.switchModel({
+  sessionID: session.id,
+  model: { id: "gpt-5.5", providerID: "cliproxy" },
+});
 await client.session.prompt({ sessionID: session.id, text: "Implement feature X" });
 await client.session.interrupt({ sessionID: session.id });
 await client.session.remove({ sessionID: session.id });
