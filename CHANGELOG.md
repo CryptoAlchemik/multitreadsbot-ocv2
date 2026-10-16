@@ -9,6 +9,13 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-10-16
+
+### Added
+
+- `/open` folder browser shows the assigned project tag in front of folders that are projects with
+  a tag (for the currently selected server).
+
 ## [0.25.2] - 2026-10-15
 
 Commits: `c07e21f` (c07e21f27bc3239152c713abc5ed287bc87558f1)
@@ -155,6 +162,7 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 - Hard-coded service list from the `service.usage` text.
 
 [Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...HEAD
+[0.26.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.24.0...v0.25.0
