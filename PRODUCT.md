@@ -162,8 +162,14 @@ Model picker behavior:
 - [x] DevOps & System Health integration with `/var/opt/opencode-devops`:
   - Dedicated forum topic (`🛠 DevOps & System Health`) with live pinned status card
   - Periodic background watchdog check (default 10m) with alert and recovery notifications
-  - Interactive bot commands (`/devops`, `/devops_check`, `/devops_sync`, `/devops_report`)
-  - Interactive inline keyboard with quick actions (Check Now, Sync Tasks, View Report, Refresh)
+  - Interactive bot commands covering every CLI step (`/devops`, `/devops_guide`, `/devops_status`,
+    `/devops_check`, `/devops_discover`, `/devops_tasks`, `/devops_sync`, `/devops_report`); each
+    reply explains the result and suggests the next step
+  - Interactive inline keyboard with quick actions (Check, Status, Projects, Tasks, Sync, Report,
+    Guide, Refresh)
+  - GitHub sync preview with an explicit "Push to GitHub" confirmation (issues + `OC: <repo>` and
+    `OC: Priorities` project boards); the periodic sync runs from the `opencode-devops-sync` timer
+  - Watchdog scheduler starts at boot from the remembered DevOps chat (no `/devops` needed)
 
 ## Current Task List
 

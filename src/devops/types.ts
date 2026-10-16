@@ -1,6 +1,8 @@
 export interface DevopsSettings {
   enabled: boolean;
   checkIntervalMinutes: number;
+  /** Forum chat that hosts the DevOps topic; lets the watchdog start at boot. */
+  chatId?: number;
   threadId?: number;
   pinnedMessageId?: number;
   cliPath?: string;
@@ -30,12 +32,25 @@ export interface DevopsStatusResult {
   blocked: number;
   watchdogConfigPresent: boolean;
   systemdUnits?: string;
+  activeTasks?: number;
+  trackedIssues?: number;
+  lastSync?: string;
+  boardsUrl?: string;
+  rawOutput: string;
+}
+
+export interface DiscoverResult {
+  projects: number;
+  withRepo: number;
+  withoutRepo: number;
   rawOutput: string;
 }
 
 export interface TaskExtractResult {
   extractedTasks: number;
   outputPath?: string;
+  byStatus: Record<string, number>;
+  withoutRepo: number;
   rawOutput: string;
 }
 
@@ -45,5 +60,11 @@ export interface GithubSyncResult {
   updated: number;
   skipped: number;
   errors: number;
+  unchanged: number;
+  /** `created:`/`updated:` lines: repo plus issue URL (live) or task title (dry run). */
+  changes: string[];
+  issuesDisabled: string[];
+  errorLines: string[];
+  boards?: string;
   rawOutput: string;
 }

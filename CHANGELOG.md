@@ -9,6 +9,25 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-10-16
+
+### Added
+
+- DevOps topic covers every `opencode-devops` CLI step: `/devops_guide` (where to start and the step
+  order), `/devops_status`, `/devops_discover`, `/devops_tasks`, plus the existing `/devops_check`,
+  `/devops_sync` and `/devops_report`; the topic keyboard has buttons for all of them.
+- Every DevOps reply explains the result (status breakdown, repos without GitHub, created/updated
+  issues, board stats, disabled Issues, error lines) and suggests the next command.
+- `/devops_sync` previews issue and project-board changes and offers a "Push to GitHub" button that
+  runs the live sync; the result is also posted to the DevOps topic.
+- The pinned DevOps card shows active tasks, tracked issues, the last live sync and the boards link.
+
+### Changed
+
+- The DevOps watchdog scheduler starts at boot from the remembered DevOps chat (or the first known
+  group), so `/devops` is no longer needed after each restart.
+- The bot runs the CLI with `GH_CONFIG_DIR=/root/.config/gh` and shows the tail of CLI errors.
+
 ## [0.26.0] - 2026-10-16
 
 Commits: `1829c00` (1829c0022ef3d4de876b0662c94e7967cde36995)
@@ -163,7 +182,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.0...v0.25.1
