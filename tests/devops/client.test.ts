@@ -126,8 +126,102 @@ describe("DevopsCliClient", () => {
 
     const result = await client.syncGithubPreview();
 
-    expect(lastArgs()).toEqual(["sync-github", "--dry-run"]);
+    expect(lastArgs()).toEqual(["sync-github", "--sync-projects", "--dry-run"]);
     expect(result).toMatchObject({ dryRun: true, created: 3, updated: 1, skipped: 5, errors: 2 });
+  });
+
+  it("passes the stack gh config dir to the CLI", async () => {
+    mockCliOutput("OpenCode DevOps status\n");
+    await client.status();
+
+    const [, , options] = execFileMock.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv }];
+    expect(options.env.GH_CONFIG_DIR).toBe(process.env.GH_CONFIG_DIR ?? "/root/.config/gh");
+  });
+
+  it("parses extended status output", async () => {
+    mockCliOutput(
+      [
+        "OpenCode DevOps status",
+        "projects: 21",
+        "tasks: 32",
+        "blocked: 0",
+        "watchdog config: present",
+        "systemd units: 4/4",
+        "active tasks: 5",
+        "tracked issues: 3",
+        "last sync: 2026-10-12T11:43:17Z",
+        "boards: https://github.com/users/alice/projects",
+      ].join("\n"),
+    );
+
+    const result = await client.status();
+
+    expect(result).toMatchObject({
+      projects: 21,
+      activeTasks: 5,
+      trackedIssues: 3,
+      lastSync: "2026-10-12T11:43:17Z",
+      boardsUrl: "https://github.com/users/alice/projects",
+    });
+  });
+
+  it("parses discover output", async () => {
+    mockCliOutput(
+      "wrote 21 projects to config/projects.json\nwith github repo: 19 without: 2\nnext: x\n",
+    );
+
+    const result = await client.discover();
+
+    expect(lastArgs()).toEqual(["discover"]);
+    expect(result).toMatchObject({ projects: 21, withRepo: 19, withoutRepo: 2 });
+  });
+
+  it("parses extract-tasks status breakdown", async () => {
+    mockCliOutput(
+      "extracted 32 tasks to state/tasks.json\nby status: done=27 in_progress=4 todo=1\nwithout github repo: 13\n",
+    );
+
+    const result = await client.extractTasks();
+
+    expect(result.byStatus).toEqual({ done: 27, in_progress: 4, todo: 1 });
+    expect(result.withoutRepo).toBe(13);
+  });
+
+  it("runs a live sync and parses changes, disabled repos and board stats", async () => {
+    mockCliOutput(
+      [
+        "created: alice/app https://github.com/alice/app/issues/1",
+        "updated: alice/app https://github.com/alice/app/issues/2 status=done",
+        "issues disabled: alice/infra (enable Issues in repo settings to sync its tasks)",
+        "boards: found=1 created=1 items=2 errors=0",
+        "[LIVE] created=1 updated=1 skipped=4 errors=0 unchanged=3",
+      ].join("\n"),
+    );
+
+    const result = await client.syncGithubLive();
+
+    expect(lastArgs()).toEqual(["sync-github", "--sync-projects"]);
+    expect(result).toMatchObject({
+      dryRun: false,
+      created: 1,
+      updated: 1,
+      unchanged: 3,
+      issuesDisabled: ["alice/infra"],
+      boards: "found=1 created=1 items=2 errors=0",
+    });
+    expect(result.changes).toHaveLength(2);
+  });
+
+  it("returns the live sync summary when the CLI exits with per-task errors", async () => {
+    mockCliOutput(
+      "error: alice/app abc boom\n[LIVE] created=0 updated=0 skipped=0 errors=1 unchanged=0\n",
+      new Error("Command failed"),
+    );
+
+    const result = await client.syncGithubLive();
+
+    expect(result.errors).toBe(1);
+    expect(result.errorLines).toEqual(["alice/app abc boom"]);
   });
 
   it("generates a report and returns the written file content", async () => {
