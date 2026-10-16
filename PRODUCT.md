@@ -176,6 +176,17 @@ Model picker behavior:
   - Optional CLIProxy account state (per provider: active / unavailable / disabled, unavailable
     accounts with retry time); shown only when `CLIPROXY_MANAGEMENT_KEY` is set
   - Inline window buttons (1h / 24h / 7d) and refresh that edit the report in place
+  - Live provider quota windows for active CLIProxy accounts (claude 5h/7d, codex 5h/7d + credits,
+    antigravity per model, gemini, kimi, xai); providers without a loaded or enabled account are
+    listed explicitly instead of being skipped
+- [x] Global orchestrator topic (`/orchestrator on|off|mode|autonomy|interval|prio|tick|status`):
+  - One "Orchestrator" forum topic bound to its own OpenCode session, with a pinned digest card
+  - Deterministic digest (provider quota pressure, token share per project, DevOps state,
+    operator priorities); the LLM only interprets it and proposes actions
+  - `manual` mode: digest on request, alert on critical pressure; `auto` mode: the session is
+    prompted whenever the digest signature changes
+  - Autonomy `propose` (operator confirms) or `autonomous` (explicitly granted by the operator)
+  - Starts at boot when enabled; the optional working directory is `ORCHESTRATOR_DIRECTORY`
 
 ## Current Task List
 
