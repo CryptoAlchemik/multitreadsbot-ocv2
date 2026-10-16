@@ -122,6 +122,9 @@ export const zh: I18nDictionary = {
     "⏳ 你上一条请求还在执行，所以这条新请求没有启动。\n\n原因：OpenCode 在同一个会话里一次只允许一个运行中的任务。\n建议：先等待当前回复；如果看起来卡住了，先用 /abort，再重新发送消息。",
   "bot.session_queued":
     "📝 这条消息已加入当前会话的队列。\n\n队列位置：{position}\n接下来会发生什么：当前运行结束后，它会自动开始。",
+  "bot.session_queue_send_now": "⚡ 立即发送",
+  "bot.session_queue_send_now_done": "已发送到正在运行的会话",
+  "bot.session_queue_send_now_inactive": "这条消息已不在队列中",
   "bot.session_queue_started":
     "▶️ 正在开始处理这个会话中的下一条排队消息。\n\n排队消息：\n{preview}",
   "bot.session_reset_project_mismatch":

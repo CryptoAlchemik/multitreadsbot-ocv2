@@ -9,6 +9,14 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-10-16
+
+### Added
+
+- The "message queued" notice now has a "⚡ Send now" button that removes the message from the bot
+  queue and delivers it to the running session immediately (`delivery: "steer"`), so replies such
+  as one-time codes requested by an orchestrator are no longer blocked behind the current run.
+
 ## [0.26.0] - 2026-10-16
 
 Commits: `1829c00` (1829c0022ef3d4de876b0662c94e7967cde36995)
@@ -163,7 +171,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.26.0...v0.29.0
 [0.26.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.0...v0.25.1

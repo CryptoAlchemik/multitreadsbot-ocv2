@@ -123,6 +123,7 @@ import {
   clearPromptResponseMode,
   dispatchNextQueuedPrompt,
   processUserPrompt,
+  handleQueueSendNowCallback,
 } from "./handlers/prompt.js";
 import { handleVoiceMessage } from "./handlers/voice.js";
 import { handleDocumentMessage } from "./handlers/document.js";
@@ -1680,6 +1681,7 @@ export function createBot(): Bot<Context> {
       const handledServerConfirmation = await handleServerConfirmationCallback(ctx);
       const handledServerOnboardingCallback = await handleServerOnboardingCallback(ctx);
       const handledSession = await handleSessionSelect(ctx);
+      const handledQueueSendNow = await handleQueueSendNowCallback(ctx);
       const handledProject = await handleProjectSelect(ctx);
       const handledWorktree = await handleWorktreeCallback(ctx);
       const handledOpen = await handleOpenCallback(ctx);
@@ -1727,6 +1729,7 @@ export function createBot(): Bot<Context> {
         !handledServerConfirmation &&
         !handledServerOnboardingCallback &&
         !handledSession &&
+        !handledQueueSendNow &&
         !handledProject &&
         !handledWorktree &&
         !handledOpen &&

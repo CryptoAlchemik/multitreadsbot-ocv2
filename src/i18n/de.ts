@@ -132,6 +132,9 @@ export const de: I18nDictionary = {
     "⏳ Deine letzte Anfrage wird noch verarbeitet, deshalb wurde diese neue nicht gestartet.\n\nWarum das passiert ist: OpenCode erlaubt pro Sitzung nur einen aktiven Lauf gleichzeitig.\nWas du tun kannst: warte auf die aktuelle Antwort oder nutze /abort, wenn es festhängt, und sende die Nachricht dann erneut.",
   "bot.session_queued":
     "📝 Deine Nachricht wurde für diese Sitzung in die Warteschlange gestellt.\n\nPosition in der Warteschlange: {position}\nWas als Nächstes passiert: Sie startet automatisch, sobald der aktuelle Lauf fertig ist.",
+  "bot.session_queue_send_now": "⚡ Jetzt senden",
+  "bot.session_queue_send_now_done": "An die laufende Sitzung gesendet",
+  "bot.session_queue_send_now_inactive": "Diese Nachricht wartet nicht mehr in der Warteschlange",
   "bot.session_queue_started":
     "▶️ Die nächste Nachricht aus der Warteschlange für diese Sitzung wird jetzt gestartet.\n\nEingeplante Nachricht:\n{preview}",
   "bot.session_reset_project_mismatch":

@@ -135,6 +135,9 @@ export const en = {
     "⏳ Your last request is still running, so this new one was not started.\n\nWhy this happened: OpenCode accepts one active run per session.\nWhat to do: wait for the current reply, or use /abort if it seems stuck, then send your message again.",
   "bot.session_queued":
     "📝 Your message was queued for this session.\n\nQueue position: {position}\nWhat happens next: it will start automatically after the current run finishes.",
+  "bot.session_queue_send_now": "⚡ Send now",
+  "bot.session_queue_send_now_done": "Sent to the running session",
+  "bot.session_queue_send_now_inactive": "This queued message is no longer waiting",
   "bot.session_queue_started":
     "▶️ Starting the next queued message for this session.\n\nQueued message:\n{preview}",
   "bot.session_reset_project_mismatch":

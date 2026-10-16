@@ -1,7 +1,7 @@
 import { applySessionSelection } from "../../opencode/session/selection.js";
 import { syncSessionOrchestrationForScope } from "../../orchestration/manager.js";
 import { access } from "node:fs/promises";
-import { Bot, Context } from "grammy";
+import { Bot, Context, InlineKeyboard } from "grammy";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
 import { resetLastCommandCursors } from "../commands/last-cursors.js";
 import { clearSession, getCurrentSession, setCurrentSession } from "../../session/manager.js";
@@ -49,6 +49,7 @@ type PromptRequestOptions = {
   model?: { providerID: string; modelID: string };
   agent?: string;
   variant?: string;
+  delivery?: "steer" | "queue";
 };
 
 type FileAttachmentInput = {
@@ -87,7 +88,11 @@ interface QueuedPromptRequest {
   promptErrorLogContext: PromptErrorLogContext;
   notifyOnQueue: boolean;
   scopeKey?: string;
+  queueId?: string;
 }
+
+const QUEUE_SEND_NOW_CALLBACK_PREFIX = "queue:now:";
+let queuedPromptCounter = 0;
 
 const queuedPromptRequests = new Map<string, QueuedPromptRequest[]>();
 const drainingQueuedSessions = new Set<string>();
@@ -107,6 +112,37 @@ export function getPromptChatId(): number | null {
 
 function getQueuedPromptCount(sessionRoute: SessionRoute): number {
   return queuedPromptRequests.get(sessionRouteKey(sessionRoute))?.length ?? 0;
+}
+
+function createQueuedPromptId(): string {
+  queuedPromptCounter += 1;
+  return `${Date.now().toString(36)}${queuedPromptCounter.toString(36)}`;
+}
+
+function buildQueuedPromptKeyboard(queueId: string | undefined): InlineKeyboard | undefined {
+  return queueId
+    ? new InlineKeyboard().text(
+        t("bot.session_queue_send_now"),
+        `${QUEUE_SEND_NOW_CALLBACK_PREFIX}${queueId}`,
+      )
+    : undefined;
+}
+
+function takeQueuedPromptRequestById(queueId: string): QueuedPromptRequest | null {
+  for (const [routeKey, queue] of queuedPromptRequests) {
+    const index = queue.findIndex((request) => request.queueId === queueId);
+    if (index === -1) {
+      continue;
+    }
+
+    const [request] = queue.splice(index, 1);
+    if (queue.length === 0) {
+      queuedPromptRequests.delete(routeKey);
+    }
+    return request ?? null;
+  }
+
+  return null;
 }
 
 function enqueuePromptRequest(request: QueuedPromptRequest): number {
@@ -139,10 +175,12 @@ async function sendQueuedPromptNotice(
   chatId: number,
   threadId: number | null,
   position: number,
+  queueId?: string,
 ): Promise<void> {
   await bot.api
     .sendMessage(chatId, t("bot.session_queued", { position: String(position) }), {
       ...getThreadSendOptions(threadId),
+      reply_markup: buildQueuedPromptKeyboard(queueId),
     })
     .catch(() => {});
 }
@@ -308,7 +346,7 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
           notifyOnQueue: false,
         });
         if (request.notifyOnQueue) {
-          void sendQueuedPromptNotice(bot, request.chatId, request.threadId, position);
+          void sendQueuedPromptNotice(bot, request.chatId, request.threadId, position, request.queueId);
         }
         return;
       }
@@ -367,6 +405,32 @@ export async function dispatchNextQueuedPrompt(sessionRoute: SessionRoute | stri
   } finally {
     drainingQueuedSessions.delete(routeKey);
   }
+}
+
+export async function handleQueueSendNowCallback(ctx: Context): Promise<boolean> {
+  const data = ctx.callbackQuery?.data;
+  if (!data?.startsWith(QUEUE_SEND_NOW_CALLBACK_PREFIX)) {
+    return false;
+  }
+
+  const request = botInstance
+    ? takeQueuedPromptRequestById(data.slice(QUEUE_SEND_NOW_CALLBACK_PREFIX.length))
+    : null;
+  await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
+
+  if (!request || !botInstance) {
+    await ctx.answerCallbackQuery({ text: t("bot.session_queue_send_now_inactive") });
+    return true;
+  }
+
+  logger.info(`[Bot] Sending queued prompt now (steer) for session ${request.sessionId}`);
+  submitPromptRequest(botInstance, {
+    ...request,
+    notifyOnQueue: false,
+    promptOptions: { ...request.promptOptions, delivery: "steer" },
+  });
+  await ctx.answerCallbackQuery({ text: t("bot.session_queue_send_now_done") });
+  return true;
 }
 
 export function __resetQueuedPromptsForTests(): void {
@@ -636,6 +700,7 @@ export async function processUserPrompt(
       fileParts,
       options.modelOverride,
     );
+    const queueId = createQueuedPromptId();
     const position = enqueuePromptRequest({
       sessionRoute,
       sessionId: activeSession.id,
@@ -646,12 +711,15 @@ export async function processUserPrompt(
       promptErrorLogContext: queuedRequest.promptErrorLogContext,
       notifyOnQueue: true,
       scopeKey,
+      queueId,
     });
 
     logger.info(
       `[Bot] Queued prompt for busy session ${activeSession.id} at position ${position}`,
     );
-    await ctx.reply(t("bot.session_queued", { position: String(position) }));
+    await ctx.reply(t("bot.session_queued", { position: String(position) }), {
+      reply_markup: buildQueuedPromptKeyboard(queueId),
+    });
     return true;
   }
 
