@@ -1,6 +1,11 @@
 import fs from "node:fs/promises";
 
-import { cleanupBotRuntime, createBot, startDevopsRuntime } from "../bot/index.js";
+import {
+  cleanupBotRuntime,
+  createBot,
+  startDevopsRuntime,
+  startOrchestratorRuntime,
+} from "../bot/index.js";
 import { config } from "../config.js";
 import { reconcileStoredModelSelection } from "../model/manager.js";
 import { loadSettings } from "../settings/manager.js";
@@ -36,6 +41,7 @@ export async function startBotApp(): Promise<void> {
   const scheduledTaskRuntime = createScheduledTaskRuntime(bot);
   scheduledTaskRuntime.start();
   startDevopsRuntime();
+  startOrchestratorRuntime();
 
   const serverMonitorRuntime = config.serverMonitor.enabled
     ? createAppServerMonitorRuntime(bot)

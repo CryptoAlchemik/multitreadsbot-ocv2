@@ -16,12 +16,14 @@ const mocked = vi.hoisted(() => ({
   warmupCacheMock: vi.fn(),
   cleanupBotRuntimeMock: vi.fn(),
   startDevopsRuntimeMock: vi.fn(),
+  startOrchestratorRuntimeMock: vi.fn(),
 }));
 
 vi.mock("../../src/bot/index.js", () => ({
   createBot: mocked.createBotMock,
   cleanupBotRuntime: mocked.cleanupBotRuntimeMock,
   startDevopsRuntime: mocked.startDevopsRuntimeMock,
+  startOrchestratorRuntime: mocked.startOrchestratorRuntimeMock,
 }));
 
 vi.mock("../../src/scheduled-task/runtime.js", () => ({
@@ -95,6 +97,7 @@ describe("app/start-bot-app server-monitor wiring", () => {
     expect(mocked.monitorStartMock).toHaveBeenCalledOnce();
     expect(mocked.monitorStopMock).toHaveBeenCalledOnce();
     expect(mocked.startDevopsRuntimeMock).toHaveBeenCalledOnce();
+    expect(mocked.startOrchestratorRuntimeMock).toHaveBeenCalledOnce();
   });
 
   it("skips server monitor when disabled", async () => {

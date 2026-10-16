@@ -70,7 +70,20 @@ import {
 } from "./commands/devops.js";
 import { DevopsManager } from "../devops/manager.js";
 import { handleQuotasCallback, handleQuotasCommand } from "./commands/quotas.js";
-import { devopsSettingsManager, getKnownGroupChatIds } from "../settings/manager.js";
+import {
+  createOrchestratorCommand,
+  handleOrchestratorCallback,
+  type OrchestratorCommandDeps,
+  type OrchestratorRuntimeHandle,
+} from "./commands/orchestrator.js";
+import { OrchestratorManager } from "../orchestrator/manager.js";
+import { OrchestratorScheduler } from "../orchestrator/scheduler.js";
+import {
+  devopsSettingsManager,
+  getKnownGroupChatIds,
+  getOrchestratorSettings,
+  setOrchestratorSettings,
+} from "../settings/manager.js";
 import {
   dismissQuestionRequest,
   handleQuestionCallback,
@@ -290,6 +303,64 @@ export function startDevopsRuntime(): void {
   }
   if (getDevopsManager(chatId)) {
     logger.info(`[DevopsManager] DevOps runtime started for chat ${chatId}`);
+  }
+}
+
+let orchestratorRuntime: OrchestratorRuntimeHandle | null = null;
+
+function getOrchestratorRuntime(ctx?: Context): OrchestratorRuntimeHandle | null {
+  if (orchestratorRuntime) {
+    return orchestratorRuntime;
+  }
+  const settings = getOrchestratorSettings();
+  if (!settings.enabled) {
+    return null;
+  }
+  const chatId =
+    (ctx ? getForumChatId(ctx) : undefined) ??
+    settings.chatId ??
+    config.telegram.primaryChatId ??
+    getKnownGroupChatIds()[0];
+  const api = ctx?.api ?? botInstance?.api;
+  if (chatId === undefined || !api) {
+    return null;
+  }
+
+  const manager = new OrchestratorManager(api, chatId, { ensureEventSubscription });
+  const scheduler = new OrchestratorScheduler(manager, settings.checkIntervalMinutes);
+  const handle: OrchestratorRuntimeHandle = { manager, scheduler };
+  orchestratorRuntime = handle;
+  if (settings.chatId !== chatId) {
+    void setOrchestratorSettings({ chatId }).catch((err: unknown) => {
+      logger.warn("[Orchestrator] Failed to persist chat id:", err);
+    });
+  }
+  scheduler.start();
+  void manager.tick("timer").catch((err: unknown) => {
+    logger.error("[Orchestrator] First tick failed:", err);
+  });
+  return handle;
+}
+
+function stopOrchestratorRuntime(): void {
+  orchestratorRuntime?.scheduler.stop();
+  orchestratorRuntime = null;
+}
+
+const orchestratorCommandDeps: OrchestratorCommandDeps = {
+  getRuntime: (ctx) => getOrchestratorRuntime(ctx),
+  stopRuntime: stopOrchestratorRuntime,
+};
+
+/** Starts the global orchestrator at boot when it is enabled in settings. */
+export function startOrchestratorRuntime(): void {
+  if (!getOrchestratorSettings().enabled) {
+    return;
+  }
+  if (getOrchestratorRuntime()) {
+    logger.info("[Orchestrator] Runtime started");
+  } else {
+    logger.info("[Orchestrator] No forum chat known yet, orchestrator starts on first /orchestrator");
   }
 }
 
@@ -1712,6 +1783,7 @@ export function createBot(): Bot<Context> {
     });
   }
   bot.command(BOT_COMMAND.QUOTAS, handleQuotasCommand);
+  bot.command(BOT_COMMAND.ORCHESTRATOR, createOrchestratorCommand(orchestratorCommandDeps));
 
   bot.on("message:text", unknownCommandMiddleware);
 
@@ -1758,6 +1830,7 @@ export function createBot(): Bot<Context> {
       const handledServers = await handleServersCallback(ctx);
       const handledRemoteSe = await handleRemoteSeCallback(ctx, { ensureEventSubscription });
       const handledQuotas = await handleQuotasCallback(ctx);
+      const handledOrchestrator = await handleOrchestratorCallback(ctx, orchestratorCommandDeps);
       let handledDevops = false;
       const callbackData = ctx.callbackQuery?.data;
       if (callbackData?.startsWith("devops:")) {
@@ -1804,7 +1877,8 @@ export function createBot(): Bot<Context> {
         !handledServers &&
         !handledRemoteSe &&
         !handledDevops &&
-        !handledQuotas
+        !handledQuotas &&
+        !handledOrchestrator
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
@@ -2250,6 +2324,7 @@ export function cleanupBotRuntime(reason: string): void {
   stopQuestionRecovery();
   devopsManager?.stop();
   devopsManager = null;
+  stopOrchestratorRuntime();
   summaryAggregator.clear();
   sessionOutputCoordinator.clearAll();
   void liveStream.clearAll(reason);
