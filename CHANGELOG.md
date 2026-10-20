@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-10-20
+
+### Fixed
+
+- Restore the DevOps chatId declaration so settings compilation and boot-time watchdog startup work
+
 ## [0.29.0] - 2026-10-16
 
 Commits: `51330ba` (51330bac2f6c3b65b247d8b7ba4531e6a2c59004)
@@ -173,7 +179,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.29.1...HEAD
+[0.29.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.26.0...v0.29.0
 [0.26.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.25.1...v0.25.2
