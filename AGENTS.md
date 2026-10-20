@@ -92,6 +92,12 @@ OpenCode Server
   - breaking change (`!` / `BREAKING CHANGE`: config/CLI/command incompatibilities) → major,
     only with explicit user approval;
   - `docs`/`test`/`chore`/`ci`/`refactor`-only changes do not require a bump unless the user asks.
+  - **Bump only when merging into `main` (user rule, 2026-10-20):** feature/fix branches and
+    worktrees never touch `package.json`/`package-lock.json` version, `CHANGELOG.md` sections or
+    `vX.Y.Z` tags; they carry plain conventional commits only. The version is computed from the
+    current `main`, bumped, changelogged and tagged in one step at the moment the work lands on
+    `main` (`release.sh` from the worktree, or `--direct` on `main`). Never run `npm version`,
+    create release tags or write changelog sections by hand on a branch.
   - **Fix of an already released feature (user rule, 2026-10-20):** if the change set fixes a
     feature that already shipped in a minor version `N` (`0.N.0`), the fix does not get a plain
     patch bump. Append `N` to the last (patch) group: `0.30.1` + fix of feature from `0.26` →
