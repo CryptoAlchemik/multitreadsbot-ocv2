@@ -92,6 +92,13 @@ OpenCode Server
   - breaking change (`!` / `BREAKING CHANGE`: config/CLI/command incompatibilities) → major,
     only with explicit user approval;
   - `docs`/`test`/`chore`/`ci`/`refactor`-only changes do not require a bump unless the user asks.
+  - **Fix of an already released feature (user rule, 2026-10-20):** if the change set fixes a
+    feature that already shipped in a minor version `N` (`0.N.0`), the fix does not get a plain
+    patch bump. Append `N` to the last (patch) group: `0.30.1` + fix of feature from `0.26` →
+    `0.30.126`; another fix of a feature from `0.23` → `0.30.12623`. If the patch group is `0`
+    there is nothing to append to, so it becomes just `N` (`0.30.0` → `0.30.26`). A new minor
+    release resets the last group to `0` (`0.31.0`). Use `release.sh patch --fix-of N ...`
+    (`N` = minor of the release that introduced the feature, no leading zeros);
   - the bump updates `package.json` + `package-lock.json`;
   - the running bot reports the version from `dist/build-info.json`, written by `npm run build`, so
     always run `npm run build` after the bump and before deploying/restarting; never deploy a
