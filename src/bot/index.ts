@@ -49,6 +49,7 @@ import {
   skillsCommand,
 } from "./commands/skills.js";
 import { ttsCommand } from "./commands/tts.js";
+import { handleToolviewCallback, toolviewCommand } from "./commands/toolview.js";
 import { lsCommand, handleLsCallback } from "./commands/ls.js";
 import { mcpsCommand, handleMcpsCallback } from "./commands/mcps.js";
 import { handleServersCallback, serversCommand } from "./commands/servers.js";
@@ -151,7 +152,12 @@ import {
   setRemoteServerAvailabilityRecoveryNotifier,
 } from "../server/availability-monitor.js";
 import { getStoredModel } from "../model/manager.js";
-import { getCurrentProject } from "../settings/manager.js";
+import {
+  DEFAULT_TOOL_OUTPUT_MODE,
+  getCurrentProject,
+  resolveToolOutputMode,
+  type ToolOutputMode,
+} from "../settings/manager.js";
 import {
   GLOBAL_SCOPE_KEY,
   SCOPE_CONTEXT,
@@ -309,6 +315,29 @@ function getTargetBySessionRoute(
   };
 }
 
+interface ToolOutputPolicy {
+  mode: ToolOutputMode;
+  showCalls: boolean;
+  showFiles: boolean;
+}
+
+// A mode chosen for the topic (or for the project from General) beats the global HIDE_TOOL_* flags,
+// which only act as the default when nothing was chosen.
+function getToolOutputPolicy(sessionRoute: SessionRoute | string): ToolOutputPolicy {
+  const target = getTargetBySessionRoute(sessionRoute);
+  const chosenMode = target ? resolveToolOutputMode(target.scopeKey) : undefined;
+  if (chosenMode) {
+    const visible = chosenMode !== "off";
+    return { mode: chosenMode, showCalls: visible, showFiles: visible };
+  }
+
+  return {
+    mode: DEFAULT_TOOL_OUTPUT_MODE,
+    showCalls: !config.bot.hideToolCallMessages,
+    showFiles: !config.bot.hideToolFileMessages,
+  };
+}
+
 function extractSessionTitleUpdate(
   event: OpenCodeEvent,
 ): { sessionId: string; title: string } | null {
@@ -399,14 +428,15 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       }
 
       const isFileMutationTool = FILE_MUTATION_TOOLS.has(toolInfo.tool);
-      if (config.bot.hideToolCallMessages || isFileMutationTool || toolInfo.tool === "task") {
+      const { mode: outputMode, showCalls } = getToolOutputPolicy(sessionRoute ?? sessionId);
+      if (!showCalls || isFileMutationTool || toolInfo.tool === "task") {
         return;
       }
 
       try {
         const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
         const projectWorktree = target ? getCurrentProject(target.scopeKey)?.worktree : undefined;
-        const message = formatToolInfo(toolInfo, projectWorktree);
+        const message = formatToolInfo(toolInfo, projectWorktree, outputMode);
         if (!message) {
           return;
         }
@@ -433,7 +463,7 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       }
     },
     onSubagent: async ({ sessionId, sessionRoute, subagents }) => {
-      if (config.bot.hideToolCallMessages) {
+      if (!getToolOutputPolicy(sessionRoute ?? sessionId).showCalls) {
         return;
       }
 
@@ -451,14 +481,15 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         return;
       }
 
-      if (config.bot.hideToolFileMessages) {
+      const { mode: outputMode, showFiles } = getToolOutputPolicy(sessionRoute ?? sessionId);
+      if (!showFiles) {
         return;
       }
 
       try {
         const target = getTargetBySessionRoute(sessionRoute ?? sessionId);
         const projectWorktree = target ? getCurrentProject(target.scopeKey)?.worktree : undefined;
-        const toolMessage = formatToolInfo(fileInfo, projectWorktree);
+        const toolMessage = formatToolInfo(fileInfo, projectWorktree, outputMode);
         const caption = prepareDocumentCaption(toolMessage || fileInfo.fileData.caption);
 
         await liveStream.sealCurrentMessage(sessionRoute ?? sessionId, false, true);
@@ -1068,7 +1099,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
       ...(toolInfo.route ? { sessionRoute: toolInfo.route } : {}),
       toolInfo,
       visibleToUser:
-        !config.bot.hideToolCallMessages &&
+        getToolOutputPolicy(toolInfo.route ?? toolInfo.sessionId).showCalls &&
         !FILE_MUTATION_TOOLS.has(toolInfo.tool) &&
         toolInfo.tool !== "task",
     });
@@ -1080,7 +1111,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
       sessionId,
       ...(route ? { sessionRoute: route } : {}),
       subagents,
-      visibleToUser: !config.bot.hideToolCallMessages,
+      visibleToUser: getToolOutputPolicy(route ?? sessionId).showCalls,
     });
   });
 
@@ -1611,6 +1642,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.LAST, lastCommand);
   bot.command(BOT_COMMAND.LAST_USER, lastUserCommand);
   bot.command(BOT_COMMAND.TTS, ttsCommand);
+  bot.command(BOT_COMMAND.TOOLVIEW, toolviewCommand);
   bot.command(BOT_COMMAND.OPENCODE_START, opencodeStartCommand);
   bot.command(BOT_COMMAND.OPENCODE_STOP, opencodeStopCommand);
   bot.command(BOT_COMMAND.OPENCODE_RESTART, opencodeRestartCommand);
@@ -1698,6 +1730,7 @@ export function createBot(): Bot<Context> {
       const handledOrchestration = await handleOrchestrationCallback(ctx);
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledTts = await handleTtsCallback(ctx);
+      const handledToolview = await handleToolviewCallback(ctx);
       const handledRenameCancel = await handleRenameCancel(ctx);
       const handledCommands = await handleCommandsCallback(ctx, { ensureEventSubscription });
       const handledSkills = await handleSkillsCallback(ctx, {
@@ -1746,6 +1779,7 @@ export function createBot(): Bot<Context> {
         !handledOrchestration &&
         !handledCompactConfirm &&
         !handledTts &&
+        !handledToolview &&
         !handledRenameCancel &&
         !handledCommands &&
         !handledSkills &&

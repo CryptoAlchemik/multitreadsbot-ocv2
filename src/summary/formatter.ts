@@ -6,9 +6,12 @@ import type { MessageFormatMode } from "../config.js";
 import { logger } from "../utils/logger.js";
 import { t } from "../i18n/index.js";
 import { getCurrentProject } from "../settings/manager.js";
+import type { ToolOutputMode } from "../settings/manager.js";
 
 const TELEGRAM_MESSAGE_LIMIT = 4096;
 const MARKDOWN_V2_RESERVED_CHARS = /([_\*\[\]\(\)~`>#+\-=|{}.!\\])/g;
+
+const FILE_TOOLS_WITH_PATH = new Set(["read", "edit", "write", "apply_patch"]);
 
 function truncateWithEllipsis(text: string, maxLength: number): string {
   if (text.length <= maxLength) {
@@ -583,7 +586,11 @@ function extractFirstUpdatedFileFromTitle(title: string): string {
   return "";
 }
 
-export function formatToolInfo(toolInfo: ToolInfo, projectWorktree?: string): string | null {
+export function formatToolInfo(
+  toolInfo: ToolInfo,
+  projectWorktree?: string,
+  outputMode: ToolOutputMode = "full",
+): string | null {
   const { tool, input, title } = toolInfo;
   logger.debug(
     `[Formatter] formatToolInfo: tool=${tool}, hasMetadata=${!!toolInfo.metadata}, hasFilediff=${!!toolInfo.metadata?.filediff}`,
@@ -609,8 +616,17 @@ export function formatToolInfo(toolInfo: ToolInfo, projectWorktree?: string): st
     description = `${input.description}\n`;
   }
 
-  if (tool === "bash" && input && typeof input.command === "string") {
+  if ((tool === "bash" || tool === "shell") && input && typeof input.command === "string") {
     details = truncateWithEllipsis(input.command, config.bot.bashToolDisplayMaxLength);
+  }
+
+  if (outputMode === "short" && !FILE_TOOLS_WITH_PATH.has(tool)) {
+    const firstLine = details.split("\n").find((line) => line.trim().length > 0) ?? "";
+    const isMultiline = firstLine.length < details.trim().length;
+    details = truncateWithEllipsis(
+      isMultiline ? `${firstLine.trimEnd()} …` : firstLine,
+      config.bot.bashToolDisplayMaxLength,
+    );
   }
 
   if (tool === "apply_patch") {
@@ -668,7 +684,7 @@ export function formatCompactToolInfo(
   fallback = "-",
   projectWorktree?: string,
 ): string {
-  const formatted = formatToolInfo(toolInfo, projectWorktree);
+  const formatted = formatToolInfo(toolInfo, projectWorktree, "short");
   const normalized = formatted?.replace(/\s*\n+\s*/g, " ").trim() ?? "";
 
   if (!normalized) {

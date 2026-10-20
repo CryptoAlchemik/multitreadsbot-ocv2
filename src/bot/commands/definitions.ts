@@ -30,6 +30,7 @@ export const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
   { command: BOT_COMMAND.LAST, descriptionKey: "cmd.description.last" },
   { command: BOT_COMMAND.LAST_USER, descriptionKey: "cmd.description.last_u" },
   { command: BOT_COMMAND.TTS, descriptionKey: "cmd.description.tts" },
+  { command: BOT_COMMAND.TOOLVIEW, descriptionKey: "cmd.description.toolview" },
   { command: BOT_COMMAND.PROJECTS, descriptionKey: "cmd.description.projects" },
   { command: BOT_COMMAND.WORKTREE, descriptionKey: "cmd.description.worktree" },
   { command: BOT_COMMAND.OPEN, descriptionKey: "cmd.description.open" },

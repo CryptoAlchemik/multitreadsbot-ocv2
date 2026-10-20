@@ -9,6 +9,21 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-10-20
+
+### Added
+
+- `/toolview` command: tool output mode per topic (on / short / off). In General it applies to the whole current project; a topic setting overrides the project one.
+- Short mode collapses tool details to the first line and keeps code files.
+
+### Changed
+
+- Topic and project tool output mode takes priority over `HIDE_TOOL_CALL_MESSAGES` / `HIDE_TOOL_FILE_MESSAGES`, which remain the default when nothing is chosen.
+
+### Fixed
+
+- Multiline shell/execute/MCP tool inputs no longer flood messages with code.
+
 ## [0.29.2] - 2026-10-20
 
 Commits: `140cff4`
@@ -189,7 +204,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.29.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.29.2...v0.31.0
 [0.29.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.26.0...v0.29.0

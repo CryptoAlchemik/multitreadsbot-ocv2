@@ -199,6 +199,43 @@ describe("summary/formatter", () => {
     expect(text!.length).toBeLessThan(longCommand.length + 16);
   });
 
+  it("collapses multiline shell commands and generic tool input in short mode", () => {
+    const shellInfo = {
+      sessionId: "s1",
+      messageId: "m4",
+      callId: "c4",
+      tool: "shell",
+      state: { status: "completed" } as never,
+      input: { command: "cat <<EOF > a.ts\nconst a = 1;\nconst b = 2;\nEOF" },
+    };
+    const executeInfo = {
+      sessionId: "s1",
+      messageId: "m4",
+      callId: "c5",
+      tool: "execute",
+      state: { status: "completed" } as never,
+      input: { code: "const x = await tools.a();\nreturn x;" },
+    };
+
+    expect(formatToolInfo(shellInfo, undefined, "short")).toBe("🛠️ shell cat <<EOF > a.ts …");
+    expect(formatToolInfo(executeInfo, undefined, "short")).toBe(
+      "🛠️ execute const x = await tools.a(); …",
+    );
+  });
+
+  it("keeps the full tool input in full mode", () => {
+    const text = formatToolInfo({
+      sessionId: "s1",
+      messageId: "m4",
+      callId: "c5",
+      tool: "execute",
+      state: { status: "completed" } as never,
+      input: { code: "const x = 1;\nreturn x;" },
+    });
+
+    expect(text).toBe("🛠️ execute const x = 1;\nreturn x;");
+  });
+
   it("formats apply_patch tool details without dumping full patch", () => {
     const text = formatToolInfo({
       sessionId: "s1",
