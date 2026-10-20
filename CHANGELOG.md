@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.29.1] - 2026-10-20
 
+Commits: `8715ad8`
+
 ### Fixed
 
 - Restore the DevOps chatId declaration so settings compilation and boot-time watchdog startup work
