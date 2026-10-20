@@ -146,6 +146,7 @@ If that works, your group workspace is ready.
 | `/sessions`                         | Browse and switch between recent sessions                       |
 | `/projects`                         | Switch between OpenCode projects                                |
 | `/tts`                              | Toggle audio replies globally                                   |
+| `/toolview`                         | Per-topic tool output mode: on / short / off                    |
 | `/rename`                           | Rename the current session                                      |
 | `/goal [pause\|resume\|clear\|OBJECTIVE]` | Show, set, pause, resume, or clear the current session goal |
 | `/commands`                         | Browse and run custom commands                                  |

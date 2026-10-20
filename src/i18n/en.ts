@@ -201,7 +201,8 @@ export const en = {
 
   "service.usage":
     "Usage: /service <start|stop|restart> <service>\n\nUse a service id or name from /status.",
-  "service.usage_with_list": "Usage: /service <start|stop|restart> <service>\n\nServices: {services}",
+  "service.usage_with_list":
+    "Usage: /service <start|stop|restart> <service>\n\nServices: {services}",
   "service.unknown": "🔴 Unknown service `{service}`\n\nServices: {services}",
   "service.running": "🔄 Running {action} for service `{service}`...",
   "service.success": "✅ Service `{service}`: {result}",
@@ -211,17 +212,19 @@ export const en = {
   "service.result.restarted": "restarted",
 
   "server_onboarding.usage": "Usage: /server [alias] or /server [ip]",
-  "server_onboarding.ask_ip": "SSH alias \"{alias}\" not found in ~/.ssh/config. Enter server IP:",
+  "server_onboarding.ask_ip": 'SSH alias "{alias}" not found in ~/.ssh/config. Enter server IP:',
   "server_onboarding.ask_key": "Send the absolute SSH private key path for {ip}:",
-  "server_onboarding.invalid_ip": "Invalid IP address: {ip}. Please provide a valid IPv4 address (e.g. 192.168.1.100):",
-  "server_onboarding.alias_found": "✅ Found existing SSH alias \"{alias}\" (IP: {ip}).",
+  "server_onboarding.invalid_ip":
+    "Invalid IP address: {ip}. Please provide a valid IPv4 address (e.g. 192.168.1.100):",
+  "server_onboarding.alias_found": '✅ Found existing SSH alias "{alias}" (IP: {ip}).',
   "server_onboarding.key_required": "Send an absolute SSH private key path.",
   "server_onboarding.input_required": "Send a text value for this step.",
   "server_onboarding.ask_remote_bot_mode": "Choose Telegram bot mode on remote host:",
   "server_onboarding.remote_bot_disable": "❌ Disable (recommended for nodes)",
   "server_onboarding.remote_bot_keep": "♻️ Keep existing token",
   "server_onboarding.remote_bot_new_token": "🔑 Set new token",
-  "server_onboarding.ask_remote_bot_token_env": "Send the remote token env var name, for example NEW_REMOTE_BOT_TOKEN:",
+  "server_onboarding.ask_remote_bot_token_env":
+    "Send the remote token env var name, for example NEW_REMOTE_BOT_TOKEN:",
   "server_onboarding.ask_restore_selection": "Select repositories to restore on {target}:",
   "server_onboarding.button_confirm_restore": "✅ Confirm Selection",
   "server_onboarding.git_sync_on": "🔄 Git Sync: ON",
@@ -230,15 +233,17 @@ export const en = {
   "server_onboarding.select_at_least_one": "Please select at least one repository.",
   "server_onboarding.running": "Adding server {target}...",
   "server_onboarding.progress": "{message}",
-  "server_onboarding.success":
-    "Server added: {name} ({id}). Add password env var: {passwordEnv}",
+  "server_onboarding.success": "Server added: {name} ({id}). Add password env var: {passwordEnv}",
   "server_onboarding.error": "Failed at {stage}: {error}",
   "server_delete.usage": "Usage: /server_del <ssh-alias>",
   "server_delete.success": "Server {name} ({alias}) has been disabled and removed from /servers.",
   "server_delete.error": "Could not disable server {alias}: {error}",
-  "server_unavailable.command_blocked": "Server {server} is unavailable. Wait for automatic recovery or run /server {alias} to restore it.",
-  "server_unavailable.notice": "Server {server} ({alias}) is unavailable after five SSH attempts. Commands are paused until recovery.",
-  "server_unavailable.recovered": "Server {server} ({alias}) is reachable again and has been restored.",
+  "server_unavailable.command_blocked":
+    "Server {server} is unavailable. Wait for automatic recovery or run /server {alias} to restore it.",
+  "server_unavailable.notice":
+    "Server {server} ({alias}) is unavailable after five SSH attempts. Commands are paused until recovery.",
+  "server_unavailable.recovered":
+    "Server {server} ({alias}) is reachable again and has been restored.",
   "server_recovery.choose": "Server {alias} is unavailable. Choose recovery:",
   "server_recovery.saved": "Enable saved configuration",
   "server_recovery.onboard": "Run onboarding again",
@@ -249,6 +254,23 @@ export const en = {
     "⚠️ Audio replies are unavailable. Set `TTS_API_URL` and `TTS_API_KEY` first.",
   "tts.disabled": "🔇 Audio replies disabled globally.",
   "tts.failed": "⚠️ Failed to generate audio reply.",
+  "tts.failed.reason": "⚠️ Failed to generate audio reply.\nReason: {reason}",
+  "tts.failed.timeout": "the TTS provider did not respond in time",
+  "tts.failed.hint_auth":
+    "Check the TTS API key and that the provider project still has access (for Gemini: AI Studio → Projects / Billing).",
+  "tts.failed.hint_quota": "Request limit reached. Try again later or check the provider quota.",
+  "cmd.description.toolview": "Tool call and file output mode",
+  "toolview.title": "🛠️ Tool output in this topic",
+  "toolview.title.project": "🛠️ Tool output for project {project} (all its topics)",
+  "toolview.current": "Current mode: {mode}",
+  "toolview.current.inherited": "default ({mode})",
+  "toolview.hint":
+    "On: full commands and code files. Short: first line only, files stay. Off: tool calls and code files hidden. Default: use the project setting from General, otherwise On. A topic setting overrides the project one.",
+  "toolview.mode.inherit": "Default",
+  "toolview.mode.full": "On",
+  "toolview.mode.short": "Short",
+  "toolview.mode.off": "Off",
+  "toolview.changed": "Tool output: {mode}",
   "tts.button.say": "🔊 Read aloud",
   "tts.button.always": "🔁 Always for this session",
   "tts.button.always_off": "🔇 Stop voicing this session",
@@ -350,8 +372,7 @@ export const en = {
   "remote_se.missing_manage_topics":
     "❌ The bot administrator account needs the Manage Topics permission.",
   "remote_se.button.retry": "🔄 Retry",
-  "remote_se.prompt_users":
-    "Step 2/3: Send the allowed Telegram user IDs separated by commas.",
+  "remote_se.prompt_users": "Step 2/3: Send the allowed Telegram user IDs separated by commas.",
   "remote_se.invalid_users": "❌ No valid user IDs were provided.",
   "remote_se.mode_admin": "🛡️ Admin approvals in the origin General topic",
   "remote_se.mode_local": "👥 Local approvals in the remote session topic",
@@ -380,11 +401,11 @@ export const en = {
   "open.folder_name_invalid":
     "⚠️ Invalid folder name. Use 1-100 characters without slashes, not starting with a dot.",
   "open.tag_offer": "🏷 Project tag: {current}",
-  "open.folder_exists": "⚠️ A folder named \"{name}\" already exists. Send a different name.",
+  "open.folder_exists": '⚠️ A folder named "{name}" already exists. Send a different name.',
   "open.tag_button": "🏷 Project tag",
   "open.tag_none": "not set",
   "open.tag_prompt":
-    "🏷 Send a tag (an emoji or short text) for project {project}.\nIt will be added to the start of topic names: \"<tag>: <session title>\".\n\nCurrent tag: {current}",
+    '🏷 Send a tag (an emoji or short text) for project {project}.\nIt will be added to the start of topic names: "<tag>: <session title>".\n\nCurrent tag: {current}',
   "open.tag_remove": "🧹 Remove tag",
   "open.tag_invalid": "⚠️ Invalid tag. Use 1-16 characters on a single line.",
   "open.tag_scope_prompt":
@@ -394,9 +415,11 @@ export const en = {
   "open.tag_scope_new": "🆕 New sessions only",
   "open.tag_scope_all": "🔄 New and existing",
   "open.tag_saved_new": "✅ Tag saved for new sessions of {project}: {tag}",
-  "open.tag_saved_all": "✅ Tag saved for {project}: {tag}\nTopics renamed: {updated}, failed: {failed}",
+  "open.tag_saved_all":
+    "✅ Tag saved for {project}: {tag}\nTopics renamed: {updated}, failed: {failed}",
   "open.tag_removed_new": "✅ Tag removed for new sessions of {project}",
-  "open.tag_removed_all": "✅ Tag removed for {project}\nTopics renamed: {updated}, failed: {failed}",
+  "open.tag_removed_all":
+    "✅ Tag removed for {project}\nTopics renamed: {updated}, failed: {failed}",
   "open.tag_expired": "⚠️ This tag request has expired. Open the project again with /open.",
   "open.tag_error": "🔴 Failed to update the project tag.",
   "open.no_subfolders": "📭 No subfolders",
@@ -640,10 +663,14 @@ export const en = {
   "question.no_active_project": "❌ No active project",
   "question.no_active_request": "❌ No active request",
   "question.send_answers_error": "❌ Failed to send answers to agent",
-  "question.expired_not_delivered": "⚠️ The question expired or was cancelled, so your answer was NOT delivered to the agent.",
-  "question.detached_notice": "ℹ️ The agent's question was interrupted, but you can still answer — your answer will be sent to the agent as a regular message.",
-  "question.answers_sent_as_message": "✅ The question had already expired, so your answer was sent to the agent as a regular message.",
-  "question.late_answers_empty": "ℹ️ The question was closed and no answers were given, so nothing was sent to the agent.",
+  "question.expired_not_delivered":
+    "⚠️ The question expired or was cancelled, so your answer was NOT delivered to the agent.",
+  "question.detached_notice":
+    "ℹ️ The agent's question was interrupted, but you can still answer — your answer will be sent to the agent as a regular message.",
+  "question.answers_sent_as_message":
+    "✅ The question had already expired, so your answer was sent to the agent as a regular message.",
+  "question.late_answers_empty":
+    "ℹ️ The question was closed and no answers were given, so nothing was sent to the agent.",
   "question.multi_hint": "\n(You can select multiple options)",
   "question.button.submit": "✅ Done",
   "question.button.custom": "🔤 Custom answer",
@@ -788,7 +815,8 @@ export const en = {
   "goal.no_session": "⚠️ No active session. Create or select a session first.",
   "goal.disabled":
     "⚠️ Goal is disabled for server {server}. Set goal.provider in servers.json to enable it.",
-  "goal.omo_unavailable": "⚠️ Goal provider omo unavailable: OpenCode server has no /goal command yet.",
+  "goal.omo_unavailable":
+    "⚠️ Goal provider omo unavailable: OpenCode server has no /goal command yet.",
   "goal.omo_forwarded": "🎯 Forwarding to OpenCode\n{command}",
   "goal.objective_too_long": "⚠️ Goal objective is too long (max {max} characters).",
   "goal.error": "🔴 Goal command failed. Check the bot logs for details.",
@@ -897,18 +925,21 @@ export const en = {
   "devops.alert.findings_changed": "🚨 <b>Watchdog findings changed</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog recovered</b>: no findings.",
   "devops.command.unavailable": "❌ DevOps integration unavailable.",
-  "devops.command.topic_active": "🛠 <b>DevOps &amp; System Health</b>\n\nForum topic active (thread ID: <code>{threadId}</code>).\nUse buttons below to run checks, sync tasks, or view reports:",
+  "devops.command.topic_active":
+    "🛠 <b>DevOps &amp; System Health</b>\n\nForum topic active (thread ID: <code>{threadId}</code>).\nUse buttons below to run checks, sync tasks, or view reports:",
   "devops.command.topic_failed": "❌ Failed to access DevOps topic.",
   "devops.check.running": "🔍 Running watchdog health check...",
   "devops.check.healthy": "✅ All services and processes are healthy.",
-  "devops.check.findings": "⚠️ Watchdog reported {count} finding(s). Details are in the DevOps topic.",
+  "devops.check.findings":
+    "⚠️ Watchdog reported {count} finding(s). Details are in the DevOps topic.",
   "devops.check.in_progress": "⏳ A watchdog check is already in progress.",
   "devops.check.failed": "❌ Error running watchdog check.",
   "devops.callback.check_healthy": "✅ All systems healthy!",
   "devops.callback.check_findings": "⚠️ Watchdog reported {count} finding(s).",
   "devops.callback.check_in_progress": "⏳ Check already in progress.",
   "devops.sync.running": "🔄 Extracting tasks and previewing GitHub sync (dry run)...",
-  "devops.sync.preview": "<b>GitHub task sync preview (dry run)</b>\nExtracted tasks: {extracted}\nWould create: {created} | update: {updated} | skip: {skipped} | errors: {errors}",
+  "devops.sync.preview":
+    "<b>GitHub task sync preview (dry run)</b>\nExtracted tasks: {extracted}\nWould create: {created} | update: {updated} | skip: {skipped} | errors: {errors}",
   "devops.sync.failed": "❌ Error syncing tasks with GitHub.",
   "devops.report.running": "📊 Fetching latest operations report...",
   "devops.report.failed": "❌ Error generating DevOps report.",

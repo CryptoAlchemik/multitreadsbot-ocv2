@@ -9,6 +9,7 @@ export const BOT_COMMAND = {
   LAST: "last",
   LAST_USER: "last_u",
   TTS: "tts",
+  TOOLVIEW: "toolview",
   PROJECTS: "projects",
   WORKTREE: "worktree",
   OPEN: "open",

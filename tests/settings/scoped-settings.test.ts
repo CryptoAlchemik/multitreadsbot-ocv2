@@ -14,6 +14,12 @@ import {
   isTtsEnabled,
   setSelectedServerId,
   setTtsEnabled,
+  getToolOutputMode,
+  getScopeToolOutputMode,
+  setToolOutputMode,
+  getProjectToolOutputMode,
+  setProjectToolOutputMode,
+  resolveToolOutputMode,
   getOrchestrationSettings,
   setOrchestrationSettings,
   getGroupAllowedUserIds,
@@ -49,6 +55,39 @@ describe("project tags", () => {
 describe("settings scoped values", () => {
   beforeEach(() => {
     __resetSettingsForTests();
+  });
+
+  it("stores tool output mode per scope and defaults to full", () => {
+    expect(getToolOutputMode("chat:1:10")).toBe("full");
+
+    setToolOutputMode("short", "chat:1:10");
+    setToolOutputMode("off", "chat:1:20");
+
+    expect(getToolOutputMode("chat:1:10")).toBe("short");
+    expect(getToolOutputMode("chat:1:20")).toBe("off");
+    expect(getToolOutputMode("chat:1:30")).toBe("full");
+
+    setToolOutputMode(undefined, "chat:1:10");
+    expect(getToolOutputMode("chat:1:10")).toBe("full");
+    expect(getScopeToolOutputMode("chat:1:10")).toBeUndefined();
+  });
+
+  it("lets the topic mode win over the project mode set from General", async () => {
+    setCurrentProject({ id: "p", worktree: "/repo", serverId: "staging" }, "chat:1:10");
+    setCurrentProject({ id: "p", worktree: "/repo", serverId: "staging" }, "chat:1:20");
+    expect(resolveToolOutputMode("chat:1:10")).toBeUndefined();
+
+    await setProjectToolOutputMode("staging", "/repo", "off");
+    expect(resolveToolOutputMode("chat:1:10")).toBe("off");
+    expect(resolveToolOutputMode("chat:1:20")).toBe("off");
+
+    setToolOutputMode("full", "chat:1:10");
+    expect(resolveToolOutputMode("chat:1:10")).toBe("full");
+    expect(resolveToolOutputMode("chat:1:20")).toBe("off");
+
+    await setProjectToolOutputMode("staging", "/repo", undefined);
+    expect(resolveToolOutputMode("chat:1:20")).toBeUndefined();
+    expect(getProjectToolOutputMode("staging", "/repo")).toBeUndefined();
   });
 
   it("stores project per scope", () => {

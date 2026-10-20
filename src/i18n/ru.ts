@@ -197,7 +197,8 @@ export const ru: I18nDictionary = {
 
   "service.usage":
     "Использование: /service <start|stop|restart> <service>\n\nУкажите id или имя сервиса из /status.",
-  "service.usage_with_list": "Использование: /service <start|stop|restart> <service>\n\nСервисы: {services}",
+  "service.usage_with_list":
+    "Использование: /service <start|stop|restart> <service>\n\nСервисы: {services}",
   "service.unknown": "🔴 Неизвестный сервис `{service}`\n\nСервисы: {services}",
   "service.running": "🔄 Выполняю {action} для сервиса `{service}`...",
   "service.success": "✅ Сервис `{service}`: {result}",
@@ -207,18 +208,22 @@ export const ru: I18nDictionary = {
   "service.result.restarted": "перезапущен",
 
   "server_onboarding.usage": "Использование: /server [alias] или /server [ip]",
-  "server_onboarding.ask_ip": "SSH алиас \"{alias}\" не найден в ~/.ssh/config. Введите IP сервера:",
+  "server_onboarding.ask_ip": 'SSH алиас "{alias}" не найден в ~/.ssh/config. Введите IP сервера:',
   "server_onboarding.ask_key": "Отправьте абсолютный путь к SSH private key для {ip}:",
-  "server_onboarding.invalid_ip": "Некорректный IP адрес: {ip}. Пожалуйста, введите корректный IPv4 (например, 192.168.1.100):",
-  "server_onboarding.alias_found": "✅ Найден существующий SSH алиас \"{alias}\" (IP: {ip}).",
+  "server_onboarding.invalid_ip":
+    "Некорректный IP адрес: {ip}. Пожалуйста, введите корректный IPv4 (например, 192.168.1.100):",
+  "server_onboarding.alias_found": '✅ Найден существующий SSH алиас "{alias}" (IP: {ip}).',
   "server_onboarding.key_required": "Отправьте абсолютный путь к SSH private key.",
   "server_onboarding.input_required": "Отправьте текстовое значение для этого шага.",
-  "server_onboarding.ask_remote_bot_mode": "Укажите режим работы Telegram-бота на удаленном сервере:",
+  "server_onboarding.ask_remote_bot_mode":
+    "Укажите режим работы Telegram-бота на удаленном сервере:",
   "server_onboarding.remote_bot_disable": "❌ Отключить (рекомендуется для нод)",
   "server_onboarding.remote_bot_keep": "♻️ Оставить старый токен",
   "server_onboarding.remote_bot_new_token": "🔑 Задать новый токен",
-  "server_onboarding.ask_remote_bot_token_env": "Отправьте имя env-переменной для нового remote token, например NEW_REMOTE_BOT_TOKEN:",
-  "server_onboarding.ask_restore_selection": "Выберите репозитории для восстановления на сервере {target}:",
+  "server_onboarding.ask_remote_bot_token_env":
+    "Отправьте имя env-переменной для нового remote token, например NEW_REMOTE_BOT_TOKEN:",
+  "server_onboarding.ask_restore_selection":
+    "Выберите репозитории для восстановления на сервере {target}:",
   "server_onboarding.button_confirm_restore": "✅ Подтвердить выбор",
   "server_onboarding.git_sync_on": "🔄 Синхронизация из Git: ВКЛ",
   "server_onboarding.git_sync_off": "🔄 Синхронизация из Git: ВЫКЛ",
@@ -232,8 +237,10 @@ export const ru: I18nDictionary = {
   "server_delete.usage": "Использование: /server_del <ssh-алиас>",
   "server_delete.success": "Сервер {name} ({alias}) отключен и удален из /servers.",
   "server_delete.error": "Не удалось отключить сервер {alias}: {error}",
-  "server_unavailable.command_blocked": "Сервер {server} недоступен. Дождитесь автоматического восстановления или выполните /server {alias}, чтобы восстановить его.",
-  "server_unavailable.notice": "Сервер {server} ({alias}) недоступен после пяти попыток SSH. Команды приостановлены до восстановления.",
+  "server_unavailable.command_blocked":
+    "Сервер {server} недоступен. Дождитесь автоматического восстановления или выполните /server {alias}, чтобы восстановить его.",
+  "server_unavailable.notice":
+    "Сервер {server} ({alias}) недоступен после пяти попыток SSH. Команды приостановлены до восстановления.",
   "server_unavailable.recovered": "Сервер {server} ({alias}) снова доступен и восстановлен.",
   "server_recovery.choose": "Сервер {alias} недоступен. Выберите восстановление:",
   "server_recovery.saved": "Включить сохраненную конфигурацию",
@@ -241,9 +248,28 @@ export const ru: I18nDictionary = {
   "server_recovery.saved_success": "Сохраненная конфигурация {alias} включена.",
 
   "tts.enabled": "🔊 Аудиоответы включены глобально.",
-  "tts.not_configured": "⚠️ Аудиоответы недоступны. Сначала настройте TTS-провайдера (`TTS_API_URL` и `TTS_API_KEY` либо `TTS_GEMINI_API_KEY`).",
+  "tts.not_configured":
+    "⚠️ Аудиоответы недоступны. Сначала настройте TTS-провайдера (`TTS_API_URL` и `TTS_API_KEY` либо `TTS_GEMINI_API_KEY`).",
   "tts.disabled": "🔇 Аудиоответы выключены глобально.",
   "tts.failed": "⚠️ Не удалось создать аудиоответ.",
+  "tts.failed.reason": "⚠️ Не удалось создать аудиоответ.\nПричина: {reason}",
+  "tts.failed.timeout": "TTS-провайдер не ответил вовремя",
+  "tts.failed.hint_auth":
+    "Проверьте TTS-ключ и что у проекта провайдера есть доступ (для Gemini: AI Studio → Projects / Billing).",
+  "tts.failed.hint_quota":
+    "Достигнут лимит запросов. Повторите позже или проверьте квоту провайдера.",
+  "cmd.description.toolview": "Режим вывода вызовов инструментов и файлов",
+  "toolview.title": "🛠️ Вывод инструментов в этом топике",
+  "toolview.title.project": "🛠️ Вывод инструментов для проекта {project} (все его топики)",
+  "toolview.current": "Текущий режим: {mode}",
+  "toolview.current.inherited": "по умолчанию ({mode})",
+  "toolview.hint":
+    "Вкл: полные команды и файлы с кодом. Сокращённо: только первая строка, файлы остаются. Выкл: вызовы инструментов и файлы с кодом скрыты. По умолчанию: настройка проекта из General, иначе Вкл. Настройка топика приоритетнее настройки проекта.",
+  "toolview.mode.inherit": "По умолчанию",
+  "toolview.mode.full": "Вкл",
+  "toolview.mode.short": "Сокращённо",
+  "toolview.mode.off": "Выкл",
+  "toolview.changed": "Вывод инструментов: {mode}",
   "tts.button.say": "🔊 Озвучить это",
   "tts.button.always": "🔁 Всегда для этой сессии",
   "tts.button.always_off": "🔇 Не озвучивать эту сессию",
@@ -322,11 +348,11 @@ export const ru: I18nDictionary = {
   "open.folder_name_invalid":
     "⚠️ Некорректное название папки. Используйте 1-100 символов без слэшей, не начиная с точки.",
   "open.tag_offer": "🏷 Тег проекта: {current}",
-  "open.folder_exists": "⚠️ Папка \"{name}\" уже существует. Отправьте другое название.",
+  "open.folder_exists": '⚠️ Папка "{name}" уже существует. Отправьте другое название.',
   "open.tag_button": "🏷 Тег проекта",
   "open.tag_none": "не задан",
   "open.tag_prompt":
-    "🏷 Отправьте тег (эмодзи или короткий текст) для проекта {project}.\nОн будет добавлен в начало названий топиков: \"<тег>: <название сессии>\".\n\nТекущий тег: {current}",
+    '🏷 Отправьте тег (эмодзи или короткий текст) для проекта {project}.\nОн будет добавлен в начало названий топиков: "<тег>: <название сессии>".\n\nТекущий тег: {current}',
   "open.tag_remove": "🧹 Убрать тег",
   "open.tag_invalid": "⚠️ Некорректный тег. Используйте 1-16 символов в одной строке.",
   "open.tag_scope_prompt":
@@ -336,9 +362,11 @@ export const ru: I18nDictionary = {
   "open.tag_scope_new": "🆕 Только новые",
   "open.tag_scope_all": "🔄 Новые и существующие",
   "open.tag_saved_new": "✅ Тег сохранён для новых сессий {project}: {tag}",
-  "open.tag_saved_all": "✅ Тег сохранён для {project}: {tag}\nПереименовано топиков: {updated}, ошибок: {failed}",
+  "open.tag_saved_all":
+    "✅ Тег сохранён для {project}: {tag}\nПереименовано топиков: {updated}, ошибок: {failed}",
   "open.tag_removed_new": "✅ Тег убран для новых сессий {project}",
-  "open.tag_removed_all": "✅ Тег убран для {project}\nПереименовано топиков: {updated}, ошибок: {failed}",
+  "open.tag_removed_all":
+    "✅ Тег убран для {project}\nПереименовано топиков: {updated}, ошибок: {failed}",
   "open.tag_expired": "⚠️ Запрос тега устарел. Откройте проект заново через /open.",
   "open.tag_error": "🔴 Не удалось обновить тег проекта.",
   "open.no_subfolders": "📭 Нет подпапок",
@@ -351,8 +379,7 @@ export const ru: I18nDictionary = {
   "sessions.select": "Выберите сессию:",
   "sessions.select_page": "Выберите сессию (страница {page}):",
   "sessions.select_with_archived": "Выберите сессию (включая архивные):",
-  "sessions.select_with_archived_page":
-    "Выберите сессию (включая архивные, страница {page}):",
+  "sessions.select_with_archived_page": "Выберите сессию (включая архивные, страница {page}):",
   "sessions.fetch_error":
     "🔴 OpenCode Server недоступен или произошла ошибка при получении списка сессий.",
   "sessions.select_project_first": "🔴 Проект не выбран. Используйте /projects.",
@@ -582,10 +609,14 @@ export const ru: I18nDictionary = {
   "question.no_active_project": "❌ Нет активного проекта",
   "question.no_active_request": "❌ Нет активного запроса",
   "question.send_answers_error": "❌ Не удалось отправить ответы агенту",
-  "question.expired_not_delivered": "⚠️ Вопрос устарел или был отменён, поэтому ваш ответ НЕ доставлен агенту.",
-  "question.detached_notice": "ℹ️ Вопрос агента был прерван, но вы всё ещё можете ответить — ответ будет отправлен агенту обычным сообщением.",
-  "question.answers_sent_as_message": "✅ Вопрос уже устарел, поэтому ваш ответ отправлен агенту обычным сообщением.",
-  "question.late_answers_empty": "ℹ️ Вопрос закрыт, и ответов не было, поэтому агенту ничего не отправлено.",
+  "question.expired_not_delivered":
+    "⚠️ Вопрос устарел или был отменён, поэтому ваш ответ НЕ доставлен агенту.",
+  "question.detached_notice":
+    "ℹ️ Вопрос агента был прерван, но вы всё ещё можете ответить — ответ будет отправлен агенту обычным сообщением.",
+  "question.answers_sent_as_message":
+    "✅ Вопрос уже устарел, поэтому ваш ответ отправлен агенту обычным сообщением.",
+  "question.late_answers_empty":
+    "ℹ️ Вопрос закрыт, и ответов не было, поэтому агенту ничего не отправлено.",
   "question.multi_hint": "\n(Можно выбрать несколько вариантов)",
   "question.button.submit": "✅ Готово",
   "question.button.custom": "🔤 Свой ответ",
@@ -613,8 +644,7 @@ export const ru: I18nDictionary = {
   "orchestration.button.disable": "⏹ Выключить",
   "orchestration.button.done": "✔️ Готово",
   "orchestration.step.model": "🎼 Шаг 1/2: выберите модель для сабагентов.",
-  "orchestration.step.permissions":
-    "🎼 Шаг 2/2: выберите уровень прав для сессии и её сабагентов.",
+  "orchestration.step.permissions": "🎼 Шаг 2/2: выберите уровень прав для сессии и её сабагентов.",
   "orchestration.step.custom":
     "🎼 Кастомные права. Нажимайте на категорию для переключения: ✅ разрешено → ❓ спрашивать → 🚫 запрещено. Чтение файлов и делегирование сабагентам разрешены всегда.",
   "orchestration.model.session_default": "Как у сессии",
@@ -637,7 +667,8 @@ export const ru: I18nDictionary = {
     "⚠️ Настройки сохранены, но пока не применены к текущей сессии. Повторим при следующем сообщении.",
   "orchestration.error": "🔴 Не удалось обновить настройки оркестрации.",
   "projects.selected_pinned": "📁 {project}\n📂 {path}",
-  "projects.selected_hint": "📋 Сессия сброшена. Используйте /sessions или /new для работы с этим проектом.",
+  "projects.selected_hint":
+    "📋 Сессия сброшена. Используйте /sessions или /new для работы с этим проектом.",
   "keyboard.variant": "💭 {name}",
   "keyboard.variant_default": "💡 Default",
   "keyboard.updated": "⌨️ Клавиатура обновлена",
@@ -731,7 +762,8 @@ export const ru: I18nDictionary = {
   "goal.no_session": "⚠️ Нет активной сессии. Сначала создайте или выберите сессию.",
   "goal.disabled":
     "⚠️ Цели отключены для сервера {server}. Установите goal.provider в servers.json, чтобы включить их.",
-  "goal.omo_unavailable": "⚠️ Провайдер целей omo недоступен: на сервере OpenCode пока нет команды /goal.",
+  "goal.omo_unavailable":
+    "⚠️ Провайдер целей omo недоступен: на сервере OpenCode пока нет команды /goal.",
   "goal.omo_forwarded": "🎯 Передаю в OpenCode\n{command}",
   "goal.objective_too_long": "⚠️ Текст цели слишком длинный (максимум {max} символов).",
   "goal.error": "🔴 Команда цели не выполнена. Подробности в логах бота.",
@@ -898,7 +930,8 @@ export const ru: I18nDictionary = {
   "devops.alert.findings_changed": "🚨 <b>Изменился список проблем watchdog</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog: состояние восстановлено</b>, проблем нет.",
   "devops.command.unavailable": "❌ Интеграция DevOps недоступна.",
-  "devops.command.topic_active": "🛠 <b>DevOps и состояние системы</b>\n\nТопик форума активен (ID темы: <code>{threadId}</code>).\nИспользуйте кнопки ниже, чтобы запустить проверки, синхронизировать задачи или открыть отчет:",
+  "devops.command.topic_active":
+    "🛠 <b>DevOps и состояние системы</b>\n\nТопик форума активен (ID темы: <code>{threadId}</code>).\nИспользуйте кнопки ниже, чтобы запустить проверки, синхронизировать задачи или открыть отчет:",
   "devops.command.topic_failed": "❌ Не удалось открыть топик DevOps.",
   "devops.check.running": "🔍 Запускаю проверку watchdog...",
   "devops.check.healthy": "✅ Все сервисы и процессы работают штатно.",
@@ -908,8 +941,10 @@ export const ru: I18nDictionary = {
   "devops.callback.check_healthy": "✅ Все системы в норме!",
   "devops.callback.check_findings": "⚠️ Watchdog сообщил о проблемах: {count}.",
   "devops.callback.check_in_progress": "⏳ Проверка уже выполняется.",
-  "devops.sync.running": "🔄 Извлекаю задачи и показываю предпросмотр синхронизации с GitHub (пробный запуск)...",
-  "devops.sync.preview": "<b>Предпросмотр синхронизации задач с GitHub (пробный запуск)</b>\nИзвлечено задач: {extracted}\nБудет создано: {created} | обновлено: {updated} | пропущено: {skipped} | ошибок: {errors}",
+  "devops.sync.running":
+    "🔄 Извлекаю задачи и показываю предпросмотр синхронизации с GitHub (пробный запуск)...",
+  "devops.sync.preview":
+    "<b>Предпросмотр синхронизации задач с GitHub (пробный запуск)</b>\nИзвлечено задач: {extracted}\nБудет создано: {created} | обновлено: {updated} | пропущено: {skipped} | ошибок: {errors}",
   "devops.sync.failed": "❌ Ошибка синхронизации задач с GitHub.",
   "devops.report.running": "📊 Получаю последний отчет об операциях...",
   "devops.report.failed": "❌ Ошибка при создании отчета DevOps.",

@@ -79,6 +79,10 @@ export interface TopicSessionBinding {
   approvalMode?: "admin" | "local";
 }
 
+export const TOOL_OUTPUT_MODES = ["full", "short", "off"] as const;
+export type ToolOutputMode = (typeof TOOL_OUTPUT_MODES)[number];
+export const DEFAULT_TOOL_OUTPUT_MODE: ToolOutputMode = "full";
+
 export interface ScopeState {
   selectedServerId?: string;
   project?: ProjectInfo;
@@ -87,6 +91,7 @@ export interface ScopeState {
   model?: ModelInfo;
   pinnedMessageId?: number;
   ttsEnabled?: boolean;
+  toolOutputMode?: ToolOutputMode;
   orchestration?: OrchestrationSettings;
 }
 
@@ -143,6 +148,8 @@ export interface Settings {
   unavailableServers?: Record<string, ServerAvailabilityRecord>;
   devops?: DevopsSettings;
   projectTags?: Record<string, string>;
+  /** Tool output mode set from the General topic; applies to every topic of the project. */
+  projectToolOutputModes?: Record<string, ToolOutputMode>;
 }
 
 interface LegacySettings {
@@ -169,6 +176,7 @@ interface SettingsIndexes {
   scopedModels: Record<string, ModelInfo>;
   scopedPinnedMessageIds: Record<string, number>;
   scopedTtsEnabled: Record<string, boolean>;
+  scopedToolOutputMode: Record<string, ToolOutputMode>;
   scopedOrchestration: Record<string, OrchestrationSettings>;
   topicSessionBindings: Record<string, TopicSessionBinding>;
 }
@@ -185,6 +193,7 @@ function createEmptyIndexes(): SettingsIndexes {
     scopedModels: {},
     scopedPinnedMessageIds: {},
     scopedTtsEnabled: {},
+    scopedToolOutputMode: {},
     scopedOrchestration: {},
     topicSessionBindings: {},
   };
@@ -701,6 +710,20 @@ function sanitizeProjectTags(value: unknown): Record<string, string> | undefined
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
+function sanitizeProjectToolOutputModes(
+  value: unknown,
+): Record<string, ToolOutputMode> | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, ToolOutputMode] => TOOL_OUTPUT_MODES.some((mode) => mode === entry[1]),
+  );
+
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 function sanitizeSessionDirectoryCacheInfo(value: unknown): SessionDirectoryCacheInfo | undefined {
   if (!isObject(value)) {
     return undefined;
@@ -852,6 +875,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
   const pinnedMessageId =
     typeof value.pinnedMessageId === "number" ? value.pinnedMessageId : undefined;
   const ttsEnabled = typeof value.ttsEnabled === "boolean" ? value.ttsEnabled : undefined;
+  const toolOutputMode = TOOL_OUTPUT_MODES.find((mode) => mode === value.toolOutputMode);
   const orchestration = sanitizeOrchestrationSettings(value.orchestration);
 
   if (
@@ -862,6 +886,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
     !model &&
     pinnedMessageId === undefined &&
     ttsEnabled === undefined &&
+    toolOutputMode === undefined &&
     !orchestration
   ) {
     return undefined;
@@ -875,6 +900,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
     model,
     pinnedMessageId,
     ttsEnabled,
+    toolOutputMode,
     orchestration,
   };
 }
@@ -1059,6 +1085,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
       unavailableServers && Object.keys(unavailableServers).length > 0 ? unavailableServers : undefined,
     devops: sanitizeDevopsSettings(value.devops),
     projectTags: sanitizeProjectTags(value.projectTags),
+    projectToolOutputModes: sanitizeProjectToolOutputModes(value.projectToolOutputModes),
   };
 }
 
@@ -1114,6 +1141,7 @@ function isEmptyScopeState(state: ScopeState | TopicScopeState | undefined): boo
     state.model === undefined &&
     state.pinnedMessageId === undefined &&
     state.ttsEnabled === undefined &&
+    state.toolOutputMode === undefined &&
     state.orchestration === undefined &&
     (!("binding" in state) || state.binding === undefined)
   );
@@ -1246,6 +1274,10 @@ function rebuildIndexes(settings: Settings): SettingsIndexes {
 
     if (state.ttsEnabled !== undefined) {
       indexes.scopedTtsEnabled[scopeKey] = state.ttsEnabled;
+    }
+
+    if (state.toolOutputMode !== undefined) {
+      indexes.scopedToolOutputMode[scopeKey] = state.toolOutputMode;
     }
 
     if (state.orchestration) {
@@ -1631,6 +1663,68 @@ export function isTtsEnabled(scopeKey: string = GLOBAL_SCOPE_KEY): boolean {
 
 export function setTtsEnabled(enabled: boolean, scopeKey: string = GLOBAL_SCOPE_KEY): void {
   updateScopeState(scopeKey, "ttsEnabled", enabled);
+}
+
+/** Mode explicitly chosen for this scope (topic/DM/General); undefined means "inherit". */
+export function getScopeToolOutputMode(
+  scopeKey: string = GLOBAL_SCOPE_KEY,
+): ToolOutputMode | undefined {
+  return getScopedMap(currentIndexes.scopedToolOutputMode, normalizeScopeKey(scopeKey));
+}
+
+export function getToolOutputMode(scopeKey: string = GLOBAL_SCOPE_KEY): ToolOutputMode {
+  return getScopeToolOutputMode(scopeKey) ?? DEFAULT_TOOL_OUTPUT_MODE;
+}
+
+/** Passing undefined clears the explicit scope mode so the scope inherits again. */
+export function setToolOutputMode(
+  mode: ToolOutputMode | undefined,
+  scopeKey: string = GLOBAL_SCOPE_KEY,
+): void {
+  updateScopeState(scopeKey, "toolOutputMode", mode);
+}
+
+function createProjectKey(serverId: string | undefined, worktree: string): string {
+  return `${normalizeServerId(serverId)}:${worktree}`;
+}
+
+export function getProjectToolOutputMode(
+  serverId: string | undefined,
+  worktree: string,
+): ToolOutputMode | undefined {
+  return currentSettings.projectToolOutputModes?.[createProjectKey(serverId, worktree)];
+}
+
+export function setProjectToolOutputMode(
+  serverId: string | undefined,
+  worktree: string,
+  mode: ToolOutputMode | undefined,
+): Promise<void> {
+  if (!guardWritableSettings("project tool output mode update")) {
+    return Promise.resolve();
+  }
+
+  const key = createProjectKey(serverId, worktree);
+  const next = { ...currentSettings.projectToolOutputModes };
+  if (mode) {
+    next[key] = mode;
+  } else {
+    delete next[key];
+  }
+
+  currentSettings.projectToolOutputModes = Object.keys(next).length > 0 ? next : undefined;
+  return writeSettingsFile(currentSettings);
+}
+
+/** Topic mode wins over the project mode set from General; undefined falls back to env defaults. */
+export function resolveToolOutputMode(scopeKey: string): ToolOutputMode | undefined {
+  const scopeMode = getScopeToolOutputMode(scopeKey);
+  if (scopeMode) {
+    return scopeMode;
+  }
+
+  const project = getCurrentProject(scopeKey);
+  return project ? getProjectToolOutputMode(project.serverId, project.worktree) : undefined;
 }
 
 export function getOrchestrationSettings(
