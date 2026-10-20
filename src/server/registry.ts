@@ -1,6 +1,8 @@
 import { promises as fs } from "fs";
 import { getRuntimePaths } from "../runtime/paths.js";
-import type { ServerConfig, ServersConfigFile } from "./types.js";
+import type { GoalProviderKind, ServerConfig, ServerGoalConfig, ServersConfigFile } from "./types.js";
+
+const GOAL_PROVIDERS: readonly GoalProviderKind[] = ["off", "openchamber", "omo"];
 
 const DEFAULT_STACK_SCRIPT =
   process.env.OPENCODE_STACK_SCRIPT ?? "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh";
@@ -76,6 +78,29 @@ function assertServersConfig(value: unknown): asserts value is ServersConfigFile
   }
 }
 
+function validateGoalConfig(serverId: string, goal: ServerGoalConfig): void {
+  if (!GOAL_PROVIDERS.includes(goal.provider)) {
+    throw new Error(
+      `Server ${serverId} goal.provider must be one of: ${GOAL_PROVIDERS.join(", ")}`,
+    );
+  }
+
+  if (goal.provider !== "openchamber") {
+    return;
+  }
+
+  if (!goal.openchamber?.url || typeof goal.openchamber.url !== "string") {
+    throw new Error(`Server ${serverId} goal.openchamber.url must be a non-empty string`);
+  }
+
+  if (
+    goal.openchamber.passwordEnv !== undefined &&
+    typeof goal.openchamber.passwordEnv !== "string"
+  ) {
+    throw new Error(`Server ${serverId} goal.openchamber.passwordEnv must be a string`);
+  }
+}
+
 function validateServersConfig(configFile: ServersConfigFile): void {
   const seenIds = new Set<string>();
 
@@ -107,6 +132,10 @@ function validateServersConfig(configFile: ServersConfigFile): void {
       !server.management.stackScriptEnv
     ) {
       throw new Error(`Server ${server.id} stack management requires stackScript or stackScriptEnv`);
+    }
+
+    if (server.goal) {
+      validateGoalConfig(server.id, server.goal);
     }
   }
 

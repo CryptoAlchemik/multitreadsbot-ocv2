@@ -106,6 +106,7 @@ Current command set:
 - [x] `/open` - add and select a project by browsing allowed directories; create a folder by typing its name; set a per-project topic tag (`<tag>: <session title>`) for new or new and existing sessions
 - [x] `/ls` - interactive file browser for the current project directory
 - [x] `/rename` - rename current session
+- [x] `/goal` - show, set, pause, resume, or clear the current session goal; the continuation loop is provided by a per-server goal provider (`openchamber` or `omo`) configured in `servers.json`, default `off`
 - [x] `/commands` - browse and run custom commands (plus built-ins like `init` and `review`)
 - [x] `/mcps` - browse and toggle MCP servers
 - [x] `/task` - create a scheduled task for the current project
