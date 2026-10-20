@@ -54,4 +54,19 @@ describe("Devops Settings", () => {
 
     expect(reloaded.getDevopsSettings()).toMatchObject({ threadId: 12345, pinnedMessageId: 678 });
   });
+
+  it("keeps the DevOps chat ID across reloads", async () => {
+    await fs.writeFile(
+      testSettingsPath,
+      JSON.stringify({
+        settingsVersion: 2,
+        devops: { enabled: true, checkIntervalMinutes: 10, chatId: -1001234567890 },
+      }),
+    );
+
+    const manager = new SettingsManager(testSettingsPath);
+    await manager.load();
+
+    expect(manager.getDevopsSettings().chatId).toBe(-1001234567890);
+  });
 });

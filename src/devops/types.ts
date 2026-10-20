@@ -1,6 +1,8 @@
 export interface DevopsSettings {
   enabled: boolean;
   checkIntervalMinutes: number;
+  /** Forum chat that hosts the DevOps topic; lets the watchdog start at boot. */
+  chatId?: number;
   threadId?: number;
   pinnedMessageId?: number;
   cliPath?: string;
