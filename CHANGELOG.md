@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.29.2] - 2026-10-20
 
+Commits: `140cff4`
+
 ### Fixed
 
 - Use repository folder name instead of full path in project selection message
