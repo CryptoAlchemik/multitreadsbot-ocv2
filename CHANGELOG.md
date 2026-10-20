@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.31.0] - 2026-10-20
 
+Commits: `2598701`
+
 ### Added
 
 - `/toolview` command: tool output mode per topic (on / short / off). In General it applies to the whole current project; a topic setting overrides the project one.
