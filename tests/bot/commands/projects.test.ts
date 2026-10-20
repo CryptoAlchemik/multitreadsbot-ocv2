@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculateProjectsPaginationRange,
   buildProjectButtonLabel,
+  formatPinnedProjectSelection,
   getProjectFolderName,
   parseProjectPageCallback,
 } from "../../../src/bot/commands/projects.js";
@@ -21,6 +22,21 @@ describe("bot/commands/projects", () => {
     it("handles trailing separators", () => {
       expect(getProjectFolderName("/var/www/project/")).toBe("project");
       expect(getProjectFolderName("C:\\repo\\project\\")).toBe("project");
+    });
+  });
+
+  describe("formatPinnedProjectSelection", () => {
+    it("extracts repository folder name when project name is a full path", () => {
+      const formatted = formatPinnedProjectSelection(
+        "/var/opt/multitreadsbot-ocv2",
+        "/var/opt/multitreadsbot-ocv2",
+      );
+      expect(formatted).toContain("📁 multitreadsbot-ocv2\n📂 /var/opt/multitreadsbot-ocv2");
+    });
+
+    it("preserves short project name when already just repo name", () => {
+      const formatted = formatPinnedProjectSelection("my-app", "/srv/repos/my-app");
+      expect(formatted).toContain("📁 my-app\n📂 /srv/repos/my-app");
     });
   });
 

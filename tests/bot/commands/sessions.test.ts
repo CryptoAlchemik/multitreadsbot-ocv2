@@ -71,6 +71,8 @@ vi.mock("../../../src/settings/manager.js", () => ({
   setCurrentModel: mocked.setCurrentModelMock,
   getCurrentAgent: vi.fn(() => "build"),
   getCurrentModel: vi.fn(() => ({ providerID: "openai", modelID: "gpt-5" })),
+  getOrchestrationSettings: vi.fn(() => undefined),
+  setOrchestrationSettings: vi.fn(),
   TOPIC_SESSION_STATUS: { ACTIVE: "active" },
 }));
 

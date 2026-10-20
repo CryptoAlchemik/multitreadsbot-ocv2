@@ -79,10 +79,14 @@ function getVisibleProjectsForScope(
 }
 
 export function formatPinnedProjectSelection(projectName: string, worktree: string): string {
-  return `${t("projects.selected_pinned", { project: projectName, path: worktree })}\n\n${t("projects.selected_hint")}`;
+  const repoName = getProjectFolderName(projectName || worktree);
+  return `${t("projects.selected_pinned", { project: repoName, path: worktree })}\n\n${t("projects.selected_hint")}`;
 }
 
-async function pinProjectSelectionMessage(ctx: Context, messageId: number | undefined): Promise<void> {
+async function pinProjectSelectionMessage(
+  ctx: Context,
+  messageId: number | undefined,
+): Promise<void> {
   const chatId = ctx.chat?.id;
   if (chatId === undefined || messageId === undefined) {
     return;
@@ -91,7 +95,10 @@ async function pinProjectSelectionMessage(ctx: Context, messageId: number | unde
   try {
     await ctx.api.pinChatMessage(chatId, messageId, { disable_notification: true });
   } catch (error) {
-    logger.warn(`[Bot] Failed to pin project selection message ${messageId} in chat ${chatId}:`, error);
+    logger.warn(
+      `[Bot] Failed to pin project selection message ${messageId} in chat ${chatId}:`,
+      error,
+    );
   }
 }
 
@@ -327,7 +334,11 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
 
     try {
       const { client, serverId, server } = await getClientForScope(scopeKey);
-      const projects = getVisibleProjectsForScope(ctx, await getProjects(client, serverId), scopeKey);
+      const projects = getVisibleProjectsForScope(
+        ctx,
+        await getProjects(client, serverId),
+        scopeKey,
+      );
       if (projects.length === 0) {
         await ctx.answerCallbackQuery();
         await ctx.reply(t("projects.empty"), getThreadSendOptions(scope?.threadId ?? null));
@@ -386,7 +397,7 @@ export async function handleProjectSelect(ctx: Context): Promise<boolean> {
       INTERACTION_CLEAR_REASON.PROJECT_SWITCHED,
     );
 
-    const projectName = selectedProject.name || selectedProject.worktree;
+    const projectName = getProjectFolderName(selectedProject.name || selectedProject.worktree);
     const isGeneral = scope?.context === SCOPE_CONTEXT.GROUP_GENERAL;
     const selectedText = isGeneral
       ? formatPinnedProjectSelection(projectName, selectedProject.worktree)

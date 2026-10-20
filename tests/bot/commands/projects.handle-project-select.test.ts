@@ -94,6 +94,21 @@ describe("bot/commands/projects handleProjectSelect", () => {
     expect(pinChatMessage).toHaveBeenCalledWith(-100123, 42, { disable_notification: true });
   });
 
+  it("extracts the repo name when project name is a full path", async () => {
+    const { ctx } = createGeneralSelectContext("project:p1");
+    mocked.getProjectsMock.mockResolvedValue([
+      { id: "p1", name: "/var/opt/multitreadsbot-ocv2", worktree: "/var/opt/multitreadsbot-ocv2" },
+    ]);
+
+    const handled = await handleProjectSelect(ctx);
+
+    expect(handled).toBe(true);
+    const text = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("📁 multitreadsbot-ocv2");
+    expect(lines[1]).toBe("📂 /var/opt/multitreadsbot-ocv2");
+  });
+
   it("still completes selection when pinning fails", async () => {
     const { ctx, pinChatMessage } = createGeneralSelectContext("project:p1");
     pinChatMessage.mockRejectedValue(new Error("not enough rights"));
