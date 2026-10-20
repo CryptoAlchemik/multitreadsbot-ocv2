@@ -59,6 +59,18 @@ export interface ServerPolicyConfig {
   protectedActions?: Array<"prompt" | "start" | "stop" | "restart" | "commands" | "scheduledTask" | "service">;
 }
 
+export type GoalProviderKind = "off" | "openchamber" | "omo";
+
+export interface ServerGoalOpenChamberConfig {
+  url: string;
+  passwordEnv?: string;
+}
+
+export interface ServerGoalConfig {
+  provider: GoalProviderKind;
+  openchamber?: ServerGoalOpenChamberConfig;
+}
+
 export interface ServerConfig {
   id: string;
   name: string;
@@ -67,6 +79,7 @@ export interface ServerConfig {
   api: ServerApiConfig;
   management: ServerManagementConfig;
   policy?: ServerPolicyConfig;
+  goal?: ServerGoalConfig;
 }
 
 export interface ServersConfigFile {

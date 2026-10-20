@@ -147,6 +147,7 @@ If that works, your group workspace is ready.
 | `/projects`                         | Switch between OpenCode projects                                |
 | `/tts`                              | Toggle audio replies globally                                   |
 | `/rename`                           | Rename the current session                                      |
+| `/goal [pause\|resume\|clear\|OBJECTIVE]` | Show, set, pause, resume, or clear the current session goal |
 | `/commands`                         | Browse and run custom commands                                  |
 | `/task`                             | Create a scheduled task for the current project                 |
 | `/tasklist`                         | List and delete scheduled tasks for the current project         |

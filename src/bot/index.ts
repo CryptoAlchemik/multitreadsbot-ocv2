@@ -37,6 +37,7 @@ import {
 import { serverDeleteCommand } from "./commands/server-delete.js";
 import { handleRemoteSeCallback, handleRemoteSeInput, remoteSeCommand } from "./commands/remote_se.js";
 import { renameCommand, handleRenameCancel, handleRenameTextAnswer } from "./commands/rename.js";
+import { createGoalCommand } from "./commands/goal.js";
 import {
   commandsCommand,
   handleCommandsCallback,
@@ -1625,6 +1626,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.END, endCommand);
   bot.command(BOT_COMMAND.ABORT, abortCommand);
   bot.command(BOT_COMMAND.RENAME, renameCommand);
+  bot.command(BOT_COMMAND.GOAL, createGoalCommand({ ensureEventSubscription }));
   bot.command(BOT_COMMAND.COMMANDS, commandsCommand);
   bot.command(BOT_COMMAND.SKILLS, skillsCommand);
   bot.command(BOT_COMMAND.LS, lsCommand);

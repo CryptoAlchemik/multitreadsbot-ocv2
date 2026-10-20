@@ -15,6 +15,7 @@ export const BOT_COMMAND = {
   TASK: "task",
   TASKLIST: "tasklist",
   RENAME: "rename",
+  GOAL: "goal",
   COMMANDS: "commands",
   SKILLS: "skills",
   LS: "ls",

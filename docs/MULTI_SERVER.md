@@ -93,6 +93,10 @@ Here is the exact schema supported by the server registry:
 | `servers[].policy` | object | Optional. Stage policy settings. |
 | `servers[].policy.requiresConfirmation` | boolean | Optional. Forces confirmation menus before actions. |
 | `servers[].policy.protectedActions` | array | Optional. List of actions needing confirmation: `prompt`, `start`, `stop`, `restart`, `commands`, `scheduledTask`, `service`. The currently registered confirmation flows are described below. |
+| `servers[].goal` | object | Optional. Goal provider for `/goal` on this server. Missing means `{ "provider": "off" }`. |
+| `servers[].goal.provider` | string | Required when `goal` is set. `off` disables `/goal`, `openchamber` uses an OpenChamber server, `omo` forwards to the OpenCode `goal` command (oh-my-openagent). |
+| `servers[].goal.openchamber.url` | string | Required when provider is `openchamber`. Base URL of the OpenChamber server, e.g. `http://127.0.0.1:3011`. |
+| `servers[].goal.openchamber.passwordEnv` | string | Optional. Environment variable holding the OpenChamber UI password. |
 
 ---
 

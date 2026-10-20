@@ -93,4 +93,99 @@ describe("server/registry", () => {
 
     await expect(loadServerRegistry({ filePath })).rejects.toThrow("Duplicate server id: same");
   });
+
+  it("defaults goal provider to off when goal is absent and accepts openchamber config", async () => {
+    const filePath = await createTempConfig({
+      servers: [
+        {
+          id: "plain",
+          name: "Plain",
+          enabled: true,
+          api: { url: "https://plain.example.com" },
+          management: { mode: "external" },
+        },
+        {
+          id: "chamber",
+          name: "Chamber",
+          enabled: true,
+          api: { url: "https://chamber.example.com" },
+          management: { mode: "external" },
+          goal: {
+            provider: "openchamber",
+            openchamber: { url: "http://127.0.0.1:3011", passwordEnv: "OC_PASSWORD" },
+          },
+        },
+      ],
+    });
+
+    const { loadServerRegistry } = await import("../../src/server/registry.js");
+    const registry = await loadServerRegistry({ filePath });
+
+    expect(registry.getServer("plain").goal).toBeUndefined();
+    expect(registry.getServer("chamber").goal).toEqual({
+      provider: "openchamber",
+      openchamber: { url: "http://127.0.0.1:3011", passwordEnv: "OC_PASSWORD" },
+    });
+  });
+
+  it("accepts the omo goal provider without extra settings", async () => {
+    const filePath = await createTempConfig({
+      servers: [
+        {
+          id: "omo",
+          name: "Omo",
+          enabled: true,
+          api: { url: "https://omo.example.com" },
+          management: { mode: "external" },
+          goal: { provider: "omo" },
+        },
+      ],
+    });
+
+    const { loadServerRegistry } = await import("../../src/server/registry.js");
+
+    await expect(loadServerRegistry({ filePath })).resolves.toBeDefined();
+  });
+
+  it("rejects an unknown goal provider", async () => {
+    const filePath = await createTempConfig({
+      servers: [
+        {
+          id: "bad",
+          name: "Bad",
+          enabled: true,
+          api: { url: "https://bad.example.com" },
+          management: { mode: "external" },
+          goal: { provider: "magic" },
+        },
+      ],
+    });
+
+    const { loadServerRegistry } = await import("../../src/server/registry.js");
+
+    await expect(loadServerRegistry({ filePath })).rejects.toThrow(
+      "Server bad goal.provider must be one of: off, openchamber, omo",
+    );
+  });
+
+  it("requires openchamber.url when the openchamber goal provider is used", async () => {
+    const filePath = await createTempConfig({
+      servers: [
+        {
+          id: "chamber",
+          name: "Chamber",
+          enabled: true,
+          api: { url: "https://chamber.example.com" },
+          management: { mode: "external" },
+          goal: { provider: "openchamber" },
+        },
+      ],
+    });
+
+    const { loadServerRegistry } = await import("../../src/server/registry.js");
+
+    await expect(loadServerRegistry({ filePath })).rejects.toThrow(
+      "Server chamber goal.openchamber.url must be a non-empty string",
+    );
+  });
 });
