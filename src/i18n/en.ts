@@ -146,6 +146,8 @@ export const en = {
     "▶️ Starting the next queued message for this session.\n\nQueued message:\n{preview}",
   "bot.session_reset_project_mismatch":
     "⚠️ Active session does not match the selected project, so it was reset. Use /sessions to pick one or /new to create a new session.",
+  "bot.prompt_before_dispatch_error":
+    "⚠️ The message could not be sent to the agent because preparing the goal failed.\n\nWhat to do: check the bot logs, then send the goal again.",
   "bot.prompt_send_error":
     "⚠️ I could not deliver this message to OpenCode.\n\nLikely cause: a temporary connection hiccup between the bot and OpenCode server.\nWhat to do: send the message again. If it keeps happening, run /status and check that OpenCode is reachable.",
   "bot.prompt_send_error_session_not_found":
@@ -843,6 +845,8 @@ export const en = {
   "goal.objective_too_long": "⚠️ Goal objective is too long (max {max} characters).",
   "goal.error": "🔴 Goal command failed. Check the bot logs for details.",
   "goal.set": "🎯 Goal set and the objective was sent to the agent. It continues automatically until the goal is complete.",
+  "goal.queued":
+    "🎯 Goal accepted. The agent is busy now, so the goal is queued and will be sent to the agent after its current reply.",
   "goal.no_goal": "ℹ️ No goal set for this session.",
   "goal.cleared": "🗑 Goal cleared.",
   "goal.paused": "⏸ Goal paused.",

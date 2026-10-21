@@ -65,6 +65,12 @@ export type ProcessPromptOptions = {
   confirmedProject?: { readonly id: string; readonly worktree: string };
   /** Applies to this single prompt only; the stored topic model is not changed. */
   modelOverride?: { providerID: string; modelID: string };
+  /**
+   * Runs right before the prompt is submitted to OpenCode, whether it is sent at once or
+   * dispatched from the queue. The hook reports its own failures to the user; when it
+   * throws, the prompt is not sent.
+   */
+  beforeDispatch?: () => Promise<void>;
 };
 
 type PromptErrorLogContext = {
@@ -89,6 +95,7 @@ interface QueuedPromptRequest {
   notifyOnQueue: boolean;
   scopeKey?: string;
   queueId?: string;
+  beforeDispatch?: () => Promise<void>;
 }
 
 const QUEUE_SEND_NOW_CALLBACK_PREFIX = "queue:now:";
@@ -305,6 +312,24 @@ export function consumePromptResponseMode(sessionRoute: SessionRoute | string): 
   return responseMode;
 }
 
+class BeforeDispatchError extends Error {}
+
+/**
+ * Runs the request's beforeDispatch hook. It is called right before session.prompt, so the
+ * hook's side effects land as close as possible to the prompt that starts the turn.
+ */
+async function runBeforeDispatch(request: QueuedPromptRequest): Promise<void> {
+  if (!request.beforeDispatch) {
+    return;
+  }
+
+  try {
+    await request.beforeDispatch();
+  } catch (error) {
+    throw new BeforeDispatchError("beforeDispatch hook failed", { cause: error });
+  }
+}
+
 function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): void {
   setActivePromptResponseMode(request.sessionRoute, request.responseMode);
   assistantRunState.startRun(request.sessionRoute, {
@@ -337,10 +362,26 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
           request.scopeKey,
         );
       }
+      await runBeforeDispatch(request);
       return client.session.prompt(promptInput);
     },
     onSuccess: () => logger.info("[Bot] session.prompt accepted"),
     onError: (error) => {
+      if (error instanceof BeforeDispatchError) {
+        logger.error("[Bot] Prompt not sent: beforeDispatch hook failed", {
+          sessionId: request.sessionId,
+          error: error.cause,
+        });
+        clearPromptResponseMode(request.sessionRoute);
+        assistantRunState.clearRun(request.sessionRoute, "prompt_before_dispatch_failed");
+        void bot.api
+          .sendMessage(request.chatId, t("bot.prompt_before_dispatch_error"), {
+            ...getThreadSendOptions(request.threadId),
+          })
+          .catch(() => {});
+        return;
+      }
+
       const details = formatErrorDetails(error, 6000);
       const errorType = classifyPromptSubmitError(error);
       logger.error(
@@ -707,6 +748,7 @@ export async function processUserPrompt(
           confirmedSessionRoute: sessionRoute,
           confirmedProject: { id: currentProject.id, worktree: currentProject.worktree },
           modelOverride: options.modelOverride,
+          beforeDispatch: options.beforeDispatch,
         });
       },
     });
@@ -745,6 +787,7 @@ export async function processUserPrompt(
       notifyOnQueue: true,
       scopeKey,
       queueId,
+      beforeDispatch: options.beforeDispatch,
     });
 
     logger.info(
@@ -786,6 +829,7 @@ export async function processUserPrompt(
       promptErrorLogContext: request.promptErrorLogContext,
       notifyOnQueue: true,
       scopeKey,
+      beforeDispatch: options.beforeDispatch,
     });
 
     return true;

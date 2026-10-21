@@ -470,6 +470,90 @@ describe("bot/handlers/prompt", () => {
     expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
   });
 
+  it("runs the beforeDispatch hook right before a queued prompt is sent", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });
+    const order: string[] = [];
+    const beforeDispatch = vi.fn(async () => {
+      order.push("hook");
+    });
+    mocked.sessionPromptMock.mockImplementationOnce(async () => {
+      order.push("prompt");
+    });
+
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() }, [], { beforeDispatch });
+
+    expect(beforeDispatch).not.toHaveBeenCalled();
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    expect(await dispatchNextQueuedPrompt("session-1")).toBe(true);
+    await flushBackgroundTasks();
+
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["hook", "prompt"]);
+  });
+
+  it("runs the beforeDispatch hook when a queued prompt is sent now", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });
+    const beforeDispatch = vi.fn().mockResolvedValue(undefined);
+
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn() } } as unknown as Bot<Context>;
+    await processUserPrompt(ctx, "Code 123456", { bot, ensureEventSubscription: vi.fn() }, [], {
+      beforeDispatch,
+    });
+
+    const replyOptions = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    const callbackData = replyOptions.reply_markup.inline_keyboard[0][0].callback_data as string;
+    const callbackCtx = {
+      callbackQuery: { data: callbackData },
+      editMessageReplyMarkup: vi.fn().mockResolvedValue(undefined),
+      answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
+    } as unknown as Context;
+
+    expect(await handleQueueSendNowCallback(callbackCtx)).toBe(true);
+    await flushBackgroundTasks();
+
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+    expect(mocked.sessionPromptMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      text: "Code 123456",
+      delivery: "steer",
+    });
+  });
+
+  it("does not send a queued prompt and notifies the user when the beforeDispatch hook fails", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });
+    const beforeDispatch = vi.fn().mockRejectedValue(new Error("secret internal detail"));
+
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() }, [], { beforeDispatch });
+
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    await dispatchNextQueuedPrompt("session-1");
+    await flushBackgroundTasks();
+
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+    expect(bot.api.sendMessage).toHaveBeenCalledWith(
+      -100123,
+      t("bot.prompt_before_dispatch_error"),
+      { message_thread_id: 555 },
+    );
+    expect(mocked.loggerErrorMock).toHaveBeenCalledWith(
+      "[Bot] Prompt not sent: beforeDispatch hook failed",
+      expect.objectContaining({ sessionId: "session-1" }),
+    );
+    const sentTexts = JSON.stringify(vi.mocked(bot.api.sendMessage).mock.calls);
+    expect(sentTexts).not.toContain("secret internal detail");
+  });
+
   it("drops queued prompts for a specific session route", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });

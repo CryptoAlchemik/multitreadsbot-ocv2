@@ -176,6 +176,19 @@ async function buildStatusText(
   return { text: lines.join("\n"), ok: true };
 }
 
+/** Reads the stored objective without changing the goal; undefined when the session has no goal. */
+export async function readOpenChamberGoalObjective(
+  config: ServerGoalOpenChamberConfig,
+  target: GoalTarget,
+): Promise<string | undefined> {
+  const goal = await getSessionGoal(config, target.sessionId, target.directory);
+  if (!goal) {
+    return undefined;
+  }
+
+  return readGoalObjective(config, target.sessionId, goal);
+}
+
 /** Runs a goal action against OpenChamber and returns the localized reply text and whether it succeeded. */
 export async function runOpenChamberGoalAction(
   config: ServerGoalOpenChamberConfig,

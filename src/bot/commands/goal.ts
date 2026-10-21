@@ -1,12 +1,18 @@
 import { CommandContext, Context } from "grammy";
 import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
-import { parseGoalAction, GOAL_OBJECTIVE_MAX_LENGTH, runOpenChamberGoalAction, type GoalAction } from "../../goal/service.js";
+import {
+  parseGoalAction,
+  GOAL_OBJECTIVE_MAX_LENGTH,
+  readOpenChamberGoalObjective,
+  runOpenChamberGoalAction,
+  type GoalAction,
+} from "../../goal/service.js";
 import { applySessionSelection } from "../../opencode/session/selection.js";
 import { getStoredModel } from "../../model/manager.js";
 import { getGoalPin, removeGoalPin, setGoalPin } from "../../goal/pin-store.js";
 import { getClientForServer, type OpenCodeClient } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
-import type { ServerConfig } from "../../server/types.js";
+import type { ServerConfig, ServerGoalOpenChamberConfig } from "../../server/types.js";
 import { getCurrentSession, type SessionInfo } from "../../session/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
 import { t } from "../../i18n/index.js";
@@ -197,12 +203,85 @@ async function dispatchGoalPrompt(
   session: SessionInfo,
   threadId: number | null,
   text: string,
-): Promise<void> {
+  beforeDispatch?: () => Promise<void>,
+): Promise<boolean> {
   try {
-    await processUserPrompt(ctx, text, deps);
+    return beforeDispatch
+      ? await processUserPrompt(ctx, text, deps, [], { beforeDispatch })
+      : await processUserPrompt(ctx, text, deps);
   } catch (error) {
     logger.error("[Goal] Failed to send goal prompt to agent", { sessionId: session.id, error });
     await ctx.reply(t("bot.prompt_send_error"), getThreadSendOptions(threadId));
+    return false;
+  }
+}
+
+/**
+ * Writes the goal right before its queued prompt is sent. Arming earlier would make
+ * OpenChamber audit the turn that is still running. On failure the goal pin is removed.
+ */
+async function armQueuedGoal(
+  ctx: CommandContext<Context>,
+  config: ServerGoalOpenChamberConfig,
+  session: SessionInfo,
+  threadId: number | null,
+  action: GoalAction,
+): Promise<void> {
+  try {
+    const result = await runOpenChamberGoalAction(
+      config,
+      { sessionId: session.id, directory: session.directory },
+      action,
+    );
+    if (!result.ok) {
+      throw new Error(`OpenChamber rejected the ${action.kind} action`);
+    }
+  } catch (error) {
+    logger.error("[Goal] Failed to arm queued goal before dispatch", {
+      sessionId: session.id,
+      action: action.kind,
+      error,
+    });
+    await applyGoalPin({
+      ctx,
+      scopeKey: getScopeKeyFromContext(ctx),
+      threadId,
+      sessionId: session.id,
+      kind: "clear",
+    });
+    throw error;
+  }
+}
+
+/** Accepts a set or resume while the session is busy: pins now, arms the goal and sends the prompt after the current turn. */
+async function queueOpenChamberGoal(
+  ctx: CommandContext<Context>,
+  deps: ProcessPromptDeps,
+  session: SessionInfo,
+  server: ServerConfig,
+  config: ServerGoalOpenChamberConfig,
+  action: GoalAction,
+  threadId: number | null,
+): Promise<void> {
+  const target = { sessionId: session.id, directory: session.directory };
+  const objective =
+    action.kind === "set" ? action.objective : await readOpenChamberGoalObjective(config, target);
+  if (objective === undefined) {
+    await ctx.reply(`${t("goal.no_goal")}\n${formatServerLabel(server)}`, getThreadSendOptions(threadId));
+    return;
+  }
+
+  await ctx.reply(`${t("goal.queued")}\n${formatServerLabel(server)}`, getThreadSendOptions(threadId));
+
+  const scopeKey = getScopeKeyFromContext(ctx);
+  await applyGoalPin({ ctx, scopeKey, threadId, sessionId: session.id, kind: action.kind, objective });
+
+  const promptText = action.kind === "set" ? action.objective : buildGoalContinuationPrompt(objective);
+  const sent = await dispatchGoalPrompt(ctx, deps, session, threadId, promptText, () =>
+    armQueuedGoal(ctx, config, session, threadId, action),
+  );
+  if (!sent) {
+    await applyGoalPin({ ctx, scopeKey, threadId, sessionId: session.id, kind: "clear" });
   }
 }
 
@@ -292,9 +371,9 @@ async function replyOpenChamberGoal(
   }
 
   // Arming the goal on a busy session would audit the turn still in progress, so the
-  // goal is not touched until the session is idle.
+  // goal is written only when its prompt is dispatched after that turn.
   if ((action.kind === "set" || action.kind === "resume") && (await isSessionBusy(client, session.id))) {
-    await ctx.reply(t("bot.session_busy"), getThreadSendOptions(threadId));
+    await queueOpenChamberGoal(ctx, deps, session, server, openChamberConfig, action, threadId);
     return;
   }
 

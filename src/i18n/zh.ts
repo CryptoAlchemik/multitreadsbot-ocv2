@@ -131,6 +131,8 @@ export const zh: I18nDictionary = {
     "▶️ 正在开始处理这个会话中的下一条排队消息。\n\n排队消息：\n{preview}",
   "bot.session_reset_project_mismatch":
     "⚠️ 活动会话与所选项目不匹配，因此已重置。使用 /sessions 选择一个会话，或 /new 创建新会话。",
+  "bot.prompt_before_dispatch_error":
+    "⚠️ 消息未发送给智能体，因为准备目标失败。\n\n请检查机器人日志，然后重新发送目标。",
   "bot.prompt_send_error":
     "⚠️ 这条消息没有成功发送到 OpenCode。\n\n可能原因：机器人与 OpenCode 服务器之间出现了临时连接问题。\n建议：请重发一次；如果持续出现，请运行 /status 检查 OpenCode 是否可达。",
   "bot.prompt_send_error_session_not_found":
@@ -540,6 +542,7 @@ export const zh: I18nDictionary = {
   "goal.objective_too_long": "⚠️ 目标内容过长（最多 {max} 个字符）。",
   "goal.error": "🔴 目标命令执行失败。详情请查看机器人日志。",
   "goal.set": "🎯 目标已设置，目标内容已发送给智能体。将自动持续运行，直至目标完成。",
+  "goal.queued": "🎯 目标已接受。智能体正忙，目标将排入队列，并在其当前回复结束后发送给智能体。",
   "goal.no_goal": "ℹ️ 此会话尚未设置目标。",
   "goal.cleared": "🗑 目标已清除。",
   "goal.paused": "⏸ 目标已暂停。",
