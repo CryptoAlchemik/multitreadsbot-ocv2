@@ -1,7 +1,12 @@
 import { InputFile } from "grammy";
 import { getThreadSendOptions } from "../scope.js";
 import { consumePromptResponseMode } from "../handlers/prompt.js";
-import { isTtsConfigured, synthesizeSpeech, type TtsResult } from "../../tts/client.js";
+import {
+  isTtsConfigured,
+  synthesizeSpeech,
+  TtsProviderError,
+  type TtsResult,
+} from "../../tts/client.js";
 import { convertAudio } from "../../tts/audio-converter.js";
 import { isSessionTtsEnabled } from "../../tts/session-state.js";
 import { config, type TtsAudioFormat } from "../../config.js";
@@ -11,6 +16,8 @@ import { logger } from "../../utils/logger.js";
 import { getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
 
 const MAX_TTS_INPUT_CHARS = 4_000;
+// Gemini TTS synthesizes roughly 30 chars/s, so long chunks risk hitting the request timeout.
+const MAX_TTS_CHUNK_CHARS = 1_000;
 
 function consumeEffectiveResponseMode(route: SessionRoute): "text_only" | "text_and_tts" | null {
   const mode = consumePromptResponseMode(route);
@@ -88,7 +95,7 @@ export async function sendTtsResponseForSession({
     sessionRoute,
     chatId,
     threadId,
-    chunks: [normalizedText],
+    chunks: splitTextForTts(normalizedText, MAX_TTS_CHUNK_CHARS),
     synthesizeSpeech: synthesizeSpeechImpl,
     audioFormat,
     convertAudio: convertAudioImpl,
@@ -122,7 +129,7 @@ export async function speakTextForSession({
   audioFormat = config.tts.audioFormat,
   convertAudio: convertAudioImpl = convertAudio,
 }: SpeakTextParams): Promise<boolean> {
-  const chunks = splitTextForTts(text, MAX_TTS_INPUT_CHARS);
+  const chunks = splitTextForTts(text, MAX_TTS_CHUNK_CHARS);
   if (chunks.length === 0 || !isTtsConfiguredImpl()) {
     return false;
   }
@@ -230,7 +237,7 @@ async function speakChunks({
     logger.warn(`[TTS] Failed to send audio reply for session ${sessionRoute.sessionId}`, error);
 
     await api
-      .sendMessage(chatId, t("tts.failed"), {
+      .sendMessage(chatId, describeTtsFailure(error), {
         ...getThreadSendOptions(threadId),
       })
       .catch((sendError) => {
@@ -242,6 +249,33 @@ async function speakChunks({
 
     return false;
   }
+}
+
+const MAX_TTS_ERROR_REASON_CHARS = 300;
+
+/** Builds the user-facing failure text: short provider reason plus a hint for auth/quota errors. */
+export function describeTtsFailure(error: unknown): string {
+  if (!(error instanceof TtsProviderError)) {
+    return error instanceof Error && /timed out/i.test(error.message)
+      ? t("tts.failed.reason", { reason: t("tts.failed.timeout") })
+      : t("tts.failed");
+  }
+
+  const raw = (error.providerMessage || error.message)
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+  const reason =
+    raw.length > MAX_TTS_ERROR_REASON_CHARS ? `${raw.slice(0, MAX_TTS_ERROR_REASON_CHARS)}…` : raw;
+  const lines = [t("tts.failed.reason", { reason: `HTTP ${error.status ?? "?"}: ${reason}` })];
+
+  if (error.status === 401 || error.status === 403) {
+    lines.push(t("tts.failed.hint_auth"));
+  } else if (error.status === 429) {
+    lines.push(t("tts.failed.hint_quota"));
+  }
+
+  return lines.join("\n");
 }
 
 async function deliverSpeech(
