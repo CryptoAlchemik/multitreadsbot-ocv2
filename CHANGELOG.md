@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.34.2233] - 2026-10-21
+
+### Fixed
+
+- Cancel button on the queued message notice now deletes the notice instead of leaving it in the topic.
+
 ## [0.34.22] - 2026-10-21
 
 Commits: `ec32606`, `53666d7`
@@ -261,7 +267,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.22...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.2233...HEAD
+[0.34.2233]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.22...v0.34.2233
 [0.34.22]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.0...v0.34.22
 [0.34.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.21...v0.34.0
 [0.33.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.0...v0.33.21
