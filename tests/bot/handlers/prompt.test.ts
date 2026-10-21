@@ -4,6 +4,7 @@ import {
   __resetQueuedPromptsForTests,
   consumePromptResponseMode,
   dispatchNextQueuedPrompt,
+  dropQueuedPromptRequestsForRoute,
   handleQueueCancelCallback,
   handleQueueSendNowCallback,
   processUserPrompt,
@@ -459,6 +460,23 @@ describe("bot/handlers/prompt", () => {
     expect(callbackCtx.answerCallbackQuery).toHaveBeenLastCalledWith({
       text: t("bot.session_queue_cancel_done"),
     });
+
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    expect(await dispatchNextQueuedPrompt("session-1")).toBe(false);
+    await flushBackgroundTasks();
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+  });
+
+  it("drops queued prompts for a specific session route", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });
+
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn() } } as unknown as Bot<Context>;
+    await processUserPrompt(ctx, "Queued command", { bot, ensureEventSubscription: vi.fn() });
+
+    const dropped = dropQueuedPromptRequestsForRoute({ serverId: "default", sessionId: "session-1" });
+    expect(dropped).toBe(1);
 
     mocked.sessionActiveMock.mockResolvedValueOnce({});
     expect(await dispatchNextQueuedPrompt("session-1")).toBe(false);

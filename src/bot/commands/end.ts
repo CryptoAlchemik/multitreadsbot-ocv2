@@ -11,6 +11,7 @@ import {
 import { keyboardManager } from "../../keyboard/manager.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
+import { dropQueuedPromptRequestsForRoute } from "../handlers/prompt.js";
 import { getTopicBindingByScopeKey, removeTopicBinding } from "../../topic/manager.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
@@ -52,6 +53,7 @@ async function clearTopicLocalState(
   serverId: string = "default",
 ): Promise<void> {
   clearAllInteractionState(END_COMMAND_CLEAR_REASON, scopeKey);
+  dropQueuedPromptRequestsForRoute({ serverId, sessionId });
   summaryAggregator.clearSession({ serverId, sessionId });
 
   try {

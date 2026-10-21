@@ -170,6 +170,18 @@ function takeNextQueuedPromptRequest(sessionRoute: SessionRoute): QueuedPromptRe
   return nextRequest;
 }
 
+export function dropQueuedPromptRequestsForRoute(sessionRoute: SessionRoute): number {
+  const routeKey = sessionRouteKey(sessionRoute);
+  const dropped = queuedPromptRequests.get(routeKey)?.length ?? 0;
+  queuedPromptRequests.delete(routeKey);
+  if (dropped > 0) {
+    logger.warn(
+      `[Bot] Dropped ${dropped} queued prompt(s) for detached session ${sessionRoute.sessionId}`,
+    );
+  }
+  return dropped;
+}
+
 async function sendQueuedPromptNotice(
   bot: Bot<Context>,
   chatId: number,

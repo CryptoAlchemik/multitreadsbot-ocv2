@@ -1,8 +1,9 @@
 import type { Context } from "grammy";
 import { setCurrentProject } from "../../settings/manager.js";
 import type { ProjectInfo } from "../../settings/manager.js";
-import { clearSession } from "../../session/manager.js";
+import { clearSession, getCurrentSession } from "../../session/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
+import { dropQueuedPromptRequestsForRoute } from "../handlers/prompt.js";
 import { pinnedMessageManager } from "../../pinned/manager.js";
 import { keyboardManager } from "../../keyboard/manager.js";
 import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
@@ -22,9 +23,17 @@ export async function switchToProject(
   const scopeKey = scope?.key ?? "global";
   const usePinned = ctx.chat?.type !== "private";
 
+  const previousSession = getCurrentSession(scopeKey);
   setCurrentProject(project, scopeKey);
+  if (previousSession) {
+    const previousRoute = {
+      serverId: previousSession.serverId ?? "default",
+      sessionId: previousSession.id,
+    };
+    dropQueuedPromptRequestsForRoute(previousRoute);
+    summaryAggregator.clearSession(previousRoute);
+  }
   clearSession(scopeKey);
-  summaryAggregator.clear();
   clearAllInteractionState(reason, scopeKey);
 
   if (usePinned) {
