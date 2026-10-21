@@ -125,6 +125,7 @@ import {
   clearPromptResponseMode,
   dispatchNextQueuedPrompt,
   processUserPrompt,
+  handleQueueCancelCallback,
   handleQueueSendNowCallback,
 } from "./handlers/prompt.js";
 import { handleVoiceMessage } from "./handlers/voice.js";
@@ -1715,7 +1716,8 @@ export function createBot(): Bot<Context> {
       const handledServerConfirmation = await handleServerConfirmationCallback(ctx);
       const handledServerOnboardingCallback = await handleServerOnboardingCallback(ctx);
       const handledSession = await handleSessionSelect(ctx);
-      const handledQueueSendNow = await handleQueueSendNowCallback(ctx);
+      const handledQueueSendNow =
+        (await handleQueueSendNowCallback(ctx)) || (await handleQueueCancelCallback(ctx));
       const handledProject = await handleProjectSelect(ctx);
       const handledWorktree = await handleWorktreeCallback(ctx);
       const handledOpen = await handleOpenCallback(ctx);

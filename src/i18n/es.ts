@@ -133,6 +133,8 @@ export const es: I18nDictionary = {
   "bot.session_queued":
     "📝 Tu mensaje quedó en cola para esta sesión.\n\nPosición en la cola: {position}\nQué pasará ahora: se iniciará automáticamente cuando termine la ejecución actual.",
   "bot.session_queue_send_now": "⚡ Enviar ahora",
+  "bot.session_queue_cancel": "✖️ Cancelar envío",
+  "bot.session_queue_cancel_done": "Mensaje en cola cancelado",
   "bot.session_queue_send_now_done": "Enviado a la sesión en ejecución",
   "bot.session_queue_send_now_inactive": "Este mensaje ya no está en la cola",
   "bot.session_queue_started":

@@ -136,6 +136,8 @@ export const en = {
   "bot.session_queued":
     "📝 Your message was queued for this session.\n\nQueue position: {position}\nWhat happens next: it will start automatically after the current run finishes.",
   "bot.session_queue_send_now": "⚡ Send now",
+  "bot.session_queue_cancel": "✖️ Cancel",
+  "bot.session_queue_cancel_done": "Queued message cancelled",
   "bot.session_queue_send_now_done": "Sent to the running session",
   "bot.session_queue_send_now_inactive": "This queued message is no longer waiting",
   "bot.session_queue_started":

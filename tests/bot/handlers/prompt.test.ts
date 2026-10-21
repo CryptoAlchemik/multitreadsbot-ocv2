@@ -4,6 +4,7 @@ import {
   __resetQueuedPromptsForTests,
   consumePromptResponseMode,
   dispatchNextQueuedPrompt,
+  handleQueueCancelCallback,
   handleQueueSendNowCallback,
   processUserPrompt,
 } from "../../../src/bot/handlers/prompt.js";
@@ -433,6 +434,36 @@ describe("bot/handlers/prompt", () => {
     expect(callbackCtx.answerCallbackQuery).toHaveBeenLastCalledWith({
       text: t("bot.session_queue_send_now_inactive"),
     });
+  });
+
+  it("drops a queued prompt without sending it when the cancel button is pressed", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });
+
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn() } } as unknown as Bot<Context>;
+    await processUserPrompt(ctx, "Code 123456", { bot, ensureEventSubscription: vi.fn() });
+
+    const buttons = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0][1].reply_markup
+      .inline_keyboard[0];
+    const cancelData = buttons[1].callback_data as string;
+    expect(cancelData).toMatch(/^queue:cancel:/);
+
+    const callbackCtx = {
+      callbackQuery: { data: cancelData },
+      editMessageReplyMarkup: vi.fn().mockResolvedValue(undefined),
+      answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
+    } as unknown as Context;
+
+    expect(await handleQueueCancelCallback(callbackCtx)).toBe(true);
+    expect(callbackCtx.answerCallbackQuery).toHaveBeenLastCalledWith({
+      text: t("bot.session_queue_cancel_done"),
+    });
+
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    expect(await dispatchNextQueuedPrompt("session-1")).toBe(false);
+    await flushBackgroundTasks();
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
   });
 
   it("uses TTS response mode by default when the scope setting is enabled", async () => {
