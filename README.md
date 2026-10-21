@@ -145,7 +145,7 @@ If that works, your group workspace is ready.
 | `/abort`                            | Abort the current task                                          |
 | `/sessions`                         | Browse and switch between recent sessions                       |
 | `/projects`                         | Switch between OpenCode projects                                |
-| `/tts`                              | Toggle audio replies globally                                   |
+| `/tts`                              | Audio replies card: on/off, TTS service, model and voice        |
 | `/toolview`                         | Per-topic tool output mode: on / short / off                    |
 | `/rename`                           | Rename the current session                                      |
 | `/goal [pause\|resume\|clear\|OBJECTIVE]` | Show, set, pause, resume, or clear the current session goal |
@@ -274,7 +274,7 @@ Keep your `.env` private. It contains your bot token.
 
 If `STT_API_URL` and `STT_API_KEY` are set, the bot can transcribe Telegram voice/audio messages before sending them to OpenCode.
 
-If TTS credentials are configured, you can toggle spoken replies globally with `/tts`. The preference is stored in `settings.json` and persists across restarts.
+If TTS credentials are configured, you can toggle spoken replies globally with `/tts`. The `/tts` card also lets you pick the TTS service (only configured ones are offered), the Gemini model (2.5 via `generateContent`, 3.x via the Interactions API) and the voice (Piper voices come from the running service). The choices are stored in `settings.json`, override `TTS_PROVIDER` / `TTS_GEMINI_MODEL` / `TTS_GEMINI_VOICE` / `TTS_PIPER_VOICE`, and persist across restarts.
 
 TTS configuration example:
 

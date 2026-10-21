@@ -9,6 +9,15 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-10-21
+
+Commits: `846b6ad`, `85c83bf`
+
+### Added
+
+- /tts wizard card: on/off toggle, TTS service, Gemini model and voice selection stored in settings.json (env values stay as defaults)
+- Gemini 3.x TTS models (gemini-3.8-flash-tts, gemini-3.8-flash-lite-tts, gemini-3.1-flash-tts-preview) via the Interactions API
+
 ## [0.34.2233] - 2026-10-21
 
 Commits: `6913447`
@@ -269,7 +278,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.2233...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.2233...v0.35.0
 [0.34.2233]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.22...v0.34.2233
 [0.34.22]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.0...v0.34.22
 [0.34.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.21...v0.34.0

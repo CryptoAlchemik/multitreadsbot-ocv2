@@ -1,5 +1,13 @@
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
+import {
+  getEffectiveGeminiModel,
+  getEffectiveGeminiVoice,
+  getEffectivePiperVoice,
+  getEffectiveTtsProvider,
+  isProviderConfigured,
+  usesGeminiInteractionsApi,
+} from "./selection.js";
 
 const TTS_REQUEST_TIMEOUT_MS = 120_000;
 
@@ -34,19 +42,12 @@ const WAV_HEADER_SIZE = 44;
  * - gemini: TTS_GEMINI_API_KEY (Google Gemini Developer API `:generateContent`)
  * - gcloud: TTS_GCLOUD_API_KEY (Google Cloud Text-to-Speech `text:synthesize`)
  * - piper: TTS_PIPER_API_URL (local Piper service from `tts-local/piper_server.py`)
+ *
+ * The active provider is the one chosen in the /tts wizard (when still configured),
+ * otherwise TTS_PROVIDER.
  */
 export function isTtsConfigured(): boolean {
-  switch (config.tts.provider) {
-    case "gemini":
-      return Boolean(config.tts.geminiApiKey);
-    case "gcloud":
-      return Boolean(config.tts.gcloudApiKey);
-    case "piper":
-      return Boolean(config.tts.piperApiUrl);
-    case "openai":
-    default:
-      return Boolean(config.tts.apiUrl && config.tts.apiKey);
-  }
+  return isProviderConfigured(getEffectiveTtsProvider());
 }
 
 /**
@@ -66,9 +67,11 @@ export async function synthesizeSpeech(text: string): Promise<TtsResult> {
     throw new Error("TTS input text is empty");
   }
 
-  switch (config.tts.provider) {
+  switch (getEffectiveTtsProvider()) {
     case "gemini":
-      return synthesizeWithGemini(input);
+      return usesGeminiInteractionsApi(getEffectiveGeminiModel())
+        ? synthesizeWithGeminiInteractions(input)
+        : synthesizeWithGemini(input);
     case "gcloud":
       return synthesizeWithGcloud(input);
     case "piper":
@@ -137,7 +140,8 @@ async function synthesizeWithOpenAi(input: string): Promise<TtsResult> {
 /* -------------------------------------------------------------------------- */
 
 async function synthesizeWithGemini(input: string): Promise<TtsResult> {
-  const model = config.tts.geminiModel;
+  const model = getEffectiveGeminiModel();
+  const voice = getEffectiveGeminiVoice();
   const apiUrl = config.tts.geminiApiUrl || GEMINI_DEFAULT_API_URL;
   const url = `${apiUrl}/models/${model}:generateContent`;
 
@@ -146,7 +150,7 @@ async function synthesizeWithGemini(input: string): Promise<TtsResult> {
   const promptText = /^read\b/i.test(input) ? input : `Read out loud: ${input}`;
 
   logger.debug(
-    `[TTS] Gemini speech synthesis: url=${url}, model=${model}, voice=${config.tts.geminiVoice}, chars=${input.length}`,
+    `[TTS] Gemini speech synthesis: url=${url}, model=${model}, voice=${voice}, chars=${input.length}`,
   );
 
   return fetchWithTimeout(
@@ -163,7 +167,7 @@ async function synthesizeWithGemini(input: string): Promise<TtsResult> {
           responseModalities: ["AUDIO"],
           speechConfig: {
             voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: config.tts.geminiVoice },
+              prebuiltVoiceConfig: { voiceName: voice },
             },
           },
         },
@@ -216,6 +220,81 @@ async function synthesizeWithGemini(input: string): Promise<TtsResult> {
       return {
         buffer: rawBuffer,
         filename: mimeType === "audio/mpeg" ? "assistant-reply.mp3" : "assistant-reply.audio",
+        mimeType,
+      };
+    },
+  );
+}
+
+/**
+ * Gemini 3.x TTS models use the Interactions API (`POST /interactions`); the audio
+ * comes back base64-encoded as a step content item (WAV for unary requests).
+ */
+async function synthesizeWithGeminiInteractions(input: string): Promise<TtsResult> {
+  const model = getEffectiveGeminiModel();
+  const voice = getEffectiveGeminiVoice();
+  const apiUrl = config.tts.geminiApiUrl || GEMINI_DEFAULT_API_URL;
+  const url = `${apiUrl}/interactions`;
+
+  logger.debug(
+    `[TTS] Gemini Interactions speech synthesis: url=${url}, model=${model}, voice=${voice}, chars=${input.length}`,
+  );
+
+  return fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: {
+        "x-goog-api-key": config.tts.geminiApiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        input,
+        response_format: { type: "audio" },
+        generation_config: { speech_config: [{ voice }] },
+      }),
+    },
+    async (response) => {
+      if (!response.ok) {
+        const providerMessage = await readErrorBody(response);
+        throw new TtsProviderError(
+          `Gemini Interactions API returned HTTP ${response.status}: ${providerMessage}`,
+          response.status,
+          providerMessage,
+        );
+      }
+
+      const data = (await response.json()) as {
+        steps?: Array<{ content?: Array<{ mime_type?: string; data?: string }> }>;
+      };
+
+      const audio = data.steps
+        ?.flatMap((step) => step.content ?? [])
+        .find((item) => typeof item.data === "string" && item.data.length > 0);
+
+      if (!audio?.data) {
+        throw new Error("Gemini Interactions API response does not contain audio data");
+      }
+
+      const rawBuffer = Buffer.from(audio.data, "base64");
+      const mimeType = audio.mime_type || "audio/wav";
+
+      logger.debug(
+        `[TTS] Gemini Interactions generated speech audio: ${rawBuffer.length} bytes, ${mimeType}`,
+      );
+
+      if (isPcmMimeType(mimeType)) {
+        return {
+          buffer: pcmToWav(rawBuffer, parseSampleRate(mimeType)),
+          filename: "assistant-reply.wav",
+          mimeType: "audio/wav",
+        };
+      }
+
+      return {
+        buffer: rawBuffer,
+        filename: mimeType === "audio/mpeg" ? "assistant-reply.mp3" : "assistant-reply.wav",
         mimeType,
       };
     },
@@ -335,17 +414,16 @@ async function synthesizeWithGcloud(input: string): Promise<TtsResult> {
 
 async function synthesizeWithPiper(input: string): Promise<TtsResult> {
   const url = `${config.tts.piperApiUrl.replace(/\/+$/, "")}/synthesize`;
+  const voice = getEffectivePiperVoice();
 
-  logger.debug(
-    `[TTS] Piper speech synthesis: url=${url}, voice=${config.tts.piperVoice}, chars=${input.length}`,
-  );
+  logger.debug(`[TTS] Piper speech synthesis: url=${url}, voice=${voice}, chars=${input.length}`);
 
   return fetchWithTimeout(
     url,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: input, voice: config.tts.piperVoice }),
+      body: JSON.stringify({ text: input, voice }),
     },
     async (response) => {
       if (!response.ok) {
