@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.34.22] - 2026-10-21
 
+Commits: `ec32606`, `53666d7`
+
 ### Added
 
 - Document Orchestration mode in English and Chinese READMEs
