@@ -1,12 +1,24 @@
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
 
-const TTS_REQUEST_TIMEOUT_MS = 60_000;
+const TTS_REQUEST_TIMEOUT_MS = 120_000;
 
 export interface TtsResult {
   buffer: Buffer;
   filename: string;
   mimeType: string;
+}
+
+/** Error returned by a TTS provider; `status` is the HTTP status when known. */
+export class TtsProviderError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly providerMessage?: string,
+  ) {
+    super(message);
+    this.name = "TtsProviderError";
+  }
 }
 
 const GEMINI_DEFAULT_API_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -90,8 +102,11 @@ async function synthesizeWithOpenAi(input: string): Promise<TtsResult> {
     },
     async (response) => {
       if (!response.ok) {
-        throw new Error(
-          `TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
+        const providerMessage = await readErrorBody(response);
+        throw new TtsProviderError(
+          `TTS API returned HTTP ${response.status}: ${providerMessage}`,
+          response.status,
+          providerMessage,
         );
       }
 
@@ -151,8 +166,11 @@ async function synthesizeWithGemini(input: string): Promise<TtsResult> {
     },
     async (response) => {
       if (!response.ok) {
-        throw new Error(
-          `Gemini TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
+        const providerMessage = await readErrorBody(response);
+        throw new TtsProviderError(
+          `Gemini TTS API returned HTTP ${response.status}: ${providerMessage}`,
+          response.status,
+          providerMessage,
         );
       }
 
@@ -275,8 +293,11 @@ async function synthesizeWithGcloud(input: string): Promise<TtsResult> {
     },
     async (response) => {
       if (!response.ok) {
-        throw new Error(
-          `Google Cloud TTS API returned HTTP ${response.status}: ${await readErrorBody(response)}`,
+        const providerMessage = await readErrorBody(response);
+        throw new TtsProviderError(
+          `Google Cloud TTS API returned HTTP ${response.status}: ${providerMessage}`,
+          response.status,
+          providerMessage,
         );
       }
 

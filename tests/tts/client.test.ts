@@ -300,8 +300,8 @@ describe("synthesizeSpeech - request timeout", () => {
 
     // Act
     const pending = synthesizeSpeech("Hello");
-    const assertion = expect(pending).rejects.toThrow("TTS request timed out after 60000ms");
-    await vi.advanceTimersByTimeAsync(60_000);
+    const assertion = expect(pending).rejects.toThrow("TTS request timed out after 120000ms");
+    await vi.advanceTimersByTimeAsync(120_000);
 
     // Assert
     await assertion;

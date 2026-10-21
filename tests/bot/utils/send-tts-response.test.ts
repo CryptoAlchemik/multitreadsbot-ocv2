@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { InputFile } from "grammy";
+import { TtsProviderError } from "../../../src/tts/client.js";
 import {
+  describeTtsFailure,
   sendTtsResponseForSession,
   speakTextForSession,
   splitTextForTts,
@@ -115,6 +117,49 @@ describe("bot/utils/send-tts-response", () => {
     expect(sendMessageMock).toHaveBeenCalledWith(123, t("tts.failed"), {
       message_thread_id: 55,
     });
+  });
+
+  it("includes the provider reason and an access hint for HTTP 403", async () => {
+    const sendMessageMock = vi.fn().mockResolvedValue(undefined);
+    const synthesizeSpeechMock = vi
+      .fn()
+      .mockRejectedValue(
+        new TtsProviderError(
+          "Gemini TTS API returned HTTP 403: Your project has been denied access.",
+          403,
+          "Your project has been denied access. Please contact support.",
+        ),
+      );
+
+    const result = await sendTtsResponseForSession({
+      api: { sendAudio: vi.fn(), sendMessage: sendMessageMock },
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
+      chatId: 123,
+      threadId: 55,
+      text: "Hello from audio",
+      consumeResponseMode: () => "text_and_tts",
+      isTtsConfigured: () => true,
+      synthesizeSpeech: synthesizeSpeechMock,
+    });
+
+    expect(result).toBe(false);
+    const message = sendMessageMock.mock.calls[0][1] as string;
+    expect(message).toContain("HTTP 403");
+    expect(message).toContain("Your project has been denied access");
+    expect(message).toContain(t("tts.failed.hint_auth"));
+  });
+
+  it("redacts API keys and shows a timeout reason", () => {
+    const leaked = describeTtsFailure(
+      new TtsProviderError("x", 400, "bad key AIzaSyA1234567890abcdefghijklmnopqrstuv"),
+    );
+    expect(leaked).not.toContain("AIzaSy");
+    expect(leaked).toContain("[redacted]");
+
+    expect(describeTtsFailure(new Error("TTS request timed out after 120000ms"))).toContain(
+      t("tts.failed.timeout"),
+    );
+    expect(describeTtsFailure(new Error("boom"))).toBe(t("tts.failed"));
   });
 
   it("retries audio send when Telegram returns retry_after", async () => {
@@ -392,7 +437,7 @@ describe("bot/utils/send-tts-response speakTextForSession", () => {
     expect(result).toBe(true);
     expect(synthesizeSpeechMock.mock.calls.length).toBeGreaterThan(1);
     for (const [chunk] of synthesizeSpeechMock.mock.calls) {
-      expect(chunk.length).toBeLessThanOrEqual(4000);
+      expect(chunk.length).toBeLessThanOrEqual(1000);
     }
     expect(sendAudioMock).toHaveBeenCalledTimes(synthesizeSpeechMock.mock.calls.length);
   });
@@ -400,6 +445,8 @@ describe("bot/utils/send-tts-response speakTextForSession", () => {
   it("splitTextForTts keeps short text intact and cuts oversized words", () => {
     expect(splitTextForTts("short text", 100)).toEqual(["short text"]);
     expect(splitTextForTts("   ", 100)).toEqual([]);
-    expect(splitTextForTts("a".repeat(250), 100).map((chunk) => chunk.length)).toEqual([100, 100, 50]);
+    expect(splitTextForTts("a".repeat(250), 100).map((chunk) => chunk.length)).toEqual([
+      100, 100, 50,
+    ]);
   });
 });
