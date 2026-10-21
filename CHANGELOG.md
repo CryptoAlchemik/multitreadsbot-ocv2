@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.32.0] - 2026-10-21
 
+Commits: `1899ea6`, `8ad9b1d`
+
 ### Added
 
 - Local offline TTS provider `TTS_PROVIDER=piper` (config: `TTS_PIPER_API_URL`, `TTS_PIPER_VOICE`) backed by the Piper HTTP service in `tts-local/piper_server.py`
