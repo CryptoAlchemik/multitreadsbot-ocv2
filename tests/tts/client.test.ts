@@ -10,7 +10,7 @@ vi.mock("../../src/utils/logger.js", () => ({
 }));
 
 const mockTts = vi.hoisted(() => ({
-  provider: "openai" as "openai" | "gemini" | "gcloud",
+  provider: "openai" as "openai" | "gemini" | "gcloud" | "piper",
   apiUrl: "",
   apiKey: "",
   model: "gpt-4o-mini-tts",
@@ -23,6 +23,8 @@ const mockTts = vi.hoisted(() => ({
   gcloudApiUrl: "",
   gcloudVoice: "ru-RU-Wavenet-A",
   gcloudLanguageCode: "ru-RU",
+  piperApiUrl: "http://127.0.0.1:5005",
+  piperVoice: "ru_RU-irina-medium",
 }));
 
 vi.mock("../../src/config.js", () => ({
@@ -305,5 +307,55 @@ describe("synthesizeSpeech - request timeout", () => {
 
     // Assert
     await assertion;
+  });
+});
+
+describe("synthesizeSpeech - piper", () => {
+  beforeEach(() => {
+    mockTts.provider = "piper";
+    mockTts.piperApiUrl = "http://127.0.0.1:5005/";
+    mockTts.piperVoice = "ru_RU-denis-medium";
+    vi.restoreAllMocks();
+  });
+
+  it("is configured when the service URL is set", () => {
+    expect(isTtsConfigured()).toBe(true);
+    mockTts.piperApiUrl = "";
+    expect(isTtsConfigured()).toBe(false);
+  });
+
+  it("posts text and voice to /synthesize and returns the WAV body", async () => {
+    const wav = Buffer.from("RIFFdata");
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(wav, { status: 200, headers: { "Content-Type": "audio/wav" } }),
+      );
+
+    const result = await synthesizeSpeech("  Привет  ");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://127.0.0.1:5005/synthesize");
+    expect(JSON.parse(String(init.body))).toEqual({
+      text: "Привет",
+      voice: "ru_RU-denis-medium",
+    });
+    expect(result.mimeType).toBe("audio/wav");
+    expect(result.filename).toBe("assistant-reply.wav");
+    expect(result.buffer.equals(wav)).toBe(true);
+  });
+
+  it("throws TtsProviderError with the service message on HTTP errors", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "voice not found: x" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await expect(synthesizeSpeech("hello")).rejects.toMatchObject({
+      name: "TtsProviderError",
+      status: 404,
+    });
   });
 });

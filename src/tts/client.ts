@@ -33,6 +33,7 @@ const WAV_HEADER_SIZE = 44;
  * - openai: TTS_API_URL + TTS_API_KEY (OpenAI-compatible `/audio/speech`)
  * - gemini: TTS_GEMINI_API_KEY (Google Gemini Developer API `:generateContent`)
  * - gcloud: TTS_GCLOUD_API_KEY (Google Cloud Text-to-Speech `text:synthesize`)
+ * - piper: TTS_PIPER_API_URL (local Piper service from `tts-local/piper_server.py`)
  */
 export function isTtsConfigured(): boolean {
   switch (config.tts.provider) {
@@ -40,6 +41,8 @@ export function isTtsConfigured(): boolean {
       return Boolean(config.tts.geminiApiKey);
     case "gcloud":
       return Boolean(config.tts.gcloudApiKey);
+    case "piper":
+      return Boolean(config.tts.piperApiUrl);
     case "openai":
     default:
       return Boolean(config.tts.apiUrl && config.tts.apiKey);
@@ -68,6 +71,8 @@ export async function synthesizeSpeech(text: string): Promise<TtsResult> {
       return synthesizeWithGemini(input);
     case "gcloud":
       return synthesizeWithGcloud(input);
+    case "piper":
+      return synthesizeWithPiper(input);
     case "openai":
     default:
       return synthesizeWithOpenAi(input);
@@ -319,6 +324,51 @@ async function synthesizeWithGcloud(input: string): Promise<TtsResult> {
         buffer,
         filename: "assistant-reply.mp3",
         mimeType: "audio/mpeg",
+      };
+    },
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Local Piper service (tts-local/piper_server.py)                             */
+/* -------------------------------------------------------------------------- */
+
+async function synthesizeWithPiper(input: string): Promise<TtsResult> {
+  const url = `${config.tts.piperApiUrl.replace(/\/+$/, "")}/synthesize`;
+
+  logger.debug(
+    `[TTS] Piper speech synthesis: url=${url}, voice=${config.tts.piperVoice}, chars=${input.length}`,
+  );
+
+  return fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: input, voice: config.tts.piperVoice }),
+    },
+    async (response) => {
+      if (!response.ok) {
+        const providerMessage = await readErrorBody(response);
+        throw new TtsProviderError(
+          `Piper TTS service returned HTTP ${response.status}: ${providerMessage}`,
+          response.status,
+          providerMessage,
+        );
+      }
+
+      const buffer = Buffer.from(await response.arrayBuffer());
+
+      if (buffer.length === 0) {
+        throw new Error("Piper TTS service returned an empty audio response");
+      }
+
+      logger.debug(`[TTS] Piper generated speech audio: ${buffer.length} bytes`);
+
+      return {
+        buffer,
+        filename: "assistant-reply.wav",
+        mimeType: "audio/wav",
       };
     },
   );

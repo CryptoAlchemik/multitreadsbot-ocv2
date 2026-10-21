@@ -245,6 +245,9 @@ Installed-mode config paths:
 | `TTS_API_KEY`                      | TTS API key                                                                          |    No    | -                        |
 | `TTS_MODEL`                        | TTS model name passed to `/audio/speech`                                             |    No    | `gpt-4o-mini-tts`        |
 | `TTS_VOICE`                        | OpenAI-compatible TTS voice name                                                     |    No    | `alloy`                  |
+| `TTS_PROVIDER`                     | `openai`, `gemini`, `gcloud` or `piper` (local, offline)                             |    No    | `openai`                 |
+| `TTS_PIPER_API_URL`                | Local Piper service URL (`TTS_PROVIDER=piper`, see `tts-local/README.md`)            |    No    | `http://127.0.0.1:5005`  |
+| `TTS_PIPER_VOICE`                  | Piper voice name, e.g. `ru_RU-irina-medium`                                          |    No    | `ru_RU-irina-medium`     |
 | `LOG_LEVEL`                        | Log level (`debug`, `info`, `warn`, `error`)                                         |    No    | `info`                   |
 
 Keep your `.env` private. It contains your bot token.
@@ -263,6 +266,8 @@ TTS_API_KEY=your-tts-api-key
 TTS_MODEL=gpt-4o-mini-tts
 TTS_VOICE=alloy
 ```
+
+Local offline TTS with Piper (no API key): run the service from `tts-local/` and set `TTS_PROVIDER=piper`. The service keeps the voice in memory while `/tts` is on and unloads it after idle while `/tts` is off.
 
 Whisper-compatible examples:
 
