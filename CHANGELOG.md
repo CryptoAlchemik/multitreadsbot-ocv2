@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.33.21] - 2026-10-21
 
+Commits: `ad3c80c`, `3139c5b`
+
 ### Fixed
 
 - Scope project switch cleanup to current topic session to prevent dropping active sessions in other forum topics
