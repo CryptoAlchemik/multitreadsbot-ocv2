@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-10-21
+
+### Added
+
+- On-demand Piper service: the bot starts it via TTS_PIPER_START_CMD on the first voice request, retries once if it exited, and the service exits after TTS_PIPER_IDLE_SECONDS of idle (TTS_PIPER_KEEP_LOADED keeps it running while /tts is on)
+
 ## [0.35.0] - 2026-10-21
 
 Commits: `846b6ad`, `85c83bf`
@@ -278,7 +284,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.2233...v0.35.0
 [0.34.2233]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.22...v0.34.2233
 [0.34.22]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.0...v0.34.22
