@@ -172,6 +172,24 @@ Restore execution is delegated to the external `opencode-stack-backup` kit. The 
 
 Use `/end` from inside a dedicated session topic when the work in that lane is finished. The bot archives the OpenCode session, posts a final status in the General topic so agentmemory processing is visible, and then deletes the Telegram topic. The bot must be an admin with permission to manage/delete topics; if Telegram refuses deletion, the session remains archived and the General topic receives a warning for manual cleanup.
 
+## Orchestration Mode
+
+The bot provides a dedicated **Orchestration** mode (configured via the inline keyboard menu in the **General** topic or inside individual forum session topics).
+
+When Orchestration is active:
+
+- **Strict Role Separation**: The main session agent operates strictly as an orchestrator/coordinator. Its sole responsibility is decomposing complex tasks, planning workflows, delegating subtasks to child subagents, and synthesizing the final answer for the user.
+- **Strict Prohibitions**:
+  - **No Direct Task Execution**: The orchestrator is strictly forbidden from directly implementing code, debugging, researching, extracting media, or modifying files in the primary session context. All implementation work must be delegated to subagents via the `subagent` tool (alias `task`).
+  - **No Direct Shell**: The orchestrator is strictly forbidden from executing commands with the `shell` tool directly in the primary session. All terminal operations and shell scripts must run within isolated child subagents.
+- **Context & Token Economy**: Heavy tool outputs, large diffs, compiler errors, and search dumps are contained within ephemeral child subagent sessions. This keeps the parent conversation context lean, avoids prompt-cache thrashing, and prevents context ballooning.
+- **Dedicated Subagent Model**: You can configure a specific model for subagents (for example, fast, cost-effective models like Claude Haiku or Gemini Flash) while running a reasoning/coordinator model at the top level.
+- **Granular Permission Controls**: Orchestration permission policies can be set to:
+  - `allow_all`: Subagent tools are executed automatically without confirmation prompts.
+  - `ask`: The bot asks for Telegram confirmation on risky operations.
+  - `custom`: Per-category controls (`allow`, `ask`, or `deny`) for file editing, shell commands, web access, and external directory access.
+- **Live Child Summaries**: Ongoing subagent activities stream back to the Telegram topic as real-time status updates and progress cards.
+
 ## How This Fork Differs From Upstream
 
 | Topic          | Upstream                    | This fork                   |
@@ -290,6 +308,7 @@ To add favorites, open the OpenCode TUI and press `Cmd+F` / `Ctrl+F` on a model.
 - Pinned live status messages per topic
 - Live assistant response streaming and streamed tool-call updates
 - Model, agent, variant, and context controls from the keyboard
+- Orchestration mode with strict subagent delegation and context protection
 - Custom OpenCode command execution
 - Interactive permission and question handling
 - Voice/audio transcription support
