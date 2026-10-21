@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.37.25] - 2026-10-21
 
+Commits: `5ceee72`
+
 ### Fixed
 
 - Changing a project tag with "new and existing" no longer hangs the menu: topics are renamed in the background with a progress message, Telegram rate-limit retries are capped and session title lookups time out
