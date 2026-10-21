@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.35.0] - 2026-10-21
 
+Commits: `846b6ad`, `85c83bf`
+
 ### Added
 
 - /tts wizard card: on/off toggle, TTS service, Gemini model and voice selection stored in settings.json (env values stay as defaults)
