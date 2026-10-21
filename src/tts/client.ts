@@ -1,5 +1,6 @@
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
+import { ensurePiperService, isPiperAutostartEnabled } from "./piper-service.js";
 import {
   getEffectiveGeminiModel,
   getEffectiveGeminiVoice,
@@ -413,6 +414,23 @@ async function synthesizeWithGcloud(input: string): Promise<TtsResult> {
 /* -------------------------------------------------------------------------- */
 
 async function synthesizeWithPiper(input: string): Promise<TtsResult> {
+  await ensurePiperService();
+
+  try {
+    return await requestPiperSpeech(input);
+  } catch (error) {
+    // The on-demand service may have exited on idle right after the health check.
+    if (!isPiperAutostartEnabled() || error instanceof TtsProviderError) {
+      throw error;
+    }
+
+    logger.warn("[TTS] Piper request failed, restarting the service and retrying once", error);
+    await ensurePiperService();
+    return requestPiperSpeech(input);
+  }
+}
+
+async function requestPiperSpeech(input: string): Promise<TtsResult> {
   const url = `${config.tts.piperApiUrl.replace(/\/+$/, "")}/synthesize`;
   const voice = getEffectivePiperVoice();
 

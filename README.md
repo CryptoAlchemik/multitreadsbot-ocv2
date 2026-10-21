@@ -285,7 +285,7 @@ TTS_MODEL=gpt-4o-mini-tts
 TTS_VOICE=alloy
 ```
 
-Local offline TTS with Piper (no API key): run the service from `tts-local/` and set `TTS_PROVIDER=piper`. The service keeps the voice in memory while `/tts` is on and unloads it after idle while `/tts` is off.
+Local offline TTS with Piper (no API key): set `TTS_PROVIDER=piper` and `TTS_PIPER_START_CMD`, and the bot starts the service from `tts-local/` on the first voice request and lets it exit after `TTS_PIPER_IDLE_SECONDS` of idle (without the start command, run the service yourself). With `TTS_PIPER_KEEP_LOADED=true` the service stays running with the voice loaded while `/tts` is on.
 
 Whisper-compatible examples:
 
