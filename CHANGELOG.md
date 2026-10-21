@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.36.0] - 2026-10-21
 
+Commits: `c835735`, `0325af8`
+
 ### Added
 
 - On-demand Piper service: the bot starts it via TTS_PIPER_START_CMD on the first voice request, retries once if it exited, and the service exits after TTS_PIPER_IDLE_SECONDS of idle (TTS_PIPER_KEEP_LOADED keeps it running while /tts is on)
