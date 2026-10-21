@@ -7,11 +7,14 @@ export const fr: I18nDictionary = {
   "goal.no_session": "⚠️ Aucune session active. Créez ou sélectionnez d'abord une session.",
   "goal.disabled":
     "⚠️ L'objectif est désactivé pour le serveur {server}. Définissez goal.provider dans servers.json pour l'activer.",
+  "bot.prompt_before_dispatch_error":
+    "⚠️ Le message n'a pas été envoyé à l'agent, car la préparation de l'objectif a échoué.\n\nQue faire : consultez les journaux du bot, puis renvoyez l'objectif.",
   "goal.omo_unavailable": "⚠️ Fournisseur d'objectif omo indisponible : le serveur OpenCode n'a pas encore la commande /goal.",
   "goal.omo_forwarded": "🎯 Envoi à OpenCode\n{command}",
   "goal.objective_too_long": "⚠️ Le texte de l'objectif est trop long (maximum {max} caractères).",
   "goal.error": "🔴 La commande d'objectif a échoué. Consultez les journaux du bot pour plus de détails.",
   "goal.set": "🎯 Objectif défini et envoyé à l'agent. Il continue automatiquement jusqu'à ce que l'objectif soit atteint.",
+  "goal.queued": "🎯 Objectif accepté. L'agent est occupé : l'objectif sera mis en file d'attente et envoyé à l'agent après sa réponse en cours.",
   "goal.no_goal": "ℹ️ Aucun objectif défini pour cette session.",
   "goal.cleared": "🗑 Objectif effacé.",
   "goal.paused": "⏸ Objectif suspendu.",

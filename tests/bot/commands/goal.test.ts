@@ -444,18 +444,133 @@ describe("bot/commands/goal", () => {
       expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
     });
 
-    it("does not send a prompt when the goal is armed while the session is busy", async () => {
-      mocked.sessionActiveMock.mockResolvedValue({ [SESSION_ID]: {} });
+    describe("while the session is busy", () => {
+      beforeEach(() => {
+        mocked.sessionActiveMock.mockResolvedValue({ [SESSION_ID]: {} });
+      });
 
-      for (const argumentsText of ["Ship the release", "resume"]) {
-        const ctx = createContext(argumentsText);
-        await goalCommand(ctx);
-        expect(ctx.reply).toHaveBeenCalledWith(t("bot.session_busy"), {});
+      function dispatchHookOf(callIndex = 0): () => Promise<void> {
+        const [, , , , options] = mocked.processUserPromptMock.mock.calls[callIndex] as [
+          unknown,
+          string,
+          unknown,
+          unknown[],
+          { beforeDispatch: () => Promise<void> },
+        ];
+        return options.beforeDispatch;
       }
 
-      expect(fetchCalls(fetchMock, "PUT", `/api/goals/objective/${SESSION_ID}`)).toHaveLength(0);
-      expect(fetchCalls(fetchMock, "POST", `/api/openchamber/sessions/${SESSION_ID}/metadata`)).toHaveLength(0);
-      expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
+      it("accepts a new objective, pins it and queues the prompt without writing the goal yet", async () => {
+        const ctx = createContext("Ship the release");
+
+        await goalCommand(ctx);
+
+        expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining(t("goal.queued")), {});
+        expect(ctx.reply).not.toHaveBeenCalledWith(t("bot.session_busy"), expect.anything());
+        expect(ctx.api.pinChatMessage).toHaveBeenCalledWith(100, PINNED_MESSAGE_ID, {
+          disable_notification: true,
+        });
+        expect(mocked.goalPins.get(getScopeKeyFromContext(ctx))).toEqual({
+          sessionId: SESSION_ID,
+          messageId: PINNED_MESSAGE_ID,
+        });
+        expect(fetchCalls(fetchMock, "PUT", `/api/goals/objective/${SESSION_ID}`)).toHaveLength(0);
+        expect(fetchCalls(fetchMock, "POST", `/api/openchamber/sessions/${SESSION_ID}/metadata`)).toHaveLength(0);
+        expect(mocked.processUserPromptMock).toHaveBeenCalledTimes(1);
+        expect(mocked.processUserPromptMock).toHaveBeenCalledWith(ctx, "Ship the release", expect.anything(), [], {
+          beforeDispatch: expect.any(Function),
+        });
+      });
+
+      it("arms the goal in the dispatch hook right before the objective prompt is sent", async () => {
+        const ctx = createContext("Ship the release");
+        await goalCommand(ctx);
+
+        await dispatchHookOf()();
+
+        expect(fetchCalls(fetchMock, "PUT", `/api/goals/objective/${SESSION_ID}`)).toHaveLength(1);
+        const patchCalls = fetchCalls(fetchMock, "POST", `/api/openchamber/sessions/${SESSION_ID}/metadata`);
+        expect(patchCalls).toHaveLength(1);
+        const patchBody = JSON.parse(String((patchCalls[0][1] as RequestInit).body)) as {
+          patch: { openchamber: { goal: Record<string, unknown> } };
+        };
+        expect(patchBody.patch.openchamber.goal).toMatchObject({ status: "active", turnsUsed: 0 });
+        expect(mocked.processUserPromptMock).toHaveBeenCalledTimes(1);
+      });
+
+      it("queues a resume as a continuation prompt and flips the goal to active in the hook", async () => {
+        const ctx = createContext("resume");
+
+        await goalCommand(ctx);
+
+        expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining(t("goal.queued")), {});
+        expect(fetchCalls(fetchMock, "POST", `/api/openchamber/sessions/${SESSION_ID}/metadata`)).toHaveLength(0);
+        expect(ctx.api.pinChatMessage).toHaveBeenCalledWith(100, PINNED_MESSAGE_ID, {
+          disable_notification: true,
+        });
+
+        const [, sentText] = mocked.processUserPromptMock.mock.calls[0] as [unknown, string];
+        expect(sentText).toContain("<objective>\nShip the release\n</objective>");
+
+        await dispatchHookOf()();
+
+        const patchCalls = fetchCalls(fetchMock, "POST", `/api/openchamber/sessions/${SESSION_ID}/metadata`);
+        expect(patchCalls).toHaveLength(1);
+        const patchBody = JSON.parse(String((patchCalls[0][1] as RequestInit).body)) as {
+          patch: { openchamber: { goal: Record<string, unknown> } };
+        };
+        expect(patchBody.patch.openchamber.goal).toMatchObject({ status: "active", statusReason: "resumed" });
+      });
+
+      it("unpins and drops the pin when the deferred goal write fails", async () => {
+        const ctx = createContext("Ship the release");
+        await goalCommand(ctx);
+        expect(mocked.goalPins.has(getScopeKeyFromContext(ctx))).toBe(true);
+
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+          if (String(url).endsWith("/auth/session")) {
+            return loginResponse("jwt-4");
+          }
+          if ((init?.method ?? "GET") === "PUT") {
+            return jsonResponse({ ok: true });
+          }
+          return new Response("boom", { status: 500 });
+        });
+
+        await expect(dispatchHookOf()()).rejects.toThrow();
+
+        expect(ctx.api.unpinChatMessage).toHaveBeenCalledWith(100, PINNED_MESSAGE_ID);
+        expect(mocked.goalPins.has(getScopeKeyFromContext(ctx))).toBe(false);
+      });
+
+      it("unpins when the queued prompt cannot be queued at all", async () => {
+        mocked.processUserPromptMock.mockResolvedValueOnce(false);
+        const ctx = createContext("Ship the release");
+
+        await goalCommand(ctx);
+
+        expect(ctx.api.unpinChatMessage).toHaveBeenCalledWith(100, PINNED_MESSAGE_ID);
+        expect(mocked.goalPins.has(getScopeKeyFromContext(ctx))).toBe(false);
+        expect(fetchCalls(fetchMock, "PUT", `/api/goals/objective/${SESSION_ID}`)).toHaveLength(0);
+      });
+
+      it("replies that there is no goal when resuming a session without one", async () => {
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+          if (String(url).endsWith("/auth/session")) {
+            return loginResponse("jwt-1");
+          }
+          if ((init?.method ?? "GET") === "GET" && String(url).includes("/metadata")) {
+            return jsonResponse({ metadata: {} });
+          }
+          return new Response("not found", { status: 404 });
+        });
+        const ctx = createContext("resume");
+
+        await goalCommand(ctx);
+
+        expect(ctx.reply).toHaveBeenLastCalledWith(expect.stringContaining(t("goal.no_goal")), {});
+        expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
+      });
     });
 
     it("still pauses and reads status while the session is busy", async () => {

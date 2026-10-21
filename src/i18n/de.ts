@@ -141,6 +141,8 @@ export const de: I18nDictionary = {
     "▶️ Die nächste Nachricht aus der Warteschlange für diese Sitzung wird jetzt gestartet.\n\nEingeplante Nachricht:\n{preview}",
   "bot.session_reset_project_mismatch":
     "⚠️ Die aktive Sitzung passt nicht zum ausgewählten Projekt und wurde daher zurückgesetzt. Nutze /sessions zur Auswahl oder /new, um eine neue Sitzung zu erstellen.",
+  "bot.prompt_before_dispatch_error":
+    "⚠️ Die Nachricht wurde nicht an den Agenten gesendet, weil das Vorbereiten des Ziels fehlgeschlagen ist.\n\nWas tun: Bot-Logs prüfen und das Ziel erneut senden.",
   "bot.prompt_send_error":
     "⚠️ Ich konnte diese Nachricht nicht an OpenCode senden.\n\nWahrscheinliche Ursache: eine vorübergehende Verbindungsstörung zwischen Bot und OpenCode-Server.\nWas du tun kannst: sende die Nachricht erneut. Wenn es weiter passiert, nutze /status und prüfe, ob OpenCode erreichbar ist.",
   "bot.prompt_send_error_session_not_found":
@@ -604,6 +606,7 @@ export const de: I18nDictionary = {
   "goal.objective_too_long": "⚠️ Zieltext ist zu lang (maximal {max} Zeichen).",
   "goal.error": "🔴 Zielbefehl fehlgeschlagen. Details stehen in den Bot-Logs.",
   "goal.set": "🎯 Ziel gesetzt und die Aufgabe an den Agenten gesendet. Sie wird automatisch fortgeführt, bis das Ziel erreicht ist.",
+  "goal.queued": "🎯 Ziel angenommen. Der Agent ist gerade beschäftigt, daher wird das Ziel nach seiner aktuellen Antwort in die Warteschlange gestellt und an ihn gesendet.",
   "goal.no_goal": "ℹ️ Für diese Sitzung ist kein Ziel gesetzt.",
   "goal.cleared": "🗑 Ziel gelöscht.",
   "goal.paused": "⏸ Ziel pausiert.",

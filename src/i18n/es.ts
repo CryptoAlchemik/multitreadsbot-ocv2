@@ -141,6 +141,8 @@ export const es: I18nDictionary = {
     "▶️ Se está iniciando el siguiente mensaje en cola para esta sesión.\n\nMensaje en cola:\n{preview}",
   "bot.session_reset_project_mismatch":
     "⚠️ La sesión activa no coincide con el proyecto seleccionado, así que se reinició. Usa /sessions para elegir una o /new para crear una nueva.",
+  "bot.prompt_before_dispatch_error":
+    "⚠️ El mensaje no se envió al agente porque falló la preparación del objetivo.\n\nQué hacer: revisa los logs del bot y envía el objetivo de nuevo.",
   "bot.prompt_send_error":
     "⚠️ No pude entregar este mensaje a OpenCode.\n\nCausa probable: un problema temporal de conexión entre el bot y el servidor OpenCode.\nQué hacer: envía el mensaje otra vez. Si sigue pasando, ejecuta /status y verifica que OpenCode esté accesible.",
   "bot.prompt_send_error_session_not_found":
@@ -603,6 +605,7 @@ export const es: I18nDictionary = {
   "goal.objective_too_long": "⚠️ El objetivo es demasiado largo (máximo {max} caracteres).",
   "goal.error": "🔴 El comando de objetivo falló. Revisa los logs del bot para más detalles.",
   "goal.set": "🎯 Objetivo definido y enviado al agente. Continúa automáticamente hasta completarlo.",
+  "goal.queued": "🎯 Objetivo aceptado. El agente está ocupado, así que el objetivo se pondrá en cola y se enviará al agente después de su respuesta actual.",
   "goal.no_goal": "ℹ️ No hay ningún objetivo definido para esta sesión.",
   "goal.cleared": "🗑 Objetivo borrado.",
   "goal.paused": "⏸ Objetivo pausado.",
