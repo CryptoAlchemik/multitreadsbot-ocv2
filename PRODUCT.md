@@ -156,6 +156,7 @@ Model picker behavior:
 - [x] Voice/audio transcription via Whisper-compatible APIs (OpenAI/Groq/Together and compatible providers)
 - [x] Optional global audio replies with `/tts` via OpenAI-compatible APIs
 - [x] `/tts` wizard card: on/off, TTS service, Gemini model (incl. 3.x Interactions API) and voice selection stored in `settings.json`
+- [x] On-demand Piper service start by the bot (`TTS_PIPER_START_CMD`), exits when idle
 - [x] Local offline TTS provider (`TTS_PROVIDER=piper`) backed by `tts-local/piper_server.py` (voice resident while `/tts` is on, unloaded on idle otherwise)
 - [x] Single-user security model (allowed Telegram user ID)
 - [x] Persistent bot settings (`settings.json`) between restarts

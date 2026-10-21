@@ -16,6 +16,8 @@ Configuration (environment):
   PIPER_SETTINGS_FILE (bot settings.json, read for global.ttsEnabled),
   PIPER_IDLE_SECONDS (300), PIPER_MAX_TEXT_CHARS (4000),
   PIPER_KEEP_LOADED_WHEN_TTS_ENABLED (true): keep the default voice resident while /tts is on
+  PIPER_EXIT_ON_IDLE (false): terminate the whole process after PIPER_IDLE_SECONDS without
+    requests (used when the bot starts the service on demand)
 """
 
 import gc
@@ -42,6 +44,12 @@ MAX_TEXT_CHARS = int(os.environ.get("PIPER_MAX_TEXT_CHARS", "4000"))
 KEEP_LOADED_WHEN_ENABLED = os.environ.get(
     "PIPER_KEEP_LOADED_WHEN_TTS_ENABLED", "true"
 ).strip().lower() not in ("0", "false", "no", "off")
+EXIT_ON_IDLE = os.environ.get("PIPER_EXIT_ON_IDLE", "false").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 HOUSEKEEPING_INTERVAL_SECONDS = 10
 VOICE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -133,6 +141,10 @@ def housekeeping_loop() -> None:
             log.info("Resident mode: %s", "on (/tts enabled)" if enabled else "off")
             resident = enabled
         if not enabled and POOL.idle_seconds() >= IDLE_SECONDS:
+            if EXIT_ON_IDLE:
+                log.info("Idle for %ds, exiting (the bot restarts the service on demand)", IDLE_SECONDS)
+                logging.shutdown()
+                os._exit(0)
             POOL.unload_all()
         time.sleep(HOUSEKEEPING_INTERVAL_SECONDS)
 
@@ -216,11 +228,12 @@ def main() -> None:
     threading.Thread(target=housekeeping_loop, daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     log.info(
-        "Listening on %s:%d (voices dir %s, default %s, idle unload %ds)",
+        "Listening on %s:%d (voices dir %s, default %s, idle %s after %ds)",
         HOST,
         PORT,
         VOICES_DIR,
         DEFAULT_VOICE,
+        "exit" if EXIT_ON_IDLE else "unload",
         IDLE_SECONDS,
     )
     server.serve_forever()
