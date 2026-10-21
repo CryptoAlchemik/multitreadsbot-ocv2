@@ -92,6 +92,7 @@ interface QueuedPromptRequest {
 }
 
 const QUEUE_SEND_NOW_CALLBACK_PREFIX = "queue:now:";
+const QUEUE_CANCEL_CALLBACK_PREFIX = "queue:cancel:";
 let queuedPromptCounter = 0;
 
 const queuedPromptRequests = new Map<string, QueuedPromptRequest[]>();
@@ -121,10 +122,9 @@ function createQueuedPromptId(): string {
 
 function buildQueuedPromptKeyboard(queueId: string | undefined): InlineKeyboard | undefined {
   return queueId
-    ? new InlineKeyboard().text(
-        t("bot.session_queue_send_now"),
-        `${QUEUE_SEND_NOW_CALLBACK_PREFIX}${queueId}`,
-      )
+    ? new InlineKeyboard()
+        .text(t("bot.session_queue_send_now"), `${QUEUE_SEND_NOW_CALLBACK_PREFIX}${queueId}`)
+        .text(t("bot.session_queue_cancel"), `${QUEUE_CANCEL_CALLBACK_PREFIX}${queueId}`)
     : undefined;
 }
 
@@ -405,6 +405,25 @@ export async function dispatchNextQueuedPrompt(sessionRoute: SessionRoute | stri
   } finally {
     drainingQueuedSessions.delete(routeKey);
   }
+}
+
+export async function handleQueueCancelCallback(ctx: Context): Promise<boolean> {
+  const data = ctx.callbackQuery?.data;
+  if (!data?.startsWith(QUEUE_CANCEL_CALLBACK_PREFIX)) {
+    return false;
+  }
+
+  const request = takeQueuedPromptRequestById(data.slice(QUEUE_CANCEL_CALLBACK_PREFIX.length));
+  await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
+
+  if (!request) {
+    await ctx.answerCallbackQuery({ text: t("bot.session_queue_send_now_inactive") });
+    return true;
+  }
+
+  logger.info(`[Bot] Cancelled queued prompt for session ${request.sessionId}`);
+  await ctx.answerCallbackQuery({ text: t("bot.session_queue_cancel_done") });
+  return true;
 }
 
 export async function handleQueueSendNowCallback(ctx: Context): Promise<boolean> {

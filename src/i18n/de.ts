@@ -133,6 +133,8 @@ export const de: I18nDictionary = {
   "bot.session_queued":
     "📝 Deine Nachricht wurde für diese Sitzung in die Warteschlange gestellt.\n\nPosition in der Warteschlange: {position}\nWas als Nächstes passiert: Sie startet automatisch, sobald der aktuelle Lauf fertig ist.",
   "bot.session_queue_send_now": "⚡ Jetzt senden",
+  "bot.session_queue_cancel": "✖️ Senden abbrechen",
+  "bot.session_queue_cancel_done": "Nachricht aus der Warteschlange abgebrochen",
   "bot.session_queue_send_now_done": "An die laufende Sitzung gesendet",
   "bot.session_queue_send_now_inactive": "Diese Nachricht wartet nicht mehr in der Warteschlange",
   "bot.session_queue_started":

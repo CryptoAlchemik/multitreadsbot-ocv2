@@ -134,6 +134,8 @@ export const ru: I18nDictionary = {
   "bot.session_queued":
     "📝 Ваше сообщение поставлено в очередь для этой сессии.\n\nПозиция в очереди: {position}\nЧто будет дальше: оно запустится автоматически после завершения текущего запуска.",
   "bot.session_queue_send_now": "⚡ Отправить сейчас",
+  "bot.session_queue_cancel": "✖️ Отменить отправку",
+  "bot.session_queue_cancel_done": "Сообщение из очереди отменено",
   "bot.session_queue_send_now_done": "Отправлено в работающую сессию",
   "bot.session_queue_send_now_inactive": "Это сообщение уже не ожидает в очереди",
   "bot.session_queue_started":
