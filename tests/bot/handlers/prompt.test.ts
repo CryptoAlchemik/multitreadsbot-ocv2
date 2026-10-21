@@ -452,11 +452,14 @@ describe("bot/handlers/prompt", () => {
 
     const callbackCtx = {
       callbackQuery: { data: cancelData },
+      deleteMessage: vi.fn().mockResolvedValue(true),
       editMessageReplyMarkup: vi.fn().mockResolvedValue(undefined),
       answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
     } as unknown as Context;
 
     expect(await handleQueueCancelCallback(callbackCtx)).toBe(true);
+    expect(callbackCtx.deleteMessage).toHaveBeenCalledTimes(1);
+    expect(callbackCtx.editMessageReplyMarkup).not.toHaveBeenCalled();
     expect(callbackCtx.answerCallbackQuery).toHaveBeenLastCalledWith({
       text: t("bot.session_queue_cancel_done"),
     });

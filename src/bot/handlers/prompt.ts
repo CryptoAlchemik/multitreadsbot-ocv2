@@ -426,7 +426,9 @@ export async function handleQueueCancelCallback(ctx: Context): Promise<boolean> 
   }
 
   const request = takeQueuedPromptRequestById(data.slice(QUEUE_CANCEL_CALLBACK_PREFIX.length));
-  await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
+  await ctx.deleteMessage().catch(async () => {
+    await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }).catch(() => {});
+  });
 
   if (!request) {
     await ctx.answerCallbackQuery({ text: t("bot.session_queue_send_now_inactive") });
