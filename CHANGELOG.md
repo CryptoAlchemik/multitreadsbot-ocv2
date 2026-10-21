@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.34.2233] - 2026-10-21
 
+Commits: `6913447`
+
 ### Fixed
 
 - Cancel button on the queued message notice now deletes the notice instead of leaving it in the topic.
