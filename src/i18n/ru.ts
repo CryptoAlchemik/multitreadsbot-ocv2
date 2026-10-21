@@ -383,6 +383,7 @@ export const ru: I18nDictionary = {
   "open.tag_scope_new": "🆕 Только новые",
   "open.tag_scope_all": "🔄 Новые и существующие",
   "open.tag_saved_new": "✅ Тег сохранён для новых сессий {project}: {tag}",
+  "open.tag_progress": "⏳ Переименовываю существующие топики {project}...",
   "open.tag_saved_all":
     "✅ Тег сохранён для {project}: {tag}\nПереименовано топиков: {updated}, ошибок: {failed}",
   "open.tag_removed_new": "✅ Тег убран для новых сессий {project}",

@@ -90,6 +90,44 @@ describe("topic/title-sync", () => {
     expect(api.editForumTopic).toHaveBeenCalledWith(-100, 5, { name: "Saved title" });
   });
 
+  it("gives up after repeated rate limits instead of retrying forever", async () => {
+    vi.useFakeTimers();
+    try {
+      mocked.bindings.push(createBinding());
+      mocked.sessionGetMock.mockResolvedValue({ title: "Real title" });
+      const rateLimit = Object.assign(new Error("Too Many Requests"), {
+        error_code: 429,
+        parameters: { retry_after: 1 },
+      });
+      const api = { editForumTopic: vi.fn().mockRejectedValue(rateLimit) };
+
+      const pending = retagProjectTopics(api, "srv", "/repo", undefined, "🔥");
+      await vi.runAllTimersAsync();
+
+      await expect(pending).resolves.toEqual({ updated: 0, failed: 1 });
+      expect(api.editForumTopic).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not wait for a hanging session lookup", async () => {
+    vi.useFakeTimers();
+    try {
+      mocked.bindings.push(createBinding({ topicName: "❤️: Saved title" }));
+      mocked.sessionGetMock.mockReturnValue(new Promise(() => {}));
+      const api = { editForumTopic: vi.fn().mockResolvedValue(true) };
+
+      const pending = retagProjectTopics(api, "srv", "/repo", "❤️", "🔥");
+      await vi.advanceTimersByTimeAsync(6000);
+
+      await expect(pending).resolves.toEqual({ updated: 1, failed: 0 });
+      expect(api.editForumTopic).toHaveBeenCalledWith(-100, 5, { name: "🔥: Saved title" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts topics that fail to rename", async () => {
     mocked.bindings.push(createBinding());
     mocked.sessionGetMock.mockResolvedValue({ title: "Real title" });

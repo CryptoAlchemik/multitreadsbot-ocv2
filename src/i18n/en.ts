@@ -436,6 +436,7 @@ export const en = {
   "open.tag_scope_new": "🆕 New sessions only",
   "open.tag_scope_all": "🔄 New and existing",
   "open.tag_saved_new": "✅ Tag saved for new sessions of {project}: {tag}",
+  "open.tag_progress": "⏳ Renaming existing topics of {project}...",
   "open.tag_saved_all":
     "✅ Tag saved for {project}: {tag}\nTopics renamed: {updated}, failed: {failed}",
   "open.tag_removed_new": "✅ Tag removed for new sessions of {project}",
