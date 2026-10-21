@@ -5,6 +5,7 @@ import { getCurrentSession } from "../../session/manager.js";
 import { interactionManager } from "../../interaction/manager.js";
 import { TOPIC_SESSION_STATUS } from "../../settings/manager.js";
 import { summaryAggregator } from "../../summary/aggregator.js";
+import { dropQueuedPromptRequestsForRoute } from "../handlers/prompt.js";
 import { updateTopicBindingStatusBySessionId } from "../../topic/manager.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
@@ -27,6 +28,7 @@ function stopLocalStreaming(scopeKey: string, sessionId?: string, serverId: stri
     return;
   }
 
+  dropQueuedPromptRequestsForRoute({ serverId, sessionId });
   summaryAggregator.clearSession({ serverId, sessionId });
   updateTopicBindingStatusBySessionId(serverId, sessionId, TOPIC_SESSION_STATUS.ABANDONED);
 }

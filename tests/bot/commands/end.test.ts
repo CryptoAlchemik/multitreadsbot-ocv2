@@ -122,6 +122,7 @@ vi.mock("../../../src/keyboard/manager.js", () => ({
 
 vi.mock("../../../src/i18n/index.js", () => ({
   t: mocked.tMock,
+  normalizeLocale: (value: unknown, fallback: string) => (typeof value === "string" && value ? value : fallback),
 }));
 
 vi.mock("../../../src/bot/scope.js", () => ({
