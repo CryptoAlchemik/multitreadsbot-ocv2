@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.34.0] - 2026-10-21
 
+Commits: `f69afad`, `a5b17f3`
+
 ### Added
 
 - Piper service option `PIPER_KEEP_LOADED_WHEN_TTS_ENABLED` (default true): set to false to unload the voice after idle even while /tts is on
