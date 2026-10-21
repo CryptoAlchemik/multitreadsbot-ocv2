@@ -7,14 +7,15 @@ Endpoints:
   POST /synthesize  -> audio/wav; JSON body {"text": "...", "voice": "ru_RU-irina-medium"}
 
 Memory policy: the process itself is cheap (no model loaded). While global /tts is
-enabled in the bot's settings.json the default voice is kept loaded permanently
-("resident"). While /tts is disabled, loaded voices are unloaded after
-PIPER_IDLE_SECONDS without requests.
+enabled in the bot's settings.json and PIPER_KEEP_LOADED_WHEN_TTS_ENABLED is true, the
+default voice is kept loaded permanently ("resident"). Otherwise loaded voices are
+unloaded after PIPER_IDLE_SECONDS without requests.
 
 Configuration (environment):
   PIPER_HOST (127.0.0.1), PIPER_PORT (5005), PIPER_VOICES_DIR, PIPER_DEFAULT_VOICE,
   PIPER_SETTINGS_FILE (bot settings.json, read for global.ttsEnabled),
-  PIPER_IDLE_SECONDS (300), PIPER_MAX_TEXT_CHARS (4000)
+  PIPER_IDLE_SECONDS (300), PIPER_MAX_TEXT_CHARS (4000),
+  PIPER_KEEP_LOADED_WHEN_TTS_ENABLED (true): keep the default voice resident while /tts is on
 """
 
 import gc
@@ -38,6 +39,9 @@ DEFAULT_VOICE = os.environ.get("PIPER_DEFAULT_VOICE", "ru_RU-irina-medium")
 SETTINGS_FILE = os.environ.get("PIPER_SETTINGS_FILE", "")
 IDLE_SECONDS = int(os.environ.get("PIPER_IDLE_SECONDS", "300"))
 MAX_TEXT_CHARS = int(os.environ.get("PIPER_MAX_TEXT_CHARS", "4000"))
+KEEP_LOADED_WHEN_ENABLED = os.environ.get(
+    "PIPER_KEEP_LOADED_WHEN_TTS_ENABLED", "true"
+).strip().lower() not in ("0", "false", "no", "off")
 HOUSEKEEPING_INTERVAL_SECONDS = 10
 VOICE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -112,17 +116,21 @@ def tts_enabled() -> bool:
         return False
 
 
+def resident_wanted() -> bool:
+    return KEEP_LOADED_WHEN_ENABLED and tts_enabled()
+
+
 def housekeeping_loop() -> None:
     resident = None
     while True:
-        enabled = tts_enabled()
+        enabled = resident_wanted()
         if enabled and DEFAULT_VOICE not in POOL.loaded():
             try:
                 POOL.preload(DEFAULT_VOICE)
             except Exception:  # noqa: BLE001 - keep the loop alive, error is logged
                 log.exception("Failed to preload default voice %s", DEFAULT_VOICE)
         if enabled != resident:
-            log.info("Resident mode: %s", "on (/tts enabled)" if enabled else "off (/tts disabled)")
+            log.info("Resident mode: %s", "on (/tts enabled)" if enabled else "off")
             resident = enabled
         if not enabled and POOL.idle_seconds() >= IDLE_SECONDS:
             POOL.unload_all()
@@ -150,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "status": "ok",
                     "loaded": POOL.loaded(),
-                    "resident": tts_enabled(),
+                    "resident": resident_wanted(),
                     "defaultVoice": DEFAULT_VOICE,
                     "voices": POOL.available(),
                 },
