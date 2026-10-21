@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CommandContext, Context } from "grammy";
+import type { Bot, CommandContext, Context } from "grammy";
 import { createGoalCommand } from "../../../src/bot/commands/goal.js";
 import { getScopeKeyFromContext } from "../../../src/bot/scope.js";
 import { t } from "../../../src/i18n/index.js";
@@ -31,6 +31,11 @@ const mocked = vi.hoisted(() => ({
   applySessionSelectionMock: vi.fn(),
   safeBackgroundTaskMock: vi.fn(),
   ensureEventSubscriptionMock: vi.fn(),
+  processUserPromptMock: vi.fn(),
+}));
+
+vi.mock("../../../src/bot/handlers/prompt.js", () => ({
+  processUserPrompt: mocked.processUserPromptMock,
 }));
 
 vi.mock("../../../src/session/manager.js", () => ({
@@ -154,10 +159,14 @@ function fetchCalls(fetchMock: ReturnType<typeof vi.fn>, method: string, path: s
 }
 
 describe("bot/commands/goal", () => {
-  const goalCommand = createGoalCommand({ ensureEventSubscription: mocked.ensureEventSubscriptionMock });
+  const goalCommand = createGoalCommand({
+    bot: {} as Bot<Context>,
+    ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocked.processUserPromptMock.mockResolvedValue(true);
     mocked.goalPins.clear();
     mocked.currentSession = {
       serverId: "default",
@@ -358,6 +367,116 @@ describe("bot/commands/goal", () => {
         statusReason: "resumed",
       });
       expect(ctx.reply).toHaveBeenLastCalledWith(expect.stringContaining(t("goal.resumed")), {});
+    });
+
+    it("sends the objective to the agent after arming the goal", async () => {
+      const ctx = createContext("Ship the release");
+
+      await goalCommand(ctx);
+
+      expect(mocked.processUserPromptMock).toHaveBeenCalledTimes(1);
+      expect(mocked.processUserPromptMock).toHaveBeenCalledWith(ctx, "Ship the release", expect.anything());
+      expect(fetchCalls(fetchMock, "POST", `/api/openchamber/sessions/${SESSION_ID}/metadata`)).toHaveLength(1);
+      expect(ctx.reply).toHaveBeenLastCalledWith(
+        expect.stringContaining(t("goal.set")),
+        {},
+      );
+    });
+
+    it("does not send a prompt when the goal write fails", async () => {
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (String(url).endsWith("/auth/session")) {
+          return loginResponse("jwt-3");
+        }
+        if ((init?.method ?? "GET") === "POST") {
+          return new Response("boom", { status: 500 });
+        }
+        return jsonResponse({ ok: true });
+      });
+      const ctx = createContext("Ship the release");
+
+      await goalCommand(ctx);
+
+      expect(ctx.reply).toHaveBeenLastCalledWith(t("goal.error"), {});
+      expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
+    });
+
+    it("sends a continuation prompt with the objective on resume", async () => {
+      const ctx = createContext("resume");
+
+      await goalCommand(ctx);
+
+      expect(mocked.processUserPromptMock).toHaveBeenCalledTimes(1);
+      const [, sentText] = mocked.processUserPromptMock.mock.calls[0] as [unknown, string];
+      expect(sentText).toContain("Continue working toward the active session goal.");
+      expect(sentText).toContain("<objective>\nShip the release\n</objective>");
+      expect(ctx.reply).toHaveBeenLastCalledWith(expect.stringContaining(t("goal.resumed")), {});
+    });
+
+    it("escapes the objective when it is wrapped for the continuation prompt", async () => {
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        if (String(url).endsWith("/auth/session")) {
+          return loginResponse("jwt-1");
+        }
+        if (method === "POST" && String(url).includes("/metadata")) {
+          return jsonResponse({ metadata: {} });
+        }
+        if (method === "GET" && String(url).includes("/metadata")) {
+          return jsonResponse({ metadata: { openchamber: { goal: goalRecord({ objectiveFile: false, objective: "a < b & c" }) } } });
+        }
+        return new Response("not found", { status: 404 });
+      });
+      const ctx = createContext("resume");
+
+      await goalCommand(ctx);
+
+      const [, sentText] = mocked.processUserPromptMock.mock.calls[0] as [unknown, string];
+      expect(sentText).toContain("<objective>\na &lt; b &amp; c\n</objective>");
+    });
+
+    it("does not send a prompt on pause, clear or status", async () => {
+      for (const argumentsText of ["pause", "clear", ""]) {
+        const ctx = createContext(argumentsText);
+        await goalCommand(ctx);
+      }
+
+      expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
+    });
+
+    it("does not send a prompt when the goal is armed while the session is busy", async () => {
+      mocked.sessionActiveMock.mockResolvedValue({ [SESSION_ID]: {} });
+
+      for (const argumentsText of ["Ship the release", "resume"]) {
+        const ctx = createContext(argumentsText);
+        await goalCommand(ctx);
+        expect(ctx.reply).toHaveBeenCalledWith(t("bot.session_busy"), {});
+      }
+
+      expect(fetchCalls(fetchMock, "PUT", `/api/goals/objective/${SESSION_ID}`)).toHaveLength(0);
+      expect(fetchCalls(fetchMock, "POST", `/api/openchamber/sessions/${SESSION_ID}/metadata`)).toHaveLength(0);
+      expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
+    });
+
+    it("still pauses and reads status while the session is busy", async () => {
+      mocked.sessionActiveMock.mockResolvedValue({ [SESSION_ID]: {} });
+
+      await goalCommand(createContext("pause"));
+      await goalCommand(createContext(""));
+
+      expect(fetchCalls(fetchMock, "POST", `/api/openchamber/sessions/${SESSION_ID}/metadata`)).toHaveLength(1);
+      expect(mocked.processUserPromptMock).not.toHaveBeenCalled();
+    });
+
+    it("replies with the prompt error without exposing details when the prompt fails", async () => {
+      mocked.processUserPromptMock.mockRejectedValueOnce(new Error("secret internal detail"));
+      const ctx = createContext("Ship the release");
+
+      await expect(goalCommand(ctx)).resolves.toBeUndefined();
+
+      expect(ctx.reply).toHaveBeenLastCalledWith(t("bot.prompt_send_error"), {});
+      expect(ctx.reply).not.toHaveBeenCalledWith(expect.stringContaining("secret internal detail"), expect.anything());
+      expect(ctx.reply).toHaveBeenCalledTimes(2);
     });
 
     it("clears the goal with a null patch and deletes the objective file", async () => {

@@ -1666,7 +1666,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.END, endCommand);
   bot.command(BOT_COMMAND.ABORT, abortCommand);
   bot.command(BOT_COMMAND.RENAME, renameCommand);
-  bot.command(BOT_COMMAND.GOAL, createGoalCommand({ ensureEventSubscription }));
+  bot.command(BOT_COMMAND.GOAL, createGoalCommand({ bot, ensureEventSubscription, prepareSessionForPrompt }));
   bot.command(BOT_COMMAND.COMMANDS, commandsCommand);
   bot.command(BOT_COMMAND.SKILLS, skillsCommand);
   bot.command(BOT_COMMAND.LS, lsCommand);
