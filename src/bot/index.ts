@@ -35,7 +35,11 @@ import {
   serverCommand,
 } from "./commands/server.js";
 import { serverDeleteCommand } from "./commands/server-delete.js";
-import { handleRemoteSeCallback, handleRemoteSeInput, remoteSeCommand } from "./commands/remote_se.js";
+import {
+  handleRemoteSeCallback,
+  handleRemoteSeInput,
+  remoteSeCommand,
+} from "./commands/remote_se.js";
 import { renameCommand, handleRenameCancel, handleRenameTextAnswer } from "./commands/rename.js";
 import { createGoalCommand } from "./commands/goal.js";
 import {
@@ -48,7 +52,7 @@ import {
   handleSkillsCallback,
   skillsCommand,
 } from "./commands/skills.js";
-import { ttsCommand } from "./commands/tts.js";
+import { handleTtsConfigCallback, ttsCommand } from "./commands/tts.js";
 import { handleToolviewCallback, toolviewCommand } from "./commands/toolview.js";
 import { lsCommand, handleLsCallback } from "./commands/ls.js";
 import { mcpsCommand, handleMcpsCallback } from "./commands/mcps.js";
@@ -264,7 +268,9 @@ function getDevopsManager(chatId?: number, api?: Api): DevopsManager | null {
 export function startDevopsRuntime(): void {
   const chatId = config.telegram.primaryChatId;
   if (chatId === undefined) {
-    logger.debug("[DevopsManager] TELEGRAM_PRIMARY_CHAT_ID not set, devops starts on first /devops");
+    logger.debug(
+      "[DevopsManager] TELEGRAM_PRIMARY_CHAT_ID not set, devops starts on first /devops",
+    );
     return;
   }
   getDevopsManager(chatId);
@@ -282,14 +288,15 @@ function configureRemoteServerAvailability(bot: Bot<Context>): void {
   });
   setRemoteServerAvailabilityRecoveryNotifier(async (server, record) => {
     await Promise.all(
-      record.notificationTargets.map(async (target) =>
-        await bot.api.sendMessage(
-          target.chatId,
-          t("server_unavailable.recovered", {
-            server: server.name,
-            alias: getRemoteServerAlias(server),
-          }),
-        ),
+      record.notificationTargets.map(
+        async (target) =>
+          await bot.api.sendMessage(
+            target.chatId,
+            t("server_unavailable.recovered", {
+              server: server.name,
+              alias: getRemoteServerAlias(server),
+            }),
+          ),
       ),
     );
   });
@@ -410,7 +417,8 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
   onFinalizeSession: async (sessionRoute, pendingCompletionText) =>
     await finalizeSessionDelivery(sessionRoute, pendingCompletionText),
   onFinalDeliveryCommitted: async (sessionRoute) => {
-    const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+    const route =
+      typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
     summaryAggregator.stopTypingIndicator(route);
     await liveStream.sealCurrentMessage(sessionRoute, true);
     await dispatchNextQueuedPrompt(route);
@@ -471,7 +479,11 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       try {
         await liveStream.breakServiceBoundary(sessionRoute ?? sessionId);
         const renderedCards = renderSubagentCards(subagents);
-        liveStream.replaceServiceByPrefix(sessionRoute ?? sessionId, SUBAGENT_STREAM_PREFIX, renderedCards);
+        liveStream.replaceServiceByPrefix(
+          sessionRoute ?? sessionId,
+          SUBAGENT_STREAM_PREFIX,
+          renderedCards,
+        );
       } catch (err) {
         logger.error("Failed to render subagent activity for Telegram:", err);
       }
@@ -567,7 +579,8 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
         return;
       }
 
-      const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
+      const route =
+        typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
       if (
         sessionErrorThrottle.shouldSuppress(
           `${route?.serverId ?? "default"}:${sessionId}`,
@@ -616,9 +629,9 @@ function isGroupGeneralControlScope(ctx: Context): boolean {
 
   return Boolean(
     isForumEnabled &&
-      scope?.context === SCOPE_CONTEXT.GROUP_GENERAL &&
-      ctx.chat &&
-      getCurrentProject(scope.key),
+    scope?.context === SCOPE_CONTEXT.GROUP_GENERAL &&
+    ctx.chat &&
+    getCurrentProject(scope.key),
   );
 }
 
@@ -631,8 +644,8 @@ function isUnboundGroupTopicScope(ctx: Context): boolean {
   const scope = getScopeFromContext(ctx);
   return Boolean(
     ctx.chat?.type !== CHAT_TYPE.PRIVATE &&
-      scope?.context === SCOPE_CONTEXT.GROUP_TOPIC &&
-      !getTopicBindingByScopeKey(scope.key),
+    scope?.context === SCOPE_CONTEXT.GROUP_TOPIC &&
+    !getTopicBindingByScopeKey(scope.key),
   );
 }
 
@@ -962,13 +975,7 @@ const liveStream = new LiveStream({
     text: string,
     format: "raw" | "markdown_v2" = "raw",
     includeKeyboard: boolean = false,
-  ) =>
-    await sendSessionTextMessage(
-      sessionRoute,
-      text,
-      format,
-      includeKeyboard,
-    ),
+  ) => await sendSessionTextMessage(sessionRoute, text, format, includeKeyboard),
   editText: async (
     sessionRoute,
     messageId: number,
@@ -1010,10 +1017,7 @@ const liveStream = new LiveStream({
     });
   },
   deleteText: async (sessionRoute, messageId) =>
-    await deleteSessionMessage(
-      sessionRoute,
-      messageId,
-    ),
+    await deleteSessionMessage(sessionRoute, messageId),
 });
 
 async function ensureCommandsInitialized(ctx: Context, next: NextFunction): Promise<void> {
@@ -1435,7 +1439,10 @@ export async function presentQuestion(
     return;
   }
 
-  if (questionManager.getRequestID(target.scopeKey) === requestId && questionManager.isActive(target.scopeKey)) {
+  if (
+    questionManager.getRequestID(target.scopeKey) === requestId &&
+    questionManager.isActive(target.scopeKey)
+  ) {
     logger.debug(`[Bot] Question is already shown: requestID=${requestId}`);
     return;
   }
@@ -1731,7 +1738,7 @@ export function createBot(): Bot<Context> {
       const handledVariant = await handleVariantSelect(ctx);
       const handledOrchestration = await handleOrchestrationCallback(ctx);
       const handledCompactConfirm = await handleCompactConfirm(ctx);
-      const handledTts = await handleTtsCallback(ctx);
+      const handledTts = (await handleTtsCallback(ctx)) || (await handleTtsConfigCallback(ctx));
       const handledToolview = await handleToolviewCallback(ctx);
       const handledRenameCancel = await handleRenameCancel(ctx);
       const handledCommands = await handleCommandsCallback(ctx, { ensureEventSubscription });
@@ -1785,11 +1792,11 @@ export function createBot(): Bot<Context> {
         !handledRenameCancel &&
         !handledCommands &&
         !handledSkills &&
-          !handledLs &&
-          !handledMcps &&
-          !handledServers &&
-          !handledRemoteSe &&
-          !handledDevops
+        !handledLs &&
+        !handledMcps &&
+        !handledServers &&
+        !handledRemoteSe &&
+        !handledDevops
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
@@ -2143,10 +2150,10 @@ export function createBot(): Bot<Context> {
     }
 
     if (questionManager.isActive(scopeKey)) {
-    const handledOpenInput = await handleOpenTextInput(ctx);
-    if (handledOpenInput) {
-      return;
-    }
+      const handledOpenInput = await handleOpenTextInput(ctx);
+      if (handledOpenInput) {
+        return;
+      }
 
       if (!(await releaseDetachedQuestionForText(ctx, text))) {
         await handleQuestionTextAnswer(ctx);

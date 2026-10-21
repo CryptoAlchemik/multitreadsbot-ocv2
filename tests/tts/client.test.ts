@@ -27,6 +27,19 @@ const mockTts = vi.hoisted(() => ({
   piperVoice: "ru_RU-irina-medium",
 }));
 
+const mockSelection = vi.hoisted(() => ({
+  value: {} as {
+    provider?: "openai" | "gemini" | "gcloud" | "piper";
+    geminiModel?: string;
+    geminiVoice?: string;
+    piperVoice?: string;
+  },
+}));
+
+vi.mock("../../src/settings/manager.js", () => ({
+  getTtsSelection: () => ({ ...mockSelection.value }),
+}));
+
 vi.mock("../../src/config.js", () => ({
   config: {
     tts: mockTts,
@@ -82,6 +95,7 @@ function geminiAudioResponse(mimeType: string, bytes: number[]): Response {
 
 describe("isTtsConfigured", () => {
   beforeEach(() => {
+    mockSelection.value = {};
     mockTts.provider = "openai";
     mockTts.apiUrl = "";
     mockTts.apiKey = "";
@@ -357,5 +371,100 @@ describe("synthesizeSpeech - piper", () => {
       name: "TtsProviderError",
       status: 404,
     });
+  });
+});
+
+describe("wizard selection overrides", () => {
+  beforeEach(() => {
+    mockSelection.value = {};
+    mockTts.provider = "openai";
+    mockTts.apiUrl = "";
+    mockTts.apiKey = "";
+    mockTts.geminiApiKey = "gemini-test-key";
+    mockTts.geminiModel = "gemini-2.5-flash-preview-tts";
+    mockTts.geminiVoice = "Kore";
+    mockTts.piperApiUrl = "http://127.0.0.1:5005";
+    mockTts.piperVoice = "ru_RU-irina-medium";
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    mockSelection.value = {};
+  });
+
+  it("uses the provider chosen in the wizard when it is configured", async () => {
+    mockSelection.value = { provider: "piper", piperVoice: "ru_RU-ruslan-medium" };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+
+    expect(isTtsConfigured()).toBe(true);
+    await synthesizeSpeech("Привет");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://127.0.0.1:5005/synthesize");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      text: "Привет",
+      voice: "ru_RU-ruslan-medium",
+    });
+  });
+
+  it("ignores a chosen provider that is no longer configured", () => {
+    mockSelection.value = { provider: "gcloud" };
+    mockTts.gcloudApiKey = "";
+    mockTts.provider = "piper";
+
+    expect(isTtsConfigured()).toBe(true);
+  });
+
+  it("uses the selected Gemini 2.5 model and voice with generateContent", async () => {
+    mockTts.provider = "gemini";
+    mockSelection.value = { geminiModel: "gemini-2.5-pro-preview-tts", geminiVoice: "Puck" };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(geminiAudioResponse("audio/L16;codec=pcm;rate=24000", [1, 0, 2, 0]));
+
+    await synthesizeSpeech("Hello");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain("/models/gemini-2.5-pro-preview-tts:generateContent");
+    const body = JSON.parse((init as RequestInit).body as string);
+    expect(body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe(
+      "Puck",
+    );
+  });
+
+  it("uses the Interactions API for Gemini 3.x models", async () => {
+    mockTts.provider = "gemini";
+    mockSelection.value = { geminiModel: "gemini-3.8-flash-tts", geminiVoice: "Kore" };
+    const wav = Buffer.from("RIFFxxxxWAVE");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({
+        steps: [{ content: [{ mime_type: "audio/wav", data: wav.toString("base64") }] }],
+      }),
+    );
+
+    const result = await synthesizeSpeech("Hello");
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      model: "gemini-3.8-flash-tts",
+      input: "Hello",
+      response_format: { type: "audio" },
+      generation_config: { speech_config: [{ voice: "Kore" }] },
+    });
+    expect(result.mimeType).toBe("audio/wav");
+    expect(result.buffer.equals(wav)).toBe(true);
+  });
+
+  it("throws a provider error when the Interactions API rejects the request", async () => {
+    mockTts.provider = "gemini";
+    mockSelection.value = { geminiModel: "gemini-3.8-flash-tts" };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "denied" } }), { status: 403 }),
+    );
+
+    await expect(synthesizeSpeech("Hello")).rejects.toMatchObject({ status: 403 });
   });
 });
