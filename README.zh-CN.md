@@ -159,6 +159,21 @@ npm run dev
 
 当没有阻塞性的交互流程时，session topic 中的普通文本消息会被当作 prompt 发送给 OpenCode。
 
+## 编排模式 (Orchestration Mode)
+
+机器人内置了**编排模式（Orchestration Mode）**，可通过 **General** 控制话题或各 session topic 内的键盘菜单进行开启与配置。
+
+开启编排模式后：
+
+- **严格的角色分工**：主会话 Agent 严格充当编排者（Orchestrator）与协调者角色，只负责拆解复杂任务、规划流程、将子任务分发给子 Agent，以及汇总并向用户输出最终结果。
+- **严格禁止项**：
+  - **严禁主会话直接执行**：编排者严禁在主会话中直接编写代码、调试、调研、处理媒体或修改文件，所有实质性工作必须通过 `subagent`（别名 `task`）分发给子 Agent。
+  - **严禁主会话直接使用 Shell**：编排者严禁在主会话中直接调用 `shell` 工具运行任何命令或脚本，所有的终端操作都必须委托给子 Agent 执行。
+- **保护上下文与节省 Token**：冗长的工具输出、编译日志、搜索抓取内容等均被隔离在子 Agent 的独立会话中，主会话保持精简（通常 <10k tokens），避免 Prompt Cache 失效和上下文爆炸。
+- **子 Agent 专用模型**：可为子 Agent 单独指定模型（如速度快、高性价比的 Claude Haiku 或 Gemini Flash），与上层负责规划的主模型配合。
+- **权限策略**：支持 `allow_all`（全自动执行）、`ask`（危险操作需在 Telegram 中确认）以及 `custom`（针对文件修改、Shell、网络访问等分类单独设置 `allow` / `ask` / `deny`）。
+- **实时子任务进度卡片**：子 Agent 的执行进度与摘要会以卡片形式实时流式推送到 Telegram topic 中。
+
 ## 配置
 
 ### 配置文件位置

@@ -47,17 +47,21 @@ describe("orchestration/manager", () => {
     ).toBe("openai/gpt-5");
   });
 
-  it("includes the subagent model in the orchestrator prompt", () => {
+  it("includes the subagent model and strict constraints in the orchestrator prompt", () => {
     const prompt = buildOrchestratorPrompt({
       enabled: true,
       permissionMode: "ask",
       subagentModel: { providerID: "cliproxy", modelID: "gpt-5.5" },
     });
     expect(prompt).toContain("ORCHESTRATOR");
+    expect(prompt).toContain("STRICT PROHIBITION ON DIRECT EXECUTION");
+    expect(prompt).toContain("STRICT PROHIBITION ON SHELL");
     expect(prompt).toContain('model: "cliproxy/gpt-5.5"');
 
     const withoutModel = buildOrchestratorPrompt({ enabled: true, permissionMode: "ask" });
     expect(withoutModel).toContain("Do not pass the `model` parameter");
+    expect(withoutModel).toContain("STRICT PROHIBITION ON DIRECT EXECUTION");
+    expect(withoutModel).toContain("STRICT PROHIBITION ON SHELL");
   });
 
   it("builds permission rules per mode and always allows delegation", () => {
