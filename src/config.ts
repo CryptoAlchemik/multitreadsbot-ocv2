@@ -18,7 +18,7 @@ dotenv.config({ path: runtimePaths.envFilePath, quiet: true });
 
 export type MessageFormatMode = "raw" | "markdown";
 
-export type TtsProvider = "openai" | "gemini" | "gcloud";
+export type TtsProvider = "openai" | "gemini" | "gcloud" | "piper";
 
 export type TtsAudioFormat = "mp3" | "m4a" | "ogg";
 
@@ -47,7 +47,12 @@ function getOptionalTtsProviderEnvVar(key: string, defaultValue: TtsProvider): T
   }
 
   const normalized = value.trim().toLowerCase();
-  if (normalized === "openai" || normalized === "gemini" || normalized === "gcloud") {
+  if (
+    normalized === "openai" ||
+    normalized === "gemini" ||
+    normalized === "gcloud" ||
+    normalized === "piper"
+  ) {
     return normalized;
   }
 
@@ -259,18 +264,24 @@ export const config = {
     gcloudApiKey: getEnvVar("TTS_GCLOUD_API_KEY", false),
     gcloudVoice: getEnvVar("TTS_GCLOUD_VOICE", false) || "ru-RU-Wavenet-A",
     gcloudLanguageCode: getEnvVar("TTS_GCLOUD_LANGUAGE_CODE", false) || "ru-RU",
+    piperApiUrl: getEnvVar("TTS_PIPER_API_URL", false) || "http://127.0.0.1:5005",
+    piperVoice: getEnvVar("TTS_PIPER_VOICE", false) || "ru_RU-irina-medium",
     audioFormat: ttsAudioFormat.format,
     audioFormatInvalidValue: ttsAudioFormat.invalidValue,
     ffmpegPath: getEnvVar("FFMPEG_PATH", false) || "ffmpeg",
   },
   pdf: {
-    fallbackModel: getOptionalModelRefEnvVar("PDF_MODEL", "opencode/muse-spark-1.3-contributor-free"),
+    fallbackModel: getOptionalModelRefEnvVar(
+      "PDF_MODEL",
+      "opencode/muse-spark-1.3-contributor-free",
+    ),
   },
   serverMonitor: {
     enabled: getOptionalBooleanEnvVar("SERVER_MONITOR_ENABLED", false),
     intervalMs: getOptionalPositiveIntEnvVar("SERVER_MONITOR_INTERVAL_MS", 3600000),
     biohackingServerId: getEnvVar("BIOHACKING_SERVER_ID", false) || "server-her",
     failoverScriptPath:
-      getEnvVar("BIOHACKING_FAILOVER_SCRIPT_PATH", false) || "/usr/local/bin/biohacking-failover.sh",
+      getEnvVar("BIOHACKING_FAILOVER_SCRIPT_PATH", false) ||
+      "/usr/local/bin/biohacking-failover.sh",
   },
 };

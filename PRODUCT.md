@@ -155,6 +155,7 @@ Model picker behavior:
 - [x] Configurable service message visibility via env flags (`HIDE_THINKING_MESSAGES`, `HIDE_TOOL_CALL_MESSAGES`)
 - [x] Voice/audio transcription via Whisper-compatible APIs (OpenAI/Groq/Together and compatible providers)
 - [x] Optional global audio replies with `/tts` via OpenAI-compatible APIs
+- [x] Local offline TTS provider (`TTS_PROVIDER=piper`) backed by `tts-local/piper_server.py` (voice resident while `/tts` is on, unloaded on idle otherwise)
 - [x] Single-user security model (allowed Telegram user ID)
 - [x] Persistent bot settings (`settings.json`) between restarts
 - [x] Localization structure via dedicated i18n files
