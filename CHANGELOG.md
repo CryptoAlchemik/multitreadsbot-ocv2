@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.31.21] - 2026-10-21
 
+Commits: `814619c`
+
 ### Fixed
 
 - TTS failures now report the provider reason (HTTP status, message, auth/quota hints) in the Telegram reply instead of a bare error
