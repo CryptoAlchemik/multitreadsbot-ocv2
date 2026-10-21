@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.37.0] - 2026-10-21
 
+Commits: `b6946a9`, `104e841`, `31c34d1`
+
 ### Added
 
 - Guided DevOps watchdog workflow covering every opencode-devops CLI step, GitHub sync confirmation and boot-time scheduling
