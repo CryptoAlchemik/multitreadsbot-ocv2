@@ -6,10 +6,11 @@ process, not linked into the bot).
 
 ## Memory policy
 
-- Global `/tts` **on** (`global.ttsEnabled` in the bot's `settings.json`): the default voice is
-  preloaded and stays in memory (~260 MB).
-- Global `/tts` **off**: voices are loaded on demand (per-message button) and unloaded after
-  `PIPER_IDLE_SECONDS` without requests.
+- Global `/tts` **on** (`global.ttsEnabled` in the bot's `settings.json`) and
+  `PIPER_KEEP_LOADED_WHEN_TTS_ENABLED=true` (default): the default voice is preloaded and stays
+  in memory (~260 MB).
+- Otherwise (`/tts` off, or the option set to `false`): voices are loaded on demand and unloaded
+  after `PIPER_IDLE_SECONDS` without requests (next reply pays ~2-3 s load time).
 
 ## Install (already done on this host)
 
