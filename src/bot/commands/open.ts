@@ -27,6 +27,7 @@ import { upsertSessionDirectory } from "../../session/cache-manager.js";
 import { getProjectByWorktree } from "../../project/manager.js";
 import { switchToProject } from "../utils/switch-project.js";
 import { logger } from "../../utils/logger.js";
+import { safeBackgroundTask } from "../../utils/safe-background-task.js";
 import { t } from "../../i18n/index.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { BOT_I18N_KEY } from "../constants.js";
@@ -623,17 +624,36 @@ async function applyProjectTag(ctx: Context, applyToExisting: boolean): Promise<
       return;
     }
 
-    const result = await retagProjectTopics(
-      ctx.api,
-      resolvedServerId ?? "default",
-      worktree,
-      previousTag,
-      nextTag,
-    );
-    const params = { project, tag: nextTag ?? "", updated: result.updated, failed: result.failed };
-    await ctx.editMessageText(
-      nextTag ? t("open.tag_saved_all", params) : t("open.tag_removed_all", params),
-    );
+    const chatId = ctx.chat?.id;
+    const messageId = getCallbackMessageId(ctx);
+    await ctx.editMessageText(t("open.tag_progress", { project }));
+
+    const reportResult = async (text: string): Promise<void> => {
+      if (chatId === undefined || messageId === null) {
+        return;
+      }
+      await ctx.api.editMessageText(chatId, messageId, text);
+    };
+
+    safeBackgroundTask({
+      taskName: "open.retagProjectTopics",
+      task: () =>
+        retagProjectTopics(ctx.api, resolvedServerId ?? "default", worktree, previousTag, nextTag),
+      onSuccess: async (result) => {
+        const params = {
+          project,
+          tag: nextTag ?? "",
+          updated: result.updated,
+          failed: result.failed,
+        };
+        await reportResult(
+          nextTag ? t("open.tag_saved_all", params) : t("open.tag_removed_all", params),
+        );
+      },
+      onError: async () => {
+        await reportResult(t("open.tag_error")).catch(() => {});
+      },
+    });
   } catch (error) {
     logger.error("[Bot] Error updating project tag:", error);
     await ctx.editMessageText(t("open.tag_error")).catch(() => {});

@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.37.25] - 2026-10-21
+
+### Fixed
+
+- Changing a project tag with "new and existing" no longer hangs the menu: topics are renamed in the background with a progress message, Telegram rate-limit retries are capped and session title lookups time out
+
 ## [0.37.0] - 2026-10-21
 
 Commits: `b6946a9`, `104e841`, `31c34d1`
@@ -300,7 +306,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.25...HEAD
+[0.37.25]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.0...v0.37.25
 [0.37.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.2233...v0.35.0

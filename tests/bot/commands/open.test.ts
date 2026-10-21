@@ -457,16 +457,39 @@ describe("bot/commands/open", () => {
       await handleOpenTextInput(createTextContext("🔥"));
 
       const scopeCtx = createCallbackContext("open:tag_all");
+      const editMessageText = vi.fn().mockResolvedValue(undefined);
+      (scopeCtx as unknown as { api: unknown }).api = { editMessageText };
       await handleOpenCallback(scopeCtx);
 
       expect(getProjectTag("staging", project.worktree)).toBe("🔥");
-      expect(mocked.retagProjectTopicsMock).toHaveBeenCalledWith(
-        scopeCtx.api,
-        "staging",
-        project.worktree,
-        undefined,
-        "🔥",
+      expect(scopeCtx.editMessageText).toHaveBeenCalledWith(
+        t("open.tag_progress", { project: "~/my-project" }),
       );
+      await vi.waitFor(() => {
+        expect(mocked.retagProjectTopicsMock).toHaveBeenCalledWith(
+          scopeCtx.api,
+          "staging",
+          project.worktree,
+          undefined,
+          "🔥",
+        );
+        expect(editMessageText).toHaveBeenCalledWith(
+          123,
+          42,
+          t("open.tag_saved_all", { project: "~/my-project", tag: "🔥", updated: 2, failed: 0 }),
+        );
+      });
+    });
+
+    it("does not block the callback while existing topics are renamed", async () => {
+      await startTagPrompt();
+      await handleOpenTextInput(createTextContext("🔥"));
+      mocked.retagProjectTopicsMock.mockReturnValue(new Promise(() => {}));
+
+      const scopeCtx = createCallbackContext("open:tag_all");
+      (scopeCtx as unknown as { api: unknown }).api = { editMessageText: vi.fn() };
+
+      await expect(handleOpenCallback(scopeCtx)).resolves.toBe(true);
     });
 
     it("rejects multi-line tags", async () => {

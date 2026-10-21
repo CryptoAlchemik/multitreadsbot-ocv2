@@ -22,6 +22,10 @@ export interface RetagProjectTopicsResult {
   failed: number;
 }
 
+const MAX_RATE_LIMIT_RETRIES = 3;
+const MAX_RETRY_AFTER_MS = 30_000;
+const SESSION_LOOKUP_TIMEOUT_MS = 5_000;
+
 async function editTopicName(
   api: TopicEditApi,
   chatId: number,
@@ -29,7 +33,7 @@ async function editTopicName(
   topicName: string,
   sessionId: string,
 ): Promise<boolean> {
-  while (true) {
+  for (let attempt = 0; ; attempt += 1) {
     try {
       await api.editForumTopic(chatId, threadId, { name: topicName });
       return true;
@@ -39,7 +43,7 @@ async function editTopicName(
       }
 
       const retryAfterMs = getTelegramRetryAfterMs(error);
-      if (!retryAfterMs) {
+      if (!retryAfterMs || attempt >= MAX_RATE_LIMIT_RETRIES || retryAfterMs > MAX_RETRY_AFTER_MS) {
         throw error;
       }
 
@@ -92,14 +96,27 @@ async function resolveSessionTitle(
   fallbackTopicName: string | undefined,
   previousTag: string | undefined,
 ): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { client } = await getClientForServer(serverId);
-    const session = await client.session.get({ sessionID: sessionId });
+    const lookup = (async () => {
+      const { client } = await getClientForServer(serverId);
+      return await client.session.get({ sessionID: sessionId });
+    })();
+    lookup.catch(() => {});
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("Session title lookup timed out")),
+        SESSION_LOOKUP_TIMEOUT_MS,
+      );
+    });
+    const session = await Promise.race([lookup, timeout]);
     if (session.title?.trim()) {
       return session.title;
     }
   } catch (error) {
     logger.debug(`[TopicTitle] Could not load session title for ${sessionId}`, error);
+  } finally {
+    clearTimeout(timer);
   }
 
   return stripTopicTag(fallbackTopicName ?? "", previousTag);
