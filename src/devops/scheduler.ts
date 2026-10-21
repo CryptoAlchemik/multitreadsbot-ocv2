@@ -29,7 +29,9 @@ export class DevopsScheduler {
     }
     const configuredMinutes = this.settings.checkIntervalMinutes;
     const intervalMinutes =
-      configuredMinutes !== undefined && Number.isFinite(configuredMinutes) && configuredMinutes >= 1
+      configuredMinutes !== undefined &&
+      Number.isFinite(configuredMinutes) &&
+      configuredMinutes >= 1
         ? configuredMinutes
         : 10;
     const intervalMs = intervalMinutes * 60 * 1000;

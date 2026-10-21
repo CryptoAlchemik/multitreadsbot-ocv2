@@ -55,7 +55,9 @@ export function renderStatusCard(
     lines.push(
       t("devops.card.checked_at", { time: esc(new Date(lastCheck.timestamp).toUTCString()) }),
     );
-    lines.push(t("devops.card.processes", { checked: lastCheck.checked, targets: lastCheck.targets }));
+    lines.push(
+      t("devops.card.processes", { checked: lastCheck.checked, targets: lastCheck.targets }),
+    );
     if (lastCheck.events.length > 0) {
       lines.push("", t("devops.card.findings"));
       for (const event of lastCheck.events) {

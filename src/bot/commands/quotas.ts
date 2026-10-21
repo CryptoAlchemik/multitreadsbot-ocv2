@@ -11,11 +11,7 @@ import {
   buildQuotasKeyboard,
 } from "../../quotas/keyboard.js";
 import { parseWindow, readUsage } from "../../quotas/usage.js";
-import type {
-  CliproxySection,
-  ProviderQuotasSection,
-  UsageReport,
-} from "../../quotas/types.js";
+import type { CliproxySection, ProviderQuotasSection, UsageReport } from "../../quotas/types.js";
 
 const DEFAULT_WINDOW_LABEL = "24h";
 

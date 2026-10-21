@@ -88,17 +88,17 @@ function readNumberField(stdout: string, field: string): number {
 }
 
 export function parseStatusOutput(stdout: string): DevopsStatusResult {
-  const unitsMatch = /^systemd units:\s*(\S+)/mi.exec(stdout);
+  const unitsMatch = /^systemd units:\s*(\S+)/im.exec(stdout);
   return {
     projects: readNumberField(stdout, "projects"),
     tasks: readNumberField(stdout, "tasks"),
     blocked: readNumberField(stdout, "blocked"),
-    watchdogConfigPresent: /^watchdog config:\s*present/mi.test(stdout),
+    watchdogConfigPresent: /^watchdog config:\s*present/im.test(stdout),
     systemdUnits: unitsMatch?.[1],
     activeTasks: readOptionalNumberField(stdout, "active tasks"),
     trackedIssues: readOptionalNumberField(stdout, "tracked issues"),
-    lastSync: /^last sync:\s*(\S+)/mi.exec(stdout)?.[1],
-    boardsUrl: /^boards:\s*(https?:\/\/\S+)/mi.exec(stdout)?.[1],
+    lastSync: /^last sync:\s*(\S+)/im.exec(stdout)?.[1],
+    boardsUrl: /^boards:\s*(https?:\/\/\S+)/im.exec(stdout)?.[1],
     rawOutput: stdout,
   };
 }
@@ -122,7 +122,7 @@ export function parseDiscoverOutput(stdout: string): DiscoverResult {
 export function parseExtractOutput(stdout: string): TaskExtractResult {
   const match = /extracted\s+(\d+)\s+tasks?\s+to\s+(\S+)/i.exec(stdout);
   const byStatus: Record<string, number> = {};
-  const statusLine = /^by status:\s*(.*)$/mi.exec(stdout)?.[1] ?? "";
+  const statusLine = /^by status:\s*(.*)$/im.exec(stdout)?.[1] ?? "";
   for (const pair of statusLine.split(/\s+/)) {
     const [key, value] = pair.split("=");
     if (key && value && /^\d+$/.test(value)) {
@@ -191,7 +191,12 @@ export class DevopsCliClient {
   }
 
   async watchdogCheck(): Promise<WatchdogCheckResult> {
-    const stdout = await run(this.cliPath, ["watchdog-check", "--dry-run"], this.cwd, DEFAULT_TIMEOUT);
+    const stdout = await run(
+      this.cliPath,
+      ["watchdog-check", "--dry-run"],
+      this.cwd,
+      DEFAULT_TIMEOUT,
+    );
     return parseWatchdogOutput(stdout);
   }
 
@@ -218,7 +223,12 @@ export class DevopsCliClient {
   /** Creates/updates GitHub issues and places them on the project boards. */
   async syncGithubLive(): Promise<GithubSyncResult> {
     try {
-      const stdout = await run(this.cliPath, ["sync-github", "--sync-projects"], this.cwd, SYNC_TIMEOUT);
+      const stdout = await run(
+        this.cliPath,
+        ["sync-github", "--sync-projects"],
+        this.cwd,
+        SYNC_TIMEOUT,
+      );
       return parseSyncOutput(stdout);
     } catch (error) {
       // Exit code 1 means "finished with per-task errors"; the summary is still on stdout.
