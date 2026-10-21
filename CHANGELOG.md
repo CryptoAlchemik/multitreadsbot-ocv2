@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.33.0] - 2026-10-21
 
+Commits: `5bceca4`
+
 ### Added
 
 - Cancel button on the queued message notice that drops the message from the bot queue without sending it.
