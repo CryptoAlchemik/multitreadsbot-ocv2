@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-10-21
+
+### Added
+
+- Piper service option `PIPER_KEEP_LOADED_WHEN_TTS_ENABLED` (default true): set to false to unload the voice after idle even while /tts is on
+
 ## [0.33.21] - 2026-10-21
 
 Commits: `ad3c80c`, `3139c5b`
@@ -241,7 +247,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.21...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.21...v0.34.0
 [0.33.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.0...v0.33.21
 [0.33.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.31.21...v0.32.0
