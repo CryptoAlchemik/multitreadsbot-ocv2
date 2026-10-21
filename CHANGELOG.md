@@ -9,6 +9,13 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.33.21] - 2026-10-21
+
+### Fixed
+
+- Scope project switch cleanup to current topic session to prevent dropping active sessions in other forum topics
+- Drop queued prompt requests for detached or aborted sessions instead of hanging them indefinitely
+
 ## [0.33.0] - 2026-10-21
 
 Commits: `5bceca4`
@@ -232,7 +239,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.21...HEAD
+[0.33.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.33.0...v0.33.21
 [0.33.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.31.21...v0.32.0
 [0.31.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.31.0...v0.31.21
