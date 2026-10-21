@@ -11,9 +11,11 @@ import {
   getCurrentSession,
   setScopedPinnedMessageId,
   getScopedPinnedMessageId,
+  getTtsSelection,
   isTtsEnabled,
   setSelectedServerId,
   setTtsEnabled,
+  updateTtsSelection,
   getToolOutputMode,
   getScopeToolOutputMode,
   setToolOutputMode,
@@ -157,6 +159,23 @@ describe("settings scoped values", () => {
     setTtsEnabled(false);
 
     expect(isTtsEnabled("global")).toBe(false);
+  });
+
+  it("stores and clears the TTS wizard selection", () => {
+    expect(getTtsSelection()).toEqual({});
+
+    updateTtsSelection({ provider: "piper", piperVoice: "ru_RU-denis-medium" });
+    updateTtsSelection({ geminiModel: "gemini-3.8-flash-tts" });
+
+    expect(getTtsSelection()).toEqual({
+      provider: "piper",
+      piperVoice: "ru_RU-denis-medium",
+      geminiModel: "gemini-3.8-flash-tts",
+    });
+
+    updateTtsSelection({ provider: undefined, piperVoice: undefined, geminiModel: undefined });
+
+    expect(getTtsSelection()).toEqual({});
   });
 
   it("normalizes general-topic aliases to the chat general scope", () => {

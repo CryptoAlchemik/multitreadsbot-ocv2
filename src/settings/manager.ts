@@ -83,6 +83,17 @@ export const TOOL_OUTPUT_MODES = ["full", "short", "off"] as const;
 export type ToolOutputMode = (typeof TOOL_OUTPUT_MODES)[number];
 export const DEFAULT_TOOL_OUTPUT_MODE: ToolOutputMode = "full";
 
+export type TtsProviderId = "openai" | "gemini" | "gcloud" | "piper";
+export const TTS_PROVIDER_IDS: readonly TtsProviderId[] = ["openai", "gemini", "gcloud", "piper"];
+
+/** TTS choices made in the /tts wizard; unset fields fall back to the env configuration. */
+export interface TtsSelection {
+  provider?: TtsProviderId;
+  geminiModel?: string;
+  geminiVoice?: string;
+  piperVoice?: string;
+}
+
 export interface ScopeState {
   selectedServerId?: string;
   project?: ProjectInfo;
@@ -91,6 +102,7 @@ export interface ScopeState {
   model?: ModelInfo;
   pinnedMessageId?: number;
   ttsEnabled?: boolean;
+  ttsSelection?: TtsSelection;
   toolOutputMode?: ToolOutputMode;
   orchestration?: OrchestrationSettings;
 }
@@ -109,7 +121,9 @@ export interface OrchestrationSettings {
   enabled: boolean;
   subagentModel?: ModelInfo;
   permissionMode: OrchestrationPermissionMode;
-  customPermissions?: Partial<Record<OrchestrationPermissionCategory, OrchestrationPermissionEffect>>;
+  customPermissions?: Partial<
+    Record<OrchestrationPermissionCategory, OrchestrationPermissionEffect>
+  >;
 }
 
 export interface TopicScopeState extends ScopeState {
@@ -176,6 +190,7 @@ interface SettingsIndexes {
   scopedModels: Record<string, ModelInfo>;
   scopedPinnedMessageIds: Record<string, number>;
   scopedTtsEnabled: Record<string, boolean>;
+  scopedTtsSelection: Record<string, TtsSelection>;
   scopedToolOutputMode: Record<string, ToolOutputMode>;
   scopedOrchestration: Record<string, OrchestrationSettings>;
   topicSessionBindings: Record<string, TopicSessionBinding>;
@@ -193,6 +208,7 @@ function createEmptyIndexes(): SettingsIndexes {
     scopedModels: {},
     scopedPinnedMessageIds: {},
     scopedTtsEnabled: {},
+    scopedTtsSelection: {},
     scopedToolOutputMode: {},
     scopedOrchestration: {},
     topicSessionBindings: {},
@@ -561,9 +577,7 @@ function sanitizeScheduledTaskSessionIgnores(
 
   const ignores = value
     .map((ignore) => sanitizeScheduledTaskSessionIgnoreInfo(ignore))
-    .filter(
-      (ignore): ignore is ScheduledTaskSessionIgnoreInfo => ignore !== undefined,
-    );
+    .filter((ignore): ignore is ScheduledTaskSessionIgnoreInfo => ignore !== undefined);
 
   return ignores.length > 0 ? ignores : undefined;
 }
@@ -704,7 +718,8 @@ function sanitizeProjectTags(value: unknown): Record<string, string> | undefined
   }
 
   const entries = Object.entries(value).filter(
-    (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim().length > 0,
+    (entry): entry is [string, string] =>
+      typeof entry[1] === "string" && entry[1].trim().length > 0,
   );
 
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
@@ -717,8 +732,8 @@ function sanitizeProjectToolOutputModes(
     return undefined;
   }
 
-  const entries = Object.entries(value).filter(
-    (entry): entry is [string, ToolOutputMode] => TOOL_OUTPUT_MODES.some((mode) => mode === entry[1]),
+  const entries = Object.entries(value).filter((entry): entry is [string, ToolOutputMode] =>
+    TOOL_OUTPUT_MODES.some((mode) => mode === entry[1]),
   );
 
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
@@ -875,6 +890,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
   const pinnedMessageId =
     typeof value.pinnedMessageId === "number" ? value.pinnedMessageId : undefined;
   const ttsEnabled = typeof value.ttsEnabled === "boolean" ? value.ttsEnabled : undefined;
+  const ttsSelection = sanitizeTtsSelection(value.ttsSelection);
   const toolOutputMode = TOOL_OUTPUT_MODES.find((mode) => mode === value.toolOutputMode);
   const orchestration = sanitizeOrchestrationSettings(value.orchestration);
 
@@ -886,6 +902,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
     !model &&
     pinnedMessageId === undefined &&
     ttsEnabled === undefined &&
+    !ttsSelection &&
     toolOutputMode === undefined &&
     !orchestration
   ) {
@@ -900,9 +917,33 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
     model,
     pinnedMessageId,
     ttsEnabled,
+    ttsSelection,
     toolOutputMode,
     orchestration,
   };
+}
+
+function sanitizeTtsText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= 120
+    ? value.trim()
+    : undefined;
+}
+
+function sanitizeTtsSelection(value: unknown): TtsSelection | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+
+  const raw = value as Record<string, unknown>;
+  const provider = TTS_PROVIDER_IDS.find((id) => id === raw.provider);
+  const selection: TtsSelection = {
+    provider,
+    geminiModel: sanitizeTtsText(raw.geminiModel),
+    geminiVoice: sanitizeTtsText(raw.geminiVoice),
+    piperVoice: sanitizeTtsText(raw.piperVoice),
+  };
+
+  return Object.values(selection).some((entry) => entry !== undefined) ? selection : undefined;
 }
 
 const ORCHESTRATION_PERMISSION_MODES: readonly OrchestrationPermissionMode[] = [
@@ -1063,7 +1104,9 @@ function sanitizeSettingsV2(value: unknown): Settings {
         Object.entries(value.unavailableServers)
           .map(([serverId, record]) => {
             const sanitized = sanitizeServerAvailabilityRecord(record);
-            return sanitized && sanitized.serverId === serverId ? ([serverId, sanitized] as const) : null;
+            return sanitized && sanitized.serverId === serverId
+              ? ([serverId, sanitized] as const)
+              : null;
           })
           .filter((entry): entry is readonly [string, ServerAvailabilityRecord] => entry !== null),
       )
@@ -1082,7 +1125,9 @@ function sanitizeSettingsV2(value: unknown): Settings {
     serverProcess: sanitizeServerProcessInfo(value.serverProcess),
     sessionDirectoryCache: sanitizeSessionDirectoryCacheInfo(value.sessionDirectoryCache),
     unavailableServers:
-      unavailableServers && Object.keys(unavailableServers).length > 0 ? unavailableServers : undefined,
+      unavailableServers && Object.keys(unavailableServers).length > 0
+        ? unavailableServers
+        : undefined,
     devops: sanitizeDevopsSettings(value.devops),
     projectTags: sanitizeProjectTags(value.projectTags),
     projectToolOutputModes: sanitizeProjectToolOutputModes(value.projectToolOutputModes),
@@ -1141,6 +1186,7 @@ function isEmptyScopeState(state: ScopeState | TopicScopeState | undefined): boo
     state.model === undefined &&
     state.pinnedMessageId === undefined &&
     state.ttsEnabled === undefined &&
+    state.ttsSelection === undefined &&
     state.toolOutputMode === undefined &&
     state.orchestration === undefined &&
     (!("binding" in state) || state.binding === undefined)
@@ -1274,6 +1320,10 @@ function rebuildIndexes(settings: Settings): SettingsIndexes {
 
     if (state.ttsEnabled !== undefined) {
       indexes.scopedTtsEnabled[scopeKey] = state.ttsEnabled;
+    }
+
+    if (state.ttsSelection) {
+      indexes.scopedTtsSelection[scopeKey] = { ...state.ttsSelection };
     }
 
     if (state.toolOutputMode !== undefined) {
@@ -1571,10 +1621,7 @@ export function getSelectedServerId(scopeKey: string = GLOBAL_SCOPE_KEY): string
   return group?.topics?.[String(parsed.threadId)]?.selectedServerId;
 }
 
-export function setSelectedServerId(
-  serverId: string,
-  scopeKey: string = GLOBAL_SCOPE_KEY,
-): void {
+export function setSelectedServerId(serverId: string, scopeKey: string = GLOBAL_SCOPE_KEY): void {
   updateScopeState(scopeKey, "selectedServerId", serverId);
 }
 
@@ -1663,6 +1710,19 @@ export function isTtsEnabled(scopeKey: string = GLOBAL_SCOPE_KEY): boolean {
 
 export function setTtsEnabled(enabled: boolean, scopeKey: string = GLOBAL_SCOPE_KEY): void {
   updateScopeState(scopeKey, "ttsEnabled", enabled);
+}
+
+export function getTtsSelection(scopeKey: string = GLOBAL_SCOPE_KEY): TtsSelection {
+  return { ...getScopedMap(currentIndexes.scopedTtsSelection, normalizeScopeKey(scopeKey)) };
+}
+
+/** Merges the given fields into the stored selection; an explicit `undefined` clears a field. */
+export function updateTtsSelection(
+  patch: Partial<TtsSelection>,
+  scopeKey: string = GLOBAL_SCOPE_KEY,
+): void {
+  const next: TtsSelection = { ...getTtsSelection(scopeKey), ...patch };
+  updateScopeState(scopeKey, "ttsSelection", sanitizeTtsSelection(next));
 }
 
 /** Mode explicitly chosen for this scope (topic/DM/General); undefined means "inherit". */
