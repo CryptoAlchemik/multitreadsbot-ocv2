@@ -54,7 +54,28 @@ and silently ignored group general prompts.
 - `CODE_FILE_MAX_SIZE_KB` now only controls whether a text file is inlined into the prompt.
   Larger text files are uploaded by path.
 
+## Hardening (review fixes)
+
+- File name limits are counted in UTF-8 bytes. The stem is capped at 180 bytes and the extension
+  at 32 bytes, cut on code point boundaries, so the stored name stays within 255 bytes.
+- Every save runs `mkdir -p` and writes `.gitignore` with flag `wx`, ignoring `EEXIST`, so a
+  directory that lost its `.gitignore` gets it back.
+- `TELEGRAM_UPLOAD_DIR` must resolve inside the project. Otherwise the bot logs an error and falls
+  back to `.telegram-uploads`.
+- Control characters (including newlines) are stripped from the file name and MIME type before
+  they go into the prompt.
+- Save failures reply `bot.upload_error`. Prompt failures reply `bot.upload_prompt_error` with the
+  saved path. A prompt that is not submitted (returns false) is only logged.
+- A download that fails with Telegram's "file is too big" error replies `bot.upload_too_large`.
+- Remote servers: the project's server is checked with `isRemoteServer` (the helper used by the
+  server monitor). Uploads to a remote server reply `bot.upload_remote_unsupported` and save nothing.
+- Worktree topics whose worktree is missing reply `topic.worktree_missing` (the same as prompt.ts).
+- Audio without STT goes to the upload flow in both the normal and question-active branches. With
+  STT configured, audio stays on transcription.
+- Animations are also Telegram documents. The document handler skips messages that carry
+  `animation`, so each one is handled only by the animation handler.
+- `handleFileUpload` never throws. Its body, including the first reply, runs inside try/catch.
+
 ## Out of scope
 
-- Uploads to remote (non-local) OpenCode servers.
 - Cleanup of old uploads.

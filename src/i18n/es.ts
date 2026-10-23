@@ -172,6 +172,10 @@ export const es: I18nDictionary = {
   "bot.upload_no_project":
     "🔴 No hay proyecto seleccionado para este tema o falta su carpeta en este servidor. Archivo no guardado.",
   "bot.upload_error": "🔴 No se pudo guardar el archivo subido",
+  "bot.upload_prompt_error":
+    "🔴 Archivo guardado en {path}, pero no se pudo enviar al agente.",
+  "bot.upload_remote_unsupported":
+    "🔴 Las subidas solo se admiten para proyectos de este servidor. Archivo no guardado.",
 
   "status.header_running": "🟢 OpenCode Server está en ejecución",
   "status.health.healthy": "Saludable",

@@ -174,6 +174,9 @@ export const en = {
   "bot.upload_no_project":
     "🔴 No project is selected for this topic, or its folder is missing on this server. File not saved.",
   "bot.upload_error": "🔴 Failed to save the uploaded file",
+  "bot.upload_prompt_error": "🔴 File saved at {path}, but it could not be sent to the agent.",
+  "bot.upload_remote_unsupported":
+    "🔴 Uploads are only supported for projects on this server. File not saved.",
 
   "status.header_running": "🟢 OpenCode Server is running",
   "status.health.healthy": "Healthy",

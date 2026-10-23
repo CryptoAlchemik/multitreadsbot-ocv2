@@ -149,6 +149,7 @@ import {
   processUserPrompt,
   handleQueueCancelCallback,
   handleQueueSendNowCallback,
+  type ProcessPromptDeps,
 } from "./handlers/prompt.js";
 import { handleVoiceMessage } from "./handlers/voice.js";
 import { handleDocumentMessage } from "./handlers/document.js";
@@ -723,6 +724,13 @@ function isGroupGeneralControlScope(ctx: Context): boolean {
     ctx.chat &&
     getCurrentProject(scope.key),
   );
+}
+
+async function handleAudioWithoutStt(ctx: Context, deps: ProcessPromptDeps): Promise<void> {
+  const source = getUploadSourceFromMessage(ctx);
+  if (source) {
+    await handleFileUpload(ctx, source, ctx.message?.caption || "", deps);
+  }
 }
 
 function isUnconfiguredGroupScope(ctx: Context): boolean {
@@ -2077,6 +2085,10 @@ export function createBot(): Bot<Context> {
       return;
     }
     if (questionManager.isActive(scopeKey)) {
+      if (!isSttConfigured()) {
+        await handleAudioWithoutStt(ctx, voicePromptDeps);
+        return;
+      }
       await handleVoiceMessage(ctx, {
         ...voicePromptDeps,
         processPrompt: async (voiceCtx, text, deps) => {
@@ -2103,10 +2115,7 @@ export function createBot(): Bot<Context> {
     }
 
     if (!isSttConfigured()) {
-      const source = getUploadSourceFromMessage(ctx);
-      if (source) {
-        await handleFileUpload(ctx, source, ctx.message?.caption || "", voicePromptDeps);
-      }
+      await handleAudioWithoutStt(ctx, voicePromptDeps);
       return;
     }
 

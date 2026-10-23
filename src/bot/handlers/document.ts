@@ -20,7 +20,11 @@ import type { OpenCodeModelCapabilities } from "../../opencode/models.js";
 type FilePartInput = { mime: string; filename?: string; url: string };
 import { getScopeKeyFromContext } from "../scope.js";
 import { getClientForScope, type OpenCodeClient } from "../../server/client-scope.js";
-import { getUploadSourceFromMessage, handleFileUpload } from "./file-upload.js";
+import {
+  getUploadSourceFromMessage,
+  handleFileUpload,
+  shouldSkipDocumentUpload,
+} from "./file-upload.js";
 
 export interface DocumentHandlerDeps extends ProcessPromptDeps {
   downloadFile?: (
@@ -64,7 +68,7 @@ export async function handleDocumentMessage(
   const processPrompt = deps.processPrompt ?? processUserPrompt;
 
   const doc = ctx.message?.document;
-  if (!doc) {
+  if (!doc || shouldSkipDocumentUpload(ctx)) {
     return;
   }
 
