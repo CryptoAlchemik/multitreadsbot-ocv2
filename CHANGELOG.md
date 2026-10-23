@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.39.0] - 2026-10-23
 
+Commits: `23bdf7d`, `5132478`
+
 ### Added
 
 - Voice buttons ('Read aloud' / 'Always for this session') under /last assistant replies; the whole reply is voiced, not only the shown window
