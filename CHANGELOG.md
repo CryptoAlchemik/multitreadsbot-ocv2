@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.38.1-22] - 2026-10-23
+
+### Fixed
+
+- Format and pin project selection in General scope for /open and /worktree
+
 ## [0.38.0] - 2026-10-23
 
 Commits: `73d8652`, `1eb16b3`, `d27e69f`, `a846d3a`
@@ -333,7 +339,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.1-22...HEAD
+[0.38.1-22]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.0...v0.38.1-22
 [0.38.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.26-25.21...v0.38.0
 [0.37.26-25.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.26-25...v0.37.26-25.21
 [0.37.26-25]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.25...v0.37.26-25
