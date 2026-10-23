@@ -253,20 +253,43 @@ async function speakChunks({
 
 const MAX_TTS_ERROR_REASON_CHARS = 300;
 
-/** Builds the user-facing failure text: short provider reason plus a hint for auth/quota errors. */
-export function describeTtsFailure(error: unknown): string {
-  if (!(error instanceof TtsProviderError)) {
-    return error instanceof Error && /timed out/i.test(error.message)
-      ? t("tts.failed.reason", { reason: t("tts.failed.timeout") })
-      : t("tts.failed");
-  }
-
-  const raw = (error.providerMessage || error.message)
+function truncateReason(message: string): string {
+  const raw = message
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
     .replace(/\s+/g, " ")
     .trim();
-  const reason =
-    raw.length > MAX_TTS_ERROR_REASON_CHARS ? `${raw.slice(0, MAX_TTS_ERROR_REASON_CHARS)}…` : raw;
+  return raw.length > MAX_TTS_ERROR_REASON_CHARS
+    ? `${raw.slice(0, MAX_TTS_ERROR_REASON_CHARS)}…`
+    : raw;
+}
+
+/** Builds the user-facing failure text: short provider reason plus a hint for auth/quota errors. */
+export function describeTtsFailure(error: unknown): string {
+  if (!(error instanceof TtsProviderError)) {
+    if (!(error instanceof Error)) {
+      return t("tts.failed");
+    }
+
+    if (/timed out/i.test(error.message)) {
+      return t("tts.failed.reason", { reason: t("tts.failed.timeout") });
+    }
+
+    const cause = error.cause instanceof Error ? error.cause : null;
+    const causeCode = (cause as NodeJS.ErrnoException | null)?.code ?? "";
+    if (
+      /fetch failed/i.test(error.message) ||
+      ["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN"].includes(causeCode)
+    ) {
+      const detail = cause?.message || causeCode || error.message;
+      return t("tts.failed.reason", {
+        reason: `${t("tts.failed.unreachable")} (${truncateReason(detail)})`,
+      });
+    }
+
+    return t("tts.failed.reason", { reason: truncateReason(error.message) });
+  }
+
+  const reason = truncateReason(error.providerMessage || error.message);
   const lines = [t("tts.failed.reason", { reason: `HTTP ${error.status ?? "?"}: ${reason}` })];
 
   if (error.status === 401 || error.status === 403) {

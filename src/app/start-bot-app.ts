@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import path from "node:path";
 
 import {
   cleanupBotRuntime,
@@ -15,6 +16,7 @@ import { createScheduledTaskRuntime } from "../scheduled-task/runtime.js";
 import { createAppServerMonitorRuntime } from "../server-monitor/index.js";
 import { getRuntimeMode } from "../runtime/mode.js";
 import { getRuntimePaths } from "../runtime/paths.js";
+import { flushTtsSessionState, initTtsSessionState } from "../tts/session-state.js";
 import { clearServiceStateFile } from "../service/manager.js";
 import { getServiceStateFilePathFromEnv, isServiceChildProcess } from "../service/runtime.js";
 import { logger } from "../utils/logger.js";
@@ -33,6 +35,7 @@ export async function startBotApp(): Promise<void> {
   logger.debug(`[Runtime] Application start mode: ${mode}`);
 
   await loadSettings();
+  initTtsSessionState(path.join(runtimePaths.appHome, "tts-state.json"));
   await processManager.initialize();
   await reconcileStoredModelSelection();
   await warmupSessionDirectoryCache();
@@ -87,6 +90,7 @@ export async function startBotApp(): Promise<void> {
     cleanupBotRuntime(`app_shutdown_${signal.toLowerCase()}`);
     scheduledTaskRuntime.stop();
     serverMonitorRuntime?.stop();
+    flushTtsSessionState();
 
     shutdownTimeout = setTimeout(() => {
       logger.warn(`[App] Shutdown did not finish in ${SHUTDOWN_TIMEOUT_MS}ms, forcing exit.`);

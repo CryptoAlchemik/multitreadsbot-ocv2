@@ -262,6 +262,8 @@ export const en = {
   "tts.failed": "⚠️ Failed to generate audio reply.",
   "tts.failed.reason": "⚠️ Failed to generate audio reply.\nReason: {reason}",
   "tts.failed.timeout": "the TTS provider did not respond in time",
+  "tts.failed.unreachable":
+    "the TTS service is unreachable (check that it is running, TTS_PIPER_API_URL / TTS_PIPER_START_CMD)",
   "tts.failed.hint_auth":
     "Check the TTS API key and that the provider project still has access (for Gemini: AI Studio → Projects / Billing).",
   "tts.failed.hint_quota": "Request limit reached. Try again later or check the provider quota.",
