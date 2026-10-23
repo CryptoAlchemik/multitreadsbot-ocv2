@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-10-23
+
+### Added
+
+- Voice buttons ('Read aloud' / 'Always for this session') under /last assistant replies; the whole reply is voiced, not only the shown window
+
 ## [0.38.1-22] - 2026-10-23
 
 Commits: `8b66ba4`, `8706464`
@@ -341,7 +347,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.1-22...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.1-22...v0.39.0
 [0.38.1-22]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.0...v0.38.1-22
 [0.38.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.26-25.21...v0.38.0
 [0.37.26-25.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.26-25...v0.37.26-25.21
