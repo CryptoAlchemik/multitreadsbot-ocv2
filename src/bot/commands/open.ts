@@ -760,6 +760,11 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
   try {
     logger.info(`[Bot] Adding project directory: ${directory}`);
 
+    // Answer first: the project lookup below can take longer than Telegram keeps the query valid.
+    await ctx.answerCallbackQuery().catch((error) => {
+      logger.warn("[Bot] Could not answer open select callback:", error);
+    });
+
     await upsertSessionDirectory(directory, Date.now());
     const { client, serverId, server } = await getClientForScope(getScopeKeyFromContext(ctx));
     const projectInfo = await getProjectByWorktree(directory, client, serverId);
@@ -769,7 +774,6 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
       "open_project_selected",
     );
 
-    await ctx.answerCallbackQuery();
     await ctx.reply(
       `${t("open.selected", { project: displayPath })}\n${formatServerLabel(server)}`,
       {
@@ -782,7 +786,6 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
     await offerProjectTag(ctx, projectInfo);
   } catch (error) {
     logger.error("[Bot] Error selecting directory:", error);
-    await ctx.answerCallbackQuery({ text: t("callback.processing_error") });
     await ctx.reply(t("open.select_error"), getThreadSendOptions(scope?.threadId ?? null));
   }
 }

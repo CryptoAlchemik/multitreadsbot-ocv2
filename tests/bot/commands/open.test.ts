@@ -347,8 +347,40 @@ describe("bot/commands/open", () => {
     const ctx = createCallbackContext("open:sel:/home/user/bad-dir");
 
     await expect(handleOpenCallback(ctx)).resolves.toBe(true);
-    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: t("callback.processing_error") });
     expect(ctx.reply).toHaveBeenCalledWith(t("open.select_error"), { message_thread_id: 7 });
+  });
+
+  it("answers the select callback before the slow project lookup", async () => {
+    const order: string[] = [];
+    const ctx = createCallbackContext("open:sel:/home/user/my-project");
+    vi.mocked(ctx.answerCallbackQuery).mockImplementation(async () => {
+      order.push("answer");
+      return true;
+    });
+    mocked.getProjectByWorktreeMock.mockImplementation(async () => {
+      order.push("lookup");
+      return { id: "p1", worktree: "/home/user/my-project" };
+    });
+
+    await expect(handleOpenCallback(ctx)).resolves.toBe(true);
+
+    expect(order.slice(0, 2)).toEqual(["answer", "lookup"]);
+  });
+
+  it("still selects the project and offers the tag when the callback query expired", async () => {
+    const ctx = createCallbackContext("open:sel:/home/user/my-project");
+    vi.mocked(ctx.answerCallbackQuery).mockRejectedValue(
+      new Error("400: Bad Request: query is too old and response timeout expired"),
+    );
+
+    await expect(handleOpenCallback(ctx)).resolves.toBe(true);
+
+    expect(mocked.switchToProjectMock).toHaveBeenCalled();
+    expect(ctx.reply).not.toHaveBeenCalledWith(t("open.select_error"), expect.anything());
+    expect(ctx.reply).toHaveBeenLastCalledWith(
+      t("open.tag_offer", { current: t("open.tag_none") }),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
   });
 
   describe("create folder", () => {
