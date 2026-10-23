@@ -29,9 +29,19 @@ import { switchToProject } from "../utils/switch-project.js";
 import { logger } from "../../utils/logger.js";
 import { safeBackgroundTask } from "../../utils/safe-background-task.js";
 import { t } from "../../i18n/index.js";
-import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+import {
+  SCOPE_CONTEXT,
+  getScopeFromContext,
+  getScopeKeyFromContext,
+  getThreadSendOptions,
+} from "../scope.js";
 import { BOT_I18N_KEY } from "../constants.js";
-import { getProjectLockState } from "./projects.js";
+import {
+  formatPinnedProjectSelection,
+  getProjectFolderName,
+  getProjectLockState,
+  pinProjectSelectionMessage,
+} from "./projects.js";
 import { getClientForScope } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
 import type { ServerConfig } from "../../server/types.js";
@@ -774,13 +784,24 @@ async function selectDirectory(ctx: Context, directory: string): Promise<void> {
       "open_project_selected",
     );
 
-    await ctx.reply(
-      `${t("open.selected", { project: displayPath })}\n${formatServerLabel(server)}`,
+    const isGeneral = scope?.context === SCOPE_CONTEXT.GROUP_GENERAL;
+    const folderName = getProjectFolderName(displayPath || directory);
+    const selectedText = isGeneral
+      ? formatPinnedProjectSelection(folderName, directory)
+      : t("open.selected", { project: displayPath });
+
+    const sentMessage = await ctx.reply(
+      `${selectedText}\n${formatServerLabel(server)}`,
       {
         reply_markup: replyKeyboard,
         ...getThreadSendOptions(scope?.threadId ?? null),
       },
     );
+
+    if (isGeneral) {
+      await pinProjectSelectionMessage(ctx, sentMessage?.message_id);
+    }
+
     await ctx.deleteMessage();
     clearOpenPathIndex();
     await offerProjectTag(ctx, projectInfo);

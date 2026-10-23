@@ -12,9 +12,20 @@ import {
   ensureActiveInlineMenu,
   replyWithInlineMenu,
 } from "../handlers/inline-menu.js";
-import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+import {
+  SCOPE_CONTEXT,
+  getScopeFromContext,
+  getScopeKeyFromContext,
+  getThreadSendOptions,
+} from "../scope.js";
 import { switchToProject } from "../utils/switch-project.js";
-import { buildProjectButtonLabel, calculateProjectsPaginationRange } from "./projects.js";
+import {
+  buildProjectButtonLabel,
+  calculateProjectsPaginationRange,
+  formatPinnedProjectSelection,
+  getProjectFolderName,
+  pinProjectSelectionMessage,
+} from "./projects.js";
 import { getClientForScope } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
 
@@ -242,11 +253,22 @@ export async function handleWorktreeCallback(ctx: Context): Promise<boolean> {
     const selectedProjectInfo = { ...projectInfo, name: selectedWorktree.path };
     const replyKeyboard = await switchToProject(ctx, selectedProjectInfo, "worktree_switched");
 
+    const isGeneral = scope?.context === SCOPE_CONTEXT.GROUP_GENERAL;
+    const folderName = getProjectFolderName(selectedWorktree.path);
+    const selectedText = isGeneral
+      ? formatPinnedProjectSelection(folderName, selectedWorktree.path)
+      : t("worktree.selected", { worktree: selectedWorktree.path });
+
     await ctx.answerCallbackQuery();
-    await ctx.reply(`${t("worktree.selected", { worktree: selectedWorktree.path })}\n${formatServerLabel(server)}`, {
+    const sentMessage = await ctx.reply(`${selectedText}\n${formatServerLabel(server)}`, {
       reply_markup: replyKeyboard,
       ...getThreadSendOptions(scope?.threadId ?? null),
     });
+
+    if (isGeneral) {
+      await pinProjectSelectionMessage(ctx, sentMessage?.message_id);
+    }
+
     await ctx.deleteMessage();
     return true;
   } catch (error) {

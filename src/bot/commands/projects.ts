@@ -83,7 +83,7 @@ export function formatPinnedProjectSelection(projectName: string, worktree: stri
   return `${t("projects.selected_pinned", { project: repoName, path: worktree })}\n\n${t("projects.selected_hint")}`;
 }
 
-async function pinProjectSelectionMessage(
+export async function pinProjectSelectionMessage(
   ctx: Context,
   messageId: number | undefined,
 ): Promise<void> {
