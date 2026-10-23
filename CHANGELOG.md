@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.38.1-22] - 2026-10-23
 
+Commits: `8b66ba4`, `8706464`
+
 ### Fixed
 
 - Format and pin project selection in General scope for /open and /worktree
