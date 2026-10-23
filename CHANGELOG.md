@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.40.0] - 2026-10-23
 
+Commits: `84f350b`, `7d75c51`
+
 ### Changed
 
 - /quotas report is compact: provider quota bars come first, antigravity models are grouped into Gemini and Claude/GPT bars, disabled providers and accounts are hidden, enabled account count is shown per provider, usage by model and project moves below the quotas, and the quota hits block shows only when there are hits
