@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-10-23
+
+### Changed
+
+- /quotas report is compact: provider quota bars come first, antigravity models are grouped into Gemini and Claude/GPT bars, disabled providers and accounts are hidden, enabled account count is shown per provider, usage by model and project moves below the quotas, and the quota hits block shows only when there are hits
+
 ## [0.39.0] - 2026-10-23
 
 Commits: `23bdf7d`, `5132478`
@@ -349,7 +355,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.39.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.1-22...v0.39.0
 [0.38.1-22]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.0...v0.38.1-22
 [0.38.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.26-25.21...v0.38.0
