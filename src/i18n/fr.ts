@@ -2,6 +2,12 @@ import { en, type I18nDictionary } from "./en.js";
 
 export const fr: I18nDictionary = {
   ...en,
+  "bot.upload_saving": "📥 Réception du fichier {name}…",
+  "bot.upload_saved": "📎 Fichier enregistré : {path}",
+  "bot.upload_too_large": "⚠️ Fichier trop volumineux pour les bots Telegram (max {maxSizeMb} Mo)",
+  "bot.upload_no_project":
+    "🔴 Aucun projet sélectionné pour ce sujet, ou son dossier est absent sur ce serveur. Fichier non enregistré.",
+  "bot.upload_error": "🔴 Impossible d'enregistrer le fichier envoyé",
   "cmd.description.opencode_restart": "Redémarrer le serveur OpenCode",
   "cmd.description.goal": "Définir, consulter, suspendre, reprendre ou effacer l'objectif de la session",
   "goal.no_session": "⚠️ Aucune session active. Créez ou sélectionnez d'abord une session.",

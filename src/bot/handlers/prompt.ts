@@ -524,7 +524,7 @@ async function isSessionBusy(sessionId: string, serverId: string): Promise<boole
   }
 }
 
-async function projectDirectoryExists(directory: string): Promise<boolean> {
+export async function projectDirectoryExists(directory: string): Promise<boolean> {
   try {
     await access(directory);
     return true;

@@ -168,7 +168,12 @@ export const en = {
   "bot.file_download_error": "🔴 Failed to download file",
   "bot.model_no_pdf": "⚠️ Current model doesn't support PDF input. Sending text only.",
   "bot.pdf_model_fallback": "📄 PDF will be read by {model}",
-  "bot.text_file_too_large": "⚠️ Text file is too large (max {maxSizeKb}KB)",
+  "bot.upload_saving": "📥 Receiving file {name}…",
+  "bot.upload_saved": "📎 File saved: {path}",
+  "bot.upload_too_large": "⚠️ File is too large for Telegram bots (max {maxSizeMb}MB)",
+  "bot.upload_no_project":
+    "🔴 No project is selected for this topic, or its folder is missing on this server. File not saved.",
+  "bot.upload_error": "🔴 Failed to save the uploaded file",
 
   "status.header_running": "🟢 OpenCode Server is running",
   "status.health.healthy": "Healthy",

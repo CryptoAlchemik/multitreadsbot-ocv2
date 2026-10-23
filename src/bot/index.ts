@@ -152,6 +152,8 @@ import {
 } from "./handlers/prompt.js";
 import { handleVoiceMessage } from "./handlers/voice.js";
 import { handleDocumentMessage } from "./handlers/document.js";
+import { getUploadSourceFromMessage, handleFileUpload } from "./handlers/file-upload.js";
+import { isSttConfigured } from "../stt/client.js";
 import { downloadTelegramFile, toDataUri } from "./utils/file-download.js";
 import { editBotRenderedPart, editBotText } from "./utils/telegram-text.js";
 import { sendBotRenderedPart, sendBotText } from "./utils/telegram-text.js";
@@ -2100,7 +2102,42 @@ export function createBot(): Bot<Context> {
       return;
     }
 
+    if (!isSttConfigured()) {
+      const source = getUploadSourceFromMessage(ctx);
+      if (source) {
+        await handleFileUpload(ctx, source, ctx.message?.caption || "", voicePromptDeps);
+      }
+      return;
+    }
+
     await handleVoiceMessage(ctx, voicePromptDeps);
+  });
+
+  // Video, animation and video note handler: saved to the project upload folder
+  bot.on(["message:video", "message:animation", "message:video_note"], async (ctx) => {
+    logger.debug(`[Bot] Received video message, chatId=${ctx.chat.id}`);
+    botInstance = bot;
+    rememberScopeTarget(ctx);
+
+    if (isUnconfiguredGroupScope(ctx)) {
+      return;
+    }
+
+    if (isUnboundGroupTopicScope(ctx)) {
+      return;
+    }
+
+    if (shouldSilentlyIgnoreGroupGeneralPrompt(ctx)) {
+      return;
+    }
+
+    const source = getUploadSourceFromMessage(ctx);
+    if (!source) {
+      return;
+    }
+
+    const deps = { bot, ensureEventSubscription, prepareSessionForPrompt };
+    await handleFileUpload(ctx, source, ctx.message?.caption || "", deps);
   });
 
   // Photo message handler

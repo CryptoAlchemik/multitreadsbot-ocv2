@@ -20,6 +20,7 @@ import type { OpenCodeModelCapabilities } from "../../opencode/models.js";
 type FilePartInput = { mime: string; filename?: string; url: string };
 import { getScopeKeyFromContext } from "../scope.js";
 import { getClientForScope, type OpenCodeClient } from "../../server/client-scope.js";
+import { getUploadSourceFromMessage, handleFileUpload } from "./file-upload.js";
 
 export interface DocumentHandlerDeps extends ProcessPromptDeps {
   downloadFile?: (
@@ -39,6 +40,18 @@ export interface DocumentHandlerDeps extends ProcessPromptDeps {
     fileParts?: FilePartInput[],
     options?: ProcessPromptOptions,
   ) => Promise<boolean>;
+}
+
+async function handleUpload(
+  ctx: Context,
+  caption: string,
+  deps: DocumentHandlerDeps,
+): Promise<void> {
+  const source = getUploadSourceFromMessage(ctx);
+  if (!source) {
+    return;
+  }
+  await handleFileUpload(ctx, source, caption, deps);
 }
 
 export async function handleDocumentMessage(
@@ -62,12 +75,10 @@ export async function handleDocumentMessage(
   try {
     if (isTextMimeType(mimeType)) {
       if (!isFileSizeAllowed(doc.file_size, config.files.maxFileSizeKb)) {
-        logger.warn(
-          `[Document] Text file too large: ${filename} (${doc.file_size} bytes > ${config.files.maxFileSizeKb}KB)`,
+        logger.info(
+          `[Document] Text file too large to inline: ${filename} (${doc.file_size} bytes > ${config.files.maxFileSizeKb}KB), uploading instead`,
         );
-        await ctx.reply(
-          t("bot.text_file_too_large", { maxSizeKb: String(config.files.maxFileSizeKb) }),
-        );
+        await handleUpload(ctx, caption, deps);
         return;
       }
 
@@ -151,7 +162,7 @@ export async function handleDocumentMessage(
       return;
     }
 
-    logger.debug(`[Document] Unsupported document MIME type: ${mimeType}, ignoring`);
+    await handleUpload(ctx, caption, deps);
   } catch (err) {
     logger.error("[Document] Error handling document message:", err);
     await ctx.reply(t("bot.file_download_error"));

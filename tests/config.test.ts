@@ -154,6 +154,22 @@ describe("config boolean env parsing", () => {
     expect(config.bot.locale).toBe("fr");
   });
 
+  it("uses .telegram-uploads as default upload directory", async () => {
+    vi.stubEnv("TELEGRAM_UPLOAD_DIR", "");
+
+    const config = await loadConfig();
+
+    expect(config.files.uploadDir).toBe(".telegram-uploads");
+  });
+
+  it("reads TELEGRAM_UPLOAD_DIR", async () => {
+    vi.stubEnv("TELEGRAM_UPLOAD_DIR", "uploads");
+
+    const config = await loadConfig();
+
+    expect(config.files.uploadDir).toBe("uploads");
+  });
+
   it("uses 30 seconds as default scheduled task poll interval", async () => {
     vi.stubEnv("SCHEDULED_TASK_POLL_INTERVAL_SEC", "");
 
