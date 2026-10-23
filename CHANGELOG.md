@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.37.26-25] - 2026-10-23
 
+Commits: `e70e7b4`
+
 ### Fixed
 
 - Selecting a project in /open no longer fails with an expired callback query when the project list is slow, so the project message and tag offer are still sent
