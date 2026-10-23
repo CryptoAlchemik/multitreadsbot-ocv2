@@ -132,7 +132,7 @@ describe("quotas command", () => {
         reply_markup: { inline_keyboard: Array<Array<{ callback_data: string }>> };
       },
     ];
-    expect(html).toContain("window 24h");
+    expect(html).toContain("· 24h");
     expect(options.parse_mode).toBe("HTML");
     const callbacks = options.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
     expect(callbacks).toEqual(["quotas:1h", "quotas:24h", "quotas:7d", "quotas:refresh:24h"]);
@@ -190,7 +190,7 @@ describe("quotas callback", () => {
     expect(await handleQuotasCallback(ctx)).toBe(true);
 
     expect(ctx.editMessageText).toHaveBeenCalledWith(
-      expect.stringContaining("window 7d"),
+      expect.stringContaining("· 7d"),
       expect.anything(),
     );
   });
@@ -201,7 +201,7 @@ describe("quotas callback", () => {
     await handleQuotasCallback(ctx);
 
     expect(ctx.editMessageText).toHaveBeenCalledWith(
-      expect.stringContaining("window 1h"),
+      expect.stringContaining("· 1h"),
       expect.anything(),
     );
   });
