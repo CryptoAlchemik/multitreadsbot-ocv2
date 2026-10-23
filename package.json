@@ -1,6 +1,6 @@
 {
   "name": "opencode-telegram-group-topics-bot",
-  "version": "0.38.0",
+  "version": "0.38.1-22",
   "description": "Telegram bot client for OpenCode with Telegram forum-topic session lanes.",
   "type": "module",
   "main": "./dist/index.js",
