@@ -76,9 +76,13 @@ vi.mock("../../../src/bot/utils/switch-project.js", () => ({
   switchToProject: mocked.switchToProjectMock,
 }));
 
-vi.mock("../../../src/bot/commands/projects.js", () => ({
-  getProjectLockState: mocked.getProjectLockStateMock,
-}));
+vi.mock("../../../src/bot/commands/projects.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/bot/commands/projects.js")>();
+  return {
+    ...actual,
+    getProjectLockState: mocked.getProjectLockStateMock,
+  };
+});
 
 vi.mock("../../../src/utils/logger.js", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -322,6 +326,28 @@ describe("bot/commands/open", () => {
       expect.objectContaining({ reply_markup: expect.anything() }),
     );
     expect(ctx.deleteMessage).toHaveBeenCalled();
+  });
+
+  it("formats pinned project message and pins it when selecting directory in General scope", async () => {
+    const pinChatMessage = vi.fn().mockResolvedValue(true);
+    const ctx = {
+      chat: { id: -100123, type: "supergroup" },
+      callbackQuery: {
+        data: "open:sel:/var/opt/aweb-explorer",
+        message: { message_id: 10 },
+      },
+      answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
+      reply: vi.fn().mockResolvedValue({ message_id: 42 }),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+      api: { pinChatMessage },
+    } as unknown as Context;
+
+    await expect(handleOpenCallback(ctx)).resolves.toBe(true);
+    const text = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("📁 aweb-explorer");
+    expect(lines[1]).toBe("📂 /var/opt/aweb-explorer");
+    expect(pinChatMessage).toHaveBeenCalledWith(-100123, 42, { disable_notification: true });
   });
 
   it("uses the callback scope client when selecting a directory", async () => {

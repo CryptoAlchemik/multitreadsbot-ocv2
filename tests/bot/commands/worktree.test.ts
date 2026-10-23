@@ -58,11 +58,15 @@ vi.mock("../../../src/interaction/cleanup.js", () => ({
   clearAllInteractionState: mocked.clearAllInteractionStateMock,
 }));
 
-vi.mock("../../../src/bot/scope.js", () => ({
-  getScopeFromContext: mocked.getScopeFromContextMock,
-  getScopeKeyFromContext: mocked.getScopeKeyFromContextMock,
-  getThreadSendOptions: mocked.getThreadSendOptionsMock,
-}));
+vi.mock("../../../src/bot/scope.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/bot/scope.js")>();
+  return {
+    ...actual,
+    getScopeFromContext: mocked.getScopeFromContextMock,
+    getScopeKeyFromContext: mocked.getScopeKeyFromContextMock,
+    getThreadSendOptions: mocked.getThreadSendOptionsMock,
+  };
+});
 
 vi.mock("../../../src/utils/logger.js", () => ({
   logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
@@ -114,7 +118,7 @@ describe("bot/commands/worktree", () => {
     });
     mocked.getScopeFromContextMock.mockReset().mockReturnValue({
       chatId: 123,
-      context: "group-topic",
+      context: "group_topic",
       key: "chat-123:7",
       threadId: 7,
     });
@@ -207,6 +211,51 @@ describe("bot/commands/worktree", () => {
       reply_markup: { inline_keyboard: [] },
     });
     expect(ctx.deleteMessage).toHaveBeenCalled();
+  });
+
+  it("formats pinned project message and pins it when selecting worktree in General scope", async () => {
+    mocked.getScopeFromContextMock.mockReturnValue({
+      chatId: -100123,
+      context: "group-general",
+      key: "chat:-100123",
+      threadId: null,
+    });
+    mocked.getScopeKeyFromContextMock.mockReturnValue("chat:-100123");
+    mocked.getCurrentProjectMock.mockReturnValue(mocked.currentProject);
+    mocked.getThreadSendOptionsMock.mockReturnValue({});
+    mocked.getGitWorktreeContextMock.mockResolvedValue({
+      activeWorktreePath: "/repo",
+      branch: "main",
+      isLinkedWorktree: false,
+      mainProjectPath: "/repo",
+      worktrees: [
+        { path: "/repo", branch: "main", isCurrent: true, isMain: true },
+        { path: "/repo-feature", branch: "feature/chat", isCurrent: false, isMain: false },
+      ],
+    });
+
+    const pinChatMessage = vi.fn().mockResolvedValue(true);
+    const ctx = {
+      api: { pinChatMessage },
+      callbackQuery: {
+        data: "worktree:1",
+        message: { message_id: 10 },
+      },
+      chat: { id: -100123, type: "supergroup" },
+      answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
+      deleteMessage: vi.fn().mockResolvedValue(undefined),
+      editMessageText: vi.fn().mockResolvedValue(undefined),
+      reply: vi.fn().mockResolvedValue({ message_id: 42 }),
+    } as unknown as Context;
+
+    const handled = await handleWorktreeCallback(ctx);
+
+    expect(handled).toBe(true);
+    const text = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("📁 repo-feature");
+    expect(lines[1]).toBe("📂 /repo-feature");
+    expect(pinChatMessage).toHaveBeenCalledWith(-100123, 42, { disable_notification: true });
   });
 
   it("clears interaction state in the callback scope when the scoped project is missing", async () => {
