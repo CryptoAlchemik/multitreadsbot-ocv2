@@ -260,6 +260,8 @@ export const ru: I18nDictionary = {
   "tts.failed": "⚠️ Не удалось создать аудиоответ.",
   "tts.failed.reason": "⚠️ Не удалось создать аудиоответ.\nПричина: {reason}",
   "tts.failed.timeout": "TTS-провайдер не ответил вовремя",
+  "tts.failed.unreachable":
+    "TTS-сервис недоступен (проверьте, что он запущен, TTS_PIPER_API_URL / TTS_PIPER_START_CMD)",
   "tts.failed.hint_auth":
     "Проверьте TTS-ключ и что у проекта провайдера есть доступ (для Gemini: AI Studio → Projects / Billing).",
   "tts.failed.hint_quota":

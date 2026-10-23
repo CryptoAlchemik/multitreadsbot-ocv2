@@ -114,9 +114,13 @@ describe("bot/utils/send-tts-response", () => {
     });
 
     expect(result).toBe(false);
-    expect(sendMessageMock).toHaveBeenCalledWith(123, t("tts.failed"), {
-      message_thread_id: 55,
-    });
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      123,
+      t("tts.failed.reason", { reason: "tts failed" }),
+      {
+        message_thread_id: 55,
+      },
+    );
   });
 
   it("includes the provider reason and an access hint for HTTP 403", async () => {
@@ -159,7 +163,21 @@ describe("bot/utils/send-tts-response", () => {
     expect(describeTtsFailure(new Error("TTS request timed out after 120000ms"))).toContain(
       t("tts.failed.timeout"),
     );
-    expect(describeTtsFailure(new Error("boom"))).toBe(t("tts.failed"));
+    expect(describeTtsFailure("boom")).toBe(t("tts.failed"));
+  });
+
+  it("explains an unreachable service and unknown errors instead of a bare failure", () => {
+    const refused = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5005"), {
+        code: "ECONNREFUSED",
+      }),
+    });
+    const unreachable = describeTtsFailure(refused);
+    expect(unreachable).toContain(t("tts.failed.unreachable"));
+    expect(unreachable).toContain("ECONNREFUSED");
+
+    const unknown = describeTtsFailure(new Error("Piper service did not become ready within 30s"));
+    expect(unknown).toContain("did not become ready");
   });
 
   it("retries audio send when Telegram returns retry_after", async () => {
@@ -410,7 +428,11 @@ describe("bot/utils/send-tts-response", () => {
     expect(result).toBe(false);
     expect(sendVoiceMock).toHaveBeenCalledTimes(1);
     expect(sendAudioMock).toHaveBeenCalledTimes(1);
-    expect(sendMessageMock).toHaveBeenCalledWith(123, t("tts.failed"), {});
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      123,
+      t("tts.failed.reason", { reason: "audio down" }),
+      {},
+    );
   });
 });
 
