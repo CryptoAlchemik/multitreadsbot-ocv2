@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.37.26-25.21] - 2026-10-23
 
+Commits: `6c38aae`, `000ddef`
+
 ### Fixed
 
 - Voice buttons ('Voice this' / 'Always for this session') kept working only until the bot restarted; the pending replies and per-session mode are now stored in tts-state.json (30 days, 300 replies)
