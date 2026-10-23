@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "grammy";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import {
   handleDocumentMessage,
   type DocumentHandlerDeps,
@@ -9,17 +12,25 @@ import { config } from "../../../src/config.js";
 
 const TEST_PDF_FALLBACK_MODEL = { providerID: "opencode", modelID: "muse-spark-1.3-contributor-free" };
 
-const { getClientForScopeMock, scopedClient } = vi.hoisted(() => {
+const { getClientForScopeMock, scopedClient, getCurrentProjectMock } = vi.hoisted(() => {
   const scopedClient = { id: "scoped-client" };
   return {
     scopedClient,
     getClientForScopeMock: vi.fn(async () => ({ serverId: "default", client: scopedClient })),
+    getCurrentProjectMock: vi.fn(),
   };
 });
 
 vi.mock("../../../src/server/client-scope.js", () => ({
   getClientForScope: getClientForScopeMock,
 }));
+
+vi.mock("../../../src/settings/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/settings/manager.js")>()),
+  getCurrentProject: getCurrentProjectMock,
+}));
+
+let projectDirectory: string;
 
 function createDocumentContext(overrides: Partial<Context["message"]> = {}): {
   ctx: Context;
@@ -88,9 +99,20 @@ function createDocumentDeps(overrides: Partial<DocumentHandlerDeps> = {}): {
 }
 
 describe("bot/handlers/document", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.restoreAllMocks();
     config.pdf.fallbackModel = { ...TEST_PDF_FALLBACK_MODEL };
+    projectDirectory = await mkdtemp(path.join(os.tmpdir(), "document-upload-"));
+    getCurrentProjectMock.mockReturnValue({
+      id: "project-id",
+      worktree: projectDirectory,
+      name: "project",
+      serverId: "default",
+    });
+  });
+
+  afterEach(async () => {
+    await rm(projectDirectory, { recursive: true, force: true });
   });
 
   describe("text files", () => {
@@ -122,8 +144,8 @@ describe("bot/handlers/document", () => {
       );
     });
 
-    it("rejects text file larger than limit", async () => {
-      const { ctx, replyMock } = createDocumentContext({
+    it("saves text file larger than limit to the project and passes its path", async () => {
+      const { ctx } = createDocumentContext({
         document: {
           file_id: "doc-file-id",
           file_unique_id: "unique-id",
@@ -136,9 +158,15 @@ describe("bot/handlers/document", () => {
 
       await handleDocumentMessage(ctx, deps);
 
-      expect(replyMock).toHaveBeenCalledWith(t("bot.text_file_too_large", { maxSizeKb: "100" }));
-      expect(downloadMock).not.toHaveBeenCalled();
-      expect(processPromptMock).not.toHaveBeenCalled();
+      expect(downloadMock).toHaveBeenCalled();
+      expect(processPromptMock).toHaveBeenCalledWith(
+        ctx,
+        expect.stringContaining(`Saved at: ${path.join(projectDirectory, ".telegram-uploads")}`),
+        deps,
+      );
+      const saved = await readdir(path.join(projectDirectory, ".telegram-uploads"));
+      expect(saved).toContain(".gitignore");
+      expect(saved.some((name) => name.endsWith("-large.txt"))).toBe(true);
     });
 
     it("accepts application/json as text file", async () => {
@@ -397,7 +425,81 @@ describe("bot/handlers/document", () => {
   });
 
   describe("unsupported file types", () => {
-    it("ignores unsupported MIME types silently", async () => {
+    it("uploads archives and passes the saved path to the agent", async () => {
+      const { ctx, replyMock } = createDocumentContext({
+        document: {
+          file_id: "zip-file-id",
+          file_unique_id: "zip-unique-id",
+          file_name: "archive.zip",
+          mime_type: "application/zip",
+          file_size: 5000,
+        },
+        caption: "Unpack and review",
+      });
+      const { deps, processPromptMock, downloadMock } = createDocumentDeps();
+
+      await handleDocumentMessage(ctx, deps);
+
+      expect(replyMock).toHaveBeenCalledWith(t("bot.upload_saving", { name: "archive.zip" }));
+      expect(downloadMock).toHaveBeenCalledWith(ctx.api, "zip-file-id");
+      expect(processPromptMock).toHaveBeenCalledWith(
+        ctx,
+        expect.stringMatching(
+          /^\[Telegram upload\] The user sent a file: archive\.zip \(application\/zip, 17B\)\. Saved at: .*-archive\.zip\nUnpack and review$/,
+        ),
+        deps,
+      );
+    });
+
+    it("uploads image files sent as documents", async () => {
+      const { ctx } = createDocumentContext({
+        document: {
+          file_id: "image-file-id",
+          file_unique_id: "image-unique-id",
+          file_name: "photo.png",
+          mime_type: "image/png",
+          file_size: 5000,
+        },
+      });
+      const { deps, processPromptMock } = createDocumentDeps();
+
+      await handleDocumentMessage(ctx, deps);
+
+      expect(processPromptMock).toHaveBeenCalledWith(
+        ctx,
+        expect.stringContaining("No message was attached"),
+        deps,
+      );
+    });
+  });
+
+  describe("upload limits and failures", () => {
+    it("replies with the size limit when the file exceeds 20 MB", async () => {
+      const { ctx, replyMock } = createDocumentContext({
+        document: {
+          file_id: "big-file-id",
+          file_unique_id: "big-unique-id",
+          file_name: "movie.mkv",
+          mime_type: "video/x-matroska",
+          file_size: 25 * 1024 * 1024,
+        },
+      });
+      const { deps, processPromptMock, downloadMock } = createDocumentDeps();
+
+      await handleDocumentMessage(ctx, deps);
+
+      expect(replyMock).toHaveBeenCalledWith(t("bot.upload_too_large", { maxSizeMb: "20" }));
+      expect(downloadMock).not.toHaveBeenCalled();
+      expect(processPromptMock).not.toHaveBeenCalled();
+    });
+
+    it("replies with the no-project message when the project folder is missing", async () => {
+      getCurrentProjectMock.mockReturnValue({
+        id: "project-id",
+        worktree: path.join(projectDirectory, "missing"),
+        name: "project",
+        serverId: "default",
+      });
       const { ctx, replyMock } = createDocumentContext({
         document: {
           file_id: "zip-file-id",
@@ -411,26 +513,28 @@ describe("bot/handlers/document", () => {
 
       await handleDocumentMessage(ctx, deps);
 
-      expect(replyMock).not.toHaveBeenCalled();
+      expect(replyMock).toHaveBeenCalledWith(t("bot.upload_no_project"));
       expect(downloadMock).not.toHaveBeenCalled();
       expect(processPromptMock).not.toHaveBeenCalled();
     });
 
-    it("ignores image files", async () => {
+    it("replies with the upload error when saving fails", async () => {
       const { ctx, replyMock } = createDocumentContext({
         document: {
-          file_id: "image-file-id",
-          file_unique_id: "image-unique-id",
-          file_name: "photo.png",
-          mime_type: "image/png",
+          file_id: "zip-file-id",
+          file_unique_id: "zip-unique-id",
+          file_name: "archive.zip",
+          mime_type: "application/zip",
           file_size: 5000,
         },
       });
-      const { deps, processPromptMock } = createDocumentDeps();
+      const { deps, processPromptMock } = createDocumentDeps({
+        downloadFile: vi.fn().mockRejectedValue(new Error("Network error")),
+      });
 
       await handleDocumentMessage(ctx, deps);
 
-      expect(replyMock).not.toHaveBeenCalled();
+      expect(replyMock).toHaveBeenCalledWith(t("bot.upload_error"));
       expect(processPromptMock).not.toHaveBeenCalled();
     });
   });

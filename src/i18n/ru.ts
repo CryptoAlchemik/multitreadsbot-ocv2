@@ -167,7 +167,12 @@ export const ru: I18nDictionary = {
   "bot.file_download_error": "🔴 Не удалось скачать файл",
   "bot.model_no_pdf": "⚠️ Текущая модель не поддерживает PDF. Отправляю только текст.",
   "bot.pdf_model_fallback": "📄 PDF будет прочитан моделью {model}",
-  "bot.text_file_too_large": "⚠️ Текстовый файл слишком большой (макс. {maxSizeKb}КБ)",
+  "bot.upload_saving": "📥 Получаю файл {name}…",
+  "bot.upload_saved": "📎 Файл сохранён: {path}",
+  "bot.upload_too_large": "⚠️ Файл слишком большой для ботов Telegram (макс. {maxSizeMb}МБ)",
+  "bot.upload_no_project":
+    "🔴 Для этой темы не выбран проект или его папка отсутствует на этом сервере. Файл не сохранён.",
+  "bot.upload_error": "🔴 Не удалось сохранить загруженный файл",
 
   "status.header_running": "🟢 OpenCode Server запущен",
   "status.health.healthy": "Healthy",

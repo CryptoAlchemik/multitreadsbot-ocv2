@@ -242,6 +242,7 @@ export const config = {
   },
   files: {
     maxFileSizeKb: parseInt(getEnvVar("CODE_FILE_MAX_SIZE_KB", false) || "100", 10),
+    uploadDir: getEnvVar("TELEGRAM_UPLOAD_DIR", false) || ".telegram-uploads",
   },
   stt: {
     apiUrl: getEnvVar("STT_API_URL", false),

@@ -152,7 +152,11 @@ export const zh: I18nDictionary = {
   "bot.file_download_error": "🔴 下载文件失败",
   "bot.model_no_pdf": "⚠️ 当前模型不支持PDF输入。将仅发送文本。",
   "bot.pdf_model_fallback": "📄 PDF 将由 {model} 读取",
-  "bot.text_file_too_large": "⚠️ 文本文件过大（最大 {maxSizeKb}KB）",
+  "bot.upload_saving": "📥 正在接收文件 {name}…",
+  "bot.upload_saved": "📎 文件已保存：{path}",
+  "bot.upload_too_large": "⚠️ 文件过大，Telegram 机器人最大支持 {maxSizeMb}MB",
+  "bot.upload_no_project": "🔴 此话题未选择项目，或本服务器上缺少其目录。文件未保存。",
+  "bot.upload_error": "🔴 保存上传的文件失败",
 
   "status.header_running": "🟢 OpenCode 服务器正在运行",
   "status.health.healthy": "健康",

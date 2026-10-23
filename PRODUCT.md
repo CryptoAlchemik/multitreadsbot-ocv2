@@ -204,6 +204,7 @@ Open tasks for upcoming iterations:
 - [x] Support sending photos from Telegram to OpenCode (screenshots, images)
 - [x] Support sending PDF documents from Telegram to OpenCode
 - [x] Support sending text files from Telegram to OpenCode (code, configs, etc.)
+- [x] Accept arbitrary files (archives, office docs, video, etc.) from Telegram: saved into the project upload folder and passed to the agent by path
 - [x] Add scheduled tasks
 - [ ] Provide a Docker image and basic container deployment guide
 - [x] Add voice transcription

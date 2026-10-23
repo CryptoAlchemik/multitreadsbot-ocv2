@@ -166,7 +166,12 @@ export const es: I18nDictionary = {
   "bot.file_download_error": "🔴 No se pudo descargar el archivo",
   "bot.model_no_pdf": "⚠️ El modelo actual no admite entrada PDF. Enviaré solo texto.",
   "bot.pdf_model_fallback": "📄 El PDF será leído por {model}",
-  "bot.text_file_too_large": "⚠️ El archivo de texto es demasiado grande (max {maxSizeKb}KB)",
+  "bot.upload_saving": "📥 Recibiendo archivo {name}…",
+  "bot.upload_saved": "📎 Archivo guardado: {path}",
+  "bot.upload_too_large": "⚠️ El archivo es demasiado grande para bots de Telegram (máx. {maxSizeMb}MB)",
+  "bot.upload_no_project":
+    "🔴 No hay proyecto seleccionado para este tema o falta su carpeta en este servidor. Archivo no guardado.",
+  "bot.upload_error": "🔴 No se pudo guardar el archivo subido",
 
   "status.header_running": "🟢 OpenCode Server está en ejecución",
   "status.health.healthy": "Saludable",
