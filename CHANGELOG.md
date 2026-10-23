@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.38.0] - 2026-10-23
 
+Commits: `73d8652`, `1eb16b3`, `d27e69f`, `a846d3a`
+
 ### Added
 
 - Accept arbitrary files (archives, office documents, video, animations, video notes, audio without STT, large text files) sent to a topic: the bot saves them into the project's .telegram-uploads folder (git-ignored) and passes the path to the agent; unsupported documents are no longer dropped silently.
