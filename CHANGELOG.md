@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-10-23
+
+### Added
+
+- Accept arbitrary files (archives, office documents, video, animations, video notes, audio without STT, large text files) sent to a topic: the bot saves them into the project's .telegram-uploads folder (git-ignored) and passes the path to the agent; unsupported documents are no longer dropped silently.
+
 ## [0.37.26-25.21] - 2026-10-23
 
 Commits: `6c38aae`, `000ddef`
@@ -325,7 +331,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.26-25.21...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.26-25.21...v0.38.0
 [0.37.26-25.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.26-25...v0.37.26-25.21
 [0.37.26-25]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.25...v0.37.26-25
 [0.37.25]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.37.0...v0.37.25
