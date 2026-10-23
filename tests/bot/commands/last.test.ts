@@ -12,6 +12,11 @@ const mocked = vi.hoisted(() => ({
   remoteMessageListMock: vi.fn(),
   getClientForServerMock: vi.fn(),
   showCurrentQuestionMock: vi.fn(),
+  createTtsReplyKeyboardMock: vi.fn(),
+}));
+
+vi.mock("../../../src/bot/handlers/tts-actions.js", () => ({
+  createTtsReplyKeyboard: mocked.createTtsReplyKeyboardMock,
 }));
 
 vi.mock("../../../src/settings/manager.js", () => ({
@@ -48,6 +53,8 @@ describe("bot/commands/last", () => {
     mocked.remoteMessageListMock.mockReset();
     mocked.getClientForServerMock.mockReset();
     mocked.showCurrentQuestionMock.mockReset();
+    mocked.createTtsReplyKeyboardMock.mockReset();
+    mocked.createTtsReplyKeyboardMock.mockReturnValue(null);
 
     mocked.getCurrentProjectMock.mockReturnValue({ id: "project-1", worktree: "/repo" });
     mocked.getCurrentSessionMock.mockReturnValue({
@@ -324,5 +331,37 @@ describe("bot/commands/last", () => {
     expect(mocked.showCurrentQuestionMock).toHaveBeenCalledWith(ctx.api, -100, "-100:22", 22);
     expect(replyMock).not.toHaveBeenCalled();
     expect(mocked.messageListMock).not.toHaveBeenCalled();
+  });
+
+  it("attaches voice buttons for the whole assistant reply but not for user messages", async () => {
+    questionManager.clear("-100:22");
+    const keyboard = { inline_keyboard: [[{ text: "x", callback_data: "tts:say:t" }]] };
+    mocked.createTtsReplyKeyboardMock.mockReturnValue(keyboard);
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -100, type: "supergroup" },
+      message: { text: "/last", message_thread_id: 22 },
+      reply: replyMock,
+    } as unknown as Context;
+
+    await lastCommand(ctx as never);
+
+    expect(mocked.createTtsReplyKeyboardMock).toHaveBeenCalledWith({
+      route: { serverId: "default", sessionId: "session-1" },
+      chatId: -100,
+      threadId: 22,
+      text: "Latest agent reply",
+    });
+    expect(replyMock.mock.calls[0]![1]).toEqual({
+      message_thread_id: 22,
+      reply_markup: keyboard,
+    });
+
+    mocked.createTtsReplyKeyboardMock.mockClear();
+    replyMock.mockClear();
+    await lastUserCommand(ctx as never);
+
+    expect(mocked.createTtsReplyKeyboardMock).not.toHaveBeenCalled();
+    expect(replyMock.mock.calls[0]![1]).toEqual({ message_thread_id: 22 });
   });
 });

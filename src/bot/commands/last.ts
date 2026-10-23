@@ -11,6 +11,7 @@ import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { showCurrentQuestion } from "../handlers/question.js";
+import { createTtsReplyKeyboard } from "../handlers/tts-actions.js";
 import { getClientForServer } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
 import {
@@ -155,7 +156,21 @@ async function lastRoleCommand(ctx: CommandContext<Context>, role: LastRole): Pr
       nextCursor.itemIndex >= roleItems.length ? { itemIndex: 0, offset: 0 } : nextCursor,
     );
 
-    await ctx.reply(`${text}${serverFooter}`, sendOptions);
+    // Only assistant replies get voice buttons; the whole reply is voiced, not just the shown window.
+    const ttsKeyboard =
+      role === "assistant"
+        ? createTtsReplyKeyboard({
+            route: { serverId: currentSession.serverId ?? "default", sessionId: currentSession.id },
+            chatId: ctx.chat!.id,
+            threadId: scope?.threadId ?? null,
+            text: item.text,
+          })
+        : null;
+
+    await ctx.reply(
+      `${text}${serverFooter}`,
+      ttsKeyboard ? { ...sendOptions, reply_markup: ttsKeyboard } : sendOptions,
+    );
   } catch (error) {
     logger.error("[Last] Error loading latest session message:", error);
     const scope = getScopeFromContext(ctx);
