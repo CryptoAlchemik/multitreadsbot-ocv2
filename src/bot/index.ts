@@ -733,6 +733,18 @@ async function handleAudioWithoutStt(ctx: Context, deps: ProcessPromptDeps): Pro
   }
 }
 
+async function answerQuestionOrPrompt(
+  ctx: Context,
+  text: string,
+  deps: ProcessPromptDeps,
+): Promise<boolean> {
+  if (await releaseDetachedQuestionForText(ctx, text)) {
+    return await processUserPrompt(ctx, text, deps);
+  }
+  await handleQuestionTextAnswer(ctx, text);
+  return true;
+}
+
 function isUnconfiguredGroupScope(ctx: Context): boolean {
   const scope = getScopeFromContext(ctx);
   return Boolean(ctx.chat?.type !== CHAT_TYPE.PRIVATE && scope && !getCurrentProject(scope.key));
@@ -2085,20 +2097,12 @@ export function createBot(): Bot<Context> {
       return;
     }
     if (questionManager.isActive(scopeKey)) {
+      const questionPromptDeps = { ...voicePromptDeps, processPrompt: answerQuestionOrPrompt };
       if (!isSttConfigured()) {
-        await handleAudioWithoutStt(ctx, voicePromptDeps);
+        await handleAudioWithoutStt(ctx, questionPromptDeps);
         return;
       }
-      await handleVoiceMessage(ctx, {
-        ...voicePromptDeps,
-        processPrompt: async (voiceCtx, text, deps) => {
-          if (await releaseDetachedQuestionForText(voiceCtx, text)) {
-            return await processUserPrompt(voiceCtx, text, deps);
-          }
-          await handleQuestionTextAnswer(voiceCtx, text);
-          return true;
-        },
-      });
+      await handleVoiceMessage(ctx, questionPromptDeps);
       return;
     }
 

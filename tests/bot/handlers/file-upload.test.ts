@@ -80,6 +80,12 @@ describe("bot/utils/upload-storage", () => {
       expect(sanitizeUploadName("")).toBe("file");
     });
 
+    it("composes decomposed Cyrillic (и + combining breve) into NFC and keeps it", () => {
+      const decomposed = "т\u0438\u0306.pdf";
+      expect(sanitizeUploadName(decomposed)).toBe("т\u0439.pdf");
+      expect(sanitizeUploadName(decomposed)).not.toContain("_");
+    });
+
     it("keeps Cyrillic and CJK names intact (no mojibake from the sanitizer)", () => {
       expect(sanitizeUploadName("отчёт.pdf")).toBe("отчёт.pdf");
       expect(sanitizeUploadName("报告.docx")).toBe("报告.docx");
@@ -260,6 +266,12 @@ describe("bot/utils/upload-storage", () => {
     it("falls back for an absolute path outside the project", () => {
       expect(resolveUploadDirectory(projectDirectory, path.join(os.tmpdir(), "elsewhere"))).toBe(
         path.join(projectDirectory, ".telegram-uploads"),
+      );
+    });
+
+    it("allows a folder whose name starts with two dots", () => {
+      expect(resolveUploadDirectory(projectDirectory, "..foo")).toBe(
+        path.join(projectDirectory, "..foo"),
       );
     });
 

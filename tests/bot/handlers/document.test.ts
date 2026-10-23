@@ -30,6 +30,21 @@ vi.mock("../../../src/settings/manager.js", async (importOriginal) => ({
   getCurrentProject: getCurrentProjectMock,
 }));
 
+const { loadServerRegistryMock } = vi.hoisted(() => ({ loadServerRegistryMock: vi.fn() }));
+
+vi.mock("../../../src/server/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/server/registry.js")>()),
+  loadServerRegistry: loadServerRegistryMock,
+}));
+
+const LOCAL_SERVER = {
+  id: "default",
+  name: "Local",
+  enabled: true,
+  api: { url: "http://localhost:4096", username: "opencode" },
+  management: { mode: "none" },
+};
+
 let projectDirectory: string;
 
 function createDocumentContext(overrides: Partial<Context["message"]> = {}): {
@@ -113,6 +128,13 @@ describe("bot/handlers/document", () => {
 
   afterEach(async () => {
     await rm(projectDirectory, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    loadServerRegistryMock.mockResolvedValue({
+      getServer: () => LOCAL_SERVER,
+      getDefaultServer: () => LOCAL_SERVER,
+    });
   });
 
   describe("text files", () => {

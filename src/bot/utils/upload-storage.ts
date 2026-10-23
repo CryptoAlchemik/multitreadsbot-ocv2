@@ -25,12 +25,12 @@ export interface SavedUpload {
 }
 
 export function sanitizeUploadName(originalName: string): string {
-  const baseName = originalName.split(/[\\/]/).pop() ?? "";
+  const baseName = (originalName.split(/[\\/]/).pop() ?? "").normalize("NFC");
   const sanitized = baseName
     .replace(/\p{Cc}/gu, "")
     .replace(/^\.+/, "")
     .replace(/\.{2,}/g, "_")
-    .replace(/[^\p{L}\p{N}._-]/gu, "_");
+    .replace(/[^\p{L}\p{N}\p{M}._-]/gu, "_");
 
   return sanitized || FALLBACK_NAME;
 }
@@ -80,7 +80,11 @@ export function resolveUploadDirectory(projectDirectory: string, uploadDir: stri
   const projectRoot = path.resolve(projectDirectory);
   const candidate = path.resolve(projectRoot, uploadDir);
   const relative = path.relative(projectRoot, candidate);
-  const isInside = relative !== "" && !path.isAbsolute(relative) && !relative.startsWith("..");
+  const isInside =
+    relative !== "" &&
+    !path.isAbsolute(relative) &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`);
 
   if (isInside) {
     return candidate;
