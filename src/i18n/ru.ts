@@ -173,6 +173,10 @@ export const ru: I18nDictionary = {
   "bot.upload_no_project":
     "🔴 Для этой темы не выбран проект или его папка отсутствует на этом сервере. Файл не сохранён.",
   "bot.upload_error": "🔴 Не удалось сохранить загруженный файл",
+  "bot.upload_prompt_error":
+    "🔴 Файл сохранён в {path}, но не удалось передать его агенту.",
+  "bot.upload_remote_unsupported":
+    "🔴 Загрузки поддерживаются только для проектов на этом сервере. Файл не сохранён.",
 
   "status.header_running": "🟢 OpenCode Server запущен",
   "status.health.healthy": "Healthy",

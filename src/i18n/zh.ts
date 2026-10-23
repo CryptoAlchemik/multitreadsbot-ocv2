@@ -157,6 +157,8 @@ export const zh: I18nDictionary = {
   "bot.upload_too_large": "⚠️ 文件过大，Telegram 机器人最大支持 {maxSizeMb}MB",
   "bot.upload_no_project": "🔴 此话题未选择项目，或本服务器上缺少其目录。文件未保存。",
   "bot.upload_error": "🔴 保存上传的文件失败",
+  "bot.upload_prompt_error": "🔴 文件已保存在 {path}，但无法发送给代理。",
+  "bot.upload_remote_unsupported": "🔴 仅支持本服务器上项目的上传。文件未保存。",
 
   "status.header_running": "🟢 OpenCode 服务器正在运行",
   "status.health.healthy": "健康",

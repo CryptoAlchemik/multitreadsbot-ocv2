@@ -172,6 +172,10 @@ export const de: I18nDictionary = {
   "bot.upload_no_project":
     "🔴 Für dieses Thema ist kein Projekt ausgewählt oder sein Ordner fehlt auf diesem Server. Datei nicht gespeichert.",
   "bot.upload_error": "🔴 Hochgeladene Datei konnte nicht gespeichert werden",
+  "bot.upload_prompt_error":
+    "🔴 Datei gespeichert unter {path}, konnte aber nicht an den Agenten gesendet werden.",
+  "bot.upload_remote_unsupported":
+    "🔴 Uploads werden nur für Projekte auf diesem Server unterstützt. Datei nicht gespeichert.",
 
   "status.header_running": "🟢 OpenCode-Server läuft",
   "status.health.healthy": "OK",

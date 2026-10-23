@@ -8,6 +8,9 @@ export const fr: I18nDictionary = {
   "bot.upload_no_project":
     "🔴 Aucun projet sélectionné pour ce sujet, ou son dossier est absent sur ce serveur. Fichier non enregistré.",
   "bot.upload_error": "🔴 Impossible d'enregistrer le fichier envoyé",
+  "bot.upload_prompt_error": "🔴 Fichier enregistré dans {path}, mais impossible à envoyer à l'agent.",
+  "bot.upload_remote_unsupported":
+    "🔴 Les envois ne sont pris en charge que pour les projets de ce serveur. Fichier non enregistré.",
   "cmd.description.opencode_restart": "Redémarrer le serveur OpenCode",
   "cmd.description.goal": "Définir, consulter, suspendre, reprendre ou effacer l'objectif de la session",
   "goal.no_session": "⚠️ Aucune session active. Créez ou sélectionnez d'abord une session.",
