@@ -66,15 +66,31 @@ describe("renderQuotasReport", () => {
     resetRuntimeLocale();
   });
 
-  it("shows model, project, quota hits and the window header", () => {
-    const html = renderQuotasReport(buildReport(2, 2), "24h", DISABLED);
+  it("starts with provider quotas and puts usage by project below them", () => {
+    const html = renderQuotasReport(buildReport(2, 2), "24h", DISABLED, {
+      status: "ok",
+      fetchedAt: NOW,
+      providers: [
+        {
+          provider: "claude",
+          status: "ok",
+          accounts: [
+            {
+              accountLabel: "ab***@example.com",
+              status: "ok",
+              windows: [{ label: "5h", usedPercent: 35, remainingPercent: 65, resetsAt: null }],
+            },
+          ],
+        },
+      ],
+    });
 
-    expect(html).toContain("window 24h");
+    expect(html.indexOf("Provider quotas")).toBeLessThan(html.indexOf("Usage"));
+    expect(html.indexOf("Usage")).toBeLessThan(html.indexOf("By model"));
+    expect(html.indexOf("By model")).toBeLessThan(html.indexOf("By project"));
+    expect(html).toContain("· 24h");
     expect(html).toContain("<code>cliproxy/model-0</code>");
-    expect(html).toContain("⚠ 3 quota hits");
     expect(html).toContain("project-0");
-    expect(html).toContain("/quotas 1h");
-    expect(html).toContain("/quotas 7d");
   });
 
   it("escapes HTML in quota hit messages", () => {
@@ -84,65 +100,28 @@ describe("renderQuotasReport", () => {
     expect(html).not.toContain("<cooling>");
   });
 
-  it("states that the account section is disabled and how to enable it", () => {
+  it("omits the quota hits block when there are none", () => {
+    const report = { ...buildReport(1, 1), quotaHits: [] };
+    report.totals = { ...report.totals, quotaErrors: 0 };
+    report.byModel = report.byModel.map((model) => ({ ...model, quotaErrors: 0 }));
+
+    const html = renderQuotasReport(report, "24h", DISABLED);
+
+    expect(html).not.toContain("Quota hits");
+    expect(html).not.toContain("quota hits");
+  });
+
+  it("states that provider quotas are disabled and how to enable them", () => {
     const html = renderQuotasReport(buildReport(1, 1), "24h", DISABLED);
 
-    expect(html).toContain("Account section disabled");
+    expect(html).toContain("Provider quotas are disabled");
     expect(html).toContain("CLIPROXY_MANAGEMENT_KEY");
   });
 
-  it("renders provider account rows and unavailable accounts when enabled", () => {
-    const html = renderQuotasReport(buildReport(1, 1), "24h", {
-      status: "ok",
-      providers: [
-        {
-          provider: "claude",
-          total: 2,
-          active: 1,
-          unavailable: 1,
-          disabled: 0,
-          success: 10,
-          failed: 4,
-          unavailableAccounts: [
-            {
-              label: "user@example.com",
-              status: "error",
-              statusMessage: "quota exceeded",
-              nextRetryAt: NOW,
-            },
-          ],
-        },
-      ],
-    });
-
-    expect(html).toContain("<b>claude</b>: 2 accounts");
-    expect(html).toContain("user@example.com [error] quota exceeded");
-  });
-
   it("stays within 4000 characters with many rows", () => {
-    const longProviders: CliproxySection = {
-      status: "ok",
-      providers: Array.from({ length: 10 }, (_, index) => ({
-        provider: `provider-${index}`,
-        total: 20,
-        active: 0,
-        unavailable: 20,
-        disabled: 0,
-        success: 0,
-        failed: 0,
-        unavailableAccounts: Array.from({ length: 20 }, (__, account) => ({
-          label: `account-${account}@example.com`,
-          status: "error",
-          statusMessage: "x".repeat(80),
-          nextRetryAt: NOW,
-        })),
-      })),
-    };
-
-    const html = renderQuotasReport(buildReport(50, 50), "7d", longProviders);
+    const html = renderQuotasReport(buildReport(50, 50), "7d", DISABLED);
 
     expect(html.length).toBeLessThanOrEqual(4000);
-    expect(html).toContain("...[truncated]");
   });
 
   describe("provider quotas section", () => {
@@ -152,23 +131,57 @@ describe("renderQuotasReport", () => {
       return { status: "ok", providers: list, fetchedAt: NOW };
     }
 
-    it("renders the gemini no_account line instead of hiding the provider", () => {
+    function cliproxyWith(provider: string, total: number, disabled: number): CliproxySection {
+      return {
+        status: "ok",
+        providers: [
+          {
+            provider,
+            total,
+            active: total - disabled,
+            unavailable: 0,
+            disabled,
+            success: 0,
+            failed: 0,
+            unavailableAccounts: [],
+          },
+        ],
+      };
+    }
+
+    it("hides providers without an account or with every account disabled", () => {
       const html = renderQuotasReport(
         buildReport(1, 1),
         "24h",
         DISABLED,
-        providers([{ provider: "gemini", status: "no_account", accounts: [] }]),
+        providers([
+          { provider: "gemini", status: "no_account", accounts: [] },
+          {
+            provider: "kimi",
+            status: "all_disabled",
+            accounts: [
+              {
+                accountLabel: "ka***@example.com",
+                status: "all_disabled",
+                message: "invalid grant",
+                windows: [],
+              },
+            ],
+          },
+        ]),
       );
 
-      expect(html).toContain("Provider quotas");
-      expect(html).toContain("❔ <b>gemini</b>: no account loaded in CLIProxy");
+      expect(html).not.toContain("gemini");
+      expect(html).not.toContain("kimi");
+      expect(html).not.toContain("invalid grant");
+      expect(html).toContain("No connected providers with live quotas");
     });
 
-    it("renders claude windows with used percent and countdown", () => {
+    it("renders bars with percent, countdown and the enabled account count", () => {
       const html = renderQuotasReport(
         buildReport(1, 1),
         "24h",
-        DISABLED,
+        cliproxyWith("claude", 3, 1),
         providers([
           {
             provider: "claude",
@@ -193,12 +206,15 @@ describe("renderQuotasReport", () => {
         ]),
       );
 
-      expect(html).toContain("✅ <b>claude</b> (Max)");
-      expect(html).toContain("5h 35% used · resets in 2h 10m");
-      expect(html).toContain("7d 77% used · resets in 3d 4h");
+      expect(html).toContain("<b>claude</b> (Max) · 2 acc.");
+      expect(html).toContain("5h ");
+      expect(html).toContain("████");
+      expect(html).toMatch(/5h\s+█{4}░{6}\s+35%<\/code> · resets in 2h 10m/);
+      expect(html).toMatch(/7d\s+█{8}░{2}\s+77%<\/code> · resets in 3d 4h/);
+      expect(html).not.toContain("ab***@example.com");
     });
 
-    it("never renders PII: raw emails or user ids from the account are absent", () => {
+    it("never renders account labels", () => {
       const html = renderQuotasReport(
         buildReport(1, 1),
         "24h",
@@ -219,18 +235,17 @@ describe("renderQuotasReport", () => {
         ]),
       );
 
-      expect(html).toContain("✅ <b>codex</b> (plus)");
-      expect(html).not.toContain("john.doe@corp.example");
-      expect(html).not.toContain("user-secret-id");
+      expect(html).toContain("<b>codex</b> (plus)");
+      expect(html).not.toContain("corp.example");
     });
 
-    it("groups antigravity to the lowest models and summarises the rest at 100%", () => {
-      const windows = Array.from({ length: 12 }, (_, index) => ({
-        label: `model-${index}`,
-        usedPercent: index < 3 ? 90 - index : 0,
-        remainingPercent: index < 3 ? 10 + index : 100,
+    it("collapses antigravity gemini models into one bar and keeps other groups", () => {
+      const window = (label: string, usedPercent: number) => ({
+        label,
+        usedPercent,
+        remainingPercent: 100 - usedPercent,
         resetsAt: RESET_AT,
-      }));
+      });
       const html = renderQuotasReport(
         buildReport(1, 1),
         "24h",
@@ -239,67 +254,85 @@ describe("renderQuotasReport", () => {
           {
             provider: "antigravity",
             status: "ok",
-            accounts: [{ accountLabel: "ab***@example.com", status: "ok", windows }],
-          },
-        ]),
-      );
-
-      expect(html).toContain("model-0 90% used");
-      expect(html).toContain("model-2 88% used");
-      expect(html).not.toContain("model-9");
-      expect(html).toContain("+4 more at 100%");
-      expect(html.indexOf("model-0")).toBeLessThan(html.indexOf("model-2"));
-    });
-
-    it("renders kimi all_disabled with the account status message", () => {
-      const html = renderQuotasReport(
-        buildReport(1, 1),
-        "24h",
-        DISABLED,
-        providers([
-          {
-            provider: "kimi",
-            status: "all_disabled",
             accounts: [
               {
-                accountLabel: "ka***@example.com",
-                status: "all_disabled",
-                message: "invalid grant",
-                windows: [],
+                accountLabel: "ab***@example.com",
+                status: "ok",
+                windows: [
+                  window("Gemini 3 Flash", 11),
+                  window("Gemini 2.5 Pro", 11),
+                  window("Gemini 3.5 Flash Lite", 11),
+                  window("Claude Opus 5.5 (High)", 40),
+                  window("GPT-OSS 120B (Medium)", 40),
+                  window("Aragon Pro", 5),
+                  window("tab_flash_lite_preview", 0),
+                  window("chat_20706", 0),
+                ],
               },
             ],
           },
         ]),
       );
 
-      expect(html).toContain("⛔ <b>kimi</b>: all accounts disabled");
-      expect(html).toContain("invalid grant");
+      expect(html.match(/Gemini/g)).toHaveLength(1);
+      expect(html).toMatch(/Gemini\s+█░{9}\s+11%/);
+      expect(html).toMatch(/Claude \/ GPT\s+/);
+      expect(html).toMatch(/Aragon Pro\s+█░{9}\s+5%/);
+      expect(html).not.toContain("Gemini 3 Flash");
+      expect(html).not.toContain("Opus");
+      expect(html).not.toContain("tab_flash");
+      expect(html).not.toContain("chat_20706");
     });
 
-    it("keeps the rendered report within 4096 characters with many providers", () => {
+    it("skips disabled accounts when building bars", () => {
+      const html = renderQuotasReport(
+        buildReport(1, 1),
+        "24h",
+        DISABLED,
+        providers([
+          {
+            provider: "claude",
+            status: "ok",
+            accounts: [
+              {
+                accountLabel: "ok***@example.com",
+                status: "ok",
+                windows: [{ label: "5h", usedPercent: 20, remainingPercent: 80, resetsAt: null }],
+              },
+              { accountLabel: "off***@example.com", status: "all_disabled", windows: [] },
+            ],
+          },
+        ]),
+      );
+
+      expect(html).toContain("20%");
+      expect(html).toContain("· 1 acc.");
+    });
+
+    it("keeps the rendered report within 4000 characters with many providers", () => {
       const many: ProviderQuota[] = Array.from({ length: 6 }, (_, index) => ({
         provider: `provider-${index}`,
         status: "ok",
-        accounts: Array.from({ length: 10 }, (__, account) => ({
-          accountLabel: `ab***${account}@example.com`,
-          status: "ok" as const,
-          message: "x".repeat(100),
-          windows: Array.from({ length: 8 }, (___, window) => ({
-            label: `w${window}`,
-            usedPercent: 50,
-            remainingPercent: 50,
-            resetsAt: RESET_AT,
-          })),
-        })),
+        accounts: [
+          {
+            accountLabel: `ab***${index}@example.com`,
+            status: "ok" as const,
+            windows: Array.from({ length: 8 }, (___, window) => ({
+              label: `w${window}`,
+              usedPercent: 50,
+              remainingPercent: 50,
+              resetsAt: RESET_AT,
+            })),
+          },
+        ],
       }));
 
       const html = renderQuotasReport(buildReport(50, 50), "7d", DISABLED, providers(many));
 
-      expect(html.length).toBeLessThanOrEqual(4096);
-      expect(html).toContain("...[truncated]");
+      expect(html.length).toBeLessThanOrEqual(4000);
     });
 
-    it("shows a status line instead of windows when the section is unreachable", () => {
+    it("shows a status line when the section is unreachable", () => {
       const html = renderQuotasReport(buildReport(1, 1), "24h", DISABLED, {
         status: "unreachable",
         providers: [],

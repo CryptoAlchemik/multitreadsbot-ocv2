@@ -1,10 +1,8 @@
 import { esc } from "../devops/formatter.js";
 import { t } from "../i18n/index.js";
 import type {
-  AccountQuota,
   CliproxySection,
   ProviderQuota,
-  ProviderQuotaStatus,
   ProviderQuotasSection,
   QuotaHit,
   QuotaWindow,
@@ -12,16 +10,21 @@ import type {
 } from "./types.js";
 
 const MAX_MESSAGE_LENGTH = 4000;
-const MAX_LISTED = 10;
+const MAX_LISTED = 5;
 const MAX_HIT_MESSAGE_LENGTH = 120;
-const ANTIGRAVITY_MAX_WINDOWS = 8;
-const QUOTA_STATUS_ICON: Record<ProviderQuotaStatus, string> = {
-  ok: "✅",
-  limited: "⛔",
-  error: "⚠️",
-  no_account: "❔",
-  all_disabled: "⛔",
-};
+const BAR_WIDTH = 10;
+const MAX_LABEL_WIDTH = 14;
+const GEMINI_GROUP = "Gemini";
+const CLAUDE_GPT_GROUP = "Claude / GPT";
+const ANTIGRAVITY_GROUP_ORDER = [GEMINI_GROUP, CLAUDE_GPT_GROUP];
+
+/** One progress bar row: a quota window, or a group of windows that share one limit. */
+interface QuotaBar {
+  label: string;
+  usedPercent: number | null;
+  resetsAt: number | null;
+  note?: string;
+}
 
 /** Human-readable token count: 12.3M, 456k, 789. */
 export function formatCount(value: number): string {
@@ -57,6 +60,10 @@ function formatHitLine(hit: QuotaHit): string {
   });
 }
 
+function quotaFlag(count: number): string {
+  return count > 0 ? t("quotas.quota_flag", { count }) : "";
+}
+
 function formatModelSection(report: UsageReport): string[] {
   if (report.byModel.length === 0) {
     return [t("quotas.empty")];
@@ -68,11 +75,8 @@ function formatModelSection(report: UsageReport): string[] {
         provider: esc(model.provider),
         model: esc(model.model),
         total: formatCount(model.total),
-        input: formatCount(model.input),
-        output: formatCount(model.output),
-        cacheRead: formatCount(model.cacheRead),
         messages: model.messages,
-        quota: model.quotaErrors > 0 ? t("quotas.quota_flag", { count: model.quotaErrors }) : "",
+        quota: quotaFlag(model.quotaErrors),
       }),
     );
   }
@@ -83,7 +87,7 @@ function formatProjectSection(report: UsageReport): string[] {
   if (report.byProject.length === 0) {
     return [];
   }
-  const lines = ["", t("quotas.by_project_title")];
+  const lines = [t("quotas.by_project_title")];
   for (const project of report.byProject.slice(0, MAX_LISTED)) {
     lines.push(
       t("quotas.project_line", {
@@ -96,64 +100,11 @@ function formatProjectSection(report: UsageReport): string[] {
   return lines;
 }
 
-function formatQuotaSection(report: UsageReport): string[] {
-  const lines = ["", t("quotas.hits_title")];
+function formatHitsSection(report: UsageReport): string[] {
   if (report.quotaHits.length === 0) {
-    lines.push(t("quotas.hits_none"));
-    return lines;
+    return [];
   }
-  for (const hit of report.quotaHits.slice(0, MAX_LISTED)) {
-    lines.push(formatHitLine(hit));
-  }
-  return lines;
-}
-
-function formatCliproxySection(section: CliproxySection): string[] {
-  const lines = ["", t("quotas.cliproxy_title")];
-  switch (section.status) {
-    case "disabled":
-      lines.push(t("quotas.cliproxy_disabled"));
-      return lines;
-    case "rejected":
-      lines.push(t("quotas.cliproxy_rejected"));
-      return lines;
-    case "error":
-      lines.push(t("quotas.cliproxy_error"));
-      return lines;
-    case "ok":
-      break;
-  }
-  if (section.providers.length === 0) {
-    lines.push(t("quotas.cliproxy_no_accounts"));
-    return lines;
-  }
-  for (const provider of section.providers) {
-    lines.push(
-      t("quotas.cliproxy_provider_line", {
-        provider: esc(provider.provider),
-        total: provider.total,
-        active: provider.active,
-        unavailable: provider.unavailable,
-        disabled: provider.disabled,
-        success: provider.success,
-        failed: provider.failed,
-      }),
-    );
-    for (const account of provider.unavailableAccounts.slice(0, MAX_LISTED)) {
-      const retry = account.nextRetryAt
-        ? t("quotas.cliproxy_retry", { time: esc(formatTime(account.nextRetryAt)) })
-        : "";
-      lines.push(
-        t("quotas.cliproxy_unavailable_line", {
-          label: esc(account.label),
-          status: esc(account.status),
-          message: esc(account.statusMessage || "-"),
-          retry,
-        }),
-      );
-    }
-  }
-  return lines;
+  return [t("quotas.hits_title"), ...report.quotaHits.slice(0, MAX_LISTED).map(formatHitLine)];
 }
 
 /** Compact "2h 10m" / "3d 4h" countdown; `now` is the section fetch time so the report is self-consistent. */
@@ -178,104 +129,174 @@ function formatResetIn(resetsAt: number, now: number): string {
   return parts.join(" ");
 }
 
-function formatWindowLine(window: QuotaWindow, now: number): string {
-  if (window.usedPercent === null) {
-    return t("quotas.window_note", { label: esc(window.label), note: esc(window.note ?? "-") });
+function renderBar(usedPercent: number): string {
+  const used = Math.min(100, Math.max(0, usedPercent));
+  const rounded = Math.round((used / 100) * BAR_WIDTH);
+  const filled = used > 0 ? Math.max(1, rounded) : 0;
+  return "█".repeat(filled) + "░".repeat(BAR_WIDTH - filled);
+}
+
+/** Antigravity models of one family share a limit, so they collapse into a single bar. */
+function antigravityGroup(label: string): string | null {
+  if (/^(tab_|chat_)/i.test(label)) {
+    return null;
   }
+  if (/gemini/i.test(label)) {
+    return GEMINI_GROUP;
+  }
+  if (/claude|gpt/i.test(label)) {
+    return CLAUDE_GPT_GROUP;
+  }
+  return label;
+}
+
+function pickReset(values: Array<number | null>): number | null {
+  const known = values.filter((value): value is number => value !== null);
+  return known.length > 0 ? Math.min(...known) : null;
+}
+
+function toBar(window: QuotaWindow): QuotaBar {
+  return {
+    label: window.label,
+    usedPercent: window.usedPercent,
+    resetsAt: window.resetsAt,
+    note: window.note,
+  };
+}
+
+function antigravityBars(windows: QuotaWindow[]): QuotaBar[] {
+  const groups = new Map<string, QuotaWindow[]>();
+  for (const window of windows) {
+    const group = antigravityGroup(window.label);
+    if (group === null || window.usedPercent === null) {
+      continue;
+    }
+    groups.set(group, [...(groups.get(group) ?? []), window]);
+  }
+  const bars = [...groups.entries()].map(([label, members]) => ({
+    label,
+    usedPercent: Math.max(...members.map((member) => member.usedPercent ?? 0)),
+    resetsAt: pickReset(members.map((member) => member.resetsAt)),
+  }));
+  const rank = (label: string): number => {
+    const index = ANTIGRAVITY_GROUP_ORDER.indexOf(label);
+    return index === -1 ? ANTIGRAVITY_GROUP_ORDER.length : index;
+  };
+  return bars.sort((a, b) => rank(a.label) - rank(b.label));
+}
+
+/** Merges the bars of several enabled accounts: average use, earliest reset. */
+function mergeBars(perAccount: QuotaBar[][]): QuotaBar[] {
+  const merged = new Map<string, QuotaBar[]>();
+  for (const bars of perAccount) {
+    for (const bar of bars) {
+      merged.set(bar.label, [...(merged.get(bar.label) ?? []), bar]);
+    }
+  }
+  return [...merged.entries()].map(([label, members]) => {
+    const used = members
+      .map((member) => member.usedPercent)
+      .filter((value): value is number => value !== null);
+    return {
+      label,
+      usedPercent:
+        used.length > 0
+          ? Math.round(used.reduce((sum, value) => sum + value, 0) / used.length)
+          : null,
+      resetsAt: pickReset(members.map((member) => member.resetsAt)),
+      note: members.find((member) => member.note)?.note,
+    };
+  });
+}
+
+function providerBars(quota: ProviderQuota): QuotaBar[] {
+  const usable = quota.accounts.filter(
+    (account) => account.status === "ok" || account.status === "limited",
+  );
+  return mergeBars(
+    usable.map((account) =>
+      quota.provider === "antigravity"
+        ? antigravityBars(account.windows)
+        : account.windows.map(toBar),
+    ),
+  );
+}
+
+function formatBarLine(bar: QuotaBar, labelWidth: number, now: number): string {
+  if (bar.usedPercent === null) {
+    return t("quotas.window_note", { label: esc(bar.label), note: esc(bar.note ?? "-") });
+  }
+  const label = bar.label.padEnd(labelWidth);
   const reset =
-    window.resetsAt === null
+    bar.resetsAt === null
       ? ""
-      : t("quotas.window_reset", { duration: formatResetIn(window.resetsAt, now) });
+      : t("quotas.window_reset", { duration: formatResetIn(bar.resetsAt, now) });
   return t("quotas.window_line", {
-    label: esc(window.label),
-    used: window.usedPercent,
+    label: esc(label),
+    bar: renderBar(bar.usedPercent),
+    used: String(bar.usedPercent).padStart(3),
     reset,
   });
 }
 
-function formatAccountLine(account: AccountQuota): string {
-  return t("quotas.account_line", {
-    icon: QUOTA_STATUS_ICON[account.status],
-    label: esc(account.accountLabel),
-    message: account.message ? t("quotas.account_message", { message: esc(account.message) }) : "",
-  });
-}
-
-function formatWindowLines(provider: string, windows: QuotaWindow[], now: number): string[] {
-  const ordered =
-    provider === "antigravity"
-      ? [...windows].sort((a, b) => (a.remainingPercent ?? 101) - (b.remainingPercent ?? 101))
-      : windows;
-  const shownCount = provider === "antigravity" ? ANTIGRAVITY_MAX_WINDOWS : ordered.length;
-  const lines = ordered.slice(0, shownCount).map((window) => formatWindowLine(window, now));
-  const hidden = ordered.slice(shownCount);
-  if (hidden.length > 0) {
-    const allFull = hidden.every((window) => window.remainingPercent === 100);
-    lines.push(
-      allFull
-        ? t("quotas.window_more_full", { count: hidden.length })
-        : t("quotas.window_more", { count: hidden.length }),
-    );
-  }
-  return lines;
-}
-
-function formatProviderQuotaLines(quota: ProviderQuota, now: number): string[] {
-  const icon = QUOTA_STATUS_ICON[quota.status];
-  const provider = esc(quota.provider);
-  if (quota.status === "no_account") {
-    return [
-      t("quotas.provider_status_line", {
-        icon,
-        provider,
-        message: t("quotas.provider_no_account"),
-      }),
-    ];
-  }
-  if (quota.status === "all_disabled" || quota.status === "error") {
-    const message =
-      quota.status === "all_disabled"
-        ? t("quotas.provider_all_disabled")
-        : t("quotas.provider_unavailable");
-    return [
-      t("quotas.provider_status_line", { icon, provider, message }),
-      ...quota.accounts.map(formatAccountLine),
-    ];
-  }
-  const plan = quota.accounts.find((account) => account.plan)?.plan;
-  const lines = [
-    t("quotas.provider_header", {
-      icon,
-      provider,
-      plan: plan ? t("quotas.plan", { plan: esc(plan) }) : "",
-    }),
-  ];
-  for (const account of quota.accounts) {
-    if (quota.accounts.length > 1 || account.status !== "ok" || account.message) {
-      lines.push(formatAccountLine(account));
+/** Enabled accounts: CLIProxy's view when available, otherwise accounts that returned quota data. */
+function countEnabledAccounts(quota: ProviderQuota, cliproxy: CliproxySection): number {
+  if (cliproxy.status === "ok") {
+    const summary = cliproxy.providers.find((provider) => provider.provider === quota.provider);
+    if (summary) {
+      return Math.max(0, summary.total - summary.disabled);
     }
-    lines.push(...formatWindowLines(quota.provider, account.windows, now));
   }
-  return lines;
+  return quota.accounts.filter((account) => account.status !== "all_disabled").length;
 }
 
-function formatProviderQuotasSection(section: ProviderQuotasSection | undefined): string[] {
-  if (!section || section.status === "disabled") {
+function formatProviderQuotaLines(
+  quota: ProviderQuota,
+  cliproxy: CliproxySection,
+  now: number,
+): string[] {
+  if (quota.status === "no_account" || quota.status === "all_disabled") {
     return [];
   }
-  const lines = ["", t("quotas.providers_title")];
+  const provider = esc(quota.provider);
+  if (quota.status === "error") {
+    return [t("quotas.provider_unavailable_line", { provider })];
+  }
+  const plan = quota.accounts.find((account) => account.plan)?.plan;
+  const header = t("quotas.provider_header", {
+    icon: quota.status === "limited" ? "⛔ " : "",
+    provider,
+    plan: plan ? t("quotas.plan", { plan: esc(plan) }) : "",
+    accounts: t("quotas.accounts_count", { count: countEnabledAccounts(quota, cliproxy) }),
+  });
+  const bars = providerBars(quota).filter((bar) => bar.usedPercent !== null);
+  const labelWidth = Math.min(
+    MAX_LABEL_WIDTH,
+    Math.max(0, ...bars.filter((bar) => bar.usedPercent !== null).map((bar) => bar.label.length)),
+  );
+  return [header, ...bars.map((bar) => formatBarLine(bar, labelWidth, now))];
+}
+
+function formatProviderQuotasSection(
+  section: ProviderQuotasSection | undefined,
+  cliproxy: CliproxySection,
+): string[] {
+  if (!section || section.status === "disabled") {
+    return cliproxy.status === "disabled" ? [t("quotas.cliproxy_disabled")] : [];
+  }
   if (section.status === "auth_rejected") {
-    lines.push(t("quotas.providers_rejected"));
-    return lines;
+    return [t("quotas.providers_rejected")];
   }
   if (section.status === "unreachable") {
-    lines.push(t("quotas.providers_unreachable"));
-    return lines;
+    return [t("quotas.providers_unreachable")];
   }
-  for (const quota of section.providers) {
-    lines.push(...formatProviderQuotaLines(quota, section.fetchedAt));
+  const blocks = section.providers
+    .map((quota) => formatProviderQuotaLines(quota, cliproxy, section.fetchedAt))
+    .filter((block) => block.length > 0);
+  if (blocks.length === 0) {
+    return [t("quotas.providers_none")];
   }
-  return lines;
+  return blocks.flatMap((block, index) => (index === 0 ? block : ["", ...block]));
 }
 
 /** Joins lines in order and stops before the Telegram limit, dropping whole lines only. */
@@ -294,30 +315,29 @@ function joinWithinLimit(lines: string[]): string {
   return out.join("\n");
 }
 
-/** Renders the Telegram HTML quota report for one time window. */
+/** Renders the Telegram HTML quota report: provider quota bars first, token usage below. */
 export function renderQuotasReport(
   report: UsageReport,
   windowLabel: string,
   cliproxy: CliproxySection,
   providerQuotas?: ProviderQuotasSection,
 ): string {
+  const hits = formatHitsSection(report);
   const lines = [
-    t("quotas.title", { window: esc(windowLabel) }),
+    t("quotas.title"),
+    ...formatProviderQuotasSection(providerQuotas, cliproxy),
+    "",
+    t("quotas.usage_title", { window: esc(windowLabel) }),
     t("quotas.totals", {
       total: formatCount(report.totals.total),
       input: formatCount(report.totals.input),
       output: formatCount(report.totals.output),
       messages: report.totals.messages,
-      quotaErrors: report.totals.quotaErrors,
+      quota: quotaFlag(report.totals.quotaErrors),
     }),
-    "",
     ...formatModelSection(report),
-    ...formatProjectSection(report),
-    ...formatQuotaSection(report),
-    ...formatCliproxySection(cliproxy),
-    ...formatProviderQuotasSection(providerQuotas),
-    "",
-    t("quotas.footer"),
+    ...(report.byProject.length > 0 ? ["", ...formatProjectSection(report)] : []),
+    ...(hits.length > 0 ? ["", ...hits] : []),
   ];
   return joinWithinLimit(lines);
 }
