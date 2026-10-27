@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.42.0] - 2026-10-27
 
+Commits: `04800b6`, `cea3e14`
+
 ### Added
 
 - Compact two-line footer on assistant replies: agent, model, elapsed time, token usage (with cache) for the main agent and subagents, and subagent count
