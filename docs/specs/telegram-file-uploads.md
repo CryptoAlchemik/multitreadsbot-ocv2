@@ -20,20 +20,28 @@ project directory and the agent gets the absolute path in the prompt.
 
 Storage location is set by `TELEGRAM_UPLOAD_STORAGE` (`config.files.uploadStorage`):
 
-- `bot` (default): `<bot root>/<TELEGRAM_UPLOAD_DIR>/<project name>/<file>`.
+- `bot` (default): `<bot root>/<TELEGRAM_UPLOAD_DIR>/<project segment>/<file>`.
   - Bot root is the bot's package root, resolved from the module location (`import.meta.url`),
     not from `process.cwd()`. The same depth-based resolution as `src/utils/bot-version.ts`.
-  - Project name is the basename of the project worktree, passed through the same sanitizer as
-    file names, capped at 180 bytes. It never yields `.`, `..`, a hidden name, or a path separator,
-    so traversal is impossible. Empty or unusable names fall back to `file`.
-  - `TELEGRAM_UPLOAD_DIR` is relative to the bot root. Values that resolve outside the bot root
-    log an error and fall back to `.telegram-uploads`.
+    In a source checkout or a `dist/` build this is the repo root. For a global npm install it is
+    inside `node_modules` (see Installed package below).
+  - Project segment is `<readable name>-<8 hex>`: the basename of the project worktree, sanitized
+    like file names and capped at 180 bytes, plus the first 8 hex digits of the SHA-256 of the
+    resolved project path. The hash keeps `/a/app` and `/b/app` apart. It never yields `.`, `..`,
+    a hidden name, or a path separator, so traversal is impossible.
+  - An empty project directory is rejected with an error, which the handler answers with
+    `bot.upload_error`. Nothing is written.
+  - `TELEGRAM_UPLOAD_DIR` is relative to the bot root. Values that resolve outside the bot root,
+    or equal the bot root (`.`), log an error and fall back to `.telegram-uploads`.
   - The file is outside the project. The OpenCode agent may need external-directory read
     permission to open it.
+- Installed package: a global `npm install` puts the bot root inside `node_modules`. Uploads there
+  are lost on upgrade and the folder may be read-only. Installed users should set
+  `TELEGRAM_UPLOAD_STORAGE=project`.
 - `project`: `<project directory>/<TELEGRAM_UPLOAD_DIR>/<file>`, the original behavior.
   `TELEGRAM_UPLOAD_DIR` must resolve inside the project, otherwise it falls back to `.telegram-uploads`.
 - `TELEGRAM_UPLOAD_DIR` defaults to `.telegram-uploads`.
-- Unknown `TELEGRAM_UPLOAD_STORAGE` values log a warning and use `bot`.
+- Unknown `TELEGRAM_UPLOAD_STORAGE` values log a warning once per process and use `bot`.
 - The storage root (`<bot root>/<TELEGRAM_UPLOAD_DIR>` in bot mode, the upload folder in project
   mode) gets a `.gitignore` containing `*`, so uploads never reach git. The bot repo `.gitignore`
   also ignores `.telegram-uploads/`.

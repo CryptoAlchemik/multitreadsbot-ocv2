@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,8 +12,12 @@ const MAX_EXTENSION_BYTES = 32;
 const FALLBACK_NAME = "file";
 const DEFAULT_UPLOAD_DIR = ".telegram-uploads";
 const GITIGNORE_CONTENT = "*\n";
+const PROJECT_HASH_HEX_LENGTH = 8;
 // Same depth as src/utils/bot-version.ts: this file is src/bot/utils/ (dist/bot/utils/ when built).
 const BOT_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+
+// Warned once per process: the setting is read from env at startup and does not change.
+let invalidUploadStorageWarned = false;
 
 export interface SaveUploadedFileInput {
   projectDirectory: string;
@@ -97,8 +102,9 @@ function resolveConfinedDirectory(root: string, uploadDir: string, rootLabel: st
     return candidate;
   }
 
+  const reason = candidate === root ? `equals ${rootLabel}` : `resolves outside ${rootLabel}`;
   logger.error(
-    `[Upload] TELEGRAM_UPLOAD_DIR "${uploadDir}" resolves outside ${rootLabel}, using ${DEFAULT_UPLOAD_DIR}`,
+    `[Upload] TELEGRAM_UPLOAD_DIR "${uploadDir}" ${reason}, using ${DEFAULT_UPLOAD_DIR}`,
   );
   return path.resolve(root, DEFAULT_UPLOAD_DIR);
 }
@@ -113,10 +119,22 @@ export function resolveBotUploadDirectory(uploadDir: string, botRoot: string = B
   return resolveConfinedDirectory(path.resolve(botRoot), uploadDir, "the bot folder");
 }
 
-/** Bot mode: one safe path segment per project, taken from the worktree directory name. */
+/**
+ * Bot mode: one safe path segment per project. The readable worktree name comes first, then a short
+ * hash of the full resolved path, so projects with the same basename (/a/app, /b/app) never share a folder.
+ */
 export function resolveProjectUploadName(projectDirectory: string): string {
-  const projectName = sanitizeUploadName(path.basename(path.resolve(projectDirectory)));
-  return truncateToUtf8Bytes(projectName, MAX_STEM_BYTES);
+  const resolvedProject = path.resolve(projectDirectory);
+  const readableName = truncateToUtf8Bytes(
+    sanitizeUploadName(path.basename(resolvedProject)),
+    MAX_STEM_BYTES,
+  );
+  const pathHash = createHash("sha256")
+    .update(resolvedProject)
+    .digest("hex")
+    .slice(0, PROJECT_HASH_HEX_LENGTH);
+
+  return `${readableName}-${pathHash}`;
 }
 
 interface UploadLocation {
@@ -127,7 +145,8 @@ interface UploadLocation {
 
 function resolveUploadLocation(input: SaveUploadedFileInput): UploadLocation {
   const invalidMode = config.files.uploadStorageInvalidValue;
-  if (invalidMode !== null) {
+  if (invalidMode !== null && !invalidUploadStorageWarned) {
+    invalidUploadStorageWarned = true;
     logger.warn(`[Upload] Unknown TELEGRAM_UPLOAD_STORAGE "${invalidMode}", using bot`);
   }
 
@@ -150,6 +169,10 @@ function resolveUploadLocation(input: SaveUploadedFileInput): UploadLocation {
 }
 
 export async function saveUploadedFile(input: SaveUploadedFileInput): Promise<SavedUpload> {
+  if (input.projectDirectory.trim() === "") {
+    throw new Error("Upload project directory is empty");
+  }
+
   const location = resolveUploadLocation(input);
   await ensureUploadDirectory(location.uploadDirectory, location.gitignoreDirectory);
 
