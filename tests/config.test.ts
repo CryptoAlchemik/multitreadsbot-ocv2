@@ -170,6 +170,42 @@ describe("config boolean env parsing", () => {
     expect(config.files.uploadDir).toBe("uploads");
   });
 
+  it("uses bot storage as the default upload storage", async () => {
+    vi.stubEnv("TELEGRAM_UPLOAD_STORAGE", "");
+
+    const config = await loadConfig();
+
+    expect(config.files.uploadStorage).toBe("bot");
+    expect(config.files.uploadStorageInvalidValue).toBeNull();
+  });
+
+  it("reads TELEGRAM_UPLOAD_STORAGE=project", async () => {
+    vi.stubEnv("TELEGRAM_UPLOAD_STORAGE", "project");
+
+    const config = await loadConfig();
+
+    expect(config.files.uploadStorage).toBe("project");
+    expect(config.files.uploadStorageInvalidValue).toBeNull();
+  });
+
+  it("reads TELEGRAM_UPLOAD_STORAGE=bot case-insensitively", async () => {
+    vi.stubEnv("TELEGRAM_UPLOAD_STORAGE", " BOT ");
+
+    const config = await loadConfig();
+
+    expect(config.files.uploadStorage).toBe("bot");
+    expect(config.files.uploadStorageInvalidValue).toBeNull();
+  });
+
+  it("falls back to bot storage and keeps the invalid value for TELEGRAM_UPLOAD_STORAGE", async () => {
+    vi.stubEnv("TELEGRAM_UPLOAD_STORAGE", "cloud");
+
+    const config = await loadConfig();
+
+    expect(config.files.uploadStorage).toBe("bot");
+    expect(config.files.uploadStorageInvalidValue).toBe("cloud");
+  });
+
   it("uses 30 seconds as default scheduled task poll interval", async () => {
     vi.stubEnv("SCHEDULED_TASK_POLL_INTERVAL_SEC", "");
 

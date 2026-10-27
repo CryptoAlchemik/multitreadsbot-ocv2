@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { config } from "../../config.js";
 import { logger } from "../../utils/logger.js";
 
@@ -10,12 +11,16 @@ const MAX_EXTENSION_BYTES = 32;
 const FALLBACK_NAME = "file";
 const DEFAULT_UPLOAD_DIR = ".telegram-uploads";
 const GITIGNORE_CONTENT = "*\n";
+// Same depth as src/utils/bot-version.ts: this file is src/bot/utils/ (dist/bot/utils/ when built).
+const BOT_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 export interface SaveUploadedFileInput {
   projectDirectory: string;
   buffer: Buffer;
   originalName: string;
   now?: Date;
+  /** Overrides the bot root used by bot storage mode (tests). Defaults to the bot's own folder. */
+  botRoot?: string;
 }
 
 export interface SavedUpload {
@@ -72,54 +77,102 @@ export function formatUploadTimestamp(date: Date): string {
   return date.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
 }
 
-/**
- * Resolves the upload directory and keeps it inside the project. Falls back to the default
- * directory (and logs) when the configured value points outside the project.
- */
-export function resolveUploadDirectory(projectDirectory: string, uploadDir: string): string {
-  const projectRoot = path.resolve(projectDirectory);
-  const candidate = path.resolve(projectRoot, uploadDir);
-  const relative = path.relative(projectRoot, candidate);
-  const isInside =
+function isStrictlyInside(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate);
+  return (
     relative !== "" &&
     !path.isAbsolute(relative) &&
     relative !== ".." &&
-    !relative.startsWith(`..${path.sep}`);
+    !relative.startsWith(`..${path.sep}`)
+  );
+}
 
-  if (isInside) {
+/**
+ * Resolves an upload folder name under a root and keeps it strictly inside that root. Falls back
+ * to the default folder (and logs) when the configured value points outside the root.
+ */
+function resolveConfinedDirectory(root: string, uploadDir: string, rootLabel: string): string {
+  const candidate = path.resolve(root, uploadDir);
+  if (isStrictlyInside(root, candidate)) {
     return candidate;
   }
 
   logger.error(
-    `[Upload] TELEGRAM_UPLOAD_DIR "${uploadDir}" resolves outside the project, using ${DEFAULT_UPLOAD_DIR}`,
+    `[Upload] TELEGRAM_UPLOAD_DIR "${uploadDir}" resolves outside ${rootLabel}, using ${DEFAULT_UPLOAD_DIR}`,
   );
-  return path.resolve(projectRoot, DEFAULT_UPLOAD_DIR);
+  return path.resolve(root, DEFAULT_UPLOAD_DIR);
+}
+
+/** Project mode: the upload folder inside the project. */
+export function resolveUploadDirectory(projectDirectory: string, uploadDir: string): string {
+  return resolveConfinedDirectory(path.resolve(projectDirectory), uploadDir, "the project");
+}
+
+/** Bot mode: the upload root inside the bot's own folder. */
+export function resolveBotUploadDirectory(uploadDir: string, botRoot: string = BOT_ROOT): string {
+  return resolveConfinedDirectory(path.resolve(botRoot), uploadDir, "the bot folder");
+}
+
+/** Bot mode: one safe path segment per project, taken from the worktree directory name. */
+export function resolveProjectUploadName(projectDirectory: string): string {
+  const projectName = sanitizeUploadName(path.basename(path.resolve(projectDirectory)));
+  return truncateToUtf8Bytes(projectName, MAX_STEM_BYTES);
+}
+
+interface UploadLocation {
+  uploadDirectory: string;
+  gitignoreDirectory: string;
+  displayBaseDirectory: string;
+}
+
+function resolveUploadLocation(input: SaveUploadedFileInput): UploadLocation {
+  const invalidMode = config.files.uploadStorageInvalidValue;
+  if (invalidMode !== null) {
+    logger.warn(`[Upload] Unknown TELEGRAM_UPLOAD_STORAGE "${invalidMode}", using bot`);
+  }
+
+  if (config.files.uploadStorage === "project") {
+    const uploadDirectory = resolveUploadDirectory(input.projectDirectory, config.files.uploadDir);
+    return {
+      uploadDirectory,
+      gitignoreDirectory: uploadDirectory,
+      displayBaseDirectory: path.resolve(input.projectDirectory),
+    };
+  }
+
+  const botRoot = path.resolve(input.botRoot ?? BOT_ROOT);
+  const uploadRoot = resolveBotUploadDirectory(config.files.uploadDir, botRoot);
+  return {
+    uploadDirectory: path.join(uploadRoot, resolveProjectUploadName(input.projectDirectory)),
+    gitignoreDirectory: uploadRoot,
+    displayBaseDirectory: botRoot,
+  };
 }
 
 export async function saveUploadedFile(input: SaveUploadedFileInput): Promise<SavedUpload> {
-  const uploadDirectory = resolveUploadDirectory(input.projectDirectory, config.files.uploadDir);
-  await ensureUploadDirectory(uploadDirectory);
+  const location = resolveUploadLocation(input);
+  await ensureUploadDirectory(location.uploadDirectory, location.gitignoreDirectory);
 
   const timestamp = formatUploadTimestamp(input.now ?? new Date());
   const baseName = `${timestamp}-${limitUploadStem(sanitizeUploadName(input.originalName))}`;
-  const absolutePath = await writeUniqueFile(uploadDirectory, baseName, input.buffer);
+  const absolutePath = await writeUniqueFile(location.uploadDirectory, baseName, input.buffer);
 
   return {
     absolutePath,
-    relativePath: path.relative(input.projectDirectory, absolutePath),
+    relativePath: path.relative(location.displayBaseDirectory, absolutePath),
     size: input.buffer.length,
   };
 }
 
 /**
- * Creates the directory if needed and makes sure it has a .gitignore on every save, so an
- * existing directory that lost its .gitignore gets it back.
+ * Creates the directory if needed and makes sure the storage root has a .gitignore on every save,
+ * so an existing directory that lost its .gitignore gets it back.
  */
-async function ensureUploadDirectory(directory: string): Promise<void> {
+async function ensureUploadDirectory(directory: string, gitignoreDirectory: string): Promise<void> {
   await mkdir(directory, { recursive: true });
 
   try {
-    await writeFile(path.join(directory, ".gitignore"), GITIGNORE_CONTENT, { flag: "wx" });
+    await writeFile(path.join(gitignoreDirectory, ".gitignore"), GITIGNORE_CONTENT, { flag: "wx" });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
       throw err;

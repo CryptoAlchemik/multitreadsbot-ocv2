@@ -22,6 +22,8 @@ export type TtsProvider = "openai" | "gemini" | "gcloud" | "piper";
 
 export type TtsAudioFormat = "mp3" | "m4a" | "ogg";
 
+export type UploadStorageMode = "bot" | "project";
+
 function resolveTtsAudioFormat(value: string): {
   format: TtsAudioFormat;
   invalidValue: string | null;
@@ -190,6 +192,23 @@ function getOptionalModelRefEnvVar(
 
 const ttsAudioFormat = resolveTtsAudioFormat(getEnvVar("TTS_AUDIO_FORMAT", false));
 
+/** Invalid values fall back to "bot"; the warning is logged by upload-storage (logger imports config). */
+function resolveUploadStorage(value: string): {
+  mode: UploadStorageMode;
+  invalidValue: string | null;
+} {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "project") {
+    return { mode: "project", invalidValue: null };
+  }
+  if (normalized === "" || normalized === "bot") {
+    return { mode: "bot", invalidValue: null };
+  }
+  return { mode: "bot", invalidValue: value.trim() };
+}
+
+const uploadStorage = resolveUploadStorage(getEnvVar("TELEGRAM_UPLOAD_STORAGE", false));
+
 export const config = {
   telegram: {
     token: getEnvVar("TELEGRAM_BOT_TOKEN"),
@@ -242,6 +261,8 @@ export const config = {
   },
   files: {
     maxFileSizeKb: parseInt(getEnvVar("CODE_FILE_MAX_SIZE_KB", false) || "100", 10),
+    uploadStorage: uploadStorage.mode,
+    uploadStorageInvalidValue: uploadStorage.invalidValue,
     uploadDir: getEnvVar("TELEGRAM_UPLOAD_DIR", false) || ".telegram-uploads",
   },
   stt: {

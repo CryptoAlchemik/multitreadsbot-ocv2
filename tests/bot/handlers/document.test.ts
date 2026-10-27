@@ -117,6 +117,7 @@ describe("bot/handlers/document", () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     config.pdf.fallbackModel = { ...TEST_PDF_FALLBACK_MODEL };
+    config.files.uploadStorage = "project";
     projectDirectory = await mkdtemp(path.join(os.tmpdir(), "document-upload-"));
     getCurrentProjectMock.mockReturnValue({
       id: "project-id",

@@ -142,7 +142,7 @@ function tooLargeMessage(): string {
 }
 
 /**
- * Saves a Telegram file into the current project's upload folder and sends the agent its path.
+ * Saves a Telegram file into the upload storage (see TELEGRAM_UPLOAD_STORAGE) and sends the agent its path.
  * Never throws: every failure is logged and answered with a user-facing message.
  */
 export async function handleFileUpload(

@@ -18,8 +18,25 @@ project directory and the agent gets the absolute path in the prompt.
 
 ## Storage
 
-- Directory: `<project directory>/<TELEGRAM_UPLOAD_DIR>`, default `.telegram-uploads`.
-- On first creation the directory gets a `.gitignore` containing `*`, so uploads never reach git.
+Storage location is set by `TELEGRAM_UPLOAD_STORAGE` (`config.files.uploadStorage`):
+
+- `bot` (default): `<bot root>/<TELEGRAM_UPLOAD_DIR>/<project name>/<file>`.
+  - Bot root is the bot's package root, resolved from the module location (`import.meta.url`),
+    not from `process.cwd()`. The same depth-based resolution as `src/utils/bot-version.ts`.
+  - Project name is the basename of the project worktree, passed through the same sanitizer as
+    file names, capped at 180 bytes. It never yields `.`, `..`, a hidden name, or a path separator,
+    so traversal is impossible. Empty or unusable names fall back to `file`.
+  - `TELEGRAM_UPLOAD_DIR` is relative to the bot root. Values that resolve outside the bot root
+    log an error and fall back to `.telegram-uploads`.
+  - The file is outside the project. The OpenCode agent may need external-directory read
+    permission to open it.
+- `project`: `<project directory>/<TELEGRAM_UPLOAD_DIR>/<file>`, the original behavior.
+  `TELEGRAM_UPLOAD_DIR` must resolve inside the project, otherwise it falls back to `.telegram-uploads`.
+- `TELEGRAM_UPLOAD_DIR` defaults to `.telegram-uploads`.
+- Unknown `TELEGRAM_UPLOAD_STORAGE` values log a warning and use `bot`.
+- The storage root (`<bot root>/<TELEGRAM_UPLOAD_DIR>` in bot mode, the upload folder in project
+  mode) gets a `.gitignore` containing `*`, so uploads never reach git. The bot repo `.gitignore`
+  also ignores `.telegram-uploads/`.
 - File name: `YYYYMMDD-HHMMSS-<sanitized name>` (UTC).
 - Sanitization: basename only (`/` and `\` split, so traversal is removed), control characters
   removed, `..` runs replaced with `_`, leading dots removed, characters outside Unicode letters,
@@ -50,7 +67,9 @@ and silently ignored group general prompts.
 
 ## Configuration
 
-- `TELEGRAM_UPLOAD_DIR` (optional, default `.telegram-uploads`).
+- `TELEGRAM_UPLOAD_STORAGE` (optional, `bot` or `project`, default `bot`). See Storage.
+- `TELEGRAM_UPLOAD_DIR` (optional, default `.telegram-uploads`). Relative to the bot root in `bot`
+  mode and to the project in `project` mode.
 - `CODE_FILE_MAX_SIZE_KB` now only controls whether a text file is inlined into the prompt.
   Larger text files are uploaded by path.
 
@@ -60,8 +79,6 @@ and silently ignored group general prompts.
   at 32 bytes, cut on code point boundaries, so the stored name stays within 255 bytes.
 - Every save runs `mkdir -p` and writes `.gitignore` with flag `wx`, ignoring `EEXIST`, so a
   directory that lost its `.gitignore` gets it back.
-- `TELEGRAM_UPLOAD_DIR` must resolve inside the project. Otherwise the bot logs an error and falls
-  back to `.telegram-uploads`.
 - Control characters (including newlines) are stripped from the file name and MIME type before
   they go into the prompt.
 - Save failures reply `bot.upload_error`. Prompt failures reply `bot.upload_prompt_error` with the
