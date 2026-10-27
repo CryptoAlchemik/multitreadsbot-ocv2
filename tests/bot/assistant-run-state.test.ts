@@ -49,4 +49,108 @@ describe("bot/assistant-run-state", () => {
     // Then the other server's run remains available for its final delivery.
     expect(assistantRunState.getRun(serverB)).toMatchObject({ startedAt: 200 });
   });
+
+  it("deduplicates completed steps and separates root and child usage", () => {
+    assistantRunState.startRun("root", { startedAt: 10, configuredModelID: "fallback" });
+    assistantRunState.observeStepStarted("root", { sessionId: "root", modelID: "observed" });
+    assistantRunState.observeStepEnded("root", {
+      eventId: "e1",
+      sessionId: "root",
+      tokens: { input: 5 },
+    });
+    assistantRunState.observeStepEnded("root", {
+      eventId: "e1",
+      sessionId: "root",
+      tokens: { input: 5 },
+    });
+    assistantRunState.observeChildSession("root", "child", {
+      modelID: "child-model",
+      providerID: "secret",
+    });
+    assistantRunState.observeStepEnded("root", {
+      eventId: "e2",
+      sessionId: "child",
+      tokens: { output: 7 },
+    });
+    assistantRunState.observeStepEnded("root", {
+      eventId: "e3",
+      sessionId: "child",
+      tokens: { output: 3 },
+    });
+
+    expect(assistantRunState.getRun("root")).toMatchObject({
+      rootTokens: { input: 5, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+      childTokens: { input: 0, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+      childSessionIds: ["child"],
+      rootModelIDs: ["observed"],
+    });
+    expect(assistantRunState.getRun("root")?.configuredProviderID).toBeUndefined();
+  });
+
+  it("uses the observed agent in the final run snapshot", () => {
+    assistantRunState.startRun("root", { startedAt: 0, configuredAgent: "plan" });
+    assistantRunState.setObservedAgent("root", "build");
+
+    expect(assistantRunState.getRun("root")?.configuredAgent).toBe("build");
+  });
+
+  it("ignores late observations after finish and replaces stale runs", () => {
+    assistantRunState.startRun("root", { startedAt: 1 });
+    assistantRunState.observeStepEnded("root", {
+      eventId: "before",
+      sessionId: "root",
+      tokens: { input: 2 },
+    });
+    const finished = assistantRunState.finishRun("root", "done");
+    assistantRunState.observeStepEnded("root", {
+      eventId: "late",
+      sessionId: "root",
+      tokens: { input: 8 },
+    });
+    assistantRunState.startRun("root", { startedAt: 2 });
+    expect(finished?.rootTokens?.input).toBe(2);
+    expect(assistantRunState.getRun("root")?.rootTokens).toBeUndefined();
+  });
+
+  it("deduplicates event IDs per session and records observed zero separately from no event", () => {
+    assistantRunState.startRun("root", { startedAt: 0 });
+    assistantRunState.observeStepEnded("root", {
+      eventId: "same",
+      sessionId: "root",
+      tokens: { input: 0 },
+    });
+    assistantRunState.observeStepEnded("root", {
+      eventId: "same",
+      sessionId: "child",
+      tokens: { input: 9 },
+    });
+    expect(assistantRunState.getRun("root")).toMatchObject({
+      rootTokens: { input: 0 },
+      childTokens: { input: 9 },
+    });
+    assistantRunState.startRun("empty", { startedAt: 0 });
+    expect(assistantRunState.getRun("empty")?.rootTokens).toBeUndefined();
+  });
+
+  it("does not expose mutable internal collections or metrics in snapshots", () => {
+    assistantRunState.startRun("root", { startedAt: 0 });
+    assistantRunState.observeStepEnded("root", {
+      eventId: "e",
+      sessionId: "root",
+      modelID: "m",
+      tokens: { input: 1 },
+    });
+    assistantRunState.observeChildSession("root", "child", { modelID: "cm" });
+    const snapshot = assistantRunState.getRun("root")!;
+    snapshot.rootModelIDs?.push("bad");
+    snapshot.childModelIDs?.push("bad");
+    snapshot.childSessionIds?.push("bad");
+    snapshot.rootTokens!.input = 100;
+    expect(assistantRunState.getRun("root")).toMatchObject({
+      rootModelIDs: ["m"],
+      childModelIDs: ["cm"],
+      childSessionIds: ["child"],
+      rootTokens: { input: 1 },
+    });
+  });
 });

@@ -4,6 +4,7 @@ import { getThreadSendOptions } from "../bot/scope.js";
 import { sendBotText } from "../bot/utils/telegram-text.js";
 import { logger } from "../utils/logger.js";
 import { executeScheduledTask } from "./executor.js";
+import { assistantRunState } from "../bot/assistant-run-state.js";
 import {
   getScheduledTask,
   listScheduledTasks,
@@ -335,8 +336,10 @@ async function finalizeTaskRun(bot: Bot<Context>, task: ScheduledTask): Promise<
 
   logger.info(`[ScheduledTaskRuntime] Finalizing scheduled task: taskId=${task.id}`);
 
+  let executionSessionId: string | undefined;
   try {
     const execution = await executeScheduledTask(currentTask);
+    executionSessionId = execution.sessionId;
     const nextRunAt =
       currentTask.kind === "cron"
         ? getNextCronRunAt(currentTask.cron, currentTask.timezone, execution.startedAt)
@@ -369,12 +372,24 @@ async function finalizeTaskRun(bot: Bot<Context>, task: ScheduledTask): Promise<
           );
 
     await deliverResult(bot, updatedTask, message);
+    if (execution.sessionId) {
+      assistantRunState.finishRun(
+        { serverId: currentTask.serverId ?? "default", sessionId: execution.sessionId },
+        "scheduled_result_delivered",
+      );
+    }
     logger.info(`[ScheduledTaskRuntime] Scheduled task delivery completed: taskId=${task.id}`);
 
     if (updatedTask.kind === "once" && updatedTask.nextRunAt === null) {
       await removeScheduledTask(updatedTask.id);
     }
   } catch (error) {
+    if (executionSessionId) {
+      assistantRunState.clearRun(
+        { serverId: currentTask.serverId ?? "default", sessionId: executionSessionId },
+        "scheduled_result_delivery_failed",
+      );
+    }
     const fallbackFinishedAt = new Date().toISOString();
     const fallbackErrorMessage =
       error instanceof Error && error.message.trim()

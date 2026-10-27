@@ -9,6 +9,7 @@ import {
   registerScheduledTaskSessionIgnore,
 } from "./session-ignore.js";
 import type { ScheduledTask, ScheduledTaskExecutionResult } from "./types.js";
+import { startAssistantRun, clearAssistantRun } from "../bot/assistant-run-dispatch.js";
 
 type ScheduledTaskClient = Awaited<ReturnType<typeof getClientForServer>>["client"];
 
@@ -537,7 +538,14 @@ export async function executeScheduledTask(
       variant: task.model.variant,
     });
 
-    await client.session.prompt({ sessionID: session.id, text: task.prompt });
+    const route = { serverId: task.serverId ?? "default", sessionId: session.id };
+    startAssistantRun(route, { agent: task.agent ?? SCHEDULED_TASK_AGENT, model: task.model });
+    try {
+      await client.session.prompt({ sessionID: session.id, text: task.prompt });
+    } catch (error) {
+      clearAssistantRun(route, "scheduled_prompt_dispatch_failed");
+      throw error;
+    }
 
     const resultText = await waitForScheduledTaskResult(
       client,
@@ -545,9 +553,9 @@ export async function executeScheduledTask(
       session.id,
       session.location.directory,
     );
-
     return {
       taskId: task.id,
+      sessionId: session.id,
       status: "success",
       startedAt,
       finishedAt: new Date().toISOString(),

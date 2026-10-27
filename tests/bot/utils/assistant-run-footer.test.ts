@@ -14,6 +14,115 @@ describe("bot/utils/assistant-run-footer", () => {
       3500,
     );
 
-    expect(footer).toBe("🛠️ Build · 🤖 openai/gpt-5 · 🕒 2.5s");
+    expect(footer).toBe("🛠Build·🤖gpt-5·🕒2.5s\n👤—");
+  });
+});
+import { describe, expect, it } from "vitest";
+import { formatAssistantRunFooter } from "../../../src/bot/utils/assistant-run-footer.js";
+import type { AssistantRunInfo } from "../../../src/bot/assistant-run-state.js";
+
+const run: AssistantRunInfo = {
+  sessionId: "s",
+  startedAt: 0,
+  configuredAgent: "build",
+  configuredModelID: "gpt-5.6-sol",
+  configuredProviderID: "SECRET_PROVIDER",
+  rootTokens: { input: 9100, output: 2900, reasoning: 500, cacheRead: 38200, cacheWrite: 0 },
+  childTokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+  childSessionIds: [],
+  rootModelIDs: [],
+  childModelIDs: [],
+};
+
+describe("assistant-run-footer", () => {
+  it("formats exactly two compact lines without provider IDs", () => {
+    const footer = formatAssistantRunFooter(run, 42100);
+    expect(footer).toBe("🛠Build·🤖gpt-5.6-sol·🕒42.1s\n👤Σ12.5k(📥9.1k·📤2.9k·🧠500)·♻️38.2k↓/0↑");
+    expect(footer).not.toMatch(/SECRET_PROVIDER|[\t ]|Main|Subagents|input|output|reasoning|cache/);
+  });
+
+  it("renders observed zero usage numerically and unknown only without observations", () => {
+    const footer = formatAssistantRunFooter(
+      {
+        ...run,
+        rootModelIDs: [],
+        rootTokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+      },
+      42100,
+    );
+    expect(footer.split("\n")).toHaveLength(2);
+    expect(footer.split("\n")[1]).toContain("👤Σ0(📥0·📤0·🧠0)·♻️0↓/0↑");
+    expect(formatAssistantRunFooter({ ...run, rootTokens: undefined }, 42100).split("\n")[1]).toBe(
+      "👤—",
+    );
+  });
+
+  it("renders descendant usage and sanitizes dynamic identifiers", () => {
+    const footer = formatAssistantRunFooter(
+      {
+        ...run,
+        configuredAgent: "Main Subagents input output reasoning cache",
+        rootModelIDs: ["provider/Main input-model"],
+        childModelIDs: ["provider/Subagents output-model"],
+        childSessionIds: ["c1", "c2", "c3"],
+        childTokens: {
+          input: 13400,
+          output: 4900,
+          reasoning: 400,
+          cacheRead: 52100,
+          cacheWrite: 1200,
+        },
+      },
+      42100,
+    );
+    expect(footer.split("\n")[1]).toContain("🧩3");
+    expect(footer).not.toMatch(/Main|Subagents|input|output|reasoning|cache|provider/);
+    expect(footer.length).toBeLessThanOrEqual(700);
+  });
+
+  it("keeps every footer within 700 characters and only truncates complete model segments", () => {
+    const footer = formatAssistantRunFooter(
+      {
+        ...run,
+        rootModelIDs: Array.from({ length: 150 }, (_, i) => `model-${i}-${"x".repeat(15)}`),
+      },
+      42100,
+    );
+    expect(footer.length).toBeLessThanOrEqual(700);
+    expect(footer).toMatch(/\+\d+/);
+    expect(footer).not.toMatch(/model-\d+-x*$/);
+  });
+
+  it("budgets root and child model lists together, preserving fixed segments", () => {
+    const footer = formatAssistantRunFooter(
+      {
+        ...run,
+        rootModelIDs: ["r".repeat(300), "root-second"],
+        childModelIDs: ["c".repeat(300), "child-second"],
+        childSessionIds: ["c1", "c2"],
+      },
+      42100,
+    );
+    expect(footer.length).toBeLessThanOrEqual(700);
+    expect(footer).toContain("👤Σ12.5k");
+    expect(footer).toContain("🧩2🤖");
+    expect(footer.match(/\+\d+/g)?.length).toBeGreaterThan(0);
+  });
+
+  it("never slices an overflow marker and replaces oversized identifiers atomically", () => {
+    const footer = formatAssistantRunFooter(
+      {
+        ...run,
+        configuredAgent: "a".repeat(2000),
+        rootModelIDs: Array.from({ length: 120 }, (_, index) => `m${index}-${"x".repeat(30)}`),
+        childModelIDs: ["z".repeat(2000)],
+        childSessionIds: ["child"],
+      },
+      42100,
+    );
+    expect(footer.length).toBeLessThanOrEqual(700);
+    expect(footer).not.toMatch(/\+\d*$/);
+    expect(footer).toContain("+1");
+    expect(footer).toContain("🧩1🤖");
   });
 });

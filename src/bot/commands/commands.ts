@@ -27,6 +27,7 @@ import {
   getThreadSendOptions,
 } from "../scope.js";
 import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "../constants.js";
+import { startAssistantRun, clearAssistantRun } from "../assistant-run-dispatch.js";
 
 const COMMANDS_CALLBACK_PREFIX = "commands:";
 const COMMANDS_CALLBACK_SELECT_PREFIX = `${COMMANDS_CALLBACK_PREFIX}select:`;
@@ -469,11 +470,18 @@ async function executeCommand(
         modelID: storedModel.modelID,
         variant: storedModel.variant,
       });
-      await client.session.command({
-        sessionID: session.id,
-        name: params.commandName,
-        text: args,
-      });
+      const route = { serverId: sessionServerId, sessionId: session.id };
+      startAssistantRun(route, { agent: currentAgent, model: storedModel });
+      try {
+        await client.session.command({
+          sessionID: session.id,
+          name: params.commandName,
+          text: args,
+        });
+      } catch (error) {
+        clearAssistantRun(route, "command_dispatch_failed");
+        throw error;
+      }
     },
     onSuccess: () => {
       logger.info(

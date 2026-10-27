@@ -352,6 +352,37 @@ describe("bot/session-output-coordinator", () => {
     expect(onFinalizeSession).toHaveBeenNthCalledWith(2, "s1", "Late reply");
   });
 
+  it("commits idle delivery without completion so callers can clear run metadata", async () => {
+    const onFinalizeSession = vi.fn().mockResolvedValue(true);
+    const onFinalDeliveryCommitted = vi.fn().mockResolvedValue(undefined);
+    const coordinator = createCoordinator({ onFinalizeSession, onFinalDeliveryCommitted });
+
+    coordinator.dispatch({ kind: "session_idle", sessionId: "empty-run" });
+    await vi.runAllTimersAsync();
+
+    expect(onFinalizeSession).toHaveBeenCalledWith("empty-run", null);
+    expect(onFinalDeliveryCommitted).toHaveBeenCalledWith("empty-run");
+  });
+
+  it("preserves a completion arriving while an empty idle finalization is running", async () => {
+    let releaseFinalize: (() => void) | undefined;
+    const onFinalizeSession = vi.fn().mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (releaseFinalize = () => resolve(true))),
+    ).mockResolvedValueOnce(true);
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+
+    const delivery = vi.advanceTimersByTimeAsync(100);
+    await vi.waitFor(() => expect(onFinalizeSession).toHaveBeenCalledOnce());
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "Later reply" });
+    releaseFinalize?.();
+    await delivery;
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(onFinalizeSession).toHaveBeenNthCalledWith(1, "s1", null);
+    expect(onFinalizeSession).toHaveBeenNthCalledWith(2, "s1", "Later reply");
+  });
+
   it("keeps same-id routes isolated through pending completion, flush, and cancellation", async () => {
     const onFinalizeSession = vi.fn().mockResolvedValue(true);
     const onFinalDeliveryCommitted = vi.fn().mockResolvedValue(undefined);
