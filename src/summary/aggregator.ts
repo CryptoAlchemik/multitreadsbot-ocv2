@@ -69,6 +69,9 @@ type AggregatorEventType =
   | "session.tool.success"
   | "session.tool.failed"
   | "session.step.ended"
+  | "session.step.started"
+  | "session.agent.selected"
+  | "session.model.selected"
   | "session.step.failed"
   | "session.execution.succeeded"
   | "session.execution.failed"
@@ -161,6 +164,9 @@ function isAggregatorEvent(event: V2Event): event is AggregatorEvent {
     case "session.tool.success":
     case "session.tool.failed":
     case "session.step.ended":
+    case "session.step.started":
+    case "session.agent.selected":
+    case "session.model.selected":
     case "session.step.failed":
     case "session.execution.succeeded":
     case "session.execution.failed":
@@ -213,6 +219,14 @@ export interface TokensInfo {
   cacheWrite: number;
   cost: number;
 }
+
+export type MetadataObservation =
+  | { type: "step.started"; sessionId: string; eventId: string; route: SessionRoute; assistantMessageID: string; agent: string; modelID: string; providerID: string }
+  | { type: "step.ended"; sessionId: string; eventId: string; route: SessionRoute; assistantMessageID: string; tokens: Omit<TokensInfo, "cost"> }
+  | { type: "child.created"; sessionId: string; eventId: string; route: SessionRoute; parentID: string; agent?: string; modelID?: string; providerID?: string }
+  | { type: "agent.selected"; sessionId: string; eventId: string; route: SessionRoute; agent: string }
+  | { type: "model.selected"; sessionId: string; eventId: string; route: SessionRoute; modelID: string; providerID: string };
+type MetadataObservationCallback = (observation: MetadataObservation) => void;
 
 type TokensCallback = (sessionId: string, tokens: TokensInfo, route?: SessionRoute) => void;
 
@@ -314,6 +328,17 @@ class SummaryAggregator {
   private onThinkingCallback: ThinkingCallback | null = null;
   private onTypingIndicatorCallback: TypingIndicatorCallback | null = null;
   private onTokensCallback: TokensCallback | null = null;
+  private onMetadataObservationCallback: MetadataObservationCallback | null = null;
+
+  private emitMetadataObservation(observation: MetadataObservation): void {
+    const callback = this.onMetadataObservationCallback;
+    if (callback) {
+      invokeCallback(
+        () => callback(observation),
+        "[Aggregator] Failed to process metadata observation",
+      );
+    }
+  }
   private onSessionCompactedCallback: SessionCompactedCallback | null = null;
   private onSessionIdleCallback: SessionIdleCallback | null = null;
   private onSessionErrorCallback: SessionErrorCallback | null = null;
@@ -473,6 +498,10 @@ class SummaryAggregator {
     this.onTokensCallback = callback;
   }
 
+  setOnMetadataObservation(callback: MetadataObservationCallback): void {
+    this.onMetadataObservationCallback = callback;
+  }
+
   setOnSessionCompacted(callback: SessionCompactedCallback): void {
     this.onSessionCompactedCallback = callback;
   }
@@ -612,6 +641,9 @@ class SummaryAggregator {
       case "session.tool.success": return this.handleV2ToolTerminal(event, "completed");
       case "session.tool.failed": return this.handleV2ToolTerminal(event, "error");
       case "session.step.ended": return this.handleV2StepEnded(event);
+      case "session.step.started": return this.handleV2StepStarted(event);
+      case "session.agent.selected": return this.handleV2AgentSelected(event);
+      case "session.model.selected": return this.handleV2ModelSelected(event);
       case "session.step.failed": return this.handleV2Failure(event.data.sessionID, event.data.error.message);
       case "session.execution.succeeded": return this.handleV2Idle(event);
       case "session.execution.failed": return this.handleV2Failure(event.data.sessionID, event.data.error.message);
@@ -765,7 +797,17 @@ class SummaryAggregator {
   }
 
   private handleV2StepEnded(event: Extract<AggregatorEvent, { type: "session.step.ended" }>): void {
-    const { sessionID, assistantMessageID, cost, tokens } = event.data;
+    const data = event.data as typeof event.data | undefined;
+    const sessionID = data?.sessionID;
+    const assistantMessageID = data?.assistantMessageID;
+    const tokens = data?.tokens;
+    if (typeof sessionID !== "string" || typeof assistantMessageID !== "string" || !tokens || !tokens.cache || ![tokens.input, tokens.output, tokens.reasoning, tokens.cache.read, tokens.cache.write, data.cost].every((value) => typeof value === "number" && Number.isFinite(value))) return;
+    const cost = data.cost;
+    const rootRoute = this.getRootSessionRoute(this.routeForSessionId(sessionID));
+    if (!rootRoute) return;
+    this.emitMetadataObservation({ type: "step.ended", sessionId: sessionID, eventId: event.id, route: rootRoute, assistantMessageID,
+      tokens: { input: tokens.input, output: tokens.output, reasoning: tokens.reasoning, cacheRead: tokens.cache.read, cacheWrite: tokens.cache.write } });
+    if (this.isTrackedChildSession(sessionID)) return;
     const key = this.ensureV2AssistantMessage(sessionID, assistantMessageID);
     if (!key) return;
     this.stepFinishCosts.set(key, (this.stepFinishCosts.get(key) ?? 0) + cost);
@@ -773,6 +815,26 @@ class SummaryAggregator {
     const summary: TokensInfo = { input: tokens.input, output: tokens.output, reasoning: tokens.reasoning, cacheRead: tokens.cache.read, cacheWrite: tokens.cache.write, cost };
     if (this.isDefaultRoute(route)) this.onTokensCallback?.(sessionID, summary);
     else this.onTokensCallback?.(sessionID, summary, route);
+  }
+
+  private handleV2StepStarted(event: Extract<AggregatorEvent, { type: "session.step.started" }>): void {
+    const data = event.data as typeof event.data | undefined;
+    const { sessionID, assistantMessageID, agent, model } = data ?? {};
+    if (typeof sessionID !== "string" || typeof assistantMessageID !== "string" || typeof agent !== "string" || !model || typeof model.id !== "string" || typeof model.providerID !== "string") return;
+    const route = this.getRootSessionRoute(this.routeForSessionId(sessionID));
+    if (route) this.emitMetadataObservation({ type: "step.started", sessionId: sessionID, eventId: event.id, route, assistantMessageID, agent, modelID: model.id, providerID: model.providerID });
+  }
+
+  private handleV2AgentSelected(event: Extract<AggregatorEvent, { type: "session.agent.selected" }>): void {
+    if (typeof event.data?.sessionID !== "string" || typeof event.data.agent !== "string") return;
+    const route = this.getRootSessionRoute(this.routeForSessionId(event.data.sessionID));
+    if (route) this.emitMetadataObservation({ type: "agent.selected", sessionId: event.data.sessionID, eventId: event.id, route, agent: event.data.agent });
+  }
+
+  private handleV2ModelSelected(event: Extract<AggregatorEvent, { type: "session.model.selected" }>): void {
+    if (typeof event.data?.sessionID !== "string" || typeof event.data.model?.id !== "string" || typeof event.data.model.providerID !== "string") return;
+    const route = this.getRootSessionRoute(this.routeForSessionId(event.data.sessionID));
+    if (route) this.emitMetadataObservation({ type: "model.selected", sessionId: event.data.sessionID, eventId: event.id, route, modelID: event.data.model.id, providerID: event.data.model.providerID });
   }
 
   private handleV2Failure(sessionId: string, message: string): void {
@@ -834,8 +896,14 @@ class SummaryAggregator {
   }
 
   private handleV2SessionCreated(event: Extract<AggregatorEvent, { type: "session.created" }>): void {
-    const { sessionID, parentID, title } = event.data;
+    const data = event.data as typeof event.data | undefined;
+    if (!data) return;
+    const { sessionID, parentID, title } = data ?? {};
+    if (typeof sessionID !== "string") return;
     if (!parentID || (!this.isTrackedSession(parentID) && !this.isTrackedChildSession(parentID))) return;
+    const rootRoute = this.getRootSessionRoute(this.routeForSessionId(parentID));
+    if (rootRoute) this.emitMetadataObservation({ type: "child.created", sessionId: sessionID, eventId: event.id, route: rootRoute, parentID,
+      ...(typeof data.agent === "string" ? { agent: data.agent } : {}), ...(typeof data.model?.id === "string" ? { modelID: data.model.id } : {}), ...(typeof data.model?.providerID === "string" ? { providerID: data.model.providerID } : {}) });
     if (!this.trackedSessionParents.has(this.getSessionKey(sessionID))) this.trackChildSession(sessionID, parentID);
     const subagent = this.getOrCreateSubagentForSession(sessionID);
     this.enrichSubagentFromSessionTitle(subagent, title);

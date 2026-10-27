@@ -26,8 +26,23 @@ function textEnded(sessionID: string, assistantMessageID: string, text: string):
 }
 
 describe("summary/aggregator V2 events", () => {
+  it("continues aggregating when the metadata observer throws", () => {
+    const onMetadata = vi.fn(() => {
+      throw new Error("observer failure");
+    });
+    const onTokens = vi.fn();
+    summaryAggregator.setOnMetadataObservation(onMetadata);
+    summaryAggregator.setOnTokens(onTokens);
+    summaryAggregator.setSession("root");
+
+    expect(() => summaryAggregator.processEvent({ id: "throwing-observer", created: Date.now(), type: "session.step.ended", durable,
+      data: { sessionID: "root", assistantMessageID: "msg", cost: 0, tokens: { input: 1, output: 2, reasoning: 0, cache: { read: 0, write: 0 } } } })).not.toThrow();
+    expect(onTokens).toHaveBeenCalledOnce();
+  });
+
   beforeEach(() => {
     summaryAggregator.clear();
+    summaryAggregator.setOnMetadataObservation(() => {});
     summaryAggregator.setOnCleared(() => {});
     summaryAggregator.setOnComplete(() => {});
     summaryAggregator.setOnMessageUpdated(() => {});

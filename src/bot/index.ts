@@ -496,7 +496,9 @@ async function finalizeSessionDelivery(
     }
   } finally {
     if (deliveryComplete) {
-      // Coordinator decides when this finalize attempt is the committed final delivery.
+      if (!pendingCompletionText) {
+        assistantRunState.clearRun(route, "idle_without_completion");
+      }
     }
   }
 
@@ -764,6 +766,7 @@ function shouldSilentlyIgnoreGroupGeneralPrompt(ctx: Context): boolean {
 }
 
 export const __testing = {
+  deliverAssistantCompletion,
   ensureGeneralTopicName,
   isGroupGeneralControlScope,
   isUnboundGroupTopicScope,
@@ -801,6 +804,7 @@ async function deliverAssistantCompletion(
 
   if (!botInstance) {
     clearPromptResponseMode(route);
+    assistantRunState.clearRun(route, "delivery_no_bot");
     logger.error("Bot not available for sending message");
     return;
   }
@@ -808,6 +812,7 @@ async function deliverAssistantCompletion(
   const target = getTargetBySessionRoute(route);
   if (!target) {
     clearPromptResponseMode(route);
+    assistantRunState.clearRun(route, "delivery_no_target");
     return;
   }
 
@@ -911,6 +916,7 @@ async function deliverAssistantCompletion(
     assistantRunState.finishRun(route, "final_delivery_sent");
   } catch (err) {
     clearPromptResponseMode(route);
+    assistantRunState.clearRun(route, "delivery_failed");
     logger.error("Failed to send message to Telegram:", err);
     logger.warn("[Bot] Assistant message delivery failed; keeping event processing active");
     throw err;
@@ -1371,6 +1377,50 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
       }
     } catch (err) {
       logger.error("[Bot] Error updating pinned message with tokens:", err);
+    }
+  });
+
+  summaryAggregator.setOnMetadataObservation((observation) => {
+    try {
+      const { route, sessionId } = observation;
+      switch (observation.type) {
+        case "step.started":
+          assistantRunState.observeStepStarted(route, {
+            sessionId,
+            modelID: observation.modelID,
+            providerID: observation.providerID,
+          });
+          assistantRunState.setObservedAgent(route, observation.agent);
+          break;
+        case "step.ended":
+          assistantRunState.observeStepEnded(route, {
+            sessionId,
+            eventId: observation.eventId,
+            tokens: observation.tokens,
+          });
+          break;
+        case "child.created":
+          assistantRunState.observeChildSession(route, sessionId, {
+            modelID: observation.modelID,
+            providerID: observation.providerID,
+          });
+          break;
+        case "model.selected":
+          assistantRunState.observeStepStarted(route, {
+            sessionId,
+            modelID: observation.modelID,
+            providerID: observation.providerID,
+          });
+          break;
+        case "agent.selected":
+          assistantRunState.setObservedAgent(route, observation.agent);
+          break;
+      }
+    } catch (error) {
+      logger.debug("[Bot] Failed to update assistant run metadata", {
+        sessionId: observation.sessionId,
+        error,
+      });
     }
   });
 

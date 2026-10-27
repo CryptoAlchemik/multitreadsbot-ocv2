@@ -21,6 +21,7 @@ import { safeBackgroundTask } from "../../utils/safe-background-task.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import type { ExecuteCommandDeps } from "./commands.js";
 import { processUserPrompt, type ProcessPromptDeps } from "../handlers/prompt.js";
+import { startAssistantRun, clearAssistantRun } from "../assistant-run-dispatch.js";
 
 const OMO_GOAL_COMMAND_NAME = "goal";
 const TELEGRAM_MESSAGE_MAX_LENGTH = 4096;
@@ -336,11 +337,18 @@ async function forwardOmoGoal(
         modelID: storedModel.modelID,
         variant: storedModel.variant,
       });
-      await client.session.command({
-        sessionID: session.id,
-        name: OMO_GOAL_COMMAND_NAME,
-        text: argumentsText,
-      });
+      const route = { serverId, sessionId: session.id };
+      startAssistantRun(route, { agent: currentAgent, model: storedModel });
+      try {
+        await client.session.command({
+          sessionID: session.id,
+          name: OMO_GOAL_COMMAND_NAME,
+          text: argumentsText,
+        });
+      } catch (error) {
+        clearAssistantRun(route, "goal_command_dispatch_failed");
+        throw error;
+      }
     },
     onSuccess: () => {
       logger.info(`[Goal] omo goal command completed: session=${session.id}`);

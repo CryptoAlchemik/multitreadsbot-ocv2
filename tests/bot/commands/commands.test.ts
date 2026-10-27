@@ -8,6 +8,7 @@ import {
 } from "../../../src/bot/commands/commands.js";
 import { interactionManager } from "../../../src/interaction/manager.js";
 import { t } from "../../../src/i18n/index.js";
+import { assistantRunState } from "../../../src/bot/assistant-run-state.js";
 
 const mocked = vi.hoisted(() => ({
   currentProject: {
@@ -34,6 +35,7 @@ const mocked = vi.hoisted(() => ({
   clearSummaryMock: vi.fn(),
   ensureEventSubscriptionMock: vi.fn(),
   safeBackgroundTaskMock: vi.fn(),
+  runBackgroundTask: true,
   getClientForScopeMock: vi.fn(),
 }));
 
@@ -112,7 +114,8 @@ vi.mock("../../../src/model/manager.js", () => ({
 vi.mock("../../../src/utils/safe-background-task.js", () => ({
   safeBackgroundTask: vi.fn((options) => {
     mocked.safeBackgroundTaskMock(options);
-    try {
+    if (mocked.runBackgroundTask) {
+      try {
       const taskPromise = options.task();
       void Promise.resolve(taskPromise)
         .then((result) => {
@@ -125,9 +128,10 @@ vi.mock("../../../src/utils/safe-background-task.js", () => ({
             return options.onError(error);
           }
         });
-    } catch (error) {
-      if (options.onError) {
-        void options.onError(error);
+      } catch (error) {
+        if (options.onError) {
+          void options.onError(error);
+        }
       }
     }
   }),
@@ -213,6 +217,8 @@ function createDeps(): ExecuteCommandDeps {
 describe("bot/commands/commands", () => {
   beforeEach(() => {
     interactionManager.clear("test_setup");
+    assistantRunState.__resetForTests();
+    mocked.runBackgroundTask = true;
 
     mocked.currentProject = {
       id: "project-1",
@@ -403,6 +409,8 @@ describe("bot/commands/commands", () => {
   });
 
   it("executes selected command from callback", async () => {
+    const route = { serverId: "default", sessionId: "session-1" };
+    assistantRunState.startRun(route, { startedAt: 1 });
     interactionManager.start({
       kind: "custom",
       expectedInput: "mixed",
@@ -434,6 +442,13 @@ describe("bot/commands/commands", () => {
       serverId: "default",
       sessionId: "session-1",
     });
+    mocked.sessionCommandMock.mockImplementationOnce(async () => {
+      expect(assistantRunState.getRun(route)).toMatchObject({
+        configuredAgent: "build",
+        configuredProviderID: "openai",
+        configuredModelID: "gpt-5",
+      });
+    });
     await vi.waitFor(() => {
       expect(mocked.sessionCommandMock).toHaveBeenCalledWith({
         sessionID: "session-1",
@@ -441,10 +456,38 @@ describe("bot/commands/commands", () => {
         text: "",
       });
     });
+    expect(assistantRunState.getRun(route)?.startedAt).not.toBe(1);
     expect(mocked.sessionActiveMock).toHaveBeenCalledTimes(1);
     expect(mocked.sessionGetMock).toHaveBeenCalledWith({ sessionID: "session-1" });
     expect(mocked.sessionSwitchAgentMock).not.toHaveBeenCalled();
     expect(mocked.sessionSwitchModelMock).not.toHaveBeenCalled();
+  });
+
+  it("clears the scoped run and invokes the existing error handler on command rejection", async () => {
+    mocked.runBackgroundTask = false;
+    interactionManager.start({
+      kind: "custom",
+      expectedInput: "mixed",
+      metadata: {
+        flow: "commands",
+        stage: "confirm",
+        messageId: 402,
+        projectDirectory: "D:\\Projects\\Repo",
+        commandName: "poem",
+      },
+    });
+    const ctx = createCallbackContext("commands:execute", 402);
+    await handleCommandsCallback(ctx, createDeps());
+    const options = mocked.safeBackgroundTaskMock.mock.calls.at(-1)?.[0] as {
+      task: () => Promise<void>;
+      onError: (error: unknown) => void;
+    };
+    mocked.sessionCommandMock.mockRejectedValueOnce(new Error("command rejected"));
+
+    await expect(options.task()).rejects.toThrow("command rejected");
+    expect(assistantRunState.getRun({ serverId: "default", sessionId: "session-1" })).toBeNull();
+    options.onError(new Error("command rejected"));
+    expect(ctx.api.sendMessage).toHaveBeenCalledWith(777, t("commands.execute_error"), {});
   });
 
   it("blocks command execution from the General topic", async () => {

@@ -42,6 +42,7 @@ import { buildDigest, type OrchestratorDigest } from "./digest.js";
 import { buildOrchestratorKeyboard } from "./keyboard.js";
 import { buildOrchestratorInstruction } from "./prompt.js";
 import type { OrchestratorPriorityLevel, OrchestratorSettings } from "./types.js";
+import { startAssistantRun, clearAssistantRun } from "../bot/assistant-run-dispatch.js";
 
 export const ORCHESTRATOR_INSTRUCTION_KEY = "telegram-bot.orchestrator";
 export const ORCHESTRATOR_DEFAULT_DIRECTORY = "/var/opt/multitreadsbot-ocv2";
@@ -357,6 +358,11 @@ export class OrchestratorManager {
       return;
     }
     const settings = getOrchestratorSettings();
+    const agent = await resolveProjectAgent(
+      getStoredAgent(GLOBAL_SCOPE_KEY),
+      GLOBAL_SCOPE_KEY,
+    ).catch(() => getStoredAgent(GLOBAL_SCOPE_KEY));
+    const model = getStoredModel(GLOBAL_SCOPE_KEY);
     const text = [
       `[DIGEST] mode=${settings.mode} autonomy=${settings.autonomy}`,
       digest.text,
@@ -372,7 +378,14 @@ export class OrchestratorManager {
       task: async () => {
         const { client } = await getClientForServer(session.serverId);
         activatePromptResponseMode(session.sessionId, getDefaultPromptResponseMode());
-        return client.session.prompt({ sessionID: session.sessionId, text });
+        const route = { serverId: session.serverId, sessionId: session.sessionId };
+        startAssistantRun(route, { agent, model });
+        try {
+          return await client.session.prompt({ sessionID: session.sessionId, text });
+        } catch (error) {
+          clearAssistantRun(route, "orchestrator_prompt_dispatch_failed");
+          throw error;
+        }
       },
       onError: (error) => {
         logger.error("[Orchestrator] Failed to prompt orchestrator session", error);

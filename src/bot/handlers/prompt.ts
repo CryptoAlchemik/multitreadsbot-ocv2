@@ -31,7 +31,7 @@ import { BOT_I18N_KEY, CHAT_TYPE } from "../constants.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import { getTopicBindingByScopeKey } from "../../topic/manager.js";
 import { getScheduledTaskTopicByChatAndThread } from "../../scheduled-task/store.js";
-import { assistantRunState } from "../assistant-run-state.js";
+import { startAssistantRun, clearAssistantRun } from "../assistant-run-dispatch.js";
 import { defaultSessionRoute, sessionRouteKey, type SessionRoute } from "../../session/route.js";
 import { getClientForScope, getClientForServer } from "../../server/client-scope.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
@@ -332,13 +332,6 @@ async function runBeforeDispatch(request: QueuedPromptRequest): Promise<void> {
 
 function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): void {
   setActivePromptResponseMode(request.sessionRoute, request.responseMode);
-  assistantRunState.startRun(request.sessionRoute, {
-    startedAt: Date.now(),
-    configuredAgent: request.promptOptions.agent,
-    configuredProviderID: request.promptOptions.model?.providerID,
-    configuredModelID: request.promptOptions.model?.modelID,
-  });
-
   logger.info(
     `[Bot] Calling session.prompt (fire-and-forget) with agent=${request.promptOptions.agent}, fileCount=${request.promptErrorLogContext.fileCount}...`,
   );
@@ -363,6 +356,7 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
         );
       }
       await runBeforeDispatch(request);
+      startAssistantRun(request.sessionRoute, { agent, model });
       return client.session.prompt(promptInput);
     },
     onSuccess: () => logger.info("[Bot] session.prompt accepted"),
@@ -373,7 +367,7 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
           error: error.cause,
         });
         clearPromptResponseMode(request.sessionRoute);
-        assistantRunState.clearRun(request.sessionRoute, "prompt_before_dispatch_failed");
+        clearAssistantRun(request.sessionRoute, "prompt_before_dispatch_failed");
         void bot.api
           .sendMessage(request.chatId, t("bot.prompt_before_dispatch_error"), {
             ...getThreadSendOptions(request.threadId),
@@ -393,7 +387,7 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
 
       if (errorType === "busy") {
         clearPromptResponseMode(request.sessionRoute);
-        assistantRunState.clearRun(request.sessionRoute, "prompt_busy_background_requeued");
+        clearAssistantRun(request.sessionRoute, "prompt_busy_background_requeued");
         const position = enqueuePromptRequest({
           ...request,
           notifyOnQueue: false,
@@ -410,7 +404,7 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
           : "bot.prompt_send_error";
 
       clearPromptResponseMode(request.sessionRoute);
-      assistantRunState.clearRun(request.sessionRoute, "prompt_submit_background_error");
+      clearAssistantRun(request.sessionRoute, "prompt_submit_background_error");
 
       void bot.api
         .sendMessage(request.chatId, t(errorMessageKey), {

@@ -95,6 +95,7 @@ export interface TaskCreationState {
 
 export interface ScheduledTaskExecutionResult {
   taskId: string;
+  sessionId?: string;
   status: "success" | "error";
   startedAt: string;
   finishedAt: string;

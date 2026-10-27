@@ -14,6 +14,7 @@ import {
   handleServerConfirmationCallback,
 } from "../../../src/bot/handlers/server-confirmation.js";
 import { t } from "../../../src/i18n/index.js";
+import { assistantRunState } from "../../../src/bot/assistant-run-state.js";
 
 const mocked = vi.hoisted(() => ({
   getCurrentProjectMock: vi.fn(),
@@ -231,11 +232,13 @@ function createContext(): Context {
       message_thread_id: 555,
     },
     reply: vi.fn().mockResolvedValue({ message_id: 123 }),
+    api: { sendMessage: vi.fn().mockResolvedValue({ message_id: 124 }) },
   } as unknown as Context;
 }
 
 describe("bot/handlers/prompt", () => {
   beforeEach(() => {
+    assistantRunState.__resetForTests();
     __resetQueuedPromptsForTests();
     __resetServerConfirmationsForTests();
     mocked.getCurrentProjectMock.mockReset();
@@ -588,11 +591,24 @@ describe("bot/handlers/prompt", () => {
 
   it("preserves document attachments in the V2 prompt payload", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const route = { serverId: "staging", sessionId: "session-1" };
+    mocked.sessionPromptMock.mockImplementationOnce(async () => {
+      expect(assistantRunState.getRun(route)).toMatchObject({
+        configuredAgent: "builder",
+        configuredProviderID: "openai",
+        configuredModelID: "gpt-5",
+      });
+      expect(mocked.switchModelMock.mock.invocationCallOrder[0]).toBeLessThan(
+        mocked.sessionPromptMock.mock.invocationCallOrder[0],
+      );
+      return {};
+    });
 
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
     await processUserPrompt(
       createContext(),
       "Review this document",
-      { bot: {} as Bot<Context>, ensureEventSubscription: vi.fn() },
+      { bot, ensureEventSubscription: vi.fn() },
       [{ url: "data:application/pdf;base64,cGRm", filename: "report.pdf" }],
     );
 
@@ -608,11 +624,20 @@ describe("bot/handlers/prompt", () => {
 
   it("applies a model override to a single prompt without changing the stored model", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const route = { serverId: "staging", sessionId: "session-1" };
+    mocked.sessionPromptMock.mockImplementationOnce(async () => {
+      expect(assistantRunState.getRun(route)).toMatchObject({
+        configuredAgent: "builder",
+        configuredProviderID: "opencode",
+        configuredModelID: "muse-spark-1.3-contributor-free",
+      });
+      return {};
+    });
 
     await processUserPrompt(
       createContext(),
       "Read this",
-      { bot: {} as Bot<Context>, ensureEventSubscription: vi.fn() },
+      { bot: { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>, ensureEventSubscription: vi.fn() },
       [{ url: "data:application/pdf;base64,cGRm", filename: "report.pdf" }],
       { modelOverride: { providerID: "opencode", modelID: "muse-spark-1.3-contributor-free" } },
     );
@@ -633,7 +658,7 @@ describe("bot/handlers/prompt", () => {
     mocked.switchModelMock.mockClear();
     mocked.sessionPromptMock.mockClear();
     await processUserPrompt(createContext(), "Next question", {
-      bot: {} as Bot<Context>,
+      bot: { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>,
       ensureEventSubscription: vi.fn(),
     });
 
@@ -641,6 +666,24 @@ describe("bot/handlers/prompt", () => {
     expect(mocked.switchModelMock).toHaveBeenCalledWith({
       sessionID: "session-1",
       model: { id: "gpt-5", providerID: "openai", variant: "fast" },
+    });
+  });
+
+  it("clears the scoped assistant run and reports a rejected prompt dispatch", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const route = { serverId: "staging", sessionId: "session-1" };
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+    mocked.sessionPromptMock.mockImplementationOnce(async () => {
+      expect(assistantRunState.getRun(route)).toMatchObject({ configuredAgent: "builder", configuredModelID: "gpt-5" });
+      throw new Error("dispatch rejected");
+    });
+
+    await processUserPrompt(createContext(), "Run", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(assistantRunState.getRun(route)).toBeNull();
+    expect(bot.api.sendMessage).toHaveBeenCalledWith(-100123, t("bot.prompt_send_error"), {
+      message_thread_id: 555,
     });
   });
 

@@ -1,5 +1,6 @@
 import type { Update, UserFromGetMe } from "grammy/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AssistantRunState, assistantRunState } from "../../src/bot/assistant-run-state.js";
 
 const mocked = vi.hoisted(() => ({
   getCurrentProject: vi.fn(),
@@ -242,6 +243,55 @@ describe("bot prompt routing", () => {
     // Then
     expect(mocked.handleRemoteSeInput).toHaveBeenCalledOnce();
     expect(mocked.processUserPrompt).not.toHaveBeenCalled();
+  });
+});
+
+describe("assistant run metadata routing", () => {
+  it("applies root and descendant observations only to the active aggregator root route", () => {
+    const state = new AssistantRunState();
+    const rootRoute = { serverId: "server-a", sessionId: "root" };
+    const unrelatedRoute = { serverId: "server-b", sessionId: "root" };
+    const untrackedRoute = { serverId: "server-c", sessionId: "foreign" };
+    state.startRun(rootRoute, { startedAt: 1 });
+    state.startRun(unrelatedRoute, { startedAt: 1 });
+
+    state.observeStepStarted(rootRoute, {
+      sessionId: "root",
+      modelID: "root-model",
+      providerID: "private-provider",
+    });
+    state.setObservedAgent(rootRoute, "build");
+    state.observeStepEnded(rootRoute, {
+      sessionId: "child",
+      eventId: "child-end",
+      tokens: { input: 3, output: 2, reasoning: 1, cacheRead: 0, cacheWrite: 0 },
+    });
+    state.observeStepStarted(untrackedRoute, {
+      sessionId: "foreign",
+      modelID: "foreign-model",
+      providerID: "private-provider",
+    });
+
+    expect(state.getRun(rootRoute)).toMatchObject({
+      configuredAgent: "build",
+      rootModelIDs: ["root-model"],
+      childSessionIds: ["child"],
+      childTokens: { input: 3, output: 2 },
+    });
+    expect(state.getRun(unrelatedRoute)).toMatchObject({ configuredAgent: undefined });
+    expect(state.getRun(unrelatedRoute)?.rootModelIDs).toBeUndefined();
+    expect(state.getRun(untrackedRoute)).toBeNull();
+  });
+
+  it("clears the active run on terminal delivery exits", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const route = { serverId: "unknown-server", sessionId: "unbound-session" };
+    assistantRunState.startRun(route, { startedAt: 1 });
+    expect(assistantRunState.getRun(route)).not.toBeNull();
+
+    await __testing.deliverAssistantCompletion(route, "Completion text");
+
+    expect(assistantRunState.getRun(route)).toBeNull();
   });
 });
 

@@ -8,6 +8,7 @@ import {
   createScheduledTaskRuntime,
   __getNextCronRunAtForTests,
 } from "../../src/scheduled-task/runtime.js";
+import { assistantRunState } from "../../src/bot/assistant-run-state.js";
 
 const mocked = vi.hoisted(() => ({
   executeScheduledTaskMock: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("../../src/bot/utils/telegram-text.js", () => ({
 describe("scheduled-task/runtime", () => {
   beforeEach(() => {
     __resetSettingsForTests();
+    assistantRunState.__resetForTests();
     mocked.executeScheduledTaskMock.mockReset();
     mocked.sendBotTextMock.mockReset();
   });
@@ -61,11 +63,17 @@ describe("scheduled-task/runtime", () => {
     ]);
     mocked.executeScheduledTaskMock.mockResolvedValue({
       taskId: "task-1",
+      sessionId: "ses-success",
       status: "success",
       startedAt: "2026-03-25T00:00:00.000Z",
       finishedAt: "2026-03-25T00:01:00.000Z",
       resultText: "Done",
       errorMessage: null,
+    });
+    assistantRunState.startRun({ serverId: "default", sessionId: "ses-success" }, { startedAt: 1 });
+    mocked.sendBotTextMock.mockImplementationOnce(async () => {
+      expect(assistantRunState.getRun({ serverId: "default", sessionId: "ses-success" })).not.toBeNull();
+      await Promise.resolve();
     });
 
     const runtime = createScheduledTaskRuntime({ api: {} } as never);
@@ -82,6 +90,7 @@ describe("scheduled-task/runtime", () => {
       }),
     );
     expect(getScheduledTasks()).toEqual([]);
+    expect(assistantRunState.getRun({ serverId: "default", sessionId: "ses-success" })).toBeNull();
   });
 
   it("recovers stale running tasks and executes them on the next poll", async () => {
@@ -159,12 +168,17 @@ describe("scheduled-task/runtime", () => {
     ]);
     mocked.executeScheduledTaskMock.mockResolvedValue({
       taskId: "task-delivery-fail",
+      sessionId: "ses-delivery-fail",
       status: "success",
       startedAt: "2026-03-25T00:00:00.000Z",
       finishedAt: "2026-03-25T00:01:00.000Z",
       resultText: "Done",
       errorMessage: null,
     });
+    assistantRunState.startRun(
+      { serverId: "default", sessionId: "ses-delivery-fail" },
+      { startedAt: 1 },
+    );
     mocked.sendBotTextMock.mockRejectedValue(new Error("thread missing"));
 
     const runtime = createScheduledTaskRuntime({ api: {} } as never);
@@ -178,5 +192,8 @@ describe("scheduled-task/runtime", () => {
         runCount: 1,
       }),
     );
+    expect(
+      assistantRunState.getRun({ serverId: "default", sessionId: "ses-delivery-fail" }),
+    ).toBeNull();
   });
 });

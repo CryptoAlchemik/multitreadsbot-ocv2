@@ -53,6 +53,7 @@ import {
 } from "../handlers/prompt.js";
 import { getClientForScope } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
+import { startAssistantRun, clearAssistantRun } from "../assistant-run-dispatch.js";
 
 const NEW_COMMAND_TOPIC_SYNC = {
   TITLE_POLL_ATTEMPTS: 8,
@@ -388,10 +389,12 @@ export function createNewCommand(deps: NewCommandDeps) {
               promptInput.sessionID,
               topicScopeKey,
             );
+            startAssistantRun({ serverId, sessionId: session.id }, { agent, model });
             return client.session.prompt(promptInput);
           },
           onError: async (promptError) => {
             clearPromptResponseMode(session.id);
+            clearAssistantRun({ serverId, sessionId: session.id }, "new_prompt_dispatch_failed");
 
             const errorType = classifyPromptSubmitError(promptError);
             const errorMessageKey =
