@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-10-27
+
+### Added
+
+- Compact two-line footer on assistant replies: agent, model, elapsed time, token usage (with cache) for the main agent and subagents, and subagent count
+
+### Fixed
+
+- Footer metadata is now tracked on every dispatch path (/new, /goal, /commands, scheduled tasks, orchestrator) and no longer leaks into the next reply
+
 ## [0.41.0] - 2026-10-27
 
 Commits: `a1b2e65`, `9e92136`, `cbf6063`
@@ -365,7 +375,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.1-22...v0.39.0
