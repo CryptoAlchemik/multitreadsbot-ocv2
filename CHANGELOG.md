@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.41.0] - 2026-10-27
 
+Commits: `a1b2e65`, `9e92136`, `cbf6063`
+
 ### Added
 
 - Configurable upload storage: TELEGRAM_UPLOAD_STORAGE=bot (default, files go to the bot folder .telegram-uploads/<project>-<hash>/) or project (files go to the project's .telegram-uploads folder).
