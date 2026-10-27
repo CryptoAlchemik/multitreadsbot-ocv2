@@ -37,6 +37,7 @@ run/
 settings.json
 servers.json
 .tmp/
+.telegram-uploads/
 
 # Packaging artifacts
 *.tgz
