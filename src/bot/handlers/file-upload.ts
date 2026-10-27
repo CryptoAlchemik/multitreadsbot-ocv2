@@ -172,6 +172,10 @@ async function runUpload(
     return;
   }
 
+  if (project.worktree.trim() === "") {
+    throw new Error(`Project ${project.id} has an empty worktree directory`);
+  }
+
   if (!(await projectDirectoryExists(project.worktree))) {
     await replyMissingProject(ctx, project.id, project.worktree);
     return;

@@ -3,6 +3,7 @@ import type { Context } from "grammy";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   buildUploadPrompt,
   getUploadSourceFromMessage,
@@ -288,7 +289,7 @@ describe("bot/utils/upload-storage", () => {
         now: NOW,
       });
 
-      const projectName = path.basename(projectDirectory);
+      const projectName = resolveProjectUploadName(projectDirectory);
       expect(saved.absolutePath).toBe(
         path.join(botRoot, ".telegram-uploads", projectName, "20261023-123456-archive.zip"),
       );
@@ -312,9 +313,9 @@ describe("bot/utils/upload-storage", () => {
 
       const uploadRoot = path.join(botRoot, ".telegram-uploads");
       expect((await readFile(path.join(uploadRoot, ".gitignore"), "utf-8")).trim()).toBe("*");
-      expect(await readdir(path.join(uploadRoot, path.basename(projectDirectory)))).toEqual([
-        "20261023-123456-a.bin",
-      ]);
+      expect(
+        await readdir(path.join(uploadRoot, resolveProjectUploadName(projectDirectory))),
+      ).toEqual(["20261023-123456-a.bin"]);
     });
 
     it("separates files of different projects in bot mode", async () => {
@@ -349,29 +350,26 @@ describe("bot/utils/upload-storage", () => {
       }
     });
 
-    it("logs a warning and uses the bot folder when the configured mode is invalid", async () => {
-      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    it("rejects an empty project directory instead of writing anywhere", async () => {
       config.files.uploadStorage = "bot";
-      config.files.uploadStorageInvalidValue = "elsewhere";
 
-      const saved = await saveUploadedFile({
-        projectDirectory,
-        botRoot,
-        buffer: Buffer.from("x"),
-        originalName: "a.bin",
-        now: NOW,
-      });
-
-      expect(saved.absolutePath.startsWith(path.join(botRoot, ".telegram-uploads"))).toBe(true);
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('"elsewhere"'));
+      await expect(
+        saveUploadedFile({
+          projectDirectory: "  ",
+          botRoot,
+          buffer: Buffer.from("x"),
+          originalName: "a.bin",
+        }),
+      ).rejects.toThrow("Upload project directory is empty");
+      expect(await readdir(botRoot)).toEqual([]);
     });
 
-    it("uses the same project-name segment for traversal-looking worktree names", async () => {
+    it("keeps a parent-directory project path inside the bot folder", async () => {
       config.files.uploadStorage = "bot";
-      const traversalProject = path.join(projectDirectory, "..");
+      const parentProject = path.join(projectDirectory, "..");
 
       const saved = await saveUploadedFile({
-        projectDirectory: traversalProject,
+        projectDirectory: parentProject,
         botRoot,
         buffer: Buffer.from("x"),
         originalName: "a.bin",
@@ -385,23 +383,38 @@ describe("bot/utils/upload-storage", () => {
   });
 
   describe("resolveProjectUploadName", () => {
-    it("uses the worktree directory name as a single safe segment", () => {
-      expect(resolveProjectUploadName("/var/opt/my-project")).toBe("my-project");
-      expect(resolveProjectUploadName("/var/opt/my project (fork)")).toBe("my_project__fork_");
+    it("uses the worktree directory name plus an 8-hex path hash", () => {
+      expect(resolveProjectUploadName("/var/opt/my-project")).toMatch(/^my-project-[0-9a-f]{8}$/);
+      expect(resolveProjectUploadName("/var/opt/my project (fork)")).toMatch(
+        /^my_project__fork_-[0-9a-f]{8}$/,
+      );
+    });
+
+    it("separates projects that share a basename", () => {
+      const first = resolveProjectUploadName("/a/app");
+      const second = resolveProjectUploadName("/b/app");
+
+      expect(first).toMatch(/^app-[0-9a-f]{8}$/);
+      expect(second).toMatch(/^app-[0-9a-f]{8}$/);
+      expect(first).not.toBe(second);
+    });
+
+    it("is stable for the same resolved path", () => {
+      expect(resolveProjectUploadName("/a/app/")).toBe(resolveProjectUploadName("/a/app"));
     });
 
     it("never yields a traversal or hidden segment", () => {
-      expect(resolveProjectUploadName("/var/opt/..")).toBe("var");
-      expect(resolveProjectUploadName("/var/opt/...")).toBe("file");
-      expect(resolveProjectUploadName("/var/opt/..hidden")).toBe("hidden");
-      expect(resolveProjectUploadName("/var/opt/a/b\\c")).toBe("c");
-      expect(resolveProjectUploadName("/")).toBe("file");
-      expect(resolveProjectUploadName("/var/opt/\u0000x")).toBe("x");
+      expect(resolveProjectUploadName("/var/opt/..")).toMatch(/^var-[0-9a-f]{8}$/);
+      expect(resolveProjectUploadName("/var/opt/...")).toMatch(/^file-[0-9a-f]{8}$/);
+      expect(resolveProjectUploadName("/var/opt/..hidden")).toMatch(/^hidden-[0-9a-f]{8}$/);
+      expect(resolveProjectUploadName("/var/opt/a/b\\c")).toMatch(/^c-[0-9a-f]{8}$/);
+      expect(resolveProjectUploadName("/")).toMatch(/^file-[0-9a-f]{8}$/);
+      expect(resolveProjectUploadName("/var/opt/\u0000x")).toMatch(/^x-[0-9a-f]{8}$/);
     });
 
     it("keeps long worktree names within the segment byte budget", () => {
       const longName = resolveProjectUploadName(`/var/opt/${"проект".repeat(60)}`);
-      expect(Buffer.byteLength(longName, "utf8")).toBeLessThanOrEqual(180);
+      expect(Buffer.byteLength(longName, "utf8")).toBeLessThanOrEqual(180 + 9);
     });
   });
 
@@ -417,6 +430,52 @@ describe("bot/utils/upload-storage", () => {
       expect(resolveBotUploadDirectory(path.join(os.tmpdir(), "elsewhere"), botRoot)).toBe(
         path.join(botRoot, ".telegram-uploads"),
       );
+    });
+
+    it("logs that the value equals the bot root (not 'outside') for '.'", () => {
+      const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+
+      expect(resolveBotUploadDirectory(".", botRoot)).toBe(path.join(botRoot, ".telegram-uploads"));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("equals the bot folder"));
+      expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining("outside"));
+    });
+
+    it("defaults to the package root that contains the bot package.json", () => {
+      const packageRoot = path.dirname(
+        fileURLToPath(new URL("../../../package.json", import.meta.url)),
+      );
+
+      expect(resolveBotUploadDirectory(".telegram-uploads")).toBe(
+        path.join(packageRoot, ".telegram-uploads"),
+      );
+    });
+  });
+
+  describe("invalid TELEGRAM_UPLOAD_STORAGE warning", () => {
+    it("warns once per process, not on every upload", async () => {
+      // Fresh modules so the module-level once-flag starts unset for this test.
+      vi.resetModules();
+      const storage = await import("../../../src/bot/utils/upload-storage.js");
+      const freshConfig = (await import("../../../src/config.js")).config;
+      const freshLogger = (await import("../../../src/utils/logger.js")).logger;
+      const warnSpy = vi.spyOn(freshLogger, "warn").mockImplementation(() => undefined);
+      freshConfig.files.uploadStorage = "bot";
+      freshConfig.files.uploadStorageInvalidValue = "elsewhere";
+
+      for (let index = 0; index < 3; index += 1) {
+        await storage.saveUploadedFile({
+          projectDirectory,
+          botRoot,
+          buffer: Buffer.from("x"),
+          originalName: `a${index}.bin`,
+          now: NOW,
+        });
+      }
+
+      const invalidWarnings = warnSpy.mock.calls.filter((call) =>
+        String(call[0]).includes('"elsewhere"'),
+      );
+      expect(invalidWarnings).toHaveLength(1);
     });
   });
 
@@ -445,10 +504,14 @@ describe("bot/utils/upload-storage", () => {
       );
     });
 
-    it("falls back when the upload dir is the project root itself", () => {
+    it("falls back when the upload dir is the project root itself, and says it equals the root", () => {
+      const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+
       expect(resolveUploadDirectory(projectDirectory, ".")).toBe(
         path.join(projectDirectory, ".telegram-uploads"),
       );
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("equals the project"));
+      expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining("outside"));
     });
   });
 
@@ -548,6 +611,27 @@ describe("bot/utils/upload-storage", () => {
       expect(replyMock).toHaveBeenCalledWith(t("bot.upload_remote_unsupported"));
       expect(downloadFile).not.toHaveBeenCalled();
       expect(processPrompt).not.toHaveBeenCalled();
+    });
+
+    it("replies upload_error for a project with an empty worktree directory", async () => {
+      getCurrentProjectMock.mockReturnValue({
+        id: "project-id",
+        worktree: "   ",
+        name: "project",
+        serverId: "default",
+      });
+      const { ctx, replyMock } = createContext();
+      const downloadFile = vi.fn();
+
+      await handleFileUpload(
+        ctx,
+        { fileId: "f", fileName: "a.zip", mimeType: "application/zip" },
+        "",
+        { bot: {} as never, ensureEventSubscription: vi.fn(), downloadFile },
+      );
+
+      expect(replyMock).toHaveBeenCalledWith(t("bot.upload_error"));
+      expect(downloadFile).not.toHaveBeenCalled();
     });
 
     it("replies upload_too_large when Telegram refuses the download as too big", async () => {

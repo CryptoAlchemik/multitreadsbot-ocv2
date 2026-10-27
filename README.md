@@ -255,7 +255,7 @@ Installed-mode config paths:
 | `RESPONSE_STREAM_THROTTLE_MS`      | Delay between streamed assistant updates in ms                                       |    No    | `1000`                   |
 | `BASH_TOOL_DISPLAY_MAX_LENGTH`     | Maximum displayed length for `bash` tool commands in Telegram summaries              |    No    | `128`                    |
 | `CODE_FILE_MAX_SIZE_KB`            | Max text file size (KB) to inline into the prompt; larger files are uploaded by path |    No    | `100`                    |
-| `TELEGRAM_UPLOAD_STORAGE`          | Where uploads are saved: `bot` (bot folder, per project subfolder) or `project`     |    No    | `bot`                    |
+| `TELEGRAM_UPLOAD_STORAGE`          | Where uploads are saved: `bot` (bot folder, per project subfolder) or `project`. Installed via global npm: use `project` (see below) |    No    | `bot`                    |
 | `TELEGRAM_UPLOAD_DIR`              | Upload folder name (gitignored); relative to the bot folder in `bot` mode, or the project in `project` mode | No | `.telegram-uploads` |
 | `STT_API_URL`                      | Whisper-compatible API base URL                                                      |    No    | -                        |
 | `STT_API_KEY`                      | API key for your STT provider                                                        |    No    | -                        |
@@ -271,6 +271,8 @@ Installed-mode config paths:
 | `LOG_LEVEL`                        | Log level (`debug`, `info`, `warn`, `error`)                                         |    No    | `info`                   |
 
 Keep your `.env` private. It contains your bot token.
+
+**Uploads and installed packages.** In `bot` mode (default), uploads go to `<bot root>/.telegram-uploads/<project>/`. From a source checkout the bot root is the repo. From a global `npm install` it is inside `node_modules`, so uploads are lost on upgrade and the folder may be read-only. Installed users should set `TELEGRAM_UPLOAD_STORAGE=project`, which saves into each project's own upload folder. In `bot` mode the file is outside the project, so the agent may need external-directory read permission.
 
 ### Optional: Voice and Audio Transcription
 
