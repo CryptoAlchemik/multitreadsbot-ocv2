@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-10-27
+
+### Added
+
+- Configurable upload storage: TELEGRAM_UPLOAD_STORAGE=bot (default, files go to the bot folder .telegram-uploads/<project>-<hash>/) or project (files go to the project's .telegram-uploads folder).
+
 ## [0.40.0] - 2026-10-23
 
 Commits: `84f350b`, `7d75c51`
@@ -357,7 +363,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.1-22...v0.39.0
 [0.38.1-22]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.38.0...v0.38.1-22
