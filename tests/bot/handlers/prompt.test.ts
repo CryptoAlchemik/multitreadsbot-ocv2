@@ -18,6 +18,9 @@ import { assistantRunState } from "../../../src/bot/assistant-run-state.js";
 
 const mocked = vi.hoisted(() => ({
   getCurrentProjectMock: vi.fn(),
+  setCurrentProjectMock: vi.fn(),
+  getProjectByWorktreeMock: vi.fn(),
+  updateTopicBindingProjectMock: vi.fn(),
   isTtsEnabledMock: vi.fn(),
   getScheduledTaskTopicByChatAndThreadMock: vi.fn(),
   getCurrentSessionMock: vi.fn(),
@@ -63,6 +66,7 @@ vi.mock("../../../src/session/cache-manager.js", () => ({
 
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: mocked.getCurrentProjectMock,
+  setCurrentProject: mocked.setCurrentProjectMock,
   isTtsEnabled: mocked.isTtsEnabledMock,
   getOrchestrationSettings: vi.fn(() => undefined),
 }));
@@ -214,6 +218,11 @@ vi.mock("../../../src/interaction/constants.js", () => ({
 
 vi.mock("../../../src/topic/manager.js", () => ({
   getTopicBindingByScopeKey: mocked.getTopicBindingByScopeKeyMock,
+  updateTopicBindingProjectByScopeKey: mocked.updateTopicBindingProjectMock,
+}));
+
+vi.mock("../../../src/project/manager.js", () => ({
+  getProjectByWorktree: mocked.getProjectByWorktreeMock,
 }));
 
 vi.mock("../../../src/scheduled-task/store.js", () => ({
@@ -262,6 +271,9 @@ describe("bot/handlers/prompt", () => {
     mocked.setSessionMock.mockReset();
     mocked.getScopeFromContextMock.mockReset();
     mocked.loggerErrorMock.mockReset();
+    mocked.setCurrentProjectMock.mockReset();
+    mocked.getProjectByWorktreeMock.mockReset();
+    mocked.updateTopicBindingProjectMock.mockReset();
 
     mocked.getCurrentProjectMock.mockReturnValue({ id: "project-1", worktree: "/repo/app" });
     mocked.isTtsEnabledMock.mockReturnValue(false);
@@ -357,6 +369,39 @@ describe("bot/handlers/prompt", () => {
       message_thread_id: 555,
     });
     expect(mocked.getCurrentProjectMock).not.toHaveBeenCalled();
+  });
+
+  it("syncs topic project, session and binding when the session directory moved in OpenCode", async () => {
+    const movedProject = { id: "project-2", worktree: "/repo/moved", name: "moved" };
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      title: "Session",
+      location: { directory: "/repo/moved" },
+    });
+    mocked.getProjectByWorktreeMock.mockResolvedValue(movedProject);
+    mocked.getCurrentProjectMock
+      .mockReturnValueOnce({ id: "project-1", worktree: "/repo/app" })
+      .mockReturnValue(movedProject);
+    const ensureEventSubscription = vi.fn();
+
+    const ctx = createContext();
+    await processUserPrompt(ctx, "Test", {
+      bot: {} as Bot<Context>,
+      ensureEventSubscription,
+    });
+
+    expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(movedProject, "-100123:555");
+    expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "session-1", directory: "/repo/moved" }),
+      "-100123:555",
+    );
+    expect(mocked.updateTopicBindingProjectMock).toHaveBeenCalledWith(
+      "-100123:555",
+      "project-2",
+      "/repo/moved",
+    );
+    expect(ensureEventSubscription).toHaveBeenCalledWith("default", "/repo/moved");
+    expect(ctx.reply).not.toHaveBeenCalledWith(t("bot.session_reset_project_mismatch"));
   });
 
   it("queues prompts while the current session is busy and dispatches them on idle", async () => {

@@ -254,6 +254,26 @@ export function updateTopicBindingNameBySessionId(
   setTopicSessionBinding(bindingKey, nextBinding);
 }
 
+export function updateTopicBindingProjectByScopeKey(
+  scopeKey: string,
+  projectId: string,
+  projectWorktree: string,
+): void {
+  ensureTopicBindingsHydrated();
+
+  const binding = findTopicSessionBindingByScopeKey(scopeKey);
+  if (!binding) {
+    return;
+  }
+
+  setTopicSessionBinding(createTopicBindingKey(binding.chatId, binding.threadId), {
+    ...binding,
+    projectId,
+    projectWorktree,
+    updatedAt: nowTimestamp(),
+  });
+}
+
 export function removeTopicBinding(chatId: number, threadId: number): void {
   ensureTopicBindingsHydrated();
   clearTopicSessionBinding(createTopicBindingKey(chatId, threadId));

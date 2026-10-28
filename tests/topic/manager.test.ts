@@ -76,6 +76,7 @@ import {
   createTopicBindingKey,
   getSessionRouteTarget,
   registerTopicSessionBinding,
+  updateTopicBindingProjectByScopeKey,
   updateTopicBindingStatusBySessionId,
 } from "../../src/topic/manager.js";
 
@@ -114,6 +115,29 @@ describe("topic/manager", () => {
     expect(mocked.bindings.get(createTopicBindingKey(-200, 22))).toMatchObject({
       sessionId: "ses-1",
       scopeKey: "-200:22",
+    });
+  });
+
+  it("updates the binding project and worktree by scope key", () => {
+    mocked.bindings.set(createTopicBindingKey(-100, 11), {
+      serverId: "server-a",
+      scopeKey: "-100:11",
+      chatId: -100,
+      threadId: 11,
+      sessionId: "ses-1",
+      projectId: "p1",
+      projectWorktree: "/old",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    updateTopicBindingProjectByScopeKey("-100:11", "p2", "/new");
+
+    expect(mocked.bindings.get(createTopicBindingKey(-100, 11))).toMatchObject({
+      sessionId: "ses-1",
+      projectId: "p2",
+      projectWorktree: "/new",
     });
   });
 
