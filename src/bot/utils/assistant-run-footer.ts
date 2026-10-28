@@ -21,9 +21,9 @@ function compact(value: number): string {
 }
 
 function tokenSegment(tokens?: AssistantRunTokens): string {
-  if (!tokens) return "👤—";
+  if (!tokens) return "—";
   const total = tokens.input + tokens.output + tokens.reasoning;
-  return `👤Σ${compact(total)}(📥${compact(tokens.input)}·📤${compact(tokens.output)}·🧠${compact(tokens.reasoning)})·♻️${compact(tokens.cacheRead)}↓/${compact(tokens.cacheWrite)}↑`;
+  return `Σ${compact(total)}(${compact(tokens.input)}↓/${compact(tokens.output)}↑/${compact(tokens.reasoning)})·♻️${compact(tokens.cacheRead)}↓/${compact(tokens.cacheWrite)}↑`;
 }
 
 function budgetModels(models: string[], available: number): string {
@@ -46,8 +46,8 @@ export function formatAssistantRunFooter(run: AssistantRunInfo, finishedAt = Dat
   const agent = identifier(
     run.configuredAgent ? getAgentDisplayName(run.configuredAgent) : "Assistant",
   ).replace(/^🛠️?/, "");
-  const firstPrefix = `🛠${agent}·🤖`;
-  const firstSuffix = `·🕒${(Math.max(0, finishedAt - run.startedAt) / 1000).toFixed(1)}s`;
+  const firstPrefix = `🛠${agent}·`;
+  const firstSuffix = `·${(Math.max(0, finishedAt - run.startedAt) / 1000).toFixed(1)}s`;
   const models = run.rootModelIDs?.length
     ? run.rootModelIDs
     : run.configuredModelID
@@ -56,7 +56,7 @@ export function formatAssistantRunFooter(run: AssistantRunInfo, finishedAt = Dat
   const root = tokenSegment(run.rootTokens);
   const hasChildren = Boolean(run.childSessionIds?.length);
   const childPrefix = hasChildren ? `🧩${run.childSessionIds!.length}🤖` : "";
-  const childSuffix = hasChildren ? `·${tokenSegment(run.childTokens).replace(/^👤/, "")}` : "";
+  const childSuffix = hasChildren ? `·${tokenSegment(run.childTokens)}` : "";
   const fixedLine1 = firstPrefix.length + firstSuffix.length + 1 + root.length;
   const fixedChildren = hasChildren ? 1 + childPrefix.length + childSuffix.length : 0;
   const fixedLength = fixedLine1 + fixedChildren;

@@ -15,7 +15,8 @@ describe("bot/utils/assistant-run-footer", () => {
       3500,
     );
 
-    expect(footer).toBe("🛠Build·🤖gpt-5·🕒2.5s·👤—");
+    expect(footer).toBe("🛠Build·gpt-5·2.5s·—");
+    expect(footer).not.toMatch(/[🤖🕒👤]/u);
   });
 });
 
@@ -36,8 +37,9 @@ describe("assistant-run-footer", () => {
   it("formats a compact single line without provider IDs when there are no descendants", () => {
     const footer = formatAssistantRunFooter(run, 42100);
     expect(footer.split("\n")).toHaveLength(1);
-    expect(footer).toBe("🛠Build·🤖gpt-5.6-sol·🕒42.1s·👤Σ12.5k(📥9.1k·📤2.9k·🧠500)·♻️38.2k↓/0↑");
+    expect(footer).toBe("🛠Build·gpt-5.6-sol·42.1s·Σ12.5k(9.1k↓/2.9k↑/500)·♻️38.2k↓/0↑");
     expect(footer).not.toMatch(/SECRET_PROVIDER|[\t ]|Main|Subagents|input|output|reasoning|cache/);
+    expect(footer).not.toMatch(/[🤖🕒👤]/u);
   });
 
   it("renders observed zero usage numerically and unknown only without observations", () => {
@@ -50,10 +52,11 @@ describe("assistant-run-footer", () => {
       42100,
     );
     expect(footer.split("\n")).toHaveLength(1);
-    expect(footer).toContain("👤Σ0(📥0·📤0·🧠0)·♻️0↓/0↑");
-    expect(formatAssistantRunFooter({ ...run, rootTokens: undefined }, 42100)).toBe(
-      "🛠Build·🤖gpt-5.6-sol·🕒42.1s·👤—",
-    );
+    expect(footer).toContain("Σ0(0↓/0↑/0)·♻️0↓/0↑");
+    expect(footer).not.toMatch(/[🤖🕒👤]/u);
+    const unknownFooter = formatAssistantRunFooter({ ...run, rootTokens: undefined }, 42100);
+    expect(unknownFooter).toBe("🛠Build·gpt-5.6-sol·42.1s·—");
+    expect(unknownFooter).not.toMatch(/[🤖🕒👤]/u);
   });
 
   it("renders descendant usage and sanitizes dynamic identifiers", () => {
@@ -76,8 +79,10 @@ describe("assistant-run-footer", () => {
     );
     const lines = footer.split("\n");
     expect(lines).toHaveLength(2);
+    expect(lines[0]).not.toMatch(/[🤖🕒👤]/u);
+    expect(lines[1].startsWith("🧩")).toBe(true);
     expect(lines[1].startsWith("🧩3🤖")).toBe(true);
-    expect(lines[1]).toContain("🧩3");
+    expect(lines[1]).toContain("🧩3🤖");
     expect(footer).not.toMatch(/Main|Subagents|input|output|reasoning|cache|provider/);
     expect(footer.length).toBeLessThanOrEqual(700);
   });
@@ -91,6 +96,7 @@ describe("assistant-run-footer", () => {
       42100,
     );
     expect(footer.split("\n")).toHaveLength(1);
+    expect(footer).not.toMatch(/[🤖🕒👤]/u);
     expect(footer.length).toBeLessThanOrEqual(700);
     expect(footer).toMatch(/\+\d+/);
     expect(footer).not.toMatch(/model-\d+-x*$/);
@@ -108,10 +114,11 @@ describe("assistant-run-footer", () => {
     );
     const lines = footer.split("\n");
     expect(lines).toHaveLength(2);
+    expect(lines[0]).not.toMatch(/[🤖🕒👤]/u);
     expect(lines[1].startsWith("🧩2🤖")).toBe(true);
-    expect(footer.length).toBeLessThanOrEqual(700);
-    expect(lines[0]).toContain("👤Σ12.5k");
     expect(lines[1]).toContain("🧩2🤖");
+    expect(footer.length).toBeLessThanOrEqual(700);
+    expect(lines[0]).toContain("Σ12.5k");
     expect(footer.match(/\+\d+/g)?.length).toBeGreaterThan(0);
   });
 
@@ -128,11 +135,12 @@ describe("assistant-run-footer", () => {
     );
     const lines = footer.split("\n");
     expect(lines).toHaveLength(2);
+    expect(lines[0]).not.toMatch(/[🤖🕒👤]/u);
     expect(lines[1].startsWith("🧩1🤖")).toBe(true);
+    expect(lines[1]).toContain("🧩1🤖");
     expect(footer.length).toBeLessThanOrEqual(700);
     expect(footer).not.toMatch(/\+\d*$/);
     expect(footer).toContain("+1");
-    expect(lines[1]).toContain("🧩1🤖");
   });
 
   it("formats new layout with 2 lines when descendants exist and 1 line when no descendants", () => {
@@ -151,8 +159,13 @@ describe("assistant-run-footer", () => {
     const footerWithChildren = formatAssistantRunFooter(runWithChildren, 29700);
     const lines = footerWithChildren.split("\n");
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe("🛠Build·🤖gpt-6-sol·🕒28.7s·👤Σ19.1k(📥18.2k·📤761·🧠85)·♻️24.1k↓/0↑");
-    expect(lines[1]).toBe("🧩1🤖claude-haiku-5-5·Σ838(📥4·📤834·🧠0)·♻️17.8k↓/26.3k↑");
+    expect(lines[0]).toBe("🛠Build·gpt-6-sol·28.7s·Σ19.1k(18.2k↓/761↑/85)·♻️24.1k↓/0↑");
+    expect(lines[1]).toBe("🧩1🤖claude-haiku-5-5·Σ838(4↓/834↑/0)·♻️17.8k↓/26.3k↑");
+    expect(lines[0]).not.toMatch(/[🤖🕒👤]/u);
+    expect(lines[1].startsWith("🧩")).toBe(true);
+    expect(lines[1].startsWith("🧩1🤖")).toBe(true);
+    expect(lines[1]).toContain("🧩1🤖");
+    expect(footerWithChildren.length).toBeLessThanOrEqual(700);
 
     const runWithoutChildren: AssistantRunInfo = {
       ...runWithChildren,
@@ -162,6 +175,8 @@ describe("assistant-run-footer", () => {
     };
     const footerWithoutChildren = formatAssistantRunFooter(runWithoutChildren, 29700);
     expect(footerWithoutChildren.split("\n")).toHaveLength(1);
-    expect(footerWithoutChildren).toBe("🛠Build·🤖gpt-6-sol·🕒28.7s·👤Σ19.1k(📥18.2k·📤761·🧠85)·♻️24.1k↓/0↑");
+    expect(footerWithoutChildren).toBe("🛠Build·gpt-6-sol·28.7s·Σ19.1k(18.2k↓/761↑/85)·♻️24.1k↓/0↑");
+    expect(footerWithoutChildren).not.toMatch(/[🤖🕒👤]/u);
+    expect(footerWithoutChildren.length).toBeLessThanOrEqual(700);
   });
 });
