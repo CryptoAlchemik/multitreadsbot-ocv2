@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.42.1-42] - 2026-10-28
+
+### Fixed
+
+- Assistant footer shows the root agent instead of the subagent's, puts root usage on the first line (subagents on a second line only when present) and uses a compact icon-free token format
+
 ## [0.42.0] - 2026-10-27
 
 Commits: `04800b6`, `cea3e14`
@@ -377,7 +383,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42...HEAD
+[0.42.1-42]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.0...v0.42.1-42
 [0.42.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.39.0...v0.40.0
