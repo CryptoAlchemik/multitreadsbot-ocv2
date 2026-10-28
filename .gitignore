@@ -45,3 +45,8 @@ newtoken.md
 
 # Local Gemini key file (contains secret)
 gemini_tts.json
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
