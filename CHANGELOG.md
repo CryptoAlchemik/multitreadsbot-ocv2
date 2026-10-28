@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.42.1-42] - 2026-10-28
 
+Commits: `b55eabf`, `ebbd72a`, `ba16155`
+
 ### Fixed
 
 - Assistant footer shows the root agent instead of the subagent's, puts root usage on the first line (subagents on a second line only when present) and uses a compact icon-free token format
