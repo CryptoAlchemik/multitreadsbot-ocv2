@@ -57,15 +57,18 @@ export function formatAssistantRunFooter(run: AssistantRunInfo, finishedAt = Dat
   const hasChildren = Boolean(run.childSessionIds?.length);
   const childPrefix = hasChildren ? `🧩${run.childSessionIds!.length}🤖` : "";
   const childSuffix = hasChildren ? `·${tokenSegment(run.childTokens).replace(/^👤/, "")}` : "";
-  const rootPrefix = `${firstPrefix}`;
-  const fixedSecond = `${root}${childPrefix}${childSuffix}`;
-  const fixedLength = rootPrefix.length + firstSuffix.length + 1 + fixedSecond.length;
+  const fixedLine1 = firstPrefix.length + firstSuffix.length + 1 + root.length;
+  const fixedChildren = hasChildren ? 1 + childPrefix.length + childSuffix.length : 0;
+  const fixedLength = fixedLine1 + fixedChildren;
   const modelBudget = Math.max(2, LIMIT - fixedLength);
   const rootBudget = Math.ceil(modelBudget / 2);
   const childBudget = modelBudget - rootBudget;
   const rootList = budgetModels(models, rootBudget);
   const childList = hasChildren ? budgetModels(run.childModelIDs ?? [], childBudget) : "";
-  const first = `${rootPrefix}${rootList}${firstSuffix}`;
-  const second = `${root}${hasChildren ? `${childPrefix}${childList}${childSuffix}` : ""}`;
+  const first = `${firstPrefix}${rootList}${firstSuffix}·${root}`;
+  if (!hasChildren) {
+    return first;
+  }
+  const second = `${childPrefix}${childList}${childSuffix}`;
   return `${first}\n${second}`;
 }

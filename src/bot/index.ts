@@ -1390,7 +1390,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
             modelID: observation.modelID,
             providerID: observation.providerID,
           });
-          assistantRunState.setObservedAgent(route, observation.agent);
+          assistantRunState.setObservedAgent(route, observation.agent, sessionId);
           break;
         case "step.ended":
           assistantRunState.observeStepEnded(route, {
@@ -1413,7 +1413,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
           });
           break;
         case "agent.selected":
-          assistantRunState.setObservedAgent(route, observation.agent);
+          assistantRunState.setObservedAgent(route, observation.agent, sessionId);
           break;
       }
     } catch (error) {
