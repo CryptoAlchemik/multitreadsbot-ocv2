@@ -94,6 +94,18 @@ describe("bot/assistant-run-state", () => {
     expect(assistantRunState.getRun("root")?.configuredAgent).toBe("build");
   });
 
+  it("ignores observed agent from child sessions and updates for root session", () => {
+    assistantRunState.startRun("root", { startedAt: 0, configuredAgent: "build" });
+
+    // Child session observation should be ignored
+    assistantRunState.setObservedAgent("root", "general", "child-session-id");
+    expect(assistantRunState.getRun("root")?.configuredAgent).toBe("build");
+
+    // Root session observation should update the agent
+    assistantRunState.setObservedAgent("root", "code", "root");
+    expect(assistantRunState.getRun("root")?.configuredAgent).toBe("code");
+  });
+
   it("ignores late observations after finish and replaces stale runs", () => {
     assistantRunState.startRun("root", { startedAt: 1 });
     assistantRunState.observeStepEnded("root", {

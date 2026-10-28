@@ -61,7 +61,7 @@ No public inbound ports are required for normal usage.
 ### Result delivery
 
 - Send each completed assistant response after completion signal from SSE
-- [x] Append a compact two-line, provider-free footer to every completed assistant response with the agent, observed model IDs, elapsed time, separate root/descendant token and cache read/write totals, and distinct subagent count
+- [x] Append a compact provider-free footer to every completed assistant response with the agent, observed model IDs, elapsed time, and root usage on the first line, and subagents on a second line only when present
 - Optionally attach a TTS audio file for completed replies when `/tts` is enabled globally
 - Do not expose raw chain-of-thought; send a lightweight thinking indicator instead
 - Split long responses into multiple Telegram messages

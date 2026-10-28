@@ -93,9 +93,11 @@ export class AssistantRunState {
     this.observe(route, observation, true);
   }
 
-  setObservedAgent(route: SessionRoute | string, agent: string): void {
+  setObservedAgent(route: SessionRoute | string, agent: string, sessionId?: string): void {
     const run = this.runs.get(sessionRouteKey(this.normalizeRoute(route)));
-    if (run) run.configuredAgent = agent;
+    if (!run) return;
+    if (sessionId !== undefined && sessionId !== run.sessionId) return;
+    run.configuredAgent = agent;
   }
 
   observeChildSession(
