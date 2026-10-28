@@ -6,7 +6,13 @@ import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js
 import { resetLastCommandCursors } from "../commands/last-cursors.js";
 import { clearSession, getCurrentSession, setCurrentSession } from "../../session/manager.js";
 import { ingestSessionInfoForCache } from "../../session/cache-manager.js";
-import { getCurrentProject } from "../../settings/manager.js";
+import {
+  getCurrentProject,
+  setCurrentProject,
+  type ProjectInfo,
+  type SessionInfo,
+} from "../../settings/manager.js";
+import { getProjectByWorktree } from "../../project/manager.js";
 import { isTtsEnabled } from "../../settings/manager.js";
 import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
 import { getStoredModel } from "../../model/manager.js";
@@ -29,7 +35,10 @@ import {
 } from "../scope.js";
 import { BOT_I18N_KEY, CHAT_TYPE } from "../constants.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
-import { getTopicBindingByScopeKey } from "../../topic/manager.js";
+import {
+  getTopicBindingByScopeKey,
+  updateTopicBindingProjectByScopeKey,
+} from "../../topic/manager.js";
 import { getScheduledTaskTopicByChatAndThread } from "../../scheduled-task/store.js";
 import { startAssistantRun, clearAssistantRun } from "../assistant-run-dispatch.js";
 import { defaultSessionRoute, sessionRouteKey, type SessionRoute } from "../../session/route.js";
@@ -532,6 +541,34 @@ function resetMismatchedSessionContextForScope(scopeKey: string): void {
   clearSession(scopeKey);
 }
 
+async function syncTopicSessionDirectory(
+  scopeKey: string,
+  storedSession: SessionInfo,
+): Promise<{ session: SessionInfo; project: ProjectInfo } | null> {
+  const serverId = storedSession.serverId ?? "default";
+  try {
+    const { client } = await getClientForServer(serverId);
+    const remote = await client.session.get({ sessionID: storedSession.id });
+    const actualDirectory = remote.location?.directory;
+    if (!actualDirectory || actualDirectory === storedSession.directory) {
+      return null;
+    }
+
+    logger.warn(
+      `[Bot] Session directory changed in OpenCode: session=${storedSession.id}, stored=${storedSession.directory}, actual=${actualDirectory}. Syncing topic scope.`,
+    );
+    const project = await getProjectByWorktree(actualDirectory, client, serverId);
+    const session = { ...storedSession, directory: actualDirectory };
+    setCurrentProject(project, scopeKey);
+    setCurrentSession(session, scopeKey);
+    updateTopicBindingProjectByScopeKey(scopeKey, project.id, project.worktree);
+    return { session, project: getCurrentProject(scopeKey) ?? project };
+  } catch (err) {
+    logger.warn(`[Bot] Could not sync session directory: session=${storedSession.id}`, err);
+    return null;
+  }
+}
+
 export interface ProcessPromptDeps {
   bot: Bot<Context>;
   ensureEventSubscription: (serverId: string, directory: string) => Promise<void>;
@@ -571,7 +608,7 @@ export async function processUserPrompt(
     return false;
   }
 
-  const currentProject = getCurrentProject(scopeKey);
+  let currentProject = getCurrentProject(scopeKey);
   if (!currentProject) {
     await ctx.reply(t("bot.project_not_selected"));
     return false;
@@ -610,6 +647,14 @@ export async function processUserPrompt(
   if (scope?.context === SCOPE_CONTEXT.GROUP_TOPIC && !getTopicBindingByScopeKey(scopeKey)) {
     await ctx.reply(t(BOT_I18N_KEY.TOPIC_UNBOUND), getThreadSendOptions(scope.threadId));
     return false;
+  }
+
+  if (currentSession && scope?.context === SCOPE_CONTEXT.GROUP_TOPIC) {
+    const synced = await syncTopicSessionDirectory(scopeKey, currentSession);
+    if (synced) {
+      currentSession = synced.session;
+      currentProject = synced.project;
+    }
   }
 
   if (currentSession && currentSession.directory !== currentProject.worktree) {
