@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.42.1-42.40.21] - 2026-10-29
+
+### Fixed
+
+- Stored topic session directory is synced with OpenCode before prompting, so prompts go to the session's actual project after it was moved
+
 ## [0.42.1-42.40] - 2026-10-29
 
 Commits: `159de37`, `4813d61`, `74621bc`
@@ -393,7 +399,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40.21...HEAD
+[0.42.1-42.40.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40...v0.42.1-42.40.21
 [0.42.1-42.40]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42...v0.42.1-42.40
 [0.42.1-42]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.0...v0.42.1-42
 [0.42.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.41.0...v0.42.0
