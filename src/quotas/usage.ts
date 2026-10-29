@@ -104,10 +104,9 @@ function toUsageRow(row: UsageQueryRow): UsageRow {
   };
 }
 
-export function rowTotal(
-  row: Pick<UsageRow, "input" | "output" | "reasoning" | "cacheRead" | "cacheWrite">,
-): number {
-  return row.input + row.output + row.reasoning + row.cacheRead + row.cacheWrite;
+/** Fresh tokens only: input + output + reasoning. Cache reads/writes are reported separately. */
+export function rowTotal(row: Pick<UsageRow, "input" | "output" | "reasoning">): number {
+  return row.input + row.output + row.reasoning;
 }
 
 function sumRows(rows: UsageRow[]): UsageTotals {

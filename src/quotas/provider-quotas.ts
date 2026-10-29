@@ -22,6 +22,9 @@ const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const ANTHROPIC_BETA = "oauth-2025-04-20";
 const CODEX_USER_AGENT = "codex_cli_rs/0.76.0 (Debian 13.0.0; x86_64) WindowsTerminal";
 const ANTIGRAVITY_USER_AGENT = "antigravity/1.11.5 windows/amd64";
+const ANTIGRAVITY_SUMMARY_URL =
+  "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary";
+const ANTIGRAVITY_SUMMARY_USER_AGENT = "antigravity/hub/2.23.0 darwin/arm64";
 
 interface ParsedQuota {
   plan?: string;
@@ -30,11 +33,18 @@ interface ParsedQuota {
   limited?: boolean;
 }
 
+type QuotaParser = (body: unknown, now: number) => ParsedQuota;
+
 interface ProviderSpec {
   provider: string;
   matches: string[];
   request: (account: CliproxyAccount) => CliproxyApiCallRequest;
-  parse: (body: unknown, now: number) => ParsedQuota;
+  parse: QuotaParser;
+  /** Tried only when the primary request fails or returns an unexpected shape. */
+  fallback?: {
+    request: (account: CliproxyAccount) => CliproxyApiCallRequest;
+    parse: QuotaParser;
+  };
 }
 
 interface CachedAccountQuota {
@@ -60,11 +70,20 @@ const PROVIDER_SPECS: ProviderSpec[] = [
     matches: ["antigravity"],
     request: (account) => ({
       method: "POST",
-      url: "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
-      header: authHeaders({ "User-Agent": ANTIGRAVITY_USER_AGENT }),
+      url: ANTIGRAVITY_SUMMARY_URL,
+      header: authHeaders({ "User-Agent": ANTIGRAVITY_SUMMARY_USER_AGENT }),
       data: projectBody(account),
     }),
-    parse: parseAntigravity,
+    parse: parseAntigravitySummary,
+    fallback: {
+      request: (account) => ({
+        method: "POST",
+        url: "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+        header: authHeaders({ "User-Agent": ANTIGRAVITY_USER_AGENT }),
+        data: projectBody(account),
+      }),
+      parse: parseAntigravity,
+    },
   },
   {
     provider: "claude",
@@ -274,6 +293,58 @@ function parseCodex(body: unknown, now: number): ParsedQuota {
   return { plan, windows, limited };
 }
 
+function antigravityGroupName(displayName: string): string {
+  const name = displayName.trim();
+  if (/^gemini models?$/i.test(name)) {
+    return "Gemini";
+  }
+  if (/claude and gpt/i.test(name)) {
+    return "Claude / GPT";
+  }
+  return name.replace(/^gemini\s+\d+(\.\d+)?\s+/i, "") || name;
+}
+
+function antigravityBucketWindow(bucket: Record<string, unknown>): string {
+  const raw = typeof bucket.window === "string" ? bucket.window.trim().toLowerCase() : "";
+  if (raw === "weekly") {
+    return "7d";
+  }
+  if (raw !== "") {
+    return raw;
+  }
+  return typeof bucket.displayName === "string" ? bucket.displayName : "limit";
+}
+
+/** Group-level quotas (Gemini, Claude / GPT, Argon), each with a 5h and/or weekly bucket. */
+function parseAntigravitySummary(body: unknown): ParsedQuota {
+  const groups = expectRecord(body).groups;
+  if (!Array.isArray(groups)) {
+    throw new QuotaParseError(UNEXPECTED_SHAPE);
+  }
+  const windows: QuotaWindow[] = [];
+  for (const group of groups) {
+    if (!isRecord(group) || typeof group.displayName !== "string" || !Array.isArray(group.buckets)) {
+      continue;
+    }
+    const name = antigravityGroupName(group.displayName);
+    const buckets = group.buckets
+      .filter(isRecord)
+      .map((bucket) => ({ bucket, window: antigravityBucketWindow(bucket) }))
+      .sort((a, b) => Number(b.window === "5h") - Number(a.window === "5h"));
+    for (const { bucket, window } of buckets) {
+      const remaining = toNumber(bucket.remainingFraction);
+      if (remaining === null) {
+        continue;
+      }
+      windows.push(percentWindow(`${name} ${window}`, (1 - remaining) * 100, bucket.resetTime));
+    }
+  }
+  if (windows.length === 0) {
+    throw new QuotaParseError(UNEXPECTED_SHAPE);
+  }
+  return { windows };
+}
+
 function parseAntigravity(body: unknown): ParsedQuota {
   const models = expectRecord(expectRecord(body).models);
   const windows: QuotaWindow[] = [];
@@ -390,7 +461,7 @@ function isDisabled(account: CliproxyAccount): boolean {
 }
 
 function toAccountQuota(
-  spec: ProviderSpec,
+  parse: QuotaParser,
   label: string,
   response: CliproxyApiCallResponse,
   now: number,
@@ -406,7 +477,7 @@ function toAccountQuota(
       windows: [],
     };
   }
-  const parsed = spec.parse(parseBody(response.body), now);
+  const parsed = parse(parseBody(response.body), now);
   const limited =
     parsed.limited === true || parsed.windows.some((window) => (window.usedPercent ?? 0) >= 100);
   return {
@@ -428,7 +499,23 @@ async function fetchAccountQuota(
 ): Promise<AccountQuota> {
   try {
     const response = await client.apiCall(authIndex, spec.request(account));
-    return toAccountQuota(spec, label, response, now);
+    if (!spec.fallback) {
+      return toAccountQuota(spec.parse, label, response, now);
+    }
+    let primary: AccountQuota | null = null;
+    try {
+      primary = toAccountQuota(spec.parse, label, response, now);
+    } catch (err) {
+      if (!(err instanceof QuotaParseError)) {
+        throw err;
+      }
+    }
+    if (primary && primary.status !== "error") {
+      return primary;
+    }
+    logger.debug(`[Quotas] ${spec.provider} primary endpoint unusable, trying fallback`);
+    const fallbackResponse = await client.apiCall(authIndex, spec.fallback.request(account));
+    return toAccountQuota(spec.fallback.parse, label, fallbackResponse, now);
   } catch (err) {
     if (err instanceof CliproxyAuthError) {
       throw err;
