@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.42.1-42.40.21] - 2026-10-29
 
+Commits: `d7da3c4`, `0be7f83`
+
 ### Fixed
 
 - Stored topic session directory is synced with OpenCode before prompting, so prompts go to the session's actual project after it was moved
