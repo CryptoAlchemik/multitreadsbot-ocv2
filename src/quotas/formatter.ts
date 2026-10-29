@@ -4,16 +4,15 @@ import type {
   CliproxySection,
   ProviderQuota,
   ProviderQuotasSection,
-  QuotaHit,
   QuotaWindow,
   UsageReport,
 } from "./types.js";
 
 const MAX_MESSAGE_LENGTH = 4000;
 const MAX_LISTED = 5;
-const MAX_HIT_MESSAGE_LENGTH = 120;
+const MAX_LISTED_MODELS = 8;
 const BAR_WIDTH = 10;
-const MAX_LABEL_WIDTH = 14;
+const MAX_LABEL_WIDTH = 16;
 const GEMINI_GROUP = "Gemini";
 const CLAUDE_GPT_GROUP = "Claude / GPT";
 const ANTIGRAVITY_GROUP_ORDER = [GEMINI_GROUP, CLAUDE_GPT_GROUP];
@@ -37,27 +36,8 @@ export function formatCount(value: number): string {
   return String(value);
 }
 
-function formatTime(ms: number): string {
-  return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
-
 function projectName(directory: string): string {
   return directory.split(/[\\/]/).filter(Boolean).pop() ?? directory;
-}
-
-function formatHitLine(hit: QuotaHit): string {
-  const message = hit.lastMessage.replace(/\s+/g, " ").trim();
-  const trimmed =
-    message.length > MAX_HIT_MESSAGE_LENGTH
-      ? `${message.slice(0, MAX_HIT_MESSAGE_LENGTH - 1)}…`
-      : message;
-  return t("quotas.hit_line", {
-    provider: esc(hit.provider),
-    model: esc(hit.model),
-    count: hit.count,
-    lastAt: esc(formatTime(hit.lastAt)),
-    message: esc(trimmed || "-"),
-  });
 }
 
 function quotaFlag(count: number): string {
@@ -69,7 +49,7 @@ function formatModelSection(report: UsageReport): string[] {
     return [t("quotas.empty")];
   }
   const lines = [t("quotas.by_model_title")];
-  for (const model of report.byModel.slice(0, MAX_LISTED)) {
+  for (const model of report.byModel.slice(0, MAX_LISTED_MODELS)) {
     lines.push(
       t("quotas.model_line", {
         provider: esc(model.provider),
@@ -98,13 +78,6 @@ function formatProjectSection(report: UsageReport): string[] {
     );
   }
   return lines;
-}
-
-function formatHitsSection(report: UsageReport): string[] {
-  if (report.quotaHits.length === 0) {
-    return [];
-  }
-  return [t("quotas.hits_title"), ...report.quotaHits.slice(0, MAX_LISTED).map(formatHitLine)];
 }
 
 /** Compact "2h 10m" / "3d 4h" countdown; `now` is the section fetch time so the report is self-consistent. */
@@ -140,6 +113,9 @@ function renderBar(usedPercent: number): string {
 function antigravityGroup(label: string): string | null {
   if (/^(tab_|chat_)/i.test(label)) {
     return null;
+  }
+  if (/ (5h|7d)$/.test(label)) {
+    return label;
   }
   if (/gemini/i.test(label)) {
     return GEMINI_GROUP;
@@ -179,7 +155,7 @@ function antigravityBars(windows: QuotaWindow[]): QuotaBar[] {
     resetsAt: pickReset(members.map((member) => member.resetsAt)),
   }));
   const rank = (label: string): number => {
-    const index = ANTIGRAVITY_GROUP_ORDER.indexOf(label);
+    const index = ANTIGRAVITY_GROUP_ORDER.findIndex((group) => label.startsWith(group));
     return index === -1 ? ANTIGRAVITY_GROUP_ORDER.length : index;
   };
   return bars.sort((a, b) => rank(a.label) - rank(b.label));
@@ -322,7 +298,6 @@ export function renderQuotasReport(
   cliproxy: CliproxySection,
   providerQuotas?: ProviderQuotasSection,
 ): string {
-  const hits = formatHitsSection(report);
   const lines = [
     t("quotas.title"),
     ...formatProviderQuotasSection(providerQuotas, cliproxy),
@@ -332,12 +307,12 @@ export function renderQuotasReport(
       total: formatCount(report.totals.total),
       input: formatCount(report.totals.input),
       output: formatCount(report.totals.output),
+      cache: formatCount(report.totals.cacheRead + report.totals.cacheWrite),
       messages: report.totals.messages,
       quota: quotaFlag(report.totals.quotaErrors),
     }),
     ...formatModelSection(report),
     ...(report.byProject.length > 0 ? ["", ...formatProjectSection(report)] : []),
-    ...(hits.length > 0 ? ["", ...hits] : []),
   ];
   return joinWithinLimit(lines);
 }
