@@ -46,11 +46,13 @@ describe("parseWindow", () => {
 });
 
 describe("aggregateUsage", () => {
-  it("computes total as input+output+reasoning+cache read+cache write", () => {
+  it("computes total as fresh input+output+reasoning and reports cache separately", () => {
     const result = aggregateUsage([
       row({ input: 2, output: 469, reasoning: 1, cacheRead: 130824, cacheWrite: 1820 }),
     ]);
-    expect(result.totals.total).toBe(2 + 469 + 1 + 130824 + 1820);
+    expect(result.totals.total).toBe(2 + 469 + 1);
+    expect(result.totals.cacheRead).toBe(130824);
+    expect(result.totals.cacheWrite).toBe(1820);
     expect(result.totals.messages).toBe(1);
   });
 

@@ -268,9 +268,75 @@ describe("loadProviderQuotas", () => {
       .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as ApiCallPayload)[0];
     expect(payload?.method).toBe("POST");
     expect(payload?.url).toBe(
-      "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
     );
     expect(payload?.data).toBe(JSON.stringify({ project: "proj-1" }));
+  });
+
+  it("parses antigravity group summary buckets into 5h and weekly windows", async () => {
+    const antigravityAccount: CliproxyAccount = {
+      id: "antigravity-alice.json",
+      auth_index: "idx-antigravity",
+      provider: "antigravity",
+      email: "alice@example.com",
+      status: "active",
+      project_id: "proj-1",
+    };
+    const { client } = mockCliproxy([antigravityAccount], () =>
+      envelope(200, {
+        groups: [
+          {
+            displayName: "Gemini Models",
+            buckets: [
+              { window: "weekly", remainingFraction: 0.5, resetTime: "2026-10-16T18:00:00Z" },
+              { window: "5h", remainingFraction: 0.8, resetTime: "2026-10-16T12:00:00Z" },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const antigravity = findProvider(await loadProviderQuotas(client, NOW), "antigravity");
+
+    expect(antigravity.accounts[0]?.windows.map((window) => window.label)).toEqual([
+      "Gemini 5h",
+      "Gemini 7d",
+    ]);
+    expect(antigravity.accounts[0]?.windows[1]?.usedPercent).toBe(50);
+  });
+
+  it("falls back to fetchAvailableModels when the summary endpoint has no groups", async () => {
+    const antigravityAccount: CliproxyAccount = {
+      id: "antigravity-alice.json",
+      auth_index: "idx-antigravity",
+      provider: "antigravity",
+      email: "alice@example.com",
+      status: "active",
+      project_id: "proj-1",
+    };
+    const { client, fetchImpl } = mockCliproxy([antigravityAccount], (payload) =>
+      payload.url.endsWith(":retrieveUserQuotaSummary")
+        ? envelope(200, { unexpected: true })
+        : envelope(200, {
+            models: {
+              "gemini-3-pro": {
+                displayName: "Gemini 3 Pro",
+                quotaInfo: { remainingFraction: 0.5, resetTime: "2026-10-16T18:00:00Z" },
+              },
+            },
+          }),
+    );
+
+    const antigravity = findProvider(await loadProviderQuotas(client, NOW), "antigravity");
+
+    expect(antigravity.accounts[0]?.windows[0]?.usedPercent).toBe(50);
+    const urls = fetchImpl.mock.calls
+      .filter(([input]) => String(input) === API_CALL_URL)
+      .map(([, init]) => (JSON.parse(String((init as RequestInit).body)) as ApiCallPayload).url);
+    expect(urls).toEqual([
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+      "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+    ]);
   });
 
   it("parses gemini-cli buckets using fraction or raw amount", async () => {
