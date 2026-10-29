@@ -93,11 +93,28 @@ describe("renderQuotasReport", () => {
     expect(html).toContain("project-0");
   });
 
-  it("escapes HTML in quota hit messages", () => {
+  it("escapes HTML in model names", () => {
+    const report = buildReport(1, 1);
+    report.byModel[0] = { ...report.byModel[0], model: "<b>m&d</b>" };
+    const html = renderQuotasReport(report, "24h", DISABLED);
+
+    expect(html).toContain("&lt;b&gt;m&amp;d&lt;/b&gt;");
+    expect(html).not.toContain("<b>m&d</b>");
+  });
+
+  it("shows fresh tokens and cache separately in the totals line", () => {
     const html = renderQuotasReport(buildReport(1, 1), "24h", DISABLED);
 
-    expect(html).toContain("All credentials &lt;cooling&gt; down &amp; waiting");
-    expect(html).not.toContain("<cooling>");
+    expect(html).toContain("Fresh <b>600</b> tokens");
+    expect(html).toContain("cache 300");
+    expect(html).toContain("Provider quotas (used)");
+  });
+
+  it("never renders a quota hits block", () => {
+    const html = renderQuotasReport(buildReport(1, 1), "24h", DISABLED);
+
+    expect(html).not.toContain("Quota hits");
+    expect(html).not.toContain("All credentials");
   });
 
   it("omits the quota hits block when there are none", () => {
