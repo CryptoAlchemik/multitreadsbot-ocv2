@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.42.1-42.40] - 2026-10-29
 
+Commits: `159de37`, `4813d61`, `74621bc`
+
 ### Fixed
 
 - Provider quotas title shows used quota, totals split into fresh tokens and cache, quota-hits block removed, Antigravity quotas read from the group summary endpoint with fallback
