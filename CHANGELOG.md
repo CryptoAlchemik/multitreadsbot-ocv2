@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.42.1-42.40] - 2026-10-29
+
+### Fixed
+
+- Provider quotas title shows used quota, totals split into fresh tokens and cache, quota-hits block removed, Antigravity quotas read from the group summary endpoint with fallback
+
 ## [0.42.1-42] - 2026-10-28
 
 Commits: `b55eabf`, `ebbd72a`, `ba16155`
@@ -385,7 +391,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40...HEAD
+[0.42.1-42.40]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42...v0.42.1-42.40
 [0.42.1-42]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.0...v0.42.1-42
 [0.42.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.40.0...v0.41.0
