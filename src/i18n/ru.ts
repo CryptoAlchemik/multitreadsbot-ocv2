@@ -349,6 +349,7 @@ export const ru: I18nDictionary = {
   "remote_se.button.commands_done": "✅ Готово",
   "remote_se.command_not_allowed":
     "⚠️ /{command} недоступна удаленным пользователям в этом топике.",
+  "remote_se.callback_not_allowed": "У вас нет доступа к этой сессии.",
   "remote_se.invalid_chat_id": "❌ Некорректный ID чата.",
   "remote_se.bot_not_in_chat": "❌ Бот не имеет доступа к указанному чату.",
   "remote_se.chat_not_found":

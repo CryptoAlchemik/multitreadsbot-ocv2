@@ -400,6 +400,7 @@ export const en = {
     "Step 3/4: Choose the commands remote users may run in this topic. All are enabled by default; tap to toggle.",
   "remote_se.button.commands_done": "✅ Done",
   "remote_se.command_not_allowed": "⚠️ /{command} is not enabled for remote users in this topic.",
+  "remote_se.callback_not_allowed": "You are not allowed to use this session.",
   "remote_se.invalid_chat_id": "❌ Invalid chat ID. Please send a valid number.",
   "remote_se.bot_not_in_chat": "❌ The bot cannot access the specified chat.",
   "remote_se.chat_not_found":

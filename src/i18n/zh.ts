@@ -10,6 +10,7 @@ export const zh: I18nDictionary = {
     "选择远程用户可在此话题中使用的命令。点击切换，然后按“完成”保存。",
   "remote_se.commands_updated": "✅ 允许的命令已更新。",
   "remote_se.command_not_allowed": "⚠️ 此话题中远程用户不能使用 /{command}。",
+  "remote_se.callback_not_allowed": "你无权使用此会话。",
   "cmd.description.status": "服务器和会话状态",
   "cmd.description.new": "创建新会话",
   "cmd.description.end": "结束并归档当前话题会话",
