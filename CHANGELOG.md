@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.43.0] - 2026-10-30
 
+Commits: `8094c97`, `67ff995`, `d638733`, `463bae1`, `5911911`, `0cfeeb4`, `341c2e8`, `b8e551c`, `7fd3f25`
+
 ### Added
 
 - Transcription topic: /whisper creates a dedicated forum topic (or links to the existing one) where audio, video, voice and document files are transcribed via the STT service; the transcript comes with 'Clean up' and 'Summary' buttons that run the selected model (reply keyboard) in a temporary OpenCode session (TRANSCRIBE_DIRECTORY)
