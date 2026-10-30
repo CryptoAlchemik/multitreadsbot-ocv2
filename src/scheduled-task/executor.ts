@@ -423,7 +423,7 @@ async function loadAssistantResult(
   return extractAssistantResult(findLatestAssistantMessage(response.data));
 }
 
-async function waitForScheduledTaskResult(
+export async function waitForScheduledTaskResult(
   client: ScheduledTaskClient,
   taskId: string,
   sessionId: string,
