@@ -300,7 +300,7 @@ Whisper-compatible examples:
 
 ### Transcription Topic
 
-Send `/transcribe` in the General topic of the forum group. The bot creates a `Transcribe` topic (once; if it already exists, the bot points you to it) and posts the reply keyboard for model, agent, and variant selection.
+Send `/whisper` in the General topic of the forum group. The bot creates a `Transcriptions` topic (once). If it already exists, the bot replies with a link to it: `https://t.me/<username>/<threadId>` when the group has a public username, otherwise `https://t.me/c/<N>/<threadId>` for supergroups with id `-100<N>`. Groups that cannot be linked get a plain notice without a link. The new topic gets the reply keyboard for model, agent, and variant selection.
 
 Send audio, voice, video, video note, or document files with audio/video MIME types or extensions in that topic. Each file is transcribed with the STT settings above and the transcript is posted as a reply to the file: as text when it fits (about 4000 characters), otherwise as `transcript.txt`. Files over 20 MB are rejected by Telegram's Bot API limit. Plain text, photos, and other messages in the topic are not sent to OpenCode.
 
