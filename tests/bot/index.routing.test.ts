@@ -17,11 +17,18 @@ const mocked = vi.hoisted(() => ({
   getClientForScope: vi.fn(),
   getStoredModel: vi.fn(),
   downloadTelegramFile: vi.fn(),
+  handleTranscribeMedia: vi.fn(),
+  handleTranscribeCommand: vi.fn(),
+  getTranscribeSettings: vi.fn(() => ({})),
 }));
 
 vi.mock("../../src/settings/manager.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/settings/manager.js")>();
-  return { ...actual, getCurrentProject: mocked.getCurrentProject };
+  return {
+    ...actual,
+    getCurrentProject: mocked.getCurrentProject,
+    getTranscribeSettings: mocked.getTranscribeSettings,
+  };
 });
 
 vi.mock("../../src/topic/manager.js", async (importOriginal) => {
@@ -53,6 +60,15 @@ vi.mock("../../src/bot/handlers/prompt.js", async (importOriginal) => {
 
 vi.mock("../../src/bot/handlers/voice.js", () => ({
   handleVoiceMessage: mocked.handleVoiceMessage,
+}));
+
+vi.mock("../../src/transcribe/handler.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/transcribe/handler.js")>();
+  return { ...actual, handleTranscribeMedia: mocked.handleTranscribeMedia };
+});
+
+vi.mock("../../src/bot/commands/transcribe.js", () => ({
+  handleTranscribeCommand: mocked.handleTranscribeCommand,
 }));
 
 vi.mock("../../src/bot/handlers/document.js", () => ({
@@ -155,7 +171,15 @@ function createMessageUpdate(kind: MessageKind, threadId: number | undefined): U
     case "document":
       return {
         update_id: 1,
-        message: { ...message, document: { file_id: "doc", file_unique_id: "doc" } },
+        message: {
+          ...message,
+          document: {
+            file_id: "doc",
+            file_unique_id: "doc",
+            mime_type: "application/octet-stream",
+            file_name: "clip.mp3",
+          },
+        },
       };
   }
 }
@@ -295,11 +319,58 @@ describe("assistant run metadata routing", () => {
   });
 });
 
+describe("transcription topic routing", () => {
+  beforeEach(() => {
+    mocked.handleRemoteSeInput.mockResolvedValue(false);
+    mocked.handleTranscribeMedia.mockResolvedValue(undefined);
+    mocked.getCurrentProject.mockReturnValue(undefined);
+    mocked.getTopicBindingByScopeKey.mockReturnValue(undefined);
+    mocked.getTranscribeSettings.mockReturnValue({ chatId: -100222, threadId: 42 });
+  });
+
+  it.each(["voice", "audio", "document"] as const)(
+    "routes %s messages in the transcription topic to transcription, not prompts",
+    async (kind) => {
+      // Given
+      const bot = await createTestBot();
+
+      // When
+      await bot.handleUpdate(createMessageUpdate(kind, 42));
+
+      // Then
+      expect(mocked.handleTranscribeMedia).toHaveBeenCalledOnce();
+      expectNoPromptHandlerWasCalled();
+    },
+  );
+
+  it("replies with a hint to text in the transcription topic without sending a prompt", async () => {
+    // Given
+    const bot = await createTestBot();
+    const reply = vi.fn().mockResolvedValue({ message_id: 1 });
+    bot.api.config.use(async (_prev, method, payload) => {
+      if (method === "sendMessage") {
+        reply(payload);
+        return { ok: true, result: { message_id: 1 } } as never;
+      }
+      return { ok: true, result: true } as never;
+    });
+
+    // When
+    await bot.handleUpdate(createMessageUpdate("text", 42));
+
+    // Then
+    expect(reply).toHaveBeenCalledOnce();
+    expectNoPromptHandlerWasCalled();
+    expect(mocked.handleTranscribeMedia).not.toHaveBeenCalled();
+  });
+});
+
 describe("bot command registration", () => {
   it.each([
     ["remote_se", mocked.remoteSeCommand],
     ["open", mocked.openCommand],
     ["projects", mocked.projectsCommand],
+    ["transcribe", mocked.handleTranscribeCommand],
   ] as const)("routes /%s to its registered command handler", async (command, handler) => {
     // Given
     mocked.getCurrentProject.mockReturnValue(undefined);
