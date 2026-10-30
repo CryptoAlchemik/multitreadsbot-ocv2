@@ -261,6 +261,7 @@ Installed-mode config paths:
 | `STT_API_KEY`                      | API key for your STT provider                                                        |    No    | -                        |
 | `STT_MODEL`                        | STT model name passed to `/audio/transcriptions`                                     |    No    | `whisper-large-v3-turbo` |
 | `STT_LANGUAGE`                     | Optional language hint                                                               |    No    | -                        |
+| `TRANSCRIBE_DIRECTORY`             | Working directory for temporary OpenCode sessions of the transcription topic         |    No    | `/var/opt/opencode-scratch/transcribe` |
 | `TTS_API_URL`                      | TTS API base URL                                                                     |    No    | -                        |
 | `TTS_API_KEY`                      | TTS API key                                                                          |    No    | -                        |
 | `TTS_MODEL`                        | TTS model name passed to `/audio/speech`                                             |    No    | `gpt-4o-mini-tts`        |
@@ -296,6 +297,19 @@ Whisper-compatible examples:
 - OpenAI: `https://api.openai.com/v1`
 - Groq: `https://api.groq.com/openai/v1`
 - Together: `https://api.together.xyz/v1`
+
+### Transcription Topic
+
+Send `/transcribe` in the General topic of the forum group. The bot creates a `Transcribe` topic (once; if it already exists, the bot points you to it) and posts the reply keyboard for model, agent, and variant selection.
+
+Send audio, voice, video, video note, or document files with audio/video MIME types or extensions in that topic. Each file is transcribed with the STT settings above and the transcript is posted as a reply to the file: as text when it fits (about 4000 characters), otherwise as `transcript.txt`. Files over 20 MB are rejected by Telegram's Bot API limit. Plain text, photos, and other messages in the topic are not sent to OpenCode.
+
+Under each transcript, two buttons run one-shot LLM calls on the transcript text, with the output in the transcript's language:
+
+- **Clean up**: fixes punctuation, capitalization, and obvious recognition errors, and splits paragraphs without adding or removing content.
+- **Summary**: a short structured summary with key points and action items when present.
+
+Each call uses a temporary OpenCode session in `TRANSCRIBE_DIRECTORY` (default `/var/opt/opencode-scratch/transcribe`), which is removed afterwards. It does not change your current session. Buttons expire after about 24 hours; after that the bot shows an alert asking you to re-transcribe.
 
 ### Model Picker Notes
 

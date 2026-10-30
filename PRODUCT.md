@@ -114,6 +114,7 @@ Current command set:
 - [x] `/tasklist` - list and delete scheduled tasks for the current project
 - [x] `/opencode_start` - start local OpenCode server
 - [x] `/opencode_stop` - stop local OpenCode server
+- [x] `/transcribe` - create a Transcribe forum topic (once) where audio, voice, video, and document files are transcribed; transcript buttons for clean-up and summary via one-shot LLM calls
 - [x] `/help` - show command help
 
 Model, agent, variant, and context actions are available from the persistent bottom keyboard.
@@ -155,6 +156,7 @@ Model picker behavior:
 - [x] Configurable batching of service messages (thinking + tool updates): recommended `>=2` sec for Telegram rate limits; `0` = immediate
 - [x] Configurable service message visibility via env flags (`HIDE_THINKING_MESSAGES`, `HIDE_TOOL_CALL_MESSAGES`)
 - [x] Voice/audio transcription via Whisper-compatible APIs (OpenAI/Groq/Together and compatible providers)
+- [x] Transcription topic (`/transcribe`): transcripts posted in a dedicated topic, with clean-up and summary buttons running in temporary OpenCode sessions (`TRANSCRIBE_DIRECTORY`)
 - [x] Optional global audio replies with `/tts` via OpenAI-compatible APIs
 - [x] `/tts` wizard card: on/off, TTS service, Gemini model (incl. 3.x Interactions API) and voice selection stored in `settings.json`
 - [x] On-demand Piper service start by the bot (`TTS_PIPER_START_CMD`), exits when idle
