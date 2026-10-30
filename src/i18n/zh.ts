@@ -591,6 +591,22 @@ export const zh: I18nDictionary = {
   "stt.not_configured":
     "🎤 语音识别尚未配置。\n\n在 .env 中设置 STT_API_URL 和 STT_API_KEY 以启用。",
   "stt.error": "🔴 识别音频失败：{error}",
+  "transcribe.topic_name": "📝 转录",
+  "transcribe.topic_created": "📝 <b>转录</b>\n\n在此发送音频、语音、视频或文档文件，我会进行转录。使用转录下方的按钮可以进行清理或生成摘要。",
+  "transcribe.topic_exists": "📝 转录话题已存在。",
+  "transcribe.wrong_place": "📝 请在已配置群组的“综合”话题中执行 /transcribe。",
+  "transcribe.only_files": "📝 请在此发送音频、视频或文档文件。此话题不处理文本消息。",
+  "transcribe.too_large": "📝 文件过大（{size} MB），上限为 20 MB。",
+  "transcribe.processing": "📝 正在转录...",
+  "transcribe.error": "🔴 文件转录失败：{error}",
+  "transcribe.empty_result": "📝 文件中未检测到语音。",
+  "transcribe.expired": "此转录已过期，请重新发送文件。",
+  "transcribe.button.fix": "✏️ 清理",
+  "transcribe.button.summary": "📋 摘要",
+  "transcribe.working": "⏳ 处理中...",
+  "transcribe.llm_error": "🔴 转录处理失败：{error}",
+  "transcribe.llm_empty": "🔴 模型返回了空结果。",
+  "cmd.description.transcribe": "创建转录话题",
   "stt.empty_result": "🎤 音频消息中未检测到语音。",
 
   "start.welcome_dm":

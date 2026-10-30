@@ -847,6 +847,22 @@ export const ru: I18nDictionary = {
   "stt.not_configured":
     "🎤 Распознавание голоса не настроено.\n\nУстановите STT_API_URL и STT_API_KEY в .env для включения.",
   "stt.error": "🔴 Не удалось распознать аудио: {error}",
+  "transcribe.topic_name": "📝 Транскрибации",
+  "transcribe.topic_created": "📝 <b>Транскрибации</b>\n\nОтправляйте сюда аудио, голосовые, видео или документы — я распознаю их. Кнопки под транскрибацией помогут её очистить или сделать краткое резюме.",
+  "transcribe.topic_exists": "📝 Тема транскрибаций уже существует.",
+  "transcribe.wrong_place": "📝 Выполните /transcribe в общей теме настроенной группы.",
+  "transcribe.only_files": "📝 Отправьте сюда аудио, видео или документ. Текстовые сообщения в этой теме не обрабатываются.",
+  "transcribe.too_large": "📝 Файл слишком большой ({size} МБ). Лимит — 20 МБ.",
+  "transcribe.processing": "📝 Распознаю...",
+  "transcribe.error": "🔴 Не удалось распознать файл: {error}",
+  "transcribe.empty_result": "📝 В файле не обнаружена речь.",
+  "transcribe.expired": "Срок действия этой транскрибации истёк. Отправьте файл заново.",
+  "transcribe.button.fix": "✏️ Очистить",
+  "transcribe.button.summary": "📋 Резюме",
+  "transcribe.working": "⏳ Обрабатываю...",
+  "transcribe.llm_error": "🔴 Не удалось обработать транскрибацию: {error}",
+  "transcribe.llm_empty": "🔴 Модель вернула пустой результат.",
+  "cmd.description.transcribe": "Создать тему транскрибаций",
   "stt.empty_result": "🎤 В аудиосообщении не обнаружена речь.",
 
   "start.welcome_dm":

@@ -659,6 +659,22 @@ export const de: I18nDictionary = {
   "stt.not_configured":
     "🎤 Spracherkennung ist nicht konfiguriert.\n\nSetze STT_API_URL und STT_API_KEY in .env, um sie zu aktivieren.",
   "stt.error": "🔴 Audio konnte nicht erkannt werden: {error}",
+  "transcribe.topic_name": "📝 Transkriptionen",
+  "transcribe.topic_created": "📝 <b>Transkriptionen</b>\n\nSende hier eine Audio-, Sprachnachricht-, Video- oder Dokumentdatei, und ich transkribiere sie. Über den Buttons unter einem Transkript kannst du es bereinigen oder zusammenfassen lassen.",
+  "transcribe.topic_exists": "📝 Das Transkriptions-Thema existiert bereits.",
+  "transcribe.wrong_place": "📝 Führe /transcribe im allgemeinen Thema einer konfigurierten Gruppe aus.",
+  "transcribe.only_files": "📝 Sende hier eine Audio-, Video- oder Dokumentdatei. Textnachrichten werden in diesem Thema nicht verarbeitet.",
+  "transcribe.too_large": "📝 Die Datei ist zu groß ({size} MB). Das Limit beträgt 20 MB.",
+  "transcribe.processing": "📝 Wird transkribiert...",
+  "transcribe.error": "🔴 Die Datei konnte nicht transkribiert werden: {error}",
+  "transcribe.empty_result": "📝 In der Datei wurde keine Sprache erkannt.",
+  "transcribe.expired": "Dieses Transkript ist abgelaufen. Sende die Datei erneut.",
+  "transcribe.button.fix": "✏️ Bereinigen",
+  "transcribe.button.summary": "📋 Zusammenfassung",
+  "transcribe.working": "⏳ Wird bearbeitet...",
+  "transcribe.llm_error": "🔴 Das Transkript konnte nicht verarbeitet werden: {error}",
+  "transcribe.llm_empty": "🔴 Das Modell hat ein leeres Ergebnis geliefert.",
+  "cmd.description.transcribe": "Transkriptions-Thema erstellen",
   "stt.empty_result": "🎤 Keine Sprache in der Audionachricht erkannt.",
 
   "start.welcome_dm":

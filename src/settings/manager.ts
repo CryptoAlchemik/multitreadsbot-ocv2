@@ -6,6 +6,7 @@ import type {
   ScheduledTaskTopicBinding,
 } from "../scheduled-task/types.js";
 import type { DevopsSettings } from "../devops/types.js";
+import type { TranscribeSettings } from "../transcribe/types.js";
 import {
   ORCHESTRATOR_AUTONOMY_LEVELS,
   ORCHESTRATOR_MODES,
@@ -168,6 +169,7 @@ export interface Settings {
   sessionDirectoryCache?: SessionDirectoryCacheInfo;
   unavailableServers?: Record<string, ServerAvailabilityRecord>;
   devops?: DevopsSettings;
+  transcribe?: TranscribeSettings;
   orchestrator?: OrchestratorSettings;
   projectTags?: Record<string, string>;
   /** Tool output mode set from the General topic; applies to every topic of the project. */
@@ -1137,6 +1139,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
         ? unavailableServers
         : undefined,
     devops: sanitizeDevopsSettings(value.devops),
+    transcribe: sanitizeTranscribeSettings(value.transcribe),
     orchestrator: sanitizeOrchestratorSettings(value.orchestrator),
     projectTags: sanitizeProjectTags(value.projectTags),
     projectToolOutputModes: sanitizeProjectToolOutputModes(value.projectToolOutputModes),
@@ -2112,6 +2115,20 @@ function sanitizeDevopsSettings(value: unknown): DevopsSettings | undefined {
   };
 }
 
+function sanitizeTranscribeSettings(value: unknown): TranscribeSettings | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const chatId = typeof value.chatId === "number" ? value.chatId : undefined;
+  const threadId = typeof value.threadId === "number" ? value.threadId : undefined;
+  if (chatId === undefined && threadId === undefined) {
+    return undefined;
+  }
+
+  return { chatId, threadId };
+}
+
 const DEFAULT_ORCHESTRATOR_SETTINGS: OrchestratorSettings = {
   enabled: false,
   mode: "manual",
@@ -2254,6 +2271,15 @@ export const devopsSettingsManager = {
   setDevopsPinnedMessageId,
   setDevopsChatId,
 };
+
+export function getTranscribeSettings(): TranscribeSettings {
+  return sanitizeTranscribeSettings(currentSettings.transcribe) ?? {};
+}
+
+export async function setTranscribeTopic(chatId: number, threadId: number): Promise<void> {
+  currentSettings.transcribe = { chatId, threadId };
+  await writeSettingsFile(currentSettings);
+}
 
 export function getOrchestratorSettings(): OrchestratorSettings {
   return (

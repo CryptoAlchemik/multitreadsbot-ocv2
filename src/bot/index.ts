@@ -152,6 +152,13 @@ import {
   type ProcessPromptDeps,
 } from "./handlers/prompt.js";
 import { handleVoiceMessage } from "./handlers/voice.js";
+import { handleTranscribeCommand } from "./commands/transcribe.js";
+import {
+  getTranscribeMediaInput,
+  handleTranscribeCallback,
+  handleTranscribeMedia,
+} from "../transcribe/handler.js";
+import { isTranscribeTopicContext } from "../transcribe/topic.js";
 import { handleDocumentMessage } from "./handlers/document.js";
 import { getUploadSourceFromMessage, handleFileUpload } from "./handlers/file-upload.js";
 import { isSttConfigured } from "../stt/client.js";
@@ -750,6 +757,23 @@ async function answerQuestionOrPrompt(
 function isUnconfiguredGroupScope(ctx: Context): boolean {
   const scope = getScopeFromContext(ctx);
   return Boolean(ctx.chat?.type !== CHAT_TYPE.PRIVATE && scope && !getCurrentProject(scope.key));
+}
+
+/**
+ * Routes messages posted in the transcription topic. Returns true when the message was
+ * consumed, so it is never sent to OpenCode as a prompt.
+ */
+async function handleTranscribeTopicMessage(ctx: Context): Promise<boolean> {
+  if (!isTranscribeTopicContext(ctx)) {
+    return false;
+  }
+
+  if (getTranscribeMediaInput(ctx)) {
+    await handleTranscribeMedia(ctx);
+  } else {
+    await ctx.reply(t("transcribe.only_files"));
+  }
+  return true;
 }
 
 function isUnboundGroupTopicScope(ctx: Context): boolean {
@@ -1855,6 +1879,7 @@ export function createBot(): Bot<Context> {
     });
   }
   bot.command(BOT_COMMAND.QUOTAS, handleQuotasCommand);
+  bot.command(BOT_COMMAND.TRANSCRIBE, handleTranscribeCommand);
   bot.command(BOT_COMMAND.ORCHESTRATOR, createOrchestratorCommand(orchestratorCommandDeps));
 
   bot.on("message:text", unknownCommandMiddleware);
@@ -1889,6 +1914,7 @@ export function createBot(): Bot<Context> {
       const handledOrchestration = await handleOrchestrationCallback(ctx);
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledTts = (await handleTtsCallback(ctx)) || (await handleTtsConfigCallback(ctx));
+      const handledTranscribe = await handleTranscribeCallback(ctx);
       const handledToolview = await handleToolviewCallback(ctx);
       const handledRenameCancel = await handleRenameCancel(ctx);
       const handledCommands = await handleCommandsCallback(ctx, { ensureEventSubscription });
@@ -1940,6 +1966,7 @@ export function createBot(): Bot<Context> {
         !handledOrchestration &&
         !handledCompactConfirm &&
         !handledTts &&
+        !handledTranscribe &&
         !handledToolview &&
         !handledRenameCancel &&
         !handledCommands &&
@@ -2100,6 +2127,10 @@ export function createBot(): Bot<Context> {
     botInstance = bot;
     rememberScopeTarget(ctx);
 
+    if (await handleTranscribeTopicMessage(ctx)) {
+      return;
+    }
+
     const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
 
     if (questionManager.isActive(scopeKey)) {
@@ -2139,6 +2170,10 @@ export function createBot(): Bot<Context> {
     logger.debug(`[Bot] Received audio message, chatId=${ctx.chat.id}`);
     botInstance = bot;
     rememberScopeTarget(ctx);
+
+    if (await handleTranscribeTopicMessage(ctx)) {
+      return;
+    }
 
     const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
 
@@ -2182,6 +2217,10 @@ export function createBot(): Bot<Context> {
     botInstance = bot;
     rememberScopeTarget(ctx);
 
+    if (await handleTranscribeTopicMessage(ctx)) {
+      return;
+    }
+
     if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
@@ -2206,6 +2245,10 @@ export function createBot(): Bot<Context> {
   // Photo message handler
   bot.on("message:photo", async (ctx) => {
     logger.debug(`[Bot] Received photo message, chatId=${ctx.chat.id}`);
+
+    if (await handleTranscribeTopicMessage(ctx)) {
+      return;
+    }
 
     if (isUnconfiguredGroupScope(ctx)) {
       return;
@@ -2290,6 +2333,10 @@ export function createBot(): Bot<Context> {
     botInstance = bot;
     rememberScopeTarget(ctx);
 
+    if (await handleTranscribeTopicMessage(ctx)) {
+      return;
+    }
+
     if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
@@ -2316,6 +2363,10 @@ export function createBot(): Bot<Context> {
     rememberScopeTarget(ctx);
 
     if (text.startsWith("/")) {
+      return;
+    }
+
+    if (await handleTranscribeTopicMessage(ctx)) {
       return;
     }
 
