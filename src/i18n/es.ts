@@ -5,6 +5,10 @@ export const es: I18nDictionary = {
   "remote_se.prompt_commands":
     "Paso 3/4: elige los comandos que los usuarios remotos pueden usar en este tema. Todos están activos por defecto; toca para cambiar.",
   "remote_se.button.commands_done": "✅ Listo",
+  "remote_se.button.edit_commands": "⌨️ Editar comandos permitidos",
+  "remote_se.prompt_commands_edit":
+    "Elige los comandos que los usuarios remotos pueden usar en este tema. Toca para cambiar y luego pulsa «Listo» para guardar.",
+  "remote_se.commands_updated": "✅ Comandos permitidos actualizados.",
   "remote_se.command_not_allowed":
     "⚠️ /{command} no está habilitado para usuarios remotos en este tema.",
   "cmd.description.status": "Estado del servidor y de la sesión",
