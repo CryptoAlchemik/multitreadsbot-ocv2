@@ -141,7 +141,8 @@ OpenCode Server
 
 ### Process Management & Lifecycle
 
-- **Start/Stop/Restart:** Always start, stop, and restart the bot or the OpenCode server on this host using the `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh` helper script (e.g., `opencode-stack.sh start`, `opencode-stack.sh stop`, `opencode-stack.sh supervisor`).
+- **Start/Stop/Restart:** Always start, stop, and restart the bot or the OpenCode server on this host using the repo stack script `/var/opt/multitreadsbot-ocv2/opencode-stack.sh` with `OPENCODE_STACK_SERVICES_CONFIG=/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf` (e.g., `OPENCODE_STACK_SERVICES_CONFIG=/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf /var/opt/multitreadsbot-ocv2/opencode-stack.sh restart-service ocv2-bot`).
+- **Bot restart:** restart only the bot with `restart-service ocv2-bot` (marker `ocv2-bot`, pidfile `/run/opencode-stack/ocv2-bot.pid`, log `/var/log/opencode-stack/ocv2-bot.log`). The bot runs inside the cgroup of `opencode-v2.service`, so `systemctl restart opencode-v2` also kills the bot.
 - **Do NOT** execute raw background `npm start`, `node dist/index.js`, or manual process kills (`kill -9`) directly, as the supervisor process will auto-restart the bot causing multiple conflicting instances ('getUpdates' 409 Conflict errors). Always invoke the lifecycle commands through the stack script.
 
 ## Coding rules

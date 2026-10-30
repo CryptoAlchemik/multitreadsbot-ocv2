@@ -18,8 +18,8 @@ By default, both `opencode-stack.sh` and the TypeScript local status checker loa
 For the normal source/deployment layout:
 
 ```text
-/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh
-/var/opt/opencode-telegram-group-topics-bot/opencode-stack.services.conf
+/var/opt/multitreadsbot-ocv2/opencode-stack.sh
+/var/opt/multitreadsbot-ocv2/opencode-stack.services.conf
 ```
 
 Set `OPENCODE_STACK_SERVICES_CONFIG` to an absolute path when the inventory lives elsewhere:
@@ -29,7 +29,7 @@ OPENCODE_STACK_SERVICES_CONFIG=/etc/opencode-stack/services.conf \
   ./opencode-stack.sh status --json
 ```
 
-For local `/status`, the bot derives the colocated path from `OPENCODE_STACK_SCRIPT` when that environment variable is set. Otherwise it uses `/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh` as the script location. `OPENCODE_STACK_SERVICES_CONFIG` overrides both.
+For local `/status`, the bot derives the colocated path from `OPENCODE_STACK_SCRIPT` when that environment variable is set. Otherwise it uses `/var/opt/multitreadsbot-ocv2/opencode-stack.sh` as the script location. `OPENCODE_STACK_SERVICES_CONFIG` overrides both.
 
 ## Example Inventory
 
