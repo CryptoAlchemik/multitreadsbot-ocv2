@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.44.0] - 2026-10-30
 
+Commits: `684091d`, `eacccd5`, `241cc50`, `22926cc`, `75e6b7a`
+
 ### Added
 
 - Choose allowed commands per binding in /remote_se wizard for remote topics
