@@ -13,15 +13,19 @@ vi.mock("../../../src/bot/scope.js", async (importOriginal) => {
   return { ...actual, getScopeFromContext: mocked.getScopeFromContext };
 });
 
-vi.mock("../../../src/transcribe/topic.js", () => ({
-  createTranscribeTopic: mocked.createTranscribeTopic,
-  getTranscribeTopic: () => {
-    const settings = mocked.getTranscribeSettings();
-    return settings.chatId !== undefined && settings.threadId !== undefined
-      ? { chatId: settings.chatId, threadId: settings.threadId }
-      : null;
-  },
-}));
+vi.mock("../../../src/transcribe/topic.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/transcribe/topic.js")>();
+  return {
+    ...actual,
+    createTranscribeTopic: mocked.createTranscribeTopic,
+    getTranscribeTopic: () => {
+      const settings = mocked.getTranscribeSettings();
+      return settings.chatId !== undefined && settings.threadId !== undefined
+        ? { chatId: settings.chatId, threadId: settings.threadId }
+        : null;
+    },
+  };
+});
 
 vi.mock("../../../src/utils/logger.js", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -76,7 +80,7 @@ describe("handleTranscribeCommand", () => {
     await handleTranscribeCommand(ctx);
 
     expect(mocked.createTranscribeTopic).not.toHaveBeenCalled();
-    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("/transcribe"));
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("/whisper"));
   });
 
   it("rejects the command in a non-forum group", async () => {
@@ -87,9 +91,34 @@ describe("handleTranscribeCommand", () => {
     expect(mocked.createTranscribeTopic).not.toHaveBeenCalled();
   });
 
-  it("does not create a second topic when one already exists", async () => {
+  it("does not create a second topic when one already exists and replies with its link", async () => {
     mocked.getTranscribeSettings.mockReturnValue({ chatId: -100123, threadId: 555 });
     const ctx = createCtx("supergroup", true);
+
+    await handleTranscribeCommand(ctx);
+
+    expect(mocked.createTranscribeTopic).not.toHaveBeenCalled();
+    expect(ctx.reply).toHaveBeenCalledWith(
+      "📝 The transcriptions topic already exists: https://t.me/c/123/555",
+    );
+  });
+
+  it("links the existing topic by username when the chat has one", async () => {
+    mocked.getTranscribeSettings.mockReturnValue({ chatId: -100123, threadId: 555 });
+    const ctx = createCtx("supergroup", true);
+    (ctx.chat as { username?: string }).username = "mygroup";
+
+    await handleTranscribeCommand(ctx);
+
+    expect(ctx.reply).toHaveBeenCalledWith(
+      "📝 The transcriptions topic already exists: https://t.me/mygroup/555",
+    );
+  });
+
+  it("falls back to the plain notice when the existing topic cannot be linked", async () => {
+    mocked.getTranscribeSettings.mockReturnValue({ chatId: 123, threadId: 555 });
+    const ctx = createCtx("supergroup", true);
+    ctx.chat.id = 123;
 
     await handleTranscribeCommand(ctx);
 

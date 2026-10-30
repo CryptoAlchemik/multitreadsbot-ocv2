@@ -370,7 +370,7 @@ describe("bot command registration", () => {
     ["remote_se", mocked.remoteSeCommand],
     ["open", mocked.openCommand],
     ["projects", mocked.projectsCommand],
-    ["transcribe", mocked.handleTranscribeCommand],
+    ["whisper", mocked.handleTranscribeCommand],
   ] as const)("routes /%s to its registered command handler", async (command, handler) => {
     // Given
     mocked.getCurrentProject.mockReturnValue(undefined);
