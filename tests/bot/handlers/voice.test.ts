@@ -116,6 +116,28 @@ describe("bot/handlers/voice", () => {
     expect(processPromptMock).not.toHaveBeenCalled();
   });
 
+  it("forwards voice and audio duration to transcription", async () => {
+    const { handleVoiceMessage } = await loadVoiceModule();
+    const { ctx } = createVoiceContext();
+    ctx.message!.voice!.duration = 60;
+    const { deps, transcribeMock } = createVoiceDeps();
+
+    await handleVoiceMessage(ctx, deps);
+
+    expect(transcribeMock).toHaveBeenLastCalledWith(expect.any(Buffer), "file_1.oga", {
+      durationSeconds: 60,
+    });
+
+    ctx.message = {
+      audio: { file_id: "audio-file-id", duration: 90 },
+    } as unknown as Context["message"];
+    await handleVoiceMessage(ctx, deps);
+
+    expect(transcribeMock).toHaveBeenLastCalledWith(expect.any(Buffer), "file_1.oga", {
+      durationSeconds: 90,
+    });
+  });
+
   it("adds STT note to the prompt when configured", async () => {
     vi.stubEnv("STT_NOTE_PROMPT", "Infer the intended meaning from context.");
 
