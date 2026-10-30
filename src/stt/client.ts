@@ -1,10 +1,27 @@
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
 
-const STT_REQUEST_TIMEOUT_MS = 60_000;
+const STT_FALLBACK_TIMEOUT_MS = 120_000;
 
 export interface SttResult {
   text: string;
+}
+
+export interface TranscribeAudioOptions {
+  durationSeconds?: number;
+  timeoutMs?: number;
+}
+
+/**
+ * Returns the STT request timeout for audio of the given duration: `duration * 2 + 30` seconds.
+ * Falls back to 120 s when the duration is unknown or not a finite positive number.
+ */
+export function computeSttTimeoutMs(durationSeconds?: number): number {
+  if (durationSeconds === undefined || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    return STT_FALLBACK_TIMEOUT_MS;
+  }
+
+  return (durationSeconds * 2 + 30) * 1000;
 }
 
 /**
@@ -21,10 +38,15 @@ export function isSttConfigured(): boolean {
  *
  * @param audioBuffer - Raw audio file bytes (ogg, mp3, wav, m4a, webm, etc.)
  * @param filename    - Original filename with extension (used by the API to detect format)
+ * @param options     - Optional `durationSeconds` (scales the timeout) or explicit `timeoutMs` (wins)
  * @returns Transcribed text
  * @throws Error if STT is not configured, the request fails, or the response is invalid
  */
-export async function transcribeAudio(audioBuffer: Buffer, filename: string): Promise<SttResult> {
+export async function transcribeAudio(
+  audioBuffer: Buffer,
+  filename: string,
+  options?: TranscribeAudioOptions,
+): Promise<SttResult> {
   if (!isSttConfigured()) {
     throw new Error("STT is not configured: STT_API_URL and STT_API_KEY are required");
   }
@@ -44,8 +66,9 @@ export async function transcribeAudio(audioBuffer: Buffer, filename: string): Pr
     `[STT] Sending transcription request: url=${url}, model=${config.stt.model}, filename=${filename}, size=${audioBuffer.length} bytes`,
   );
 
+  const timeoutMs = options?.timeoutMs ?? computeSttTimeoutMs(options?.durationSeconds);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), STT_REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(url, {
@@ -75,7 +98,7 @@ export async function transcribeAudio(audioBuffer: Buffer, filename: string): Pr
     return { text: data.text };
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
-      throw new Error(`STT request timed out after ${STT_REQUEST_TIMEOUT_MS}ms`);
+      throw new Error(`STT request timed out after ${timeoutMs}ms`);
     }
 
     throw err;

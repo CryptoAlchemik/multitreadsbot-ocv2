@@ -5,7 +5,12 @@ import type { Context } from "grammy";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { SocksProxyAgent } from "socks-proxy-agent";
 import { config } from "../../config.js";
-import { isSttConfigured, transcribeAudio, type SttResult } from "../../stt/client.js";
+import {
+  isSttConfigured,
+  transcribeAudio,
+  type SttResult,
+  type TranscribeAudioOptions,
+} from "../../stt/client.js";
 import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
@@ -95,7 +100,11 @@ export interface VoiceMessageDeps extends ProcessPromptDeps {
     ctx: Context,
     fileId: string,
   ) => Promise<{ buffer: Buffer; filename: string } | null>;
-  transcribeAudio?: (audioBuffer: Buffer, filename: string) => Promise<SttResult>;
+  transcribeAudio?: (
+    audioBuffer: Buffer,
+    filename: string,
+    options?: TranscribeAudioOptions,
+  ) => Promise<SttResult>;
   processPrompt?: (
     ctx: Context,
     text: string,
@@ -174,6 +183,7 @@ export async function handleVoiceMessage(ctx: Context, deps: VoiceMessageDeps): 
   const voice = ctx.message?.voice;
   const audio = ctx.message?.audio;
   const fileId = voice?.file_id ?? audio?.file_id;
+  const durationSeconds = voice?.duration ?? audio?.duration;
 
   if (!fileId) {
     logger.warn("[Voice] Received voice/audio message with no file_id");
@@ -202,7 +212,7 @@ export async function handleVoiceMessage(ctx: Context, deps: VoiceMessageDeps): 
     }
 
     // Transcribe the audio
-    const result = await transcribe(fileData.buffer, fileData.filename);
+    const result = await transcribe(fileData.buffer, fileData.filename, { durationSeconds });
 
     const recognizedText = result.text.trim();
     if (!recognizedText) {

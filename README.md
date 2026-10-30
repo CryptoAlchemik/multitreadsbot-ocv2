@@ -276,7 +276,7 @@ Keep your `.env` private. It contains your bot token.
 
 ### Optional: Voice and Audio Transcription
 
-If `STT_API_URL` and `STT_API_KEY` are set, the bot can transcribe Telegram voice/audio messages before sending them to OpenCode.
+If `STT_API_URL` and `STT_API_KEY` are set, the bot can transcribe Telegram voice/audio messages before sending them to OpenCode. The transcription request timeout scales with the audio length (`duration * 2 + 30` seconds, e.g. 150 s for a 60 s message) and falls back to 120 s when the duration is unknown.
 
 If TTS credentials are configured, you can toggle spoken replies globally with `/tts`. The `/tts` card also lets you pick the TTS service (only configured ones are offered), the Gemini model (2.5 via `generateContent`, 3.x via the Interactions API) and the voice (Piper voices come from the running service). The choices are stored in `settings.json`, override `TTS_PROVIDER` / `TTS_GEMINI_MODEL` / `TTS_GEMINI_VOICE` / `TTS_PIPER_VOICE`, and persist across restarts.
 

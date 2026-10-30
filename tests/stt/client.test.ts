@@ -43,7 +43,18 @@ vi.mock("../../src/config.js", () => ({
   },
 }));
 
-import { isSttConfigured, transcribeAudio } from "../../src/stt/client.js";
+import { computeSttTimeoutMs, isSttConfigured, transcribeAudio } from "../../src/stt/client.js";
+
+describe("computeSttTimeoutMs", () => {
+  it("scales with duration: duration * 2 + 30 seconds", () => {
+    expect(computeSttTimeoutMs(60)).toBe(150_000);
+    expect(computeSttTimeoutMs(1)).toBe(32_000);
+  });
+
+  it.each([undefined, 0, -5, NaN, Infinity])("falls back to 120 s for %s", (duration) => {
+    expect(computeSttTimeoutMs(duration)).toBe(120_000);
+  });
+});
 
 describe("isSttConfigured", () => {
   beforeEach(() => {
@@ -176,5 +187,63 @@ describe("transcribeAudio", () => {
     await expect(transcribeAudio(audioBuffer, "voice.oga")).rejects.toThrow(
       "STT API response does not contain a text field",
     );
+  });
+
+  it("aborts after the duration-based timeout and reports it", async () => {
+    vi.useFakeTimers();
+    try {
+      let receivedSignal: AbortSignal | undefined;
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            receivedSignal = init?.signal ?? undefined;
+            receivedSignal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+
+      const audioBuffer = Buffer.from("fake-audio-data");
+      const result = transcribeAudio(audioBuffer, "voice.oga", { durationSeconds: 60 });
+      const assertion = expect(result).rejects.toThrow("STT request timed out after 150000ms");
+
+      await vi.advanceTimersByTimeAsync(149_999);
+      expect(receivedSignal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(receivedSignal?.aborted).toBe(true);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("explicit timeoutMs overrides the duration-based timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      let receivedSignal: AbortSignal | undefined;
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            receivedSignal = init?.signal ?? undefined;
+            receivedSignal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+
+      const audioBuffer = Buffer.from("fake-audio-data");
+      const result = transcribeAudio(audioBuffer, "voice.oga", {
+        durationSeconds: 60,
+        timeoutMs: 5_000,
+      });
+      const assertion = expect(result).rejects.toThrow("STT request timed out after 5000ms");
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(receivedSignal?.aborted).toBe(true);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
