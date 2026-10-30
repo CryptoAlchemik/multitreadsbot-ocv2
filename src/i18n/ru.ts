@@ -372,6 +372,10 @@ export const ru: I18nDictionary = {
   "remote_se.details":
     "Удаленная сессия «{topicName}»\n• Чат: {chatId}\n• Топик: #{threadId}\n• Разрешенные пользователи: {users}\n• Режим подтверждений: {mode}",
   "remote_se.button.edit_users": "👥 Изменить пользователей",
+  "remote_se.button.edit_commands": "⌨️ Изменить разрешенные команды",
+  "remote_se.prompt_commands_edit":
+    "Выберите команды, которые удаленные пользователи могут использовать в этом топике. Нажимайте, чтобы переключить, затем «Готово», чтобы сохранить.",
+  "remote_se.commands_updated": "✅ Список разрешенных команд обновлен.",
   "remote_se.button.edit_mode": "🛡️ Изменить режим подтверждений",
   "remote_se.button.delete": "❌ Удалить привязку",
   "remote_se.button.back": "⬅️ Назад",

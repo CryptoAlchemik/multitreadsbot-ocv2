@@ -1,5 +1,6 @@
 import type { Context } from "grammy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getRemoteSelectableCommandNames } from "../../../src/bot/commands/definitions.js";
 import { interactionManager } from "../../../src/interaction/manager.js";
 
 const mocked = vi.hoisted(() => ({
@@ -246,17 +247,22 @@ describe("bot/commands/remote_se", () => {
       approvalMode: "local",
     } as const;
 
-    async function click(data: string) {
+    async function click(
+      data: string,
+      bindingOverrides: Partial<typeof binding> = {},
+      metadata: Record<string, unknown> = {},
+    ) {
+      const current = { ...binding, ...bindingOverrides };
       interactionManager.start(
         {
           kind: "custom",
           expectedInput: "callback",
-          metadata: { projectId: "p1", projectWorktree: "/repo", originChatId: 111 },
+          metadata: { projectId: "p1", projectWorktree: "/repo", originChatId: 111, ...metadata },
         },
         "chat:111",
       );
-      mocked.getTopicBinding.mockReturnValue(binding);
-      mocked.getTopicSessionBindings.mockReturnValue({ "222:2": binding });
+      mocked.getTopicBinding.mockReturnValue(current);
+      mocked.getTopicSessionBindings.mockReturnValue({ "222:2": current });
       const { handleRemoteSeCallback } = await import("../../../src/bot/commands/remote_se.js");
       const handled = await handleRemoteSeCallback(
         {
@@ -264,6 +270,7 @@ describe("bot/commands/remote_se", () => {
           callbackQuery: { data },
           answerCallbackQuery: mocked.answerCallbackQuery,
           editMessageText: mocked.editMessageText,
+          editMessageReplyMarkup: vi.fn(),
           reply: vi.fn(),
         } as unknown as Context,
         { ensureEventSubscription: mocked.ensureEventSubscription },
@@ -309,6 +316,88 @@ describe("bot/commands/remote_se", () => {
       expect(JSON.stringify(mocked.editMessageText.mock.calls[0]?.[1]?.reply_markup)).toContain(
         "remote_se:edit:222:2",
       );
+    });
+
+    it("offers the commands editor on the details card", async () => {
+      await click("remote_se:edit:222:2");
+
+      const options = mocked.editMessageText.mock.calls[0]?.[1];
+      expect(JSON.stringify(options?.reply_markup)).toContain("remote_se:commands:222:2");
+    });
+
+    it("opens the commands editor pre-filled with the binding's allowed commands", async () => {
+      expect(await click("remote_se:commands:222:2", { allowedCommands: ["status"] })).toBe(true);
+
+      expect(interactionManager.getSnapshot("chat:111")?.metadata).toMatchObject({
+        stage: "remote_se:allowed_commands",
+        editChatId: 222,
+        editThreadId: 2,
+        allowedCommands: ["status"],
+      });
+      const callbacks = JSON.stringify(mocked.editMessageText.mock.calls[0]?.[1]?.reply_markup);
+      expect(callbacks).toContain("✅ /status");
+      expect(callbacks).toContain("⬜ /goal");
+    });
+
+    it("treats a binding without allowedCommands as all commands enabled", async () => {
+      expect(await click("remote_se:commands:222:2")).toBe(true);
+
+      expect(interactionManager.getSnapshot("chat:111")?.metadata.allowedCommands).toEqual(
+        getRemoteSelectableCommandNames(),
+      );
+    });
+
+    it("toggles a command while editing without leaving the editor", async () => {
+      const editMetadata = {
+        stage: "remote_se:allowed_commands",
+        editChatId: 222,
+        editThreadId: 2,
+        allowedCommands: ["goal", "status"],
+      };
+      const editMessageReplyMarkup = vi.fn();
+      interactionManager.start(
+        { kind: "custom", expectedInput: "callback", metadata: editMetadata },
+        "chat:111",
+      );
+      const { handleRemoteSeCallback } = await import("../../../src/bot/commands/remote_se.js");
+
+      await handleRemoteSeCallback(
+        {
+          chat: { id: 111, type: "supergroup" },
+          callbackQuery: { data: "remote_se:cmd:goal" },
+          answerCallbackQuery: mocked.answerCallbackQuery,
+          editMessageReplyMarkup,
+        } as unknown as Context,
+        { ensureEventSubscription: mocked.ensureEventSubscription },
+      );
+
+      expect(interactionManager.getSnapshot("chat:111")?.metadata).toMatchObject({
+        stage: "remote_se:allowed_commands",
+        allowedCommands: ["status"],
+      });
+      expect(editMessageReplyMarkup).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves the selected commands on the binding when done is pressed while editing", async () => {
+      expect(
+        await click(
+          "remote_se:cmd_done",
+          {},
+          {
+            stage: "remote_se:allowed_commands",
+            editChatId: 222,
+            editThreadId: 2,
+            allowedCommands: ["status"],
+          },
+        ),
+      ).toBe(true);
+
+      expect(mocked.setTopicSessionBinding).toHaveBeenCalledWith(
+        "222:2",
+        expect.objectContaining({ allowedCommands: ["status"], allowedUserIds: [123] }),
+      );
+      expect(interactionManager.getSnapshot("chat:111")).toBeNull();
+      expect(mocked.editMessageText).toHaveBeenCalledWith(expect.stringContaining("✅"));
     });
   });
 

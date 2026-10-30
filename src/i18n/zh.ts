@@ -5,6 +5,10 @@ export const zh: I18nDictionary = {
   "remote_se.prompt_commands":
     "第 3/4 步：选择远程用户可在此话题中使用的命令。默认全部启用；点击即可切换。",
   "remote_se.button.commands_done": "✅ 完成",
+  "remote_se.button.edit_commands": "⌨️ 编辑允许的命令",
+  "remote_se.prompt_commands_edit":
+    "选择远程用户可在此话题中使用的命令。点击切换，然后按“完成”保存。",
+  "remote_se.commands_updated": "✅ 允许的命令已更新。",
   "remote_se.command_not_allowed": "⚠️ 此话题中远程用户不能使用 /{command}。",
   "cmd.description.status": "服务器和会话状态",
   "cmd.description.new": "创建新会话",

@@ -5,6 +5,10 @@ export const de: I18nDictionary = {
   "remote_se.prompt_commands":
     "Schritt 3/4: Wähle die Befehle, die Remote-Nutzer in diesem Topic verwenden dürfen. Standardmäßig sind alle aktiv; tippen zum Umschalten.",
   "remote_se.button.commands_done": "✅ Fertig",
+  "remote_se.button.edit_commands": "⌨️ Erlaubte Befehle bearbeiten",
+  "remote_se.prompt_commands_edit":
+    "Wähle die Befehle, die Remote-Nutzer in diesem Topic verwenden dürfen. Tippen zum Umschalten, dann „Fertig“ zum Speichern.",
+  "remote_se.commands_updated": "✅ Erlaubte Befehle aktualisiert.",
   "remote_se.command_not_allowed":
     "⚠️ /{command} ist für Remote-Nutzer in diesem Topic nicht aktiviert.",
   "cmd.description.status": "Server- und Sitzungsstatus",

@@ -424,6 +424,10 @@ export const en = {
   "remote_se.details":
     "Remote session “{topicName}”\n• Chat: {chatId}\n• Topic: #{threadId}\n• Allowed users: {users}\n• Approval mode: {mode}",
   "remote_se.button.edit_users": "👥 Edit allowed users",
+  "remote_se.button.edit_commands": "⌨️ Edit allowed commands",
+  "remote_se.prompt_commands_edit":
+    "Choose the commands remote users may run in this topic. Tap to toggle, then press Done to save.",
+  "remote_se.commands_updated": "✅ Allowed commands updated.",
   "remote_se.button.edit_mode": "🛡️ Edit approval mode",
   "remote_se.button.delete": "❌ Remove binding",
   "remote_se.button.back": "⬅️ Back",

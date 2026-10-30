@@ -11,6 +11,7 @@ import {
   deleteRemoteSessionBinding,
   type RemoteSeApprovalMode,
 } from "./remote_se_session.js";
+import { getRemoteSelectableCommandNames } from "./definitions.js";
 import {
   INTERACTION_STAGE,
   REMOTE_SE_COMMAND_CALLBACK_PREFIX,
@@ -44,10 +45,16 @@ function getRemoteBindings() {
   return Object.values(getTopicSessionBindings()).filter((binding) => binding.isRemote);
 }
 
+function readSelectedCommands(metadata: Record<string, unknown>): string[] {
+  return Array.isArray(metadata.allowedCommands) ? (metadata.allowedCommands as string[]) : [];
+}
+
 function buildDetailsKeyboard(chatId: number, threadId: number): InlineKeyboard {
   const suffix = `${chatId}:${threadId}`;
   return new InlineKeyboard()
     .text(t("remote_se.button.edit_users"), `remote_se:users:${suffix}`)
+    .row()
+    .text(t("remote_se.button.edit_commands"), `remote_se:commands:${suffix}`)
     .row()
     .text(t("remote_se.button.edit_mode"), `remote_se:mode_menu:${suffix}`)
     .row()
@@ -97,12 +104,7 @@ export async function handleRemoteSeCallback(ctx: Context, deps: RemoteSeDeps): 
     state?.metadata.stage === INTERACTION_STAGE.ALLOWED_COMMANDS
   ) {
     const command = data.slice(REMOTE_SE_COMMAND_CALLBACK_PREFIX.length);
-    const selected = toggleRemoteCommand(
-      Array.isArray(state.metadata.allowedCommands)
-        ? (state.metadata.allowedCommands as string[])
-        : [],
-      command,
-    );
+    const selected = toggleRemoteCommand(readSelectedCommands(state.metadata), command);
     interactionManager.transition(
       { expectedInput: "callback", metadata: { ...state.metadata, allowedCommands: selected } },
       scopeKey,
@@ -115,6 +117,22 @@ export async function handleRemoteSeCallback(ctx: Context, deps: RemoteSeDeps): 
     data === REMOTE_SE_COMMANDS_DONE_CALLBACK &&
     state?.metadata.stage === INTERACTION_STAGE.ALLOWED_COMMANDS
   ) {
+    const editChatId = state.metadata.editChatId;
+    const editThreadId = state.metadata.editThreadId;
+    if (typeof editChatId === "number" && typeof editThreadId === "number") {
+      const binding = getTopicBinding(editChatId, editThreadId);
+      if (!binding) {
+        return false;
+      }
+      await ctx.answerCallbackQuery();
+      setTopicSessionBinding(`${editChatId}:${editThreadId}`, {
+        ...binding,
+        allowedCommands: readSelectedCommands(state.metadata),
+      });
+      interactionManager.clear(INTERACTION_CLEAR_REASON.MANUAL, scopeKey);
+      await ctx.editMessageText(t("remote_se.commands_updated"));
+      return true;
+    }
     interactionManager.transition(
       {
         expectedInput: "callback",
@@ -167,6 +185,33 @@ export async function handleRemoteSeCallback(ctx: Context, deps: RemoteSeDeps): 
       }),
       { reply_markup: buildDetailsKeyboard(binding.chatId, binding.threadId) },
     );
+    return true;
+  }
+  if (data.startsWith("remote_se:commands:") && state) {
+    const target = parseBindingTarget(data);
+    const binding = target && getTopicBinding(target.chatId, target.threadId);
+    if (!target || !binding) {
+      return false;
+    }
+    const { chatId, threadId } = target;
+    const selected = binding.allowedCommands ?? getRemoteSelectableCommandNames();
+    await ctx.answerCallbackQuery();
+    interactionManager.transition(
+      {
+        expectedInput: "callback",
+        metadata: {
+          ...state.metadata,
+          stage: INTERACTION_STAGE.ALLOWED_COMMANDS,
+          editChatId: chatId,
+          editThreadId: threadId,
+          allowedCommands: selected,
+        },
+      },
+      scopeKey,
+    );
+    await ctx.editMessageText(t("remote_se.prompt_commands_edit"), {
+      reply_markup: buildCommandsKeyboard(selected),
+    });
     return true;
   }
   if (data.startsWith("remote_se:mode_menu:") && state) {
