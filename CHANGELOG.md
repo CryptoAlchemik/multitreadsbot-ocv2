@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.44.1-29] - 2026-10-30
 
+Commits: `2387af0`, `49a8ce7`
+
 ### Fixed
 
 - ocv2-bot no longer inherits the OpenCode server password as OPENCHAMBER_UI_PASSWORD, which broke /goal with HTTP 401
