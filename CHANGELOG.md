@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.44.1-29] - 2026-10-30
+
+### Fixed
+
+- ocv2-bot no longer inherits the OpenCode server password as OPENCHAMBER_UI_PASSWORD, which broke /goal with HTTP 401
+
 ## [0.44.0] - 2026-10-30
 
 Commits: `684091d`, `eacccd5`, `241cc50`, `22926cc`, `75e6b7a`
@@ -430,7 +436,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.1-29...HEAD
+[0.44.1-29]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.0...v0.44.1-29
 [0.44.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40.21...v0.43.0
 [0.42.1-42.40.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40...v0.42.1-42.40.21
