@@ -11,6 +11,7 @@ export const es: I18nDictionary = {
   "remote_se.commands_updated": "✅ Comandos permitidos actualizados.",
   "remote_se.command_not_allowed":
     "⚠️ /{command} no está habilitado para usuarios remotos en este tema.",
+  "remote_se.callback_not_allowed": "No tienes permiso para usar esta sesión.",
   "cmd.description.status": "Estado del servidor y de la sesión",
   "cmd.description.new": "Crear una sesión nueva",
   "cmd.description.end": "Finalizar y archivar la sesión del tema actual",

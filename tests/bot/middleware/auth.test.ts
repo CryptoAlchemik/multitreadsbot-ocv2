@@ -210,6 +210,104 @@ describe("authMiddleware remote sessions", () => {
   });
 });
 
+describe("authMiddleware per-topic remote access", () => {
+  const remoteBinding = (threadId: number, allowedUserIds: number[]) => ({
+    serverId: "staging",
+    scopeKey: `-100123:${threadId}`,
+    chatId: -100123,
+    threadId,
+    sessionId: `s${threadId}`,
+    projectId: "p1",
+    status: "active",
+    createdAt: 1,
+    updatedAt: 1,
+    isRemote: true,
+    allowedUserIds,
+    approvalMode: "admin",
+  });
+
+  function createCallbackContext(userId: number, threadId: number): Context {
+    return {
+      from: { id: userId, is_bot: false, first_name: "User" },
+      chat: { id: -100123, type: "supergroup" },
+      callbackQuery: {
+        id: "cb1",
+        data: "orchestrator:mode",
+        message: { message_thread_id: threadId, is_topic_message: true },
+      },
+      answerCallbackQuery: vi.fn().mockResolvedValue(true),
+    } as unknown as Context;
+  }
+
+  async function runMessage(userId: number, threadId: number) {
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+    const ctx = createContext(userId, threadId, "hello agent");
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    await authMiddleware(ctx, next);
+    return { next, ctx };
+  }
+
+  async function runCallback(userId: number, threadId: number) {
+    const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+    const ctx = createCallbackContext(userId, threadId);
+    const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+    await authMiddleware(ctx, next);
+    return { next, ctx };
+  }
+
+  beforeEach(() => {
+    mocked.getTopicSessionBindings.mockReset();
+    mocked.getGroupAllowedUserIds.mockReset();
+    mocked.getGroupAllowedUserIds.mockReturnValue([362899297, 6194574712]);
+    mocked.getTopicSessionBindings.mockReturnValue({
+      "-100123:2": remoteBinding(2, [12345]),
+      "-100123:5": remoteBinding(5, [777]),
+    });
+  });
+
+  it("allows a bound user's message in that topic", async () => {
+    const { next } = await runMessage(12345, 2);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks a group user missing from the topic binding for messages", async () => {
+    const { next, ctx } = await runMessage(6194574712, 2);
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.reply).not.toHaveBeenCalled();
+  });
+
+  it("blocks a group user missing from the topic binding for callback queries", async () => {
+    const { next, ctx } = await runCallback(6194574712, 2);
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({
+      text: "You are not allowed to use this session.",
+    });
+  });
+
+  it("blocks a user approved in another remote topic of the same group", async () => {
+    const { next } = await runCallback(777, 2);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("allows the bound user's callback in that topic and resolves the callback thread", async () => {
+    const { next, ctx } = await runCallback(12345, 2);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.answerCallbackQuery).not.toHaveBeenCalled();
+  });
+
+  it("allows the admin in any remote topic for callbacks and messages", async () => {
+    const callback = await runCallback(7413135543, 2);
+    const message = await runMessage(7413135543, 5);
+    expect(callback.next).toHaveBeenCalledTimes(1);
+    expect(message.next).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps non-remote topics on the group-level access rules", async () => {
+    const { next } = await runCallback(6194574712, 9);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("authMiddleware allowed user list", () => {
   beforeEach(() => {
     mocked.getTopicSessionBindings.mockReset();

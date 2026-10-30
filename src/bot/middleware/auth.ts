@@ -21,6 +21,13 @@ export function isRemoteCommandAllowed(
   return binding.allowedCommands.includes(commandName);
 }
 
+async function denyCallbackQuery(ctx: Context): Promise<void> {
+  if (!ctx.callbackQuery) {
+    return;
+  }
+  await ctx.answerCallbackQuery({ text: t("remote_se.callback_not_allowed") }).catch(() => {});
+}
+
 export async function authMiddleware(ctx: Context, next: NextFunction): Promise<void> {
   const userId = ctx.from?.id;
 
@@ -40,15 +47,16 @@ export async function authMiddleware(ctx: Context, next: NextFunction): Promise<
     const remoteBindings = Object.values(bindings).filter(
       (candidate) => candidate.chatId === scope.chatId && candidate.isRemote,
     );
-    const isGroupUser =
-      getGroupAllowedUserIds(scope.chatId).includes(userId) ||
-      remoteBindings.some((candidate) => candidate.allowedUserIds?.includes(userId));
+    const isGeneral = scope.threadId === null || scope.threadId === 1;
+    const remoteBinding = isGeneral
+      ? undefined
+      : remoteBindings.find((candidate) => candidate.threadId === scope.threadId);
+    const isGroupUser = remoteBinding
+      ? remoteBinding.allowedUserIds?.includes(userId) === true
+      : getGroupAllowedUserIds(scope.chatId).includes(userId) ||
+        remoteBindings.some((candidate) => candidate.allowedUserIds?.includes(userId));
     if (isGroupUser) {
-      const isGeneral = scope.threadId === null || scope.threadId === 1;
       const command = ctx.message?.text?.trim().split(/\s+/)[0]?.split("@")[0].toLowerCase();
-      const remoteBinding = remoteBindings.find(
-        (candidate) => candidate.threadId === scope.threadId,
-      );
       const isBlockedRemoteCommand =
         !isGeneral &&
         remoteBinding !== undefined &&
@@ -74,6 +82,7 @@ export async function authMiddleware(ctx: Context, next: NextFunction): Promise<
       logger.debug(
         `[Auth] Ignoring General message from group user: userId=${userId}, chatId=${scope.chatId}`,
       );
+      await denyCallbackQuery(ctx);
       return;
     }
   }
@@ -82,6 +91,7 @@ export async function authMiddleware(ctx: Context, next: NextFunction): Promise<
   logger.warn(
     `Unauthorized access attempt from user ID: ${userId}, chatId=${ctx.chat?.id ?? "none"}`,
   );
+  await denyCallbackQuery(ctx);
 
   // Actively hide commands for unauthorized users by setting empty command list
   // Only do this if the chat is NOT the authorized user's chat
