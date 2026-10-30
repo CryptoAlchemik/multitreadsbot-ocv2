@@ -14,6 +14,32 @@ export interface TranscribeTopicRef {
 
 let pendingTopicCreation: Promise<TranscribeTopicRef> | null = null;
 
+const SUPERGROUP_ID_PREFIX = "-100";
+
+/**
+ * Builds a link to a forum topic. Uses the public username when known, otherwise the
+ * `t.me/c/` form for supergroups (`-100<N>` → `t.me/c/<N>`). Returns undefined when the
+ * chat cannot be linked (e.g. a basic group without a username).
+ */
+export function buildTopicLink(params: {
+  chatId: number;
+  threadId: number;
+  username?: string;
+}): string | undefined {
+  if (params.username) {
+    return `https://t.me/${params.username}/${params.threadId}`;
+  }
+  const chatIdText = String(params.chatId);
+  if (!chatIdText.startsWith(SUPERGROUP_ID_PREFIX)) {
+    return undefined;
+  }
+  const internalId = chatIdText.slice(SUPERGROUP_ID_PREFIX.length);
+  if (!/^\d+$/.test(internalId)) {
+    return undefined;
+  }
+  return `https://t.me/c/${internalId}/${params.threadId}`;
+}
+
 /** Returns the stored transcription topic, or null if it has not been created yet. */
 export function getTranscribeTopic(): TranscribeTopicRef | null {
   const { chatId, threadId } = getTranscribeSettings();
@@ -35,7 +61,7 @@ export function isTranscribeTopicContext(ctx: Context): boolean {
 
 /**
  * Creates the transcription topic and persists it. Concurrent calls share one creation so
- * that two `/transcribe` commands cannot create two topics.
+ * that two `/whisper` commands cannot create two topics.
  */
 export async function createTranscribeTopic(
   api: Context["api"],

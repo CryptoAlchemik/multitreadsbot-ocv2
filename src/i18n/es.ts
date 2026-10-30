@@ -660,8 +660,9 @@ export const es: I18nDictionary = {
   "stt.error": "🔴 No se pudo reconocer el audio: {error}",
   "transcribe.topic_name": "📝 Transcripciones",
   "transcribe.topic_created": "📝 <b>Transcripciones</b>\n\nEnvía aquí un archivo de audio, nota de voz, video o documento y lo transcribiré. Usa los botones debajo de una transcripción para limpiarla o resumirla.",
-  "transcribe.topic_exists": "📝 El tema de transcripciones ya existe.",
-  "transcribe.wrong_place": "📝 Ejecuta /transcribe en el tema General de un grupo configurado.",
+  "transcribe.topic_exists": "📝 El tema de transcripciones ya existe: {link}",
+  "transcribe.topic_exists_no_link": "📝 El tema de transcripciones ya existe.",
+  "transcribe.wrong_place": "📝 Ejecuta /whisper en el tema General de un grupo configurado.",
   "transcribe.only_files": "📝 Envía aquí un archivo de audio, video o documento. Los mensajes de texto no se procesan en este tema.",
   "transcribe.too_large": "📝 El archivo es demasiado grande ({size} MB). El límite es de 20 MB.",
   "transcribe.processing": "📝 Transcribiendo...",
@@ -673,7 +674,7 @@ export const es: I18nDictionary = {
   "transcribe.working": "⏳ Procesando...",
   "transcribe.llm_error": "🔴 No se pudo procesar la transcripción: {error}",
   "transcribe.llm_empty": "🔴 El modelo devolvió un resultado vacío.",
-  "cmd.description.transcribe": "Crear el tema de transcripciones",
+  "cmd.description.whisper": "Crear el tema de transcripciones",
   "stt.empty_result": "🎤 No se detectó voz en el mensaje de audio.",
 
   "start.welcome_dm":
