@@ -60,7 +60,7 @@ Here is the exact schema supported by the server registry:
       "management": {
         "mode": "stack",
         "sshAlias": "dev-host",
-        "stackScript": "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh",
+        "stackScript": "/var/opt/multitreadsbot-ocv2/opencode-stack.sh",
         "statusFormat": "json"
       },
       "policy": {
@@ -128,7 +128,7 @@ A development server running on the same host as the bot.
   },
   "management": {
     "mode": "stack",
-    "stackScript": "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh",
+    "stackScript": "/var/opt/multitreadsbot-ocv2/opencode-stack.sh",
     "statusFormat": "json"
   },
   "policy": {
