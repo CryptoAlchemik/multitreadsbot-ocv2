@@ -76,6 +76,8 @@ fi
 
 export OPENCODE_SERVER_PASSWORD="${OPENCODE_SERVER_PASSWORD:-}"
 export OPENCHAMBER_UI_PASSWORD="${OPENCHAMBER_UI_PASSWORD:-$OPENCODE_SERVER_PASSWORD}"
+# The derived OpenChamber password must not reach the group bot: dotenv never overrides it.
+OCV2_BOT_UNSET_ENV="${OCV2_BOT_UNSET_ENV:-OPENCODE_SERVER_PASSWORD OPENCHAMBER_UI_PASSWORD}"
 
 OPENCODE_DIR="${OPENCODE_DIR:-/var/opt/opencode}"
 OPENCODE_BIN="${OPENCODE_BIN:-/root/.nvm/versions/node/v24.15.0/bin/opencode}"
