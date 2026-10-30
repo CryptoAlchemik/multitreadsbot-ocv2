@@ -31,7 +31,11 @@ vi.mock("../../src/utils/logger.js", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { createTranscribeTopic, getTranscribeTopic } from "../../src/transcribe/topic.js";
+import {
+  buildTopicLink,
+  createTranscribeTopic,
+  getTranscribeTopic,
+} from "../../src/transcribe/topic.js";
 
 function createApi() {
   return {
@@ -90,5 +94,36 @@ describe("transcribe topic", () => {
     mocked.getTranscribeSettings.mockReturnValue({ chatId: -100123, threadId: 555 });
 
     expect(getTranscribeTopic()).toEqual({ chatId: -100123, threadId: 555 });
+  });
+});
+
+describe("buildTopicLink", () => {
+  it("builds a t.me/c link for a supergroup id by stripping the -100 prefix", () => {
+    expect(buildTopicLink({ chatId: -1001234567890, threadId: 42 })).toBe(
+      "https://t.me/c/1234567890/42",
+    );
+  });
+
+  it("prefers the public username when available", () => {
+    expect(buildTopicLink({ chatId: -1001234567890, threadId: 42, username: "mygroup" })).toBe(
+      "https://t.me/mygroup/42",
+    );
+  });
+
+  it("returns undefined for a basic group id without a username", () => {
+    expect(buildTopicLink({ chatId: -123456, threadId: 42 })).toBeUndefined();
+  });
+
+  it("returns undefined for a positive private chat id without a username", () => {
+    expect(buildTopicLink({ chatId: 123456, threadId: 42 })).toBeUndefined();
+  });
+
+  it("returns undefined for a malformed supergroup id", () => {
+    expect(buildTopicLink({ chatId: -100, threadId: 42 })).toBeUndefined();
+    expect(buildTopicLink({ chatId: Number.NaN, threadId: 42 })).toBeUndefined();
+  });
+
+  it("uses the thread id as the message id in the link", () => {
+    expect(buildTopicLink({ chatId: -1001, threadId: 9999 })).toBe("https://t.me/c/1/9999");
   });
 });
