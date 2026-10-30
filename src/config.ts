@@ -295,6 +295,9 @@ export const config = {
     audioFormatInvalidValue: ttsAudioFormat.invalidValue,
     ffmpegPath: getEnvVar("FFMPEG_PATH", false) || "ffmpeg",
   },
+  transcribe: {
+    directory: getEnvVar("TRANSCRIBE_DIRECTORY", false) || "/var/opt/opencode-scratch/transcribe",
+  },
   pdf: {
     fallbackModel: getOptionalModelRefEnvVar(
       "PDF_MODEL",

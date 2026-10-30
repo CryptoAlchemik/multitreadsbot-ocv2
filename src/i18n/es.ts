@@ -658,6 +658,22 @@ export const es: I18nDictionary = {
   "stt.not_configured":
     "🎤 El reconocimiento de voz no está configurado.\n\nConfigura STT_API_URL y STT_API_KEY en .env para habilitarlo.",
   "stt.error": "🔴 No se pudo reconocer el audio: {error}",
+  "transcribe.topic_name": "📝 Transcripciones",
+  "transcribe.topic_created": "📝 <b>Transcripciones</b>\n\nEnvía aquí un archivo de audio, nota de voz, video o documento y lo transcribiré. Usa los botones debajo de una transcripción para limpiarla o resumirla.",
+  "transcribe.topic_exists": "📝 El tema de transcripciones ya existe.",
+  "transcribe.wrong_place": "📝 Ejecuta /transcribe en el tema General de un grupo configurado.",
+  "transcribe.only_files": "📝 Envía aquí un archivo de audio, video o documento. Los mensajes de texto no se procesan en este tema.",
+  "transcribe.too_large": "📝 El archivo es demasiado grande ({size} MB). El límite es de 20 MB.",
+  "transcribe.processing": "📝 Transcribiendo...",
+  "transcribe.error": "🔴 No se pudo transcribir el archivo: {error}",
+  "transcribe.empty_result": "📝 No se detectó voz en el archivo.",
+  "transcribe.expired": "Esta transcripción ha caducado. Envía el archivo de nuevo.",
+  "transcribe.button.fix": "✏️ Limpiar",
+  "transcribe.button.summary": "📋 Resumen",
+  "transcribe.working": "⏳ Procesando...",
+  "transcribe.llm_error": "🔴 No se pudo procesar la transcripción: {error}",
+  "transcribe.llm_empty": "🔴 El modelo devolvió un resultado vacío.",
+  "cmd.description.transcribe": "Crear el tema de transcripciones",
   "stt.empty_result": "🎤 No se detectó voz en el mensaje de audio.",
 
   "start.welcome_dm":

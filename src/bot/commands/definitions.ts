@@ -59,6 +59,7 @@ export const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
   { command: BOT_COMMAND.DEVOPS_SYNC, descriptionKey: "cmd.description.devops_sync" },
   { command: BOT_COMMAND.DEVOPS_REPORT, descriptionKey: "cmd.description.devops_report" },
   { command: BOT_COMMAND.QUOTAS, descriptionKey: "cmd.description.quotas" },
+  { command: BOT_COMMAND.TRANSCRIBE, descriptionKey: "cmd.description.transcribe" },
   { command: BOT_COMMAND.ORCHESTRATOR, descriptionKey: "cmd.description.orchestrator" },
   { command: BOT_COMMAND.HELP, descriptionKey: "cmd.description.help" },
 ];
