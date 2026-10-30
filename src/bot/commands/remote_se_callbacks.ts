@@ -13,10 +13,15 @@ import {
 } from "./remote_se_session.js";
 import {
   INTERACTION_STAGE,
+  REMOTE_SE_COMMAND_CALLBACK_PREFIX,
+  REMOTE_SE_COMMANDS_DONE_CALLBACK,
+  buildApprovalModeKeyboard,
+  buildCommandsKeyboard,
   buildPermissionsKeyboard,
   buildSessionsKeyboard,
   getPermissionsPrompt,
   startRemoteSeWizard,
+  toggleRemoteCommand,
 } from "./remote_se_wizard.js";
 
 type RemoteSeDeps = {
@@ -51,10 +56,7 @@ function buildDetailsKeyboard(chatId: number, threadId: number): InlineKeyboard 
     .text(t("remote_se.button.back"), "remote_se:action:list");
 }
 
-export async function handleRemoteSeCallback(
-  ctx: Context,
-  deps: RemoteSeDeps,
-): Promise<boolean> {
+export async function handleRemoteSeCallback(ctx: Context, deps: RemoteSeDeps): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
   if (!data?.startsWith("remote_se:")) {
     return false;
@@ -88,6 +90,42 @@ export async function handleRemoteSeCallback(
       scopeKey,
     );
     await ctx.editMessageText(t("remote_se.prompt_users"));
+    return true;
+  }
+  if (
+    data.startsWith(REMOTE_SE_COMMAND_CALLBACK_PREFIX) &&
+    state?.metadata.stage === INTERACTION_STAGE.ALLOWED_COMMANDS
+  ) {
+    const command = data.slice(REMOTE_SE_COMMAND_CALLBACK_PREFIX.length);
+    const selected = toggleRemoteCommand(
+      Array.isArray(state.metadata.allowedCommands)
+        ? (state.metadata.allowedCommands as string[])
+        : [],
+      command,
+    );
+    interactionManager.transition(
+      { expectedInput: "callback", metadata: { ...state.metadata, allowedCommands: selected } },
+      scopeKey,
+    );
+    await ctx.answerCallbackQuery();
+    await ctx.editMessageReplyMarkup({ reply_markup: buildCommandsKeyboard(selected) });
+    return true;
+  }
+  if (
+    data === REMOTE_SE_COMMANDS_DONE_CALLBACK &&
+    state?.metadata.stage === INTERACTION_STAGE.ALLOWED_COMMANDS
+  ) {
+    interactionManager.transition(
+      {
+        expectedInput: "callback",
+        metadata: { ...state.metadata, stage: INTERACTION_STAGE.APPROVAL_MODE },
+      },
+      scopeKey,
+    );
+    await ctx.answerCallbackQuery();
+    await ctx.editMessageText(t("remote_se.prompt_mode"), {
+      reply_markup: buildApprovalModeKeyboard(),
+    });
     return true;
   }
   if (data === "remote_se:action:new") {

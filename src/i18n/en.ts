@@ -395,7 +395,11 @@ export const en = {
   "remote_se.only_in_general":
     "⚠️ Remote session setup is only available in the General topic of the main chat.",
   "remote_se.prompt_chat_id":
-    "Step 1/3: Send the numeric ID of the third-party chat or forward a message from it.",
+    "Step 1/4: Send the numeric ID of the third-party chat or forward a message from it.",
+  "remote_se.prompt_commands":
+    "Step 3/4: Choose the commands remote users may run in this topic. All are enabled by default; tap to toggle.",
+  "remote_se.button.commands_done": "✅ Done",
+  "remote_se.command_not_allowed": "⚠️ /{command} is not enabled for remote users in this topic.",
   "remote_se.invalid_chat_id": "❌ Invalid chat ID. Please send a valid number.",
   "remote_se.bot_not_in_chat": "❌ The bot cannot access the specified chat.",
   "remote_se.chat_not_found":
@@ -405,11 +409,11 @@ export const en = {
   "remote_se.missing_manage_topics":
     "❌ The bot administrator account needs the Manage Topics permission.",
   "remote_se.button.retry": "🔄 Retry",
-  "remote_se.prompt_users": "Step 2/3: Send the allowed Telegram user IDs separated by commas.",
+  "remote_se.prompt_users": "Step 2/4: Send the allowed Telegram user IDs separated by commas.",
   "remote_se.invalid_users": "❌ No valid user IDs were provided.",
   "remote_se.mode_admin": "🛡️ Admin approvals in the origin General topic",
   "remote_se.mode_local": "👥 Local approvals in the remote session topic",
-  "remote_se.prompt_mode": "Step 3/3: Choose the permission approval mode.",
+  "remote_se.prompt_mode": "Step 4/4: Choose the permission approval mode.",
   "remote_se.creating": "🔄 Creating the remote session and forum topic...",
   "remote_se.creation_failed":
     "❌ Failed to create the remote session: {error}\n\nYou can retry the same step or cancel setup.",
@@ -854,13 +858,15 @@ export const en = {
   "goal.omo_forwarded": "🎯 Forwarding to OpenCode\n{command}",
   "goal.objective_too_long": "⚠️ Goal objective is too long (max {max} characters).",
   "goal.error": "🔴 Goal command failed. Check the bot logs for details.",
-  "goal.set": "🎯 Goal set and the objective was sent to the agent. It continues automatically until the goal is complete.",
+  "goal.set":
+    "🎯 Goal set and the objective was sent to the agent. It continues automatically until the goal is complete.",
   "goal.queued":
     "🎯 Goal accepted. The agent is busy now, so the goal is queued and will be sent to the agent after its current reply.",
   "goal.no_goal": "ℹ️ No goal set for this session.",
   "goal.cleared": "🗑 Goal cleared.",
   "goal.paused": "⏸ Goal paused.",
-  "goal.resumed": "▶️ Goal resumed and a continuation was sent to the agent. It continues automatically until the goal is complete.",
+  "goal.resumed":
+    "▶️ Goal resumed and a continuation was sent to the agent. It continues automatically until the goal is complete.",
   "goal.pinned_message": "🎯 Goal:\n{objective}",
   "goal.state.active": "active",
   "goal.state.paused": "paused",
@@ -900,11 +906,13 @@ export const en = {
     "🎤 Voice recognition is not configured.\n\nSet STT_API_URL and STT_API_KEY in .env to enable it.",
   "stt.error": "🔴 Failed to recognize audio: {error}",
   "transcribe.topic_name": "📝 Transcriptions",
-  "transcribe.topic_created": "📝 <b>Transcriptions</b>\n\nSend an audio, voice, video or document file here and I will transcribe it. Use the buttons under a transcript to clean it up or summarize it.",
+  "transcribe.topic_created":
+    "📝 <b>Transcriptions</b>\n\nSend an audio, voice, video or document file here and I will transcribe it. Use the buttons under a transcript to clean it up or summarize it.",
   "transcribe.topic_exists": "📝 The transcriptions topic already exists: {link}",
   "transcribe.topic_exists_no_link": "📝 The transcriptions topic already exists.",
   "transcribe.wrong_place": "📝 Run /whisper in the General topic of a configured group.",
-  "transcribe.only_files": "📝 Send an audio, voice, video or document file here. Text messages are not processed in this topic.",
+  "transcribe.only_files":
+    "📝 Send an audio, voice, video or document file here. Text messages are not processed in this topic.",
   "transcribe.too_large": "📝 File is too large ({size} MB). The limit is 20 MB.",
   "transcribe.processing": "📝 Transcribing...",
   "transcribe.error": "🔴 Failed to transcribe the file: {error}",
@@ -978,13 +986,16 @@ export const en = {
   "devops.alert.findings_changed": "🚨 <b>Watchdog findings changed</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog recovered</b>: no findings.",
   "devops.command.unavailable": "❌ DevOps integration unavailable.",
-  "devops.command.topic_active": "🛠 <b>DevOps &amp; System Health</b>\n\nForum topic active (thread ID: <code>{threadId}</code>).\nNew here? Press 📖 Guide. Usual flow: 📋 Status → 🔍 Check → 🔄 Sync (preview, then confirm).",
+  "devops.command.topic_active":
+    "🛠 <b>DevOps &amp; System Health</b>\n\nForum topic active (thread ID: <code>{threadId}</code>).\nNew here? Press 📖 Guide. Usual flow: 📋 Status → 🔍 Check → 🔄 Sync (preview, then confirm).",
   "devops.command.topic_failed": "❌ Failed to access DevOps topic.",
   "devops.check.running": "🔍 Running watchdog health check...",
   "devops.check.in_progress": "⏳ A watchdog check is already in progress.",
-  "devops.check.failed": "❌ Error running watchdog check: {error}\nNext: /devops_status to see whether the CLI is reachable.",
+  "devops.check.failed":
+    "❌ Error running watchdog check: {error}\nNext: /devops_status to see whether the CLI is reachable.",
   "devops.sync.running": "🔄 Extracting tasks and previewing the GitHub sync (dry run)...",
-  "devops.sync.failed": "❌ Error syncing tasks with GitHub: {error}\nNext: check GitHub auth (GH_CONFIG_DIR=/root/.config/gh gh auth status) and retry.",
+  "devops.sync.failed":
+    "❌ Error syncing tasks with GitHub: {error}\nNext: check GitHub auth (GH_CONFIG_DIR=/root/.config/gh gh auth status) and retry.",
   "devops.report.running": "📊 Fetching latest operations report...",
   "devops.report.failed": "❌ Error generating DevOps report: {error}",
   "devops.refresh.done": "♻️ Dashboard refreshed.",
@@ -1006,7 +1017,8 @@ export const en = {
     "❌ Could not create the orchestrator session. Check that the OpenCode server is running and retry /orchestrator on",
   "orchestrator.on.done":
     "✅ Orchestrator is on. Open the 🧭 Orchestrator topic. Next: /orchestrator mode auto for proactive mode, /orchestrator prio <project> high to set priorities.",
-  "orchestrator.off.done": "Orchestrator stopped. The topic and session are kept; /orchestrator on resumes it.",
+  "orchestrator.off.done":
+    "Orchestrator stopped. The topic and session are kept; /orchestrator on resumes it.",
   "orchestrator.mode.usage":
     "Usage: /orchestrator mode manual|auto\nmanual: digest only on request or critical alerts\nauto: the orchestrator is prompted whenever the situation changes",
   "orchestrator.mode.set": "✅ Mode: {mode}",
@@ -1015,8 +1027,7 @@ export const en = {
   "orchestrator.autonomy.set": "✅ Autonomy: {autonomy}",
   "orchestrator.interval.invalid": "Usage: /orchestrator interval <minutes>, from {min} to {max}",
   "orchestrator.interval.set": "✅ Check interval: {minutes} min",
-  "orchestrator.prio.usage":
-    "Usage: /orchestrator prio <project> high|normal|low|paused|clear",
+  "orchestrator.prio.usage": "Usage: /orchestrator prio <project> high|normal|low|paused|clear",
   "orchestrator.prio.set": "✅ Priority of {project}: {level}",
   "orchestrator.prio.cleared": "✅ Priority of {project} cleared",
   "orchestrator.tick.started": "⏳ Collecting the digest...",
@@ -1040,7 +1051,8 @@ export const en = {
   "cmd.description.devops_status": "DevOps: inventory, GitHub sync and timers status",
   "cmd.description.devops_discover": "DevOps: rediscover OpenCode projects and repos",
   "cmd.description.devops_tasks": "DevOps: extract tasks from OpenCode sessions",
-  "devops.card.github": "GitHub: active tasks <b>{active}</b>, tracked issues <b>{tracked}</b>, last sync {lastSync}",
+  "devops.card.github":
+    "GitHub: active tasks <b>{active}</b>, tracked issues <b>{tracked}</b>, last sync {lastSync}",
   "devops.card.boards": "Boards: {url}",
   "devops.button.status": "📋 Status",
   "devops.button.discover": "🗂 Projects",
@@ -1048,45 +1060,63 @@ export const en = {
   "devops.button.guide": "📖 Guide",
   "devops.button.sync_live": "✅ Push to GitHub",
   "devops.more": "… and {count} more",
-  "devops.guide": "📖 <b>DevOps: how to use</b>\n\n<b>Runs on its own (systemd):</b>\n• watchdog every 2 min — process health, incidents go to GitHub issues;\n• sync every 30 min — discover → tasks → GitHub issues + boards.\nThe bot checks the watchdog every 10 min and posts here only when findings change.\n\n<b>Where to start:</b>\n1. /devops_status (📋) — what is set up and what is missing.\n2. /devops_check (🔍) — process health right now.\n3. /devops_discover (🗂) — refresh the project list after adding a repo.\n4. /devops_tasks (📝) — collect tasks from OpenCode sessions.\n5. /devops_sync (🔄) — preview what goes to GitHub, then press ✅ to push.\n6. /devops_report (📊) — summary with active tasks and links.\n\n<b>What gets synced:</b> only active tasks (todo / in progress) of main sessions in projects with a GitHub remote. Finished tasks close their existing issues. Each repo gets the board «OC: &lt;repo&gt;», all tasks also land on «OC: Priorities».",
-  "devops.check.healthy_details": "✅ All watched processes are healthy (processes: {checked}, targets: {targets}).\nNext: /devops_sync (🔄) or /devops_report (📊).",
-  "devops.check.findings_details": "⚠️ Watchdog findings: {count}\n{findings}\n\nWhat it means: <i>log</i> — first sighting, <i>degraded</i> — repeated, <i>restart_blocked</i> — would restart but auto-restart is off.\nNext: inspect the process, or loosen thresholds in config/watchdog.json if this is expected.",
-  "devops.status.summary": "📋 <b>DevOps status</b>\nProjects: <b>{projects}</b>\nTasks: <b>{tasks}</b> (active: {active}, blocked: {blocked})\nTracked GitHub issues: {tracked}\nLast live sync: {lastSync}\nSystemd units: {units}\nBoards: {boards}\n\n<b>Next:</b>\n{next}",
-  "devops.status.hint_units": "• Some systemd units are missing — run «bin/opencode-devops» install steps from its README.",
+  "devops.guide":
+    "📖 <b>DevOps: how to use</b>\n\n<b>Runs on its own (systemd):</b>\n• watchdog every 2 min — process health, incidents go to GitHub issues;\n• sync every 30 min — discover → tasks → GitHub issues + boards.\nThe bot checks the watchdog every 10 min and posts here only when findings change.\n\n<b>Where to start:</b>\n1. /devops_status (📋) — what is set up and what is missing.\n2. /devops_check (🔍) — process health right now.\n3. /devops_discover (🗂) — refresh the project list after adding a repo.\n4. /devops_tasks (📝) — collect tasks from OpenCode sessions.\n5. /devops_sync (🔄) — preview what goes to GitHub, then press ✅ to push.\n6. /devops_report (📊) — summary with active tasks and links.\n\n<b>What gets synced:</b> only active tasks (todo / in progress) of main sessions in projects with a GitHub remote. Finished tasks close their existing issues. Each repo gets the board «OC: &lt;repo&gt;», all tasks also land on «OC: Priorities».",
+  "devops.check.healthy_details":
+    "✅ All watched processes are healthy (processes: {checked}, targets: {targets}).\nNext: /devops_sync (🔄) or /devops_report (📊).",
+  "devops.check.findings_details":
+    "⚠️ Watchdog findings: {count}\n{findings}\n\nWhat it means: <i>log</i> — first sighting, <i>degraded</i> — repeated, <i>restart_blocked</i> — would restart but auto-restart is off.\nNext: inspect the process, or loosen thresholds in config/watchdog.json if this is expected.",
+  "devops.status.summary":
+    "📋 <b>DevOps status</b>\nProjects: <b>{projects}</b>\nTasks: <b>{tasks}</b> (active: {active}, blocked: {blocked})\nTracked GitHub issues: {tracked}\nLast live sync: {lastSync}\nSystemd units: {units}\nBoards: {boards}\n\n<b>Next:</b>\n{next}",
+  "devops.status.hint_units":
+    "• Some systemd units are missing — run «bin/opencode-devops» install steps from its README.",
   "devops.status.hint_discover": "• No projects yet — press 🗂 Projects.",
   "devops.status.hint_tasks": "• No tasks yet — press 📝 Tasks.",
   "devops.status.hint_sync": "• Nothing pushed to GitHub yet — press 🔄 Sync.",
-  "devops.status.hint_ok": "• Everything is set up. Timers keep GitHub in sync; use 🔍 Check or 📊 Report when needed.",
+  "devops.status.hint_ok":
+    "• Everything is set up. Timers keep GitHub in sync; use 🔍 Check or 📊 Report when needed.",
   "devops.status.failed": "❌ Failed to read DevOps status: {error}",
   "devops.discover.running": "🗂 Discovering OpenCode projects and their GitHub remotes...",
-  "devops.discover.done": "🗂 <b>Projects discovered: {projects}</b>\nWith a GitHub repo: {withRepo}, without: {withoutRepo}\n\nProjects without a repo are not synced; add a GitHub remote to include them.\nNext: /devops_tasks (📝).",
+  "devops.discover.done":
+    "🗂 <b>Projects discovered: {projects}</b>\nWith a GitHub repo: {withRepo}, without: {withoutRepo}\n\nProjects without a repo are not synced; add a GitHub remote to include them.\nNext: /devops_tasks (📝).",
   "devops.discover.failed": "❌ Project discovery failed: {error}",
   "devops.tasks.running": "📝 Extracting tasks from OpenCode sessions...",
-  "devops.tasks.done": "📝 <b>Tasks extracted: {count}</b>\nBy status: {byStatus}\nWithout a GitHub repo: {withoutRepo}\n\nNext: /devops_sync (🔄) to preview what goes to GitHub.",
+  "devops.tasks.done":
+    "📝 <b>Tasks extracted: {count}</b>\nBy status: {byStatus}\nWithout a GitHub repo: {withoutRepo}\n\nNext: /devops_sync (🔄) to preview what goes to GitHub.",
   "devops.tasks.failed": "❌ Task extraction failed: {error}",
   "devops.sync.preview_title": "<b>GitHub sync preview (dry run)</b>",
   "devops.sync.live_title": "<b>GitHub sync done</b>",
   "devops.sync.live_running": "🚀 Pushing tasks to GitHub issues and boards...",
   "devops.sync.extracted": "Extracted tasks: {extracted}",
-  "devops.sync.counts": "Create: {created} | update: {updated} | unchanged: {unchanged} | skip: {skipped} | errors: {errors}",
+  "devops.sync.counts":
+    "Create: {created} | update: {updated} | unchanged: {unchanged} | skip: {skipped} | errors: {errors}",
   "devops.sync.boards": "Boards: {boards}",
-  "devops.sync.issues_disabled": "⚠️ Issues are disabled in: {repos} — enable them in the repo settings to sync these tasks.",
+  "devops.sync.issues_disabled":
+    "⚠️ Issues are disabled in: {repos} — enable them in the repo settings to sync these tasks.",
   "devops.sync.error_lines": "Errors:",
-  "devops.sync.next_confirm": "Next: press ✅ Push to GitHub to apply, or wait for the 30-min timer.",
-  "devops.sync.next_nothing": "Nothing new to push. Skipped = finished tasks or projects without a GitHub repo.",
-  "devops.sync.next_live": "Next: open the boards on GitHub; /devops_report (📊) lists active tasks with links.",
-  "devops.report.next": "Next: /devops_sync (🔄) for tasks not on GitHub yet, /devops_check (🔍) for process health.",
+  "devops.sync.next_confirm":
+    "Next: press ✅ Push to GitHub to apply, or wait for the 30-min timer.",
+  "devops.sync.next_nothing":
+    "Nothing new to push. Skipped = finished tasks or projects without a GitHub repo.",
+  "devops.sync.next_live":
+    "Next: open the boards on GitHub; /devops_report (📊) lists active tasks with links.",
+  "devops.report.next":
+    "Next: /devops_sync (🔄) for tasks not on GitHub yet, /devops_check (🔍) for process health.",
   "quotas.title": "<b>📊 Provider quotas (used)</b>",
   "quotas.usage_title": "<b>📈 Usage</b> · {window}",
-  "quotas.totals": "Fresh <b>{total}</b> tokens (in {input} · out {output}) · cache {cache} · {messages} msgs{quota}",
+  "quotas.totals":
+    "Fresh <b>{total}</b> tokens (in {input} · out {output}) · cache {cache} · {messages} msgs{quota}",
   "quotas.by_model_title": "<b>By model</b>",
-  "quotas.model_line": "• <code>{provider}/{model}</code> — <b>{total}</b> · {messages} msgs{quota}",
+  "quotas.model_line":
+    "• <code>{provider}/{model}</code> — <b>{total}</b> · {messages} msgs{quota}",
   "quotas.quota_flag": " · ⚠ {count} quota hits",
   "quotas.by_project_title": "<b>By project</b>",
   "quotas.project_line": "• {project} — <b>{total}</b> · {messages} msgs",
-  "quotas.cliproxy_disabled": "Provider quotas are disabled. Set CLIPROXY_MANAGEMENT_KEY (and optionally CLIPROXY_MANAGEMENT_URL) in the bot .env to enable them.",
+  "quotas.cliproxy_disabled":
+    "Provider quotas are disabled. Set CLIPROXY_MANAGEMENT_KEY (and optionally CLIPROXY_MANAGEMENT_URL) in the bot .env to enable them.",
   "quotas.providers_rejected": "Provider quotas unavailable: management key rejected by CLIProxy.",
-  "quotas.providers_unreachable": "Provider quotas unavailable right now. Details are in the bot log.",
+  "quotas.providers_unreachable":
+    "Provider quotas unavailable right now. Details are in the bot log.",
   "quotas.providers_none": "No connected providers with live quotas.",
   "quotas.provider_header": "<b>{icon}{provider}</b>{plan}{accounts}",
   "quotas.provider_unavailable_line": "<b>⚠️ {provider}</b> — quota unavailable",

@@ -312,6 +312,74 @@ describe("bot/commands/remote_se", () => {
     });
   });
 
+  describe("command selection step", () => {
+    it("toggles a command in the wizard state and re-renders the keyboard", async () => {
+      interactionManager.start(
+        {
+          kind: "custom",
+          expectedInput: "callback",
+          metadata: {
+            stage: "remote_se:allowed_commands",
+            allowedUserIds: [123],
+            allowedCommands: ["goal", "status"],
+          },
+        },
+        "chat:111",
+      );
+      const editMessageReplyMarkup = vi.fn();
+      const ctx = {
+        chat: { id: 111, type: "supergroup" },
+        callbackQuery: { data: "remote_se:cmd:goal" },
+        answerCallbackQuery: mocked.answerCallbackQuery,
+        editMessageReplyMarkup,
+      } as unknown as Context;
+      const { handleRemoteSeCallback } = await import("../../../src/bot/commands/remote_se.js");
+
+      const handled = await handleRemoteSeCallback(ctx, {
+        ensureEventSubscription: mocked.ensureEventSubscription,
+      });
+
+      expect(handled).toBe(true);
+      expect(interactionManager.getSnapshot("chat:111")?.metadata.allowedCommands).toEqual([
+        "status",
+      ]);
+      expect(editMessageReplyMarkup).toHaveBeenCalledTimes(1);
+    });
+
+    it("moves from command selection to the approval mode step", async () => {
+      interactionManager.start(
+        {
+          kind: "custom",
+          expectedInput: "callback",
+          metadata: {
+            stage: "remote_se:allowed_commands",
+            allowedUserIds: [123],
+            allowedCommands: ["status"],
+          },
+        },
+        "chat:111",
+      );
+      const ctx = {
+        chat: { id: 111, type: "supergroup" },
+        callbackQuery: { data: "remote_se:cmd_done" },
+        answerCallbackQuery: mocked.answerCallbackQuery,
+        editMessageText: mocked.editMessageText,
+      } as unknown as Context;
+      const { handleRemoteSeCallback } = await import("../../../src/bot/commands/remote_se.js");
+
+      await handleRemoteSeCallback(ctx, {
+        ensureEventSubscription: mocked.ensureEventSubscription,
+      });
+
+      expect(interactionManager.getSnapshot("chat:111")?.metadata.stage).toBe(
+        "remote_se:approval_mode",
+      );
+      expect(interactionManager.getSnapshot("chat:111")?.metadata.allowedCommands).toEqual([
+        "status",
+      ]);
+    });
+  });
+
   it("creates the remote session on the selected OpenCode server", async () => {
     interactionManager.start(
       {

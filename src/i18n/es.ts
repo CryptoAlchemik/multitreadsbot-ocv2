@@ -2,6 +2,11 @@ import { en, type I18nDictionary } from "./en.js";
 
 export const es: I18nDictionary = {
   ...en,
+  "remote_se.prompt_commands":
+    "Paso 3/4: elige los comandos que los usuarios remotos pueden usar en este tema. Todos están activos por defecto; toca para cambiar.",
+  "remote_se.button.commands_done": "✅ Listo",
+  "remote_se.command_not_allowed":
+    "⚠️ /{command} no está habilitado para usuarios remotos en este tema.",
   "cmd.description.status": "Estado del servidor y de la sesión",
   "cmd.description.new": "Crear una sesión nueva",
   "cmd.description.end": "Finalizar y archivar la sesión del tema actual",
@@ -168,12 +173,12 @@ export const es: I18nDictionary = {
   "bot.pdf_model_fallback": "📄 El PDF será leído por {model}",
   "bot.upload_saving": "📥 Recibiendo archivo {name}…",
   "bot.upload_saved": "📎 Archivo guardado: {path}",
-  "bot.upload_too_large": "⚠️ El archivo es demasiado grande para bots de Telegram (máx. {maxSizeMb}MB)",
+  "bot.upload_too_large":
+    "⚠️ El archivo es demasiado grande para bots de Telegram (máx. {maxSizeMb}MB)",
   "bot.upload_no_project":
     "🔴 No hay proyecto seleccionado para este tema o falta su carpeta en este servidor. Archivo no guardado.",
   "bot.upload_error": "🔴 No se pudo guardar el archivo subido",
-  "bot.upload_prompt_error":
-    "🔴 Archivo guardado en {path}, pero no se pudo enviar al agente.",
+  "bot.upload_prompt_error": "🔴 Archivo guardado en {path}, pero no se pudo enviar al agente.",
   "bot.upload_remote_unsupported":
     "🔴 Las subidas solo se admiten para proyectos de este servidor. Archivo no guardado.",
 
@@ -493,10 +498,14 @@ export const es: I18nDictionary = {
   "question.no_active_project": "❌ No hay un proyecto activo",
   "question.no_active_request": "❌ No hay una solicitud activa",
   "question.send_answers_error": "❌ No se pudieron enviar las respuestas al agente",
-  "question.expired_not_delivered": "⚠️ La pregunta expiró o fue cancelada, por lo que tu respuesta NO se entregó al agente.",
-  "question.detached_notice": "ℹ️ La pregunta del agente fue interrumpida, pero aún puedes responder: tu respuesta se enviará al agente como un mensaje normal.",
-  "question.answers_sent_as_message": "✅ La pregunta ya había expirado, por lo que tu respuesta se envió al agente como un mensaje normal.",
-  "question.late_answers_empty": "ℹ️ La pregunta se cerró y no hubo respuestas, por lo que no se envió nada al agente.",
+  "question.expired_not_delivered":
+    "⚠️ La pregunta expiró o fue cancelada, por lo que tu respuesta NO se entregó al agente.",
+  "question.detached_notice":
+    "ℹ️ La pregunta del agente fue interrumpida, pero aún puedes responder: tu respuesta se enviará al agente como un mensaje normal.",
+  "question.answers_sent_as_message":
+    "✅ La pregunta ya había expirado, por lo que tu respuesta se envió al agente como un mensaje normal.",
+  "question.late_answers_empty":
+    "ℹ️ La pregunta se cerró y no hubo respuestas, por lo que no se envió nada al agente.",
   "question.multi_hint": "\n(Puedes seleccionar varias opciones)",
   "question.button.submit": "✅ Listo",
   "question.button.custom": "🔤 Respuesta personalizada",
@@ -609,16 +618,20 @@ export const es: I18nDictionary = {
   "goal.no_session": "⚠️ No hay una sesión activa. Crea o selecciona una sesión primero.",
   "goal.disabled":
     "⚠️ El objetivo está desactivado para el servidor {server}. Define goal.provider en servers.json para activarlo.",
-  "goal.omo_unavailable": "⚠️ Proveedor de objetivos omo no disponible: el servidor de OpenCode aún no tiene el comando /goal.",
+  "goal.omo_unavailable":
+    "⚠️ Proveedor de objetivos omo no disponible: el servidor de OpenCode aún no tiene el comando /goal.",
   "goal.omo_forwarded": "🎯 Enviando a OpenCode\n{command}",
   "goal.objective_too_long": "⚠️ El objetivo es demasiado largo (máximo {max} caracteres).",
   "goal.error": "🔴 El comando de objetivo falló. Revisa los logs del bot para más detalles.",
-  "goal.set": "🎯 Objetivo definido y enviado al agente. Continúa automáticamente hasta completarlo.",
-  "goal.queued": "🎯 Objetivo aceptado. El agente está ocupado, así que el objetivo se pondrá en cola y se enviará al agente después de su respuesta actual.",
+  "goal.set":
+    "🎯 Objetivo definido y enviado al agente. Continúa automáticamente hasta completarlo.",
+  "goal.queued":
+    "🎯 Objetivo aceptado. El agente está ocupado, así que el objetivo se pondrá en cola y se enviará al agente después de su respuesta actual.",
   "goal.no_goal": "ℹ️ No hay ningún objetivo definido para esta sesión.",
   "goal.cleared": "🗑 Objetivo borrado.",
   "goal.paused": "⏸ Objetivo pausado.",
-  "goal.resumed": "▶️ Objetivo reanudado y se envió una continuación al agente. Continúa automáticamente hasta completarlo.",
+  "goal.resumed":
+    "▶️ Objetivo reanudado y se envió una continuación al agente. Continúa automáticamente hasta completarlo.",
   "goal.pinned_message": "🎯 Objetivo:\n{objective}",
   "goal.state.active": "activo",
   "goal.state.paused": "pausado",
@@ -659,11 +672,13 @@ export const es: I18nDictionary = {
     "🎤 El reconocimiento de voz no está configurado.\n\nConfigura STT_API_URL y STT_API_KEY en .env para habilitarlo.",
   "stt.error": "🔴 No se pudo reconocer el audio: {error}",
   "transcribe.topic_name": "📝 Transcripciones",
-  "transcribe.topic_created": "📝 <b>Transcripciones</b>\n\nEnvía aquí un archivo de audio, nota de voz, video o documento y lo transcribiré. Usa los botones debajo de una transcripción para limpiarla o resumirla.",
+  "transcribe.topic_created":
+    "📝 <b>Transcripciones</b>\n\nEnvía aquí un archivo de audio, nota de voz, video o documento y lo transcribiré. Usa los botones debajo de una transcripción para limpiarla o resumirla.",
   "transcribe.topic_exists": "📝 El tema de transcripciones ya existe: {link}",
   "transcribe.topic_exists_no_link": "📝 El tema de transcripciones ya existe.",
   "transcribe.wrong_place": "📝 Ejecuta /whisper en el tema General de un grupo configurado.",
-  "transcribe.only_files": "📝 Envía aquí un archivo de audio, video o documento. Los mensajes de texto no se procesan en este tema.",
+  "transcribe.only_files":
+    "📝 Envía aquí un archivo de audio, video o documento. Los mensajes de texto no se procesan en este tema.",
   "transcribe.too_large": "📝 El archivo es demasiado grande ({size} MB). El límite es de 20 MB.",
   "transcribe.processing": "📝 Transcribiendo...",
   "transcribe.error": "🔴 No se pudo transcribir el archivo: {error}",
@@ -794,12 +809,14 @@ export const es: I18nDictionary = {
   "devops.alert.findings_changed": "🚨 <b>Cambiaron los hallazgos de watchdog</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog recuperado</b>: sin hallazgos.",
   "devops.command.unavailable": "❌ Integración de DevOps no disponible.",
-  "devops.command.topic_active": "🛠 <b>DevOps y estado del sistema</b>\n\nTema del foro activo (ID del hilo: <code>{threadId}</code>).\nUsa los botones de abajo para ejecutar comprobaciones, sincronizar tareas o ver informes:",
+  "devops.command.topic_active":
+    "🛠 <b>DevOps y estado del sistema</b>\n\nTema del foro activo (ID del hilo: <code>{threadId}</code>).\nUsa los botones de abajo para ejecutar comprobaciones, sincronizar tareas o ver informes:",
   "devops.command.topic_failed": "❌ No se pudo acceder al tema de DevOps.",
   "devops.check.running": "🔍 Ejecutando la comprobación de salud de watchdog...",
   "devops.check.in_progress": "⏳ Ya hay una comprobación de watchdog en curso.",
   "devops.check.failed": "❌ Error al ejecutar la comprobación de watchdog.",
-  "devops.sync.running": "🔄 Extrayendo tareas y previsualizando la sincronización con GitHub (simulación)...",
+  "devops.sync.running":
+    "🔄 Extrayendo tareas y previsualizando la sincronización con GitHub (simulación)...",
   "devops.sync.failed": "❌ Error al sincronizar tareas con GitHub.",
   "devops.report.running": "📊 Obteniendo el último informe de operaciones...",
   "devops.report.failed": "❌ Error al generar el informe de DevOps.",

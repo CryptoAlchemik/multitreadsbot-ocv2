@@ -82,6 +82,8 @@ export interface TopicSessionBinding {
   closedAt?: number;
   isRemote?: boolean;
   allowedUserIds?: number[];
+  /** Commands (without slash) remote group users may run; undefined means all commands. */
+  allowedCommands?: string[];
   originChatId?: number;
   originThreadId?: number | null;
   approvalMode?: "admin" | "local";
@@ -844,6 +846,9 @@ function sanitizeTopicSessionBinding(
     isRemote: typeof value.isRemote === "boolean" ? value.isRemote : undefined,
     allowedUserIds: Array.isArray(value.allowedUserIds)
       ? value.allowedUserIds.filter((id): id is number => typeof id === "number")
+      : undefined,
+    allowedCommands: Array.isArray(value.allowedCommands)
+      ? value.allowedCommands.filter((command): command is string => typeof command === "string")
       : undefined,
     originChatId: typeof value.originChatId === "number" ? value.originChatId : undefined,
     originThreadId:

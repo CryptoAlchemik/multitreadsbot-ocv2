@@ -11,23 +11,52 @@ import {
   type TopicSessionBinding,
 } from "../../settings/manager.js";
 import { getTopicBinding } from "../../topic/manager.js";
-import {
-  SCOPE_CONTEXT,
-  getScopeFromContext,
-  getScopeKeyFromContext,
-} from "../scope.js";
+import { SCOPE_CONTEXT, getScopeFromContext, getScopeKeyFromContext } from "../scope.js";
 import {
   validateRemoteSePermissions,
   type RemoteSePermissionsValidationResult,
 } from "./remote_se_permissions.js";
+import { getRemoteSelectableCommandNames } from "./definitions.js";
 
 export const INTERACTION_STAGE = {
   CHAT_ID: "remote_se:chat_id",
   PERMISSIONS: "remote_se:permissions",
   ALLOWED_USERS: "remote_se:allowed_users",
+  ALLOWED_COMMANDS: "remote_se:allowed_commands",
   APPROVAL_MODE: "remote_se:approval_mode",
   EDIT_USERS: "remote_se:edit_users",
 } as const;
+
+export const REMOTE_SE_COMMAND_CALLBACK_PREFIX = "remote_se:cmd:";
+export const REMOTE_SE_COMMANDS_DONE_CALLBACK = "remote_se:cmd_done";
+
+export function toggleRemoteCommand(selected: readonly string[], command: string): string[] {
+  return selected.includes(command)
+    ? selected.filter((item) => item !== command)
+    : [...selected, command];
+}
+
+export function buildCommandsKeyboard(selected: readonly string[]): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  getRemoteSelectableCommandNames().forEach((command, index) => {
+    const mark = selected.includes(command) ? "✅" : "⬜";
+    keyboard.text(`${mark} /${command}`, `${REMOTE_SE_COMMAND_CALLBACK_PREFIX}${command}`);
+    if (index % 2 === 1) {
+      keyboard.row();
+    }
+  });
+  if (getRemoteSelectableCommandNames().length % 2 === 1) {
+    keyboard.row();
+  }
+  return keyboard.text(t("remote_se.button.commands_done"), REMOTE_SE_COMMANDS_DONE_CALLBACK);
+}
+
+export function buildApprovalModeKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(t("remote_se.mode_admin"), "remote_se:mode:admin")
+    .row()
+    .text(t("remote_se.mode_local"), "remote_se:mode:local");
+}
 
 export function buildPermissionsKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
@@ -57,7 +86,12 @@ export function buildSessionsKeyboard(bindings: readonly TopicSessionBinding[]):
   const keyboard = new InlineKeyboard();
   for (const binding of bindings) {
     const title = binding.topicName ?? binding.sessionId;
-    keyboard.text(t("remote_se.button.edit", { title }), `remote_se:edit:${binding.chatId}:${binding.threadId}`).row();
+    keyboard
+      .text(
+        t("remote_se.button.edit", { title }),
+        `remote_se:edit:${binding.chatId}:${binding.threadId}`,
+      )
+      .row();
   }
   return keyboard
     .text(t("remote_se.button.create"), "remote_se:action:new")
@@ -162,7 +196,9 @@ export async function handleRemoteSeInput(ctx: Context): Promise<boolean> {
         },
         scopeKey,
       );
-      await ctx.reply(getPermissionsPrompt(permissions), { reply_markup: buildPermissionsKeyboard() });
+      await ctx.reply(getPermissionsPrompt(permissions), {
+        reply_markup: buildPermissionsKeyboard(),
+      });
       return true;
     }
     interactionManager.transition(
@@ -198,18 +234,21 @@ export async function handleRemoteSeInput(ctx: Context): Promise<boolean> {
       await ctx.reply(t("remote_se.users_updated"));
       return true;
     }
+    const allowedCommands = getRemoteSelectableCommandNames();
     interactionManager.transition(
       {
         expectedInput: "callback",
-        metadata: { ...state.metadata, stage: INTERACTION_STAGE.APPROVAL_MODE, allowedUserIds },
+        metadata: {
+          ...state.metadata,
+          stage: INTERACTION_STAGE.ALLOWED_COMMANDS,
+          allowedUserIds,
+          allowedCommands,
+        },
       },
       scopeKey,
     );
-    await ctx.reply(t("remote_se.prompt_mode"), {
-      reply_markup: new InlineKeyboard()
-        .text(t("remote_se.mode_admin"), "remote_se:mode:admin")
-        .row()
-        .text(t("remote_se.mode_local"), "remote_se:mode:local"),
+    await ctx.reply(t("remote_se.prompt_commands"), {
+      reply_markup: buildCommandsKeyboard(allowedCommands),
     });
     return true;
   }

@@ -27,11 +27,7 @@ import { formatTopicTitle } from "../../topic/title-format.js";
 import { getTopicBinding, registerTopicSessionBinding } from "../../topic/manager.js";
 import { logger } from "../../utils/logger.js";
 import { formatVariantForButton } from "../../variant/manager.js";
-import {
-  SCOPE_CONTEXT,
-  createScopeKeyFromParams,
-  getThreadSendOptions,
-} from "../scope.js";
+import { SCOPE_CONTEXT, createScopeKeyFromParams, getThreadSendOptions } from "../scope.js";
 import { BOT_I18N_KEY } from "../constants.js";
 import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
 
@@ -48,8 +44,15 @@ export async function createRemoteSession(
   state: InteractionState,
   options: RemoteSessionCreationOptions,
 ): Promise<boolean> {
-  const { projectId, projectWorktree, targetChatId, allowedUserIds, originChatId, originThreadId } =
-    state.metadata;
+  const {
+    projectId,
+    projectWorktree,
+    targetChatId,
+    allowedUserIds,
+    allowedCommands,
+    originChatId,
+    originThreadId,
+  } = state.metadata;
   if (
     typeof projectId !== "string" ||
     typeof projectWorktree !== "string" ||
@@ -100,15 +103,23 @@ export async function createRemoteSession(
       topicName: topicTitle,
       status: TOPIC_SESSION_STATUS.ACTIVE,
     });
-    const remoteUserIds = allowedUserIds.filter((value): value is number => typeof value === "number");
+    const remoteUserIds = allowedUserIds.filter(
+      (value): value is number => typeof value === "number",
+    );
     // Access is granted per group so it survives /end of this topic and covers new topics.
-    setGroupAllowedUserIds(targetChatId, [...getGroupAllowedUserIds(targetChatId), ...remoteUserIds]);
+    setGroupAllowedUserIds(targetChatId, [
+      ...getGroupAllowedUserIds(targetChatId),
+      ...remoteUserIds,
+    ]);
     const binding = getTopicBinding(targetChatId, topic.message_thread_id);
     if (binding) {
       setTopicSessionBinding(`${targetChatId}:${topic.message_thread_id}`, {
         ...binding,
         isRemote: true,
         allowedUserIds: remoteUserIds,
+        allowedCommands: Array.isArray(allowedCommands)
+          ? allowedCommands.filter((command): command is string => typeof command === "string")
+          : undefined,
         originChatId,
         originThreadId: typeof originThreadId === "number" ? originThreadId : null,
         approvalMode: options.approvalMode,
@@ -119,7 +130,12 @@ export async function createRemoteSession(
     clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, topicScopeKey);
     clearAllInteractionState(INTERACTION_CLEAR_REASON.SESSION_CREATED, options.scopeKey);
     if (!pinnedMessageManager.isInitialized(topicScopeKey)) {
-      pinnedMessageManager.initialize(ctx.api, targetChatId, topicScopeKey, topic.message_thread_id);
+      pinnedMessageManager.initialize(
+        ctx.api,
+        targetChatId,
+        topicScopeKey,
+        topic.message_thread_id,
+      );
     }
     keyboardManager.initialize(ctx.api, targetChatId, topicScopeKey);
     const model = getStoredModel(topicScopeKey);

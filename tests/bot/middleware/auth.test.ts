@@ -25,6 +25,7 @@ function createContext(userId: number, threadId: number, text: string): Context 
     chat: { id: -100123, type: "supergroup" },
     message: { text, message_thread_id: threadId, is_topic_message: true },
     api: { setMyCommands: vi.fn().mockResolvedValue(true) },
+    reply: vi.fn().mockResolvedValue(true),
   } as unknown as Context;
 }
 
@@ -94,6 +95,86 @@ describe("authMiddleware remote sessions", () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(mocked.getGroupAllowedUserIds).toHaveBeenCalledWith(-100123);
+  });
+
+  describe("remote command restrictions", () => {
+    function bindingWith(allowedCommands?: string[]) {
+      mocked.getTopicSessionBindings.mockReturnValue({
+        "-100123:2": {
+          serverId: "staging",
+          scopeKey: "-100123:2",
+          chatId: -100123,
+          threadId: 2,
+          sessionId: "s1",
+          projectId: "p1",
+          status: "active",
+          createdAt: 1,
+          updatedAt: 1,
+          isRemote: true,
+          allowedUserIds: [12345],
+          approvalMode: "admin",
+          allowedCommands,
+        },
+      });
+    }
+
+    async function run(userId: number, text: string) {
+      const { authMiddleware } = await import("../../../src/bot/middleware/auth.js");
+      const ctx = createContext(userId, 2, text);
+      const next: NextFunction = vi.fn().mockResolvedValue(undefined);
+      await authMiddleware(ctx, next);
+      return { next, ctx };
+    }
+
+    it("passes commands listed in the binding", async () => {
+      bindingWith(["goal", "status"]);
+
+      const { next, ctx } = await run(12345, "/goal fix tests");
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(ctx.reply).not.toHaveBeenCalled();
+    });
+
+    it("blocks commands missing from the binding with a short notice", async () => {
+      bindingWith(["status"]);
+
+      const { next, ctx } = await run(12345, "/goal fix tests");
+
+      expect(next).not.toHaveBeenCalled();
+      expect(ctx.reply).toHaveBeenCalledTimes(1);
+    });
+
+    it("always allows /start so remote users can open the topic", async () => {
+      bindingWith([]);
+
+      const { next } = await run(12345, "/start");
+
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("never restricts admins", async () => {
+      bindingWith(["status"]);
+
+      const { next } = await run(7413135543, "/goal fix tests");
+
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("treats a binding without allowedCommands as all commands allowed", async () => {
+      bindingWith(undefined);
+
+      const { next } = await run(12345, "/goal fix tests");
+
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not restrict plain prompts in the remote topic", async () => {
+      bindingWith([]);
+
+      const { next } = await run(12345, "hello agent");
+
+      expect(next).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("only lets group users run /new and /status in General", async () => {
