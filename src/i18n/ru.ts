@@ -173,8 +173,7 @@ export const ru: I18nDictionary = {
   "bot.upload_no_project":
     "🔴 Для этой темы не выбран проект или его папка отсутствует на этом сервере. Файл не сохранён.",
   "bot.upload_error": "🔴 Не удалось сохранить загруженный файл",
-  "bot.upload_prompt_error":
-    "🔴 Файл сохранён в {path}, но не удалось передать его агенту.",
+  "bot.upload_prompt_error": "🔴 Файл сохранён в {path}, но не удалось передать его агенту.",
   "bot.upload_remote_unsupported":
     "🔴 Загрузки поддерживаются только для проектов на этом сервере. Файл не сохранён.",
 
@@ -344,7 +343,12 @@ export const ru: I18nDictionary = {
     "✅ Проект добавлен: {project}\n\n📋 Используйте /sessions или /new для начала работы.",
   "open.select_error": "🔴 Не удалось добавить проект.",
   "remote_se.only_in_general": "⚠️ Настройка удаленной сессии доступна только в General.",
-  "remote_se.prompt_chat_id": "Шаг 1/3: отправьте числовой ID стороннего чата.",
+  "remote_se.prompt_chat_id": "Шаг 1/4: отправьте числовой ID стороннего чата.",
+  "remote_se.prompt_commands":
+    "Шаг 3/4: выберите команды, которые удаленные пользователи могут использовать в этом топике. По умолчанию включены все; нажмите, чтобы переключить.",
+  "remote_se.button.commands_done": "✅ Готово",
+  "remote_se.command_not_allowed":
+    "⚠️ /{command} недоступна удаленным пользователям в этом топике.",
   "remote_se.invalid_chat_id": "❌ Некорректный ID чата.",
   "remote_se.bot_not_in_chat": "❌ Бот не имеет доступа к указанному чату.",
   "remote_se.chat_not_found":
@@ -353,11 +357,11 @@ export const ru: I18nDictionary = {
   "remote_se.not_admin": "❌ Бот должен быть создателем или администратором.",
   "remote_se.missing_manage_topics": "❌ Боту необходимо право управления темами.",
   "remote_se.button.retry": "🔄 Проверить снова",
-  "remote_se.prompt_users": "Шаг 2/3: отправьте разрешенные Telegram ID через запятую.",
+  "remote_se.prompt_users": "Шаг 2/4: отправьте разрешенные Telegram ID через запятую.",
   "remote_se.invalid_users": "❌ Не указано корректных ID пользователей.",
   "remote_se.mode_admin": "🛡️ Подтверждения в исходном General",
   "remote_se.mode_local": "👥 Подтверждения в удаленном топике",
-  "remote_se.prompt_mode": "Шаг 3/3: выберите режим подтверждений.",
+  "remote_se.prompt_mode": "Шаг 4/4: выберите режим подтверждений.",
   "remote_se.creating": "🔄 Создаю удаленную сессию и топик...",
   "remote_se.creation_failed":
     "❌ Не удалось создать удаленную сессию: {error}\n\nМожно повторить этот шаг или отменить настройку.",
@@ -802,12 +806,15 @@ export const ru: I18nDictionary = {
   "goal.omo_forwarded": "🎯 Передаю в OpenCode\n{command}",
   "goal.objective_too_long": "⚠️ Текст цели слишком длинный (максимум {max} символов).",
   "goal.error": "🔴 Команда цели не выполнена. Подробности в логах бота.",
-  "goal.set": "🎯 Цель задана, и её текст отправлен агенту. Работа продолжается автоматически, пока цель не будет выполнена.",
-  "goal.queued": "🎯 Цель принята. Агент сейчас занят — цель встанет в очередь и будет отправлена после его ответа.",
+  "goal.set":
+    "🎯 Цель задана, и её текст отправлен агенту. Работа продолжается автоматически, пока цель не будет выполнена.",
+  "goal.queued":
+    "🎯 Цель принята. Агент сейчас занят — цель встанет в очередь и будет отправлена после его ответа.",
   "goal.no_goal": "ℹ️ Для этой сессии цель не задана.",
   "goal.cleared": "🗑 Цель сброшена.",
   "goal.paused": "⏸ Цель приостановлена.",
-  "goal.resumed": "▶️ Цель возобновлена, агенту отправлено продолжение. Работа продолжается автоматически, пока цель не будет выполнена.",
+  "goal.resumed":
+    "▶️ Цель возобновлена, агенту отправлено продолжение. Работа продолжается автоматически, пока цель не будет выполнена.",
   "goal.pinned_message": "🎯 Цель:\n{objective}",
   "goal.state.active": "активна",
   "goal.state.paused": "приостановлена",
@@ -848,11 +855,13 @@ export const ru: I18nDictionary = {
     "🎤 Распознавание голоса не настроено.\n\nУстановите STT_API_URL и STT_API_KEY в .env для включения.",
   "stt.error": "🔴 Не удалось распознать аудио: {error}",
   "transcribe.topic_name": "📝 Транскрибации",
-  "transcribe.topic_created": "📝 <b>Транскрибации</b>\n\nОтправляйте сюда аудио, голосовые, видео или документы — я распознаю их. Кнопки под транскрибацией помогут её очистить или сделать краткое резюме.",
+  "transcribe.topic_created":
+    "📝 <b>Транскрибации</b>\n\nОтправляйте сюда аудио, голосовые, видео или документы — я распознаю их. Кнопки под транскрибацией помогут её очистить или сделать краткое резюме.",
   "transcribe.topic_exists": "📝 Тема транскрибаций уже существует: {link}",
   "transcribe.topic_exists_no_link": "📝 Тема транскрибаций уже существует.",
   "transcribe.wrong_place": "📝 Выполните /whisper в общей теме настроенной группы.",
-  "transcribe.only_files": "📝 Отправьте сюда аудио, видео или документ. Текстовые сообщения в этой теме не обрабатываются.",
+  "transcribe.only_files":
+    "📝 Отправьте сюда аудио, видео или документ. Текстовые сообщения в этой теме не обрабатываются.",
   "transcribe.too_large": "📝 Файл слишком большой ({size} МБ). Лимит — 20 МБ.",
   "transcribe.processing": "📝 Распознаю...",
   "transcribe.error": "🔴 Не удалось распознать файл: {error}",
@@ -983,13 +992,17 @@ export const ru: I18nDictionary = {
   "devops.alert.findings_changed": "🚨 <b>Изменился список проблем watchdog</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog: состояние восстановлено</b>, проблем нет.",
   "devops.command.unavailable": "❌ Интеграция DevOps недоступна.",
-  "devops.command.topic_active": "🛠 <b>DevOps и состояние системы</b>\n\nТопик форума активен (ID темы: <code>{threadId}</code>).\nВпервые здесь? Нажмите 📖 Инструкция. Обычный порядок: 📋 Статус → 🔍 Проверка → 🔄 Синхронизация (предпросмотр, затем подтверждение).",
+  "devops.command.topic_active":
+    "🛠 <b>DevOps и состояние системы</b>\n\nТопик форума активен (ID темы: <code>{threadId}</code>).\nВпервые здесь? Нажмите 📖 Инструкция. Обычный порядок: 📋 Статус → 🔍 Проверка → 🔄 Синхронизация (предпросмотр, затем подтверждение).",
   "devops.command.topic_failed": "❌ Не удалось открыть топик DevOps.",
   "devops.check.running": "🔍 Запускаю проверку watchdog...",
   "devops.check.in_progress": "⏳ Проверка watchdog уже выполняется.",
-  "devops.check.failed": "❌ Ошибка проверки watchdog: {error}\nДальше: /devops_status — проверить, доступен ли CLI.",
-  "devops.sync.running": "🔄 Извлекаю задачи и готовлю предпросмотр синхронизации с GitHub (пробный запуск)...",
-  "devops.sync.failed": "❌ Ошибка синхронизации с GitHub: {error}\nДальше: проверьте авторизацию GitHub (GH_CONFIG_DIR=/root/.config/gh gh auth status) и повторите.",
+  "devops.check.failed":
+    "❌ Ошибка проверки watchdog: {error}\nДальше: /devops_status — проверить, доступен ли CLI.",
+  "devops.sync.running":
+    "🔄 Извлекаю задачи и готовлю предпросмотр синхронизации с GitHub (пробный запуск)...",
+  "devops.sync.failed":
+    "❌ Ошибка синхронизации с GitHub: {error}\nДальше: проверьте авторизацию GitHub (GH_CONFIG_DIR=/root/.config/gh gh auth status) и повторите.",
   "devops.report.running": "📊 Получаю последний отчет об операциях...",
   "devops.report.failed": "❌ Ошибка при создании отчета DevOps: {error}",
   "devops.refresh.done": "♻️ Панель обновлена.",
@@ -1019,7 +1032,8 @@ export const ru: I18nDictionary = {
   "orchestrator.autonomy.usage":
     "Использование: /orchestrator autonomy propose|autonomous\npropose: только предложения, подтверждаете вы\nautonomous: вы явно разрешаете действовать в рамках его полномочий",
   "orchestrator.autonomy.set": "✅ Автономность: {autonomy}",
-  "orchestrator.interval.invalid": "Использование: /orchestrator interval <минуты>, от {min} до {max}",
+  "orchestrator.interval.invalid":
+    "Использование: /orchestrator interval <минуты>, от {min} до {max}",
   "orchestrator.interval.set": "✅ Интервал проверки: {minutes} мин",
   "orchestrator.prio.usage":
     "Использование: /orchestrator prio <проект> high|normal|low|paused|clear",
@@ -1046,7 +1060,8 @@ export const ru: I18nDictionary = {
   "cmd.description.devops_status": "DevOps: проекты, синхронизация с GitHub и таймеры",
   "cmd.description.devops_discover": "DevOps: заново найти проекты OpenCode и репозитории",
   "cmd.description.devops_tasks": "DevOps: извлечь задачи из сессий OpenCode",
-  "devops.card.github": "GitHub: активных задач <b>{active}</b>, issues <b>{tracked}</b>, последняя синхронизация {lastSync}",
+  "devops.card.github":
+    "GitHub: активных задач <b>{active}</b>, issues <b>{tracked}</b>, последняя синхронизация {lastSync}",
   "devops.card.boards": "Доски: {url}",
   "devops.button.status": "📋 Статус",
   "devops.button.discover": "🗂 Проекты",
@@ -1054,43 +1069,60 @@ export const ru: I18nDictionary = {
   "devops.button.guide": "📖 Инструкция",
   "devops.button.sync_live": "✅ Отправить в GitHub",
   "devops.more": "… и ещё {count}",
-  "devops.guide": "📖 <b>DevOps: как пользоваться</b>\n\n<b>Работает само (systemd):</b>\n• watchdog каждые 2 мин — здоровье процессов, инциденты уходят в GitHub issues;\n• синхронизация каждые 30 мин — проекты → задачи → GitHub issues + доски.\nБот проверяет watchdog раз в 10 мин и пишет сюда только при изменении находок.\n\n<b>С чего начать:</b>\n1. /devops_status (📋) — что настроено и чего не хватает.\n2. /devops_check (🔍) — здоровье процессов прямо сейчас.\n3. /devops_discover (🗂) — обновить список проектов после добавления репозитория.\n4. /devops_tasks (📝) — собрать задачи из сессий OpenCode.\n5. /devops_sync (🔄) — посмотреть, что уйдёт в GitHub, затем нажать ✅.\n6. /devops_report (📊) — сводка с активными задачами и ссылками.\n\n<b>Что синхронизируется:</b> только активные задачи (todo / в работе) основных сессий в проектах с GitHub-репозиторием. Завершённые задачи закрывают уже созданные issues. У каждого репозитория своя доска «OC: &lt;repo&gt;», все задачи также попадают на «OC: Priorities».",
-  "devops.check.healthy_details": "✅ Все отслеживаемые процессы в норме (процессов: {checked}, целей: {targets}).\nДальше: /devops_sync (🔄) или /devops_report (📊).",
-  "devops.check.findings_details": "⚠️ Находки watchdog: {count}\n{findings}\n\nЧто это значит: <i>log</i> — замечено впервые, <i>degraded</i> — повторяется, <i>restart_blocked</i> — нужен перезапуск, но автоперезапуск выключен.\nДальше: проверьте процесс или ослабьте пороги в config/watchdog.json, если это ожидаемо.",
-  "devops.status.summary": "📋 <b>Статус DevOps</b>\nПроекты: <b>{projects}</b>\nЗадачи: <b>{tasks}</b> (активных: {active}, заблокировано: {blocked})\nОтслеживаемых issues: {tracked}\nПоследняя живая синхронизация: {lastSync}\nЮниты systemd: {units}\nДоски: {boards}\n\n<b>Дальше:</b>\n{next}",
-  "devops.status.hint_units": "• Не все юниты systemd установлены — см. шаги установки в README opencode-devops.",
+  "devops.guide":
+    "📖 <b>DevOps: как пользоваться</b>\n\n<b>Работает само (systemd):</b>\n• watchdog каждые 2 мин — здоровье процессов, инциденты уходят в GitHub issues;\n• синхронизация каждые 30 мин — проекты → задачи → GitHub issues + доски.\nБот проверяет watchdog раз в 10 мин и пишет сюда только при изменении находок.\n\n<b>С чего начать:</b>\n1. /devops_status (📋) — что настроено и чего не хватает.\n2. /devops_check (🔍) — здоровье процессов прямо сейчас.\n3. /devops_discover (🗂) — обновить список проектов после добавления репозитория.\n4. /devops_tasks (📝) — собрать задачи из сессий OpenCode.\n5. /devops_sync (🔄) — посмотреть, что уйдёт в GitHub, затем нажать ✅.\n6. /devops_report (📊) — сводка с активными задачами и ссылками.\n\n<b>Что синхронизируется:</b> только активные задачи (todo / в работе) основных сессий в проектах с GitHub-репозиторием. Завершённые задачи закрывают уже созданные issues. У каждого репозитория своя доска «OC: &lt;repo&gt;», все задачи также попадают на «OC: Priorities».",
+  "devops.check.healthy_details":
+    "✅ Все отслеживаемые процессы в норме (процессов: {checked}, целей: {targets}).\nДальше: /devops_sync (🔄) или /devops_report (📊).",
+  "devops.check.findings_details":
+    "⚠️ Находки watchdog: {count}\n{findings}\n\nЧто это значит: <i>log</i> — замечено впервые, <i>degraded</i> — повторяется, <i>restart_blocked</i> — нужен перезапуск, но автоперезапуск выключен.\nДальше: проверьте процесс или ослабьте пороги в config/watchdog.json, если это ожидаемо.",
+  "devops.status.summary":
+    "📋 <b>Статус DevOps</b>\nПроекты: <b>{projects}</b>\nЗадачи: <b>{tasks}</b> (активных: {active}, заблокировано: {blocked})\nОтслеживаемых issues: {tracked}\nПоследняя живая синхронизация: {lastSync}\nЮниты systemd: {units}\nДоски: {boards}\n\n<b>Дальше:</b>\n{next}",
+  "devops.status.hint_units":
+    "• Не все юниты systemd установлены — см. шаги установки в README opencode-devops.",
   "devops.status.hint_discover": "• Проектов пока нет — нажмите 🗂 Проекты.",
   "devops.status.hint_tasks": "• Задач пока нет — нажмите 📝 Задачи.",
   "devops.status.hint_sync": "• В GitHub ещё ничего не отправлено — нажмите 🔄 Синхронизация.",
-  "devops.status.hint_ok": "• Всё настроено. Таймеры держат GitHub в актуальном состоянии; 🔍 Проверка и 📊 Отчёт — по необходимости.",
+  "devops.status.hint_ok":
+    "• Всё настроено. Таймеры держат GitHub в актуальном состоянии; 🔍 Проверка и 📊 Отчёт — по необходимости.",
   "devops.status.failed": "❌ Не удалось получить статус DevOps: {error}",
   "devops.discover.running": "🗂 Ищу проекты OpenCode и их GitHub-репозитории...",
-  "devops.discover.done": "🗂 <b>Найдено проектов: {projects}</b>\nС GitHub-репозиторием: {withRepo}, без: {withoutRepo}\n\nПроекты без репозитория не синхронизируются; добавьте GitHub remote, чтобы включить их.\nДальше: /devops_tasks (📝).",
+  "devops.discover.done":
+    "🗂 <b>Найдено проектов: {projects}</b>\nС GitHub-репозиторием: {withRepo}, без: {withoutRepo}\n\nПроекты без репозитория не синхронизируются; добавьте GitHub remote, чтобы включить их.\nДальше: /devops_tasks (📝).",
   "devops.discover.failed": "❌ Ошибка поиска проектов: {error}",
   "devops.tasks.running": "📝 Извлекаю задачи из сессий OpenCode...",
-  "devops.tasks.done": "📝 <b>Извлечено задач: {count}</b>\nПо статусам: {byStatus}\nБез GitHub-репозитория: {withoutRepo}\n\nДальше: /devops_sync (🔄) — посмотреть, что уйдёт в GitHub.",
+  "devops.tasks.done":
+    "📝 <b>Извлечено задач: {count}</b>\nПо статусам: {byStatus}\nБез GitHub-репозитория: {withoutRepo}\n\nДальше: /devops_sync (🔄) — посмотреть, что уйдёт в GitHub.",
   "devops.tasks.failed": "❌ Ошибка извлечения задач: {error}",
   "devops.sync.preview_title": "<b>Предпросмотр синхронизации с GitHub (пробный запуск)</b>",
   "devops.sync.live_title": "<b>Синхронизация с GitHub выполнена</b>",
   "devops.sync.live_running": "🚀 Отправляю задачи в GitHub issues и на доски...",
   "devops.sync.extracted": "Извлечено задач: {extracted}",
-  "devops.sync.counts": "Создать: {created} | обновить: {updated} | без изменений: {unchanged} | пропущено: {skipped} | ошибок: {errors}",
+  "devops.sync.counts":
+    "Создать: {created} | обновить: {updated} | без изменений: {unchanged} | пропущено: {skipped} | ошибок: {errors}",
   "devops.sync.boards": "Доски: {boards}",
-  "devops.sync.issues_disabled": "⚠️ Issues выключены в: {repos} — включите их в настройках репозитория, чтобы синхронизировать эти задачи.",
+  "devops.sync.issues_disabled":
+    "⚠️ Issues выключены в: {repos} — включите их в настройках репозитория, чтобы синхронизировать эти задачи.",
   "devops.sync.error_lines": "Ошибки:",
-  "devops.sync.next_confirm": "Дальше: нажмите ✅ Отправить в GitHub или дождитесь 30-минутного таймера.",
-  "devops.sync.next_nothing": "Отправлять нечего. Пропущенные — завершённые задачи или проекты без GitHub-репозитория.",
-  "devops.sync.next_live": "Дальше: откройте доски на GitHub; /devops_report (📊) покажет активные задачи со ссылками.",
-  "devops.report.next": "Дальше: /devops_sync (🔄) — для задач, которых ещё нет в GitHub; /devops_check (🔍) — здоровье процессов.",
+  "devops.sync.next_confirm":
+    "Дальше: нажмите ✅ Отправить в GitHub или дождитесь 30-минутного таймера.",
+  "devops.sync.next_nothing":
+    "Отправлять нечего. Пропущенные — завершённые задачи или проекты без GitHub-репозитория.",
+  "devops.sync.next_live":
+    "Дальше: откройте доски на GitHub; /devops_report (📊) покажет активные задачи со ссылками.",
+  "devops.report.next":
+    "Дальше: /devops_sync (🔄) — для задач, которых ещё нет в GitHub; /devops_check (🔍) — здоровье процессов.",
   "quotas.title": "<b>📊 Квоты провайдеров (использовано)</b>",
   "quotas.usage_title": "<b>📈 Использование</b> · {window}",
-  "quotas.totals": "Новых <b>{total}</b> токенов (вх. {input} · исх. {output}) · кэш {cache} · {messages} сообщ.{quota}",
+  "quotas.totals":
+    "Новых <b>{total}</b> токенов (вх. {input} · исх. {output}) · кэш {cache} · {messages} сообщ.{quota}",
   "quotas.by_model_title": "<b>По моделям</b>",
-  "quotas.model_line": "• <code>{provider}/{model}</code> — <b>{total}</b> · {messages} сообщ.{quota}",
+  "quotas.model_line":
+    "• <code>{provider}/{model}</code> — <b>{total}</b> · {messages} сообщ.{quota}",
   "quotas.quota_flag": " · ⚠ {count} упоров в квоту",
   "quotas.by_project_title": "<b>По проектам</b>",
   "quotas.project_line": "• {project} — <b>{total}</b> · {messages} сообщ.",
-  "quotas.cliproxy_disabled": "Квоты провайдеров отключены. Чтобы включить, задайте CLIPROXY_MANAGEMENT_KEY (и при необходимости CLIPROXY_MANAGEMENT_URL) в .env бота.",
+  "quotas.cliproxy_disabled":
+    "Квоты провайдеров отключены. Чтобы включить, задайте CLIPROXY_MANAGEMENT_KEY (и при необходимости CLIPROXY_MANAGEMENT_URL) в .env бота.",
   "quotas.providers_rejected": "Квоты провайдеров недоступны: CLIProxy отклонил management-ключ.",
   "quotas.providers_unreachable": "Квоты провайдеров сейчас недоступны. Подробности в логе бота.",
   "quotas.providers_none": "Нет подключённых провайдеров с живыми квотами.",

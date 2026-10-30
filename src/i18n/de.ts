@@ -2,6 +2,11 @@ import { en, type I18nDictionary } from "./en.js";
 
 export const de: I18nDictionary = {
   ...en,
+  "remote_se.prompt_commands":
+    "Schritt 3/4: Wähle die Befehle, die Remote-Nutzer in diesem Topic verwenden dürfen. Standardmäßig sind alle aktiv; tippen zum Umschalten.",
+  "remote_se.button.commands_done": "✅ Fertig",
+  "remote_se.command_not_allowed":
+    "⚠️ /{command} ist für Remote-Nutzer in diesem Topic nicht aktiviert.",
   "cmd.description.status": "Server- und Sitzungsstatus",
   "cmd.description.new": "Neue Sitzung erstellen",
   "cmd.description.end": "Aktuelle Themen-Sitzung beenden und archivieren",
@@ -100,8 +105,10 @@ export const de: I18nDictionary = {
   "end.no_active_session": "⚠️ Dieses Thema hat keine aktive OpenCode-Sitzung zum Beenden.",
   "end.topic_unbound": "⚠️ Dieses Thema ist nicht mit der aktuellen OpenCode-Sitzung verknüpft.",
   "end.in_progress": "🔄 Beende diese Sitzung und bereite die Speicherübergabe vor...",
-  "end.archive_error": "🔴 OpenCode-Sitzung konnte nicht archiviert werden. Das Thema wurde nicht gelöscht.",
-  "end.report_error": "🔴 Der Abschlussstatus konnte nicht an General gesendet werden. Das Thema wurde nicht gelöscht.",
+  "end.archive_error":
+    "🔴 OpenCode-Sitzung konnte nicht archiviert werden. Das Thema wurde nicht gelöscht.",
+  "end.report_error":
+    "🔴 Der Abschlussstatus konnte nicht an General gesendet werden. Das Thema wurde nicht gelöscht.",
   "end.agentmemory_triggered":
     "OpenCode-Archivsignal gesendet; agentmemory sollte den Sitzungsstopp über sein OpenCode-Plugin verarbeiten.",
   "end.general_report":
@@ -259,8 +266,7 @@ export const de: I18nDictionary = {
   "sessions.select": "Sitzung auswählen:",
   "sessions.select_page": "Sitzung auswählen (Seite {page}):",
   "sessions.select_with_archived": "Sitzung auswählen (inklusive archivierter):",
-  "sessions.select_with_archived_page":
-    "Sitzung auswählen (inklusive archivierter, Seite {page}):",
+  "sessions.select_with_archived_page": "Sitzung auswählen (inklusive archivierter, Seite {page}):",
   "sessions.fetch_error":
     "🔴 OpenCode-Server ist nicht verfügbar oder beim Laden der Sitzungen ist ein Fehler aufgetreten.",
   "sessions.select_project_first": "🔴 Projekt ist nicht ausgewählt. Nutze /projects.",
@@ -495,10 +501,14 @@ export const de: I18nDictionary = {
   "question.no_active_project": "❌ Kein aktives Projekt",
   "question.no_active_request": "❌ Keine aktive Anfrage",
   "question.send_answers_error": "❌ Antworten konnten nicht an den Agenten gesendet werden",
-  "question.expired_not_delivered": "⚠️ Die Frage ist abgelaufen oder wurde abgebrochen, daher wurde deine Antwort NICHT an den Agenten übermittelt.",
-  "question.detached_notice": "ℹ️ Die Frage des Agenten wurde unterbrochen, aber du kannst weiterhin antworten — deine Antwort wird als normale Nachricht an den Agenten gesendet.",
-  "question.answers_sent_as_message": "✅ Die Frage war bereits abgelaufen, daher wurde deine Antwort als normale Nachricht an den Agenten gesendet.",
-  "question.late_answers_empty": "ℹ️ Die Frage wurde geschlossen und es gab keine Antworten, daher wurde nichts an den Agenten gesendet.",
+  "question.expired_not_delivered":
+    "⚠️ Die Frage ist abgelaufen oder wurde abgebrochen, daher wurde deine Antwort NICHT an den Agenten übermittelt.",
+  "question.detached_notice":
+    "ℹ️ Die Frage des Agenten wurde unterbrochen, aber du kannst weiterhin antworten — deine Antwort wird als normale Nachricht an den Agenten gesendet.",
+  "question.answers_sent_as_message":
+    "✅ Die Frage war bereits abgelaufen, daher wurde deine Antwort als normale Nachricht an den Agenten gesendet.",
+  "question.late_answers_empty":
+    "ℹ️ Die Frage wurde geschlossen und es gab keine Antworten, daher wurde nichts an den Agenten gesendet.",
   "question.multi_hint": "\n(Du kannst mehrere Optionen auswählen)",
   "question.button.submit": "✅ Fertig",
   "question.button.custom": "🔤 Eigene Antwort",
@@ -610,16 +620,20 @@ export const de: I18nDictionary = {
   "goal.no_session": "⚠️ Keine aktive Sitzung. Erstelle oder wähle zuerst eine Sitzung.",
   "goal.disabled":
     "⚠️ Ziele sind für Server {server} deaktiviert. Setze goal.provider in servers.json, um sie zu aktivieren.",
-  "goal.omo_unavailable": "⚠️ Ziel-Provider omo nicht verfügbar: Der OpenCode-Server hat noch keinen /goal-Befehl.",
+  "goal.omo_unavailable":
+    "⚠️ Ziel-Provider omo nicht verfügbar: Der OpenCode-Server hat noch keinen /goal-Befehl.",
   "goal.omo_forwarded": "🎯 Wird an OpenCode weitergeleitet\n{command}",
   "goal.objective_too_long": "⚠️ Zieltext ist zu lang (maximal {max} Zeichen).",
   "goal.error": "🔴 Zielbefehl fehlgeschlagen. Details stehen in den Bot-Logs.",
-  "goal.set": "🎯 Ziel gesetzt und die Aufgabe an den Agenten gesendet. Sie wird automatisch fortgeführt, bis das Ziel erreicht ist.",
-  "goal.queued": "🎯 Ziel angenommen. Der Agent ist gerade beschäftigt, daher wird das Ziel nach seiner aktuellen Antwort in die Warteschlange gestellt und an ihn gesendet.",
+  "goal.set":
+    "🎯 Ziel gesetzt und die Aufgabe an den Agenten gesendet. Sie wird automatisch fortgeführt, bis das Ziel erreicht ist.",
+  "goal.queued":
+    "🎯 Ziel angenommen. Der Agent ist gerade beschäftigt, daher wird das Ziel nach seiner aktuellen Antwort in die Warteschlange gestellt und an ihn gesendet.",
   "goal.no_goal": "ℹ️ Für diese Sitzung ist kein Ziel gesetzt.",
   "goal.cleared": "🗑 Ziel gelöscht.",
   "goal.paused": "⏸ Ziel pausiert.",
-  "goal.resumed": "▶️ Ziel fortgesetzt und eine Fortsetzung an den Agenten gesendet. Sie wird automatisch fortgeführt, bis das Ziel erreicht ist.",
+  "goal.resumed":
+    "▶️ Ziel fortgesetzt und eine Fortsetzung an den Agenten gesendet. Sie wird automatisch fortgeführt, bis das Ziel erreicht ist.",
   "goal.pinned_message": "🎯 Ziel:\n{objective}",
   "goal.state.active": "aktiv",
   "goal.state.paused": "pausiert",
@@ -660,11 +674,14 @@ export const de: I18nDictionary = {
     "🎤 Spracherkennung ist nicht konfiguriert.\n\nSetze STT_API_URL und STT_API_KEY in .env, um sie zu aktivieren.",
   "stt.error": "🔴 Audio konnte nicht erkannt werden: {error}",
   "transcribe.topic_name": "📝 Transkriptionen",
-  "transcribe.topic_created": "📝 <b>Transkriptionen</b>\n\nSende hier eine Audio-, Sprachnachricht-, Video- oder Dokumentdatei, und ich transkribiere sie. Über den Buttons unter einem Transkript kannst du es bereinigen oder zusammenfassen lassen.",
+  "transcribe.topic_created":
+    "📝 <b>Transkriptionen</b>\n\nSende hier eine Audio-, Sprachnachricht-, Video- oder Dokumentdatei, und ich transkribiere sie. Über den Buttons unter einem Transkript kannst du es bereinigen oder zusammenfassen lassen.",
   "transcribe.topic_exists": "📝 Das Transkriptions-Thema existiert bereits: {link}",
   "transcribe.topic_exists_no_link": "📝 Das Transkriptions-Thema existiert bereits.",
-  "transcribe.wrong_place": "📝 Führe /whisper im allgemeinen Thema einer konfigurierten Gruppe aus.",
-  "transcribe.only_files": "📝 Sende hier eine Audio-, Video- oder Dokumentdatei. Textnachrichten werden in diesem Thema nicht verarbeitet.",
+  "transcribe.wrong_place":
+    "📝 Führe /whisper im allgemeinen Thema einer konfigurierten Gruppe aus.",
+  "transcribe.only_files":
+    "📝 Sende hier eine Audio-, Video- oder Dokumentdatei. Textnachrichten werden in diesem Thema nicht verarbeitet.",
   "transcribe.too_large": "📝 Die Datei ist zu groß ({size} MB). Das Limit beträgt 20 MB.",
   "transcribe.processing": "📝 Wird transkribiert...",
   "transcribe.error": "🔴 Die Datei konnte nicht transkribiert werden: {error}",
@@ -795,12 +812,14 @@ export const de: I18nDictionary = {
   "devops.alert.findings_changed": "🚨 <b>Watchdog-Befunde haben sich geändert</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog erholt</b>: keine Befunde.",
   "devops.command.unavailable": "❌ DevOps-Integration nicht verfügbar.",
-  "devops.command.topic_active": "🛠 <b>DevOps &amp; Systemzustand</b>\n\nForum-Thema aktiv (Thread-ID: <code>{threadId}</code>).\nNutze die Schaltflächen unten, um Prüfungen auszuführen, Aufgaben zu synchronisieren oder Berichte anzuzeigen:",
+  "devops.command.topic_active":
+    "🛠 <b>DevOps &amp; Systemzustand</b>\n\nForum-Thema aktiv (Thread-ID: <code>{threadId}</code>).\nNutze die Schaltflächen unten, um Prüfungen auszuführen, Aufgaben zu synchronisieren oder Berichte anzuzeigen:",
   "devops.command.topic_failed": "❌ DevOps-Thema konnte nicht geöffnet werden.",
   "devops.check.running": "🔍 Watchdog-Gesundheitsprüfung läuft...",
   "devops.check.in_progress": "⏳ Eine Watchdog-Prüfung läuft bereits.",
   "devops.check.failed": "❌ Fehler bei der Watchdog-Prüfung.",
-  "devops.sync.running": "🔄 Aufgaben werden extrahiert und der GitHub-Sync als Vorschau berechnet (Trockenlauf)...",
+  "devops.sync.running":
+    "🔄 Aufgaben werden extrahiert und der GitHub-Sync als Vorschau berechnet (Trockenlauf)...",
   "devops.sync.failed": "❌ Fehler beim Synchronisieren der Aufgaben mit GitHub.",
   "devops.report.running": "📊 Neuester Betriebsbericht wird abgerufen...",
   "devops.report.failed": "❌ Fehler beim Erstellen des DevOps-Berichts.",

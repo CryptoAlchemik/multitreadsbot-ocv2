@@ -2,6 +2,10 @@ import { en, type I18nDictionary } from "./en.js";
 
 export const zh: I18nDictionary = {
   ...en,
+  "remote_se.prompt_commands":
+    "第 3/4 步：选择远程用户可在此话题中使用的命令。默认全部启用；点击即可切换。",
+  "remote_se.button.commands_done": "✅ 完成",
+  "remote_se.command_not_allowed": "⚠️ 此话题中远程用户不能使用 /{command}。",
   "cmd.description.status": "服务器和会话状态",
   "cmd.description.new": "创建新会话",
   "cmd.description.end": "结束并归档当前话题会话",
@@ -27,8 +31,7 @@ export const zh: I18nDictionary = {
   "cmd.description.ls": "列出目录内容",
   "cmd.description.mcps": "MCP servers",
   "cmd.description.servers": "Select OpenCode server",
-  "servers.message":
-    "当前服务器：{server}\n范围：{scope}\n\n为此范围选择一个 OpenCode 服务器。",
+  "servers.message": "当前服务器：{server}\n范围：{scope}\n\n为此范围选择一个 OpenCode 服务器。",
   "servers.scope.global": "全局范围",
   "servers.scope.dm": "此私聊",
   "servers.scope.general": "此 General 话题",
@@ -101,8 +104,7 @@ export const zh: I18nDictionary = {
     "🧠 会话已结束\n\n会话：{title}\nID：{sessionId}\nAgentmemory：{agentmemory}\n\n现在删除 Telegram 话题。",
   "end.topic_delete_no_rights":
     "⚠️ 会话已归档，但我无法删除话题。请授予机器人 Manage Topics/Delete Messages 权限，然后手动删除话题。",
-  "end.topic_delete_error":
-    "⚠️ 会话已归档，但 Telegram 话题删除失败。话题保留以便手动清理。",
+  "end.topic_delete_error": "⚠️ 会话已归档，但 Telegram 话题删除失败。话题保留以便手动清理。",
   "end.completed": "✅ 会话已归档，话题已删除。",
 
   "start.welcome":
@@ -439,7 +441,8 @@ export const zh: I18nDictionary = {
   "question.no_active_request": "❌ 没有活动请求",
   "question.send_answers_error": "❌ 向代理发送答案失败",
   "question.expired_not_delivered": "⚠️ 该问题已过期或被取消，您的答案未能送达代理。",
-  "question.detached_notice": "ℹ️ 代理的问题已被中断，但您仍然可以回答——您的答案将作为普通消息发送给代理。",
+  "question.detached_notice":
+    "ℹ️ 代理的问题已被中断，但您仍然可以回答——您的答案将作为普通消息发送给代理。",
   "question.answers_sent_as_message": "✅ 该问题已过期，您的答案已作为普通消息发送给代理。",
   "question.late_answers_empty": "ℹ️ 该问题已关闭且没有任何答案，因此未向代理发送任何内容。",
   "question.multi_hint": "\n（你可以选择多个选项）",
@@ -542,7 +545,8 @@ export const zh: I18nDictionary = {
   "cmd.description.rename": "重命名当前会话",
   "cmd.description.goal": "设置、查看、暂停、恢复或清除会话目标",
   "goal.no_session": "⚠️ 没有活动会话。请先创建或选择一个会话。",
-  "goal.disabled": "⚠️ 服务器 {server} 未启用目标功能。请在 servers.json 中设置 goal.provider 以启用。",
+  "goal.disabled":
+    "⚠️ 服务器 {server} 未启用目标功能。请在 servers.json 中设置 goal.provider 以启用。",
   "goal.omo_unavailable": "⚠️ 目标提供方 omo 不可用：OpenCode 服务器尚未提供 /goal 命令。",
   "goal.omo_forwarded": "🎯 已转发至 OpenCode\n{command}",
   "goal.objective_too_long": "⚠️ 目标内容过长（最多 {max} 个字符）。",
@@ -592,7 +596,8 @@ export const zh: I18nDictionary = {
     "🎤 语音识别尚未配置。\n\n在 .env 中设置 STT_API_URL 和 STT_API_KEY 以启用。",
   "stt.error": "🔴 识别音频失败：{error}",
   "transcribe.topic_name": "📝 转录",
-  "transcribe.topic_created": "📝 <b>转录</b>\n\n在此发送音频、语音、视频或文档文件，我会进行转录。使用转录下方的按钮可以进行清理或生成摘要。",
+  "transcribe.topic_created":
+    "📝 <b>转录</b>\n\n在此发送音频、语音、视频或文档文件，我会进行转录。使用转录下方的按钮可以进行清理或生成摘要。",
   "transcribe.topic_exists": "📝 转录话题已存在：{link}",
   "transcribe.topic_exists_no_link": "📝 转录话题已存在。",
   "transcribe.wrong_place": "📝 请在已配置群组的“综合”话题中执行 /whisper。",
@@ -722,7 +727,8 @@ export const zh: I18nDictionary = {
   "devops.alert.findings_changed": "🚨 <b>Watchdog 发现的问题已变化</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog 已恢复</b>：没有发现问题。",
   "devops.command.unavailable": "❌ DevOps 集成不可用。",
-  "devops.command.topic_active": "🛠 <b>DevOps 与系统健康</b>\n\n论坛主题已激活（线程 ID：<code>{threadId}</code>）。\n使用下方按钮运行检查、同步任务或查看报告：",
+  "devops.command.topic_active":
+    "🛠 <b>DevOps 与系统健康</b>\n\n论坛主题已激活（线程 ID：<code>{threadId}</code>）。\n使用下方按钮运行检查、同步任务或查看报告：",
   "devops.command.topic_failed": "❌ 无法访问 DevOps 主题。",
   "devops.check.running": "🔍 正在运行 Watchdog 健康检查...",
   "devops.check.in_progress": "⏳ Watchdog 检查已在进行中。",

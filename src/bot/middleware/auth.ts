@@ -1,8 +1,25 @@
 import { Context, NextFunction } from "grammy";
 import { config } from "../../config.js";
+import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
-import { getGroupAllowedUserIds, getTopicSessionBindings } from "../../settings/manager.js";
-import { getScopeFromContext } from "../scope.js";
+import {
+  getGroupAllowedUserIds,
+  getTopicSessionBindings,
+  type TopicSessionBinding,
+} from "../../settings/manager.js";
+import { getScopeFromContext, getThreadSendOptions } from "../scope.js";
+import { BOT_COMMAND } from "../commands/constants.js";
+
+/** Undefined allowedCommands means the binding predates the command list: everything stays allowed. */
+export function isRemoteCommandAllowed(
+  binding: TopicSessionBinding | undefined,
+  commandName: string,
+): boolean {
+  if (!binding?.allowedCommands || commandName === BOT_COMMAND.START) {
+    return true;
+  }
+  return binding.allowedCommands.includes(commandName);
+}
 
 export async function authMiddleware(ctx: Context, next: NextFunction): Promise<void> {
   const userId = ctx.from?.id;
@@ -29,6 +46,24 @@ export async function authMiddleware(ctx: Context, next: NextFunction): Promise<
     if (isGroupUser) {
       const isGeneral = scope.threadId === null || scope.threadId === 1;
       const command = ctx.message?.text?.trim().split(/\s+/)[0]?.split("@")[0].toLowerCase();
+      const remoteBinding = remoteBindings.find(
+        (candidate) => candidate.threadId === scope.threadId,
+      );
+      const isBlockedRemoteCommand =
+        !isGeneral &&
+        remoteBinding !== undefined &&
+        command?.startsWith("/") === true &&
+        !isRemoteCommandAllowed(remoteBinding, command.slice(1));
+      if (isBlockedRemoteCommand) {
+        logger.debug(
+          `[Auth] Command blocked for remote group user: userId=${userId}, command=${command}`,
+        );
+        await ctx.reply(
+          t("remote_se.command_not_allowed", { command: command.slice(1) }),
+          getThreadSendOptions(scope.threadId),
+        );
+        return;
+      }
       if (!isGeneral || command === "/new" || command === "/status") {
         logger.debug(
           `[Auth] Group access granted for userId=${userId}, chatId=${scope.chatId}, threadId=${scope.threadId}`,
@@ -44,7 +79,9 @@ export async function authMiddleware(ctx: Context, next: NextFunction): Promise<
   }
 
   // Silently ignore unauthorized users
-  logger.warn(`Unauthorized access attempt from user ID: ${userId}, chatId=${ctx.chat?.id ?? "none"}`);
+  logger.warn(
+    `Unauthorized access attempt from user ID: ${userId}, chatId=${ctx.chat?.id ?? "none"}`,
+  );
 
   // Actively hide commands for unauthorized users by setting empty command list
   // Only do this if the chat is NOT the authorized user's chat

@@ -1,6 +1,6 @@
 import type { I18nKey } from "../../i18n/en.js";
 import { t } from "../../i18n/index.js";
-import { BOT_COMMAND, DM_ALLOWED_COMMANDS } from "./constants.js";
+import { BOT_COMMAND, DM_ALLOWED_COMMANDS, REMOTE_EXCLUDED_COMMANDS } from "./constants.js";
 
 /**
  * Centralized bot commands definitions
@@ -87,3 +87,11 @@ export function getLocalizedDmBotCommands(): BotCommandDefinition[] {
 }
 
 export const BOT_COMMANDS: BotCommandDefinition[] = getLocalizedBotCommands();
+
+/** Command names (without slash) that can be granted to remote group users. */
+export function getRemoteSelectableCommandNames(): string[] {
+  const excluded = new Set<string>(REMOTE_EXCLUDED_COMMANDS);
+  return COMMAND_DEFINITIONS.map((item) => item.command).filter(
+    (command) => !excluded.has(command),
+  );
+}
