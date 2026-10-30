@@ -9,6 +9,21 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-10-30
+
+### Added
+
+- Choose allowed commands per binding in /remote_se wizard for remote topics
+- Edit allowed commands of existing remote sessions
+
+### Changed
+
+- AGENTS.md: single bot repo rule for remote work
+
+### Fixed
+
+- Remote topic access is checked against the topic's allowedUserIds, including inline (callback_query) buttons
+
 ## [0.43.0] - 2026-10-30
 
 Commits: `8094c97`, `67ff995`, `d638733`, `463bae1`, `5911911`, `0cfeeb4`, `341c2e8`, `b8e551c`, `7fd3f25`
@@ -413,7 +428,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.43.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.0...HEAD
+[0.44.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40.21...v0.43.0
 [0.42.1-42.40.21]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40...v0.42.1-42.40.21
 [0.42.1-42.40]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42...v0.42.1-42.40
