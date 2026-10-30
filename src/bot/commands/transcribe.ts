@@ -1,7 +1,11 @@
 import type { CommandContext, Context } from "grammy";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
-import { createTranscribeTopic, getTranscribeTopic } from "../../transcribe/topic.js";
+import {
+  buildTopicLink,
+  createTranscribeTopic,
+  getTranscribeTopic,
+} from "../../transcribe/topic.js";
 import { GENERAL_TOPIC_THREAD_ID, SCOPE_CONTEXT, getScopeFromContext } from "../scope.js";
 import { CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "../constants.js";
 
@@ -29,7 +33,14 @@ export async function handleTranscribeCommand(ctx: CommandContext<Context>): Pro
 
   const existing = getTranscribeTopic();
   if (existing && existing.chatId === ctx.chat.id) {
-    await ctx.reply(t("transcribe.topic_exists"));
+    const link = buildTopicLink({
+      chatId: existing.chatId,
+      threadId: existing.threadId,
+      username: ctx.chat.username,
+    });
+    await ctx.reply(
+      link ? t("transcribe.topic_exists", { link }) : t("transcribe.topic_exists_no_link"),
+    );
     return;
   }
 

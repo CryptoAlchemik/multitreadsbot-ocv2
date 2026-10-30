@@ -593,8 +593,9 @@ export const zh: I18nDictionary = {
   "stt.error": "🔴 识别音频失败：{error}",
   "transcribe.topic_name": "📝 转录",
   "transcribe.topic_created": "📝 <b>转录</b>\n\n在此发送音频、语音、视频或文档文件，我会进行转录。使用转录下方的按钮可以进行清理或生成摘要。",
-  "transcribe.topic_exists": "📝 转录话题已存在。",
-  "transcribe.wrong_place": "📝 请在已配置群组的“综合”话题中执行 /transcribe。",
+  "transcribe.topic_exists": "📝 转录话题已存在：{link}",
+  "transcribe.topic_exists_no_link": "📝 转录话题已存在。",
+  "transcribe.wrong_place": "📝 请在已配置群组的“综合”话题中执行 /whisper。",
   "transcribe.only_files": "📝 请在此发送音频、视频或文档文件。此话题不处理文本消息。",
   "transcribe.too_large": "📝 文件过大（{size} MB），上限为 20 MB。",
   "transcribe.processing": "📝 正在转录...",
@@ -606,7 +607,7 @@ export const zh: I18nDictionary = {
   "transcribe.working": "⏳ 处理中...",
   "transcribe.llm_error": "🔴 转录处理失败：{error}",
   "transcribe.llm_empty": "🔴 模型返回了空结果。",
-  "cmd.description.transcribe": "创建转录话题",
+  "cmd.description.whisper": "创建转录话题",
   "stt.empty_result": "🎤 音频消息中未检测到语音。",
 
   "start.welcome_dm":

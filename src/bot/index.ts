@@ -1879,7 +1879,7 @@ export function createBot(): Bot<Context> {
     });
   }
   bot.command(BOT_COMMAND.QUOTAS, handleQuotasCommand);
-  bot.command(BOT_COMMAND.TRANSCRIBE, handleTranscribeCommand);
+  bot.command(BOT_COMMAND.WHISPER, handleTranscribeCommand);
   bot.command(BOT_COMMAND.ORCHESTRATOR, createOrchestratorCommand(orchestratorCommandDeps));
 
   bot.on("message:text", unknownCommandMiddleware);

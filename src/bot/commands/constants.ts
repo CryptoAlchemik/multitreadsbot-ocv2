@@ -39,7 +39,7 @@ export const BOT_COMMAND = {
   DEVOPS_REPORT: "devops_report",
   QUOTAS: "quotas",
   ORCHESTRATOR: "orchestrator",
-  TRANSCRIBE: "transcribe",
+  WHISPER: "whisper",
 } as const;
 
 export type BotCommandName = (typeof BOT_COMMAND)[keyof typeof BOT_COMMAND];
