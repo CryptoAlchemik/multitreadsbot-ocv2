@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DevopsScheduler } from "../../src/devops/scheduler.js";
 import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
+import { renderWatchdogFinding } from "../../src/devops/formatter.js";
 
 describe("DevopsScheduler", () => {
   let mockClient: any;
@@ -102,6 +103,36 @@ describe("DevopsScheduler", () => {
     expect(mockTopicManager.sendAlert).toHaveBeenCalledTimes(1);
     await scheduler.triggerCheckNow();
     expect(mockTopicManager.sendAlert).toHaveBeenCalledTimes(2);
+  });
+
+  it("alerts when the pid changes for an otherwise identical finding", async () => {
+    const event = { action: "restart", kind: "engine", reasons: ["rss"] };
+    mockClient.watchdogCheck
+      .mockResolvedValueOnce({ healthy: false, events: [{ ...event, pid: 1, consecutive: 3 }] })
+      .mockResolvedValueOnce({ healthy: false, events: [{ ...event, pid: 2, consecutive: 4 }] });
+
+    await scheduler.triggerCheckNow();
+    await scheduler.triggerCheckNow();
+
+    expect(mockTopicManager.sendAlert).toHaveBeenCalledTimes(2);
+  });
+
+  it("localizes finding counts and action markers for English and Russian", () => {
+    const event = { action: "restart", kind: "engine", pid: 1, reasons: ["rss"], consecutive: 7 };
+
+    expect(renderWatchdogFinding(event)).toContain("🔄");
+    expect(renderWatchdogFinding(event)).toContain("7 consecutive checks (14 min)");
+    setRuntimeLocale("ru");
+    expect(renderWatchdogFinding(event)).toContain("7 проверок подряд (14 мин)");
+    expect(renderWatchdogFinding({ ...event, consecutive: undefined })).not.toContain("14");
+  });
+
+  it("marks restart outcomes and leaves unknown actions unmarked", () => {
+    const event = { kind: "engine", pid: 1, reasons: [] };
+    expect(renderWatchdogFinding({ ...event, action: "restart_failed" })).toContain("❌");
+    expect(renderWatchdogFinding({ ...event, action: "restart_skipped" })).toContain("⏭");
+    expect(renderWatchdogFinding({ ...event, action: "restart_blocked" })).toContain("⛔");
+    expect(renderWatchdogFinding({ ...event, action: "new_action" })).not.toContain("🔄");
   });
 
   it("runs periodically when started", async () => {

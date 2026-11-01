@@ -7,7 +7,7 @@ import { t } from "../i18n/index.js";
 
 function eventsSignature(result: WatchdogCheckResult): string {
   return result.events
-    .map((event) => `${event.action}:${event.kind}:${event.reasons.join(",")}`)
+    .map((event) => `${event.action}:${event.kind}:${event.pid}:${event.reasons.join(",")}`)
     .sort()
     .join("|");
 }
@@ -29,9 +29,7 @@ export class DevopsScheduler {
     }
     const configuredMinutes = this.settings.checkIntervalMinutes;
     const intervalMinutes =
-      configuredMinutes !== undefined &&
-      Number.isFinite(configuredMinutes) &&
-      configuredMinutes >= 1
+      configuredMinutes !== undefined && Number.isFinite(configuredMinutes) && configuredMinutes >= 1
         ? configuredMinutes
         : 10;
     const intervalMs = intervalMinutes * 60 * 1000;
