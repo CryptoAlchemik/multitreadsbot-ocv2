@@ -740,9 +740,9 @@ export const en = {
   "orchestration.button.reconfigure": "⚙️ Reconfigure",
   "orchestration.button.disable": "⏹ Disable",
   "orchestration.button.done": "✔️ Done",
-  "orchestration.step.model": "🎼 Step 1/2: choose the model for subagents.",
+  "orchestration.step.model": "🎼 Step 1/3: choose the model for subagents.",
   "orchestration.step.permissions":
-    "🎼 Step 2/2: choose the permission level for the session and its subagents.",
+    "🎼 Step 2/3: choose the permission level for the session and its subagents.",
   "orchestration.step.custom":
     "🎼 Custom permissions. Tap a category to cycle: ✅ allow → ❓ ask → 🚫 deny. Reading files and delegation to subagents are always allowed.",
   "orchestration.model.session_default": "Same as session model",
@@ -757,6 +757,11 @@ export const en = {
   "orchestration.effect.ask": "ask",
   "orchestration.effect.deny": "deny",
   "orchestration.summary.model": "🤖 Subagent model: {model}",
+  "orchestration.step.goal":
+    "🎼 Step 3/3: goal flow. The orchestrator first tells you the subagent models, count and tasks, then proposes acceptance criteria and, once you agree, sets them as the session /goal.",
+  "orchestration.goal.on": "🎯 Goal flow: on",
+  "orchestration.goal.off": "🎯 Goal flow: off",
+  "orchestration.summary.goal_flow": "{state}",
   "orchestration.summary.permissions": "🔐 Permissions: {mode}",
   "orchestration.saved.enabled": "✅ Orchestration enabled.",
   "orchestration.saved.disabled": "⏹ Orchestration disabled.",

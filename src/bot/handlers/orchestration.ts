@@ -42,6 +42,7 @@ const CALLBACK = {
   PERMISSION_PREFIX: "orch:p:",
   CUSTOM_TOGGLE_PREFIX: "orch:c:",
   CUSTOM_DONE: "orch:c:done",
+  GOAL_PREFIX: "orch:g:",
 } as const;
 
 const MAX_MODEL_CHOICES = 30;
@@ -56,6 +57,7 @@ const PERMISSION_MODES: readonly OrchestrationPermissionMode[] = ["ask", "allow_
 interface OrchestrationDraft {
   models: FavoriteModel[];
   subagentModel?: ModelInfo;
+  permissionMode?: OrchestrationPermissionMode;
   customPermissions: Record<OrchestrationPermissionCategory, OrchestrationPermissionEffect>;
 }
 
@@ -81,6 +83,9 @@ export function formatOrchestrationSummary(settings: OrchestrationSettings): str
   const lines = [
     t("orchestration.summary.model", { model: formatModelLabel(settings.subagentModel) }),
     t("orchestration.summary.permissions", { mode: getModeLabel(settings.permissionMode) }),
+    t("orchestration.summary.goal_flow", {
+      state: t(settings.goalFlow === false ? "orchestration.goal.off" : "orchestration.goal.on"),
+    }),
   ];
 
   if (settings.permissionMode === "custom") {
@@ -137,6 +142,18 @@ function buildPermissionStep(currentMode?: OrchestrationPermissionMode): InlineK
       .text(mode === currentMode ? `✅ ${label}` : label, `${CALLBACK.PERMISSION_PREFIX}${mode}`)
       .row();
   }
+  return keyboard;
+}
+
+function buildGoalStep(currentGoalFlow: boolean): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  const on = t("orchestration.goal.on");
+  const off = t("orchestration.goal.off");
+  keyboard
+    .text(currentGoalFlow ? `✅ ${on}` : on, `${CALLBACK.GOAL_PREFIX}on`)
+    .row()
+    .text(currentGoalFlow ? off : `✅ ${off}`, `${CALLBACK.GOAL_PREFIX}off`)
+    .row();
   return keyboard;
 }
 
@@ -247,10 +264,19 @@ function createDraft(scopeKey: string, models: FavoriteModel[]): OrchestrationDr
   const draft: OrchestrationDraft = {
     models,
     subagentModel: existing?.subagentModel,
+    permissionMode: existing?.permissionMode,
     customPermissions: resolveCustomPermissions(existing ?? {}),
   };
   draftsByScope.set(scopeKey, draft);
   return draft;
+}
+
+async function showGoalStep(
+  ctx: Context,
+  existing: OrchestrationSettings | undefined,
+): Promise<void> {
+  await ctx.answerCallbackQuery();
+  await editMenu(ctx, t("orchestration.step.goal"), buildGoalStep(existing?.goalFlow !== false));
 }
 
 export async function handleOrchestrationCallback(ctx: Context): Promise<boolean> {
@@ -328,21 +354,29 @@ export async function handleOrchestrationCallback(ctx: Context): Promise<boolean
         await editMenu(ctx, t("orchestration.step.custom"), buildCustomStep(draft));
         return true;
       }
-      await finalize(ctx, scopeKey, {
-        enabled: true,
-        ...(draft.subagentModel ? { subagentModel: draft.subagentModel } : {}),
-        permissionMode: mode,
-        customPermissions: draft.customPermissions,
-      });
+      draft.permissionMode = mode;
+      await showGoalStep(ctx, existing);
       return true;
     }
 
     if (data === CALLBACK.CUSTOM_DONE) {
+      draft.permissionMode = "custom";
+      await showGoalStep(ctx, existing);
+      return true;
+    }
+
+    if (data.startsWith(CALLBACK.GOAL_PREFIX)) {
+      const choice = data.slice(CALLBACK.GOAL_PREFIX.length);
+      if (choice !== "on" && choice !== "off") {
+        await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
+        return true;
+      }
       await finalize(ctx, scopeKey, {
         enabled: true,
         ...(draft.subagentModel ? { subagentModel: draft.subagentModel } : {}),
-        permissionMode: "custom",
+        permissionMode: draft.permissionMode ?? "ask",
         customPermissions: draft.customPermissions,
+        goalFlow: choice === "on",
       });
       return true;
     }

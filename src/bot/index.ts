@@ -42,6 +42,7 @@ import {
 } from "./commands/remote_se.js";
 import { renameCommand, handleRenameCancel, handleRenameTextAnswer } from "./commands/rename.js";
 import { createGoalCommand } from "./commands/goal.js";
+import { applyOrchestratorGoalMarker } from "./orchestration-goal.js";
 import {
   commandsCommand,
   handleCommandsCallback,
@@ -222,6 +223,7 @@ import { renderAssistantFinalPartsSafe } from "./utils/assistant-rendering.js";
 import { defaultSessionRoute, type SessionRoute } from "../session/route.js";
 
 let botInstance: Bot<Context> | null = null;
+let goalCommandHandler: ReturnType<typeof createGoalCommand> | null = null;
 const initializedCommandChats = new Set<number>();
 const renamedGeneralTopicChats = new Set<number>();
 const DM_ALLOWED_COMMAND_SET = new Set<string>(DM_ALLOWED_COMMANDS);
@@ -529,6 +531,20 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
     },
     onAssistantComplete: async ({ sessionId, sessionRoute, messageId, text }) => {
       await liveStream.completeAssistant(sessionRoute ?? sessionId, messageId, text);
+
+      const route = sessionRoute ?? defaultSessionRoute(sessionId);
+      const target = getTargetBySessionRoute(route);
+      if (botInstance && goalCommandHandler && target && !summaryAggregator.getRootSessionRoute(route)) {
+        await applyOrchestratorGoalMarker({
+          bot: botInstance,
+          goalCommand: goalCommandHandler,
+          target,
+          messageKey: `${route.serverId}:${route.sessionId}:${messageId}`,
+          text,
+        }).catch((error) => {
+          logger.warn("[Orchestration] Failed to apply goal marker", { sessionId, error });
+        });
+      }
     },
     onTool: async ({ sessionId, sessionRoute, toolInfo }) => {
       if (!botInstance) {
@@ -1850,7 +1866,8 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.END, endCommand);
   bot.command(BOT_COMMAND.ABORT, abortCommand);
   bot.command(BOT_COMMAND.RENAME, renameCommand);
-  bot.command(BOT_COMMAND.GOAL, createGoalCommand({ bot, ensureEventSubscription, prepareSessionForPrompt }));
+  goalCommandHandler = createGoalCommand({ bot, ensureEventSubscription, prepareSessionForPrompt });
+  bot.command(BOT_COMMAND.GOAL, goalCommandHandler);
   bot.command(BOT_COMMAND.COMMANDS, commandsCommand);
   bot.command(BOT_COMMAND.SKILLS, skillsCommand);
   bot.command(BOT_COMMAND.LS, lsCommand);
