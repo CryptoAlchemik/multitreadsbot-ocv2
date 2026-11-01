@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.45.0] - 2026-11-01
 
+Commits: `1dc1d19`, `71a94ad`, `f7086a9`
+
 ### Added
 
 - Show consecutive count and duration for watchdog findings, new restart/restart_failed/restart_skipped labels
