@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  GOAL_MARKER_CLOSE,
+  GOAL_MARKER_OPEN,
   ORCHESTRATION_INSTRUCTION_KEY,
   __resetOrchestrationCacheForTests,
+  extractGoalObjective,
   buildOrchestrationPermissions,
   buildOrchestratorPrompt,
   formatSubagentModelReference,
@@ -62,6 +65,39 @@ describe("orchestration/manager", () => {
     expect(withoutModel).toContain("Do not pass the `model` parameter");
     expect(withoutModel).toContain("STRICT PROHIBITION ON DIRECT EXECUTION");
     expect(withoutModel).toContain("STRICT PROHIBITION ON SHELL");
+  });
+
+  it("adds the goal flow to the prompt by default and omits it when turned off", () => {
+    const withFlow = buildOrchestratorPrompt({
+      enabled: true,
+      permissionMode: "ask",
+      subagentModel: { providerID: "cliproxy", modelID: "gpt-5.5" },
+    });
+    expect(withFlow).toContain("GOAL FLOW");
+    expect(withFlow).toContain("cliproxy/gpt-5.5");
+    expect(withFlow).toContain(GOAL_MARKER_OPEN);
+    expect(withFlow.indexOf("GOAL FLOW")).toBeGreaterThan(
+      withFlow.indexOf("ORCHESTRATION WORKFLOW"),
+    );
+
+    const withoutFlow = buildOrchestratorPrompt({
+      enabled: true,
+      permissionMode: "ask",
+      goalFlow: false,
+    });
+    expect(withoutFlow).not.toContain("GOAL FLOW");
+    expect(withoutFlow).not.toContain(GOAL_MARKER_OPEN);
+  });
+
+  it("extracts the objective from the first goal marker block", () => {
+    expect(
+      extractGoalObjective(
+        `done\n${GOAL_MARKER_OPEN}\n- tests pass\n- build ok\n${GOAL_MARKER_CLOSE}`,
+      ),
+    ).toBe("- tests pass\n- build ok");
+    expect(extractGoalObjective("no marker")).toBeUndefined();
+    expect(extractGoalObjective(`${GOAL_MARKER_OPEN}unterminated`)).toBeUndefined();
+    expect(extractGoalObjective(`${GOAL_MARKER_OPEN}  ${GOAL_MARKER_CLOSE}`)).toBeUndefined();
   });
 
   it("builds permission rules per mode and always allows delegation", () => {

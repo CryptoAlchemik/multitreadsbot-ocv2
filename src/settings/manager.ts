@@ -134,6 +134,8 @@ export interface OrchestrationSettings {
   customPermissions?: Partial<
     Record<OrchestrationPermissionCategory, OrchestrationPermissionEffect>
   >;
+  /** Briefing + acceptance-criteria + /goal flow. Treated as on unless explicitly false. */
+  goalFlow?: boolean;
 }
 
 export interface TopicScopeState extends ScopeState {
@@ -1001,6 +1003,7 @@ function sanitizeOrchestrationSettings(value: unknown): OrchestrationSettings | 
     ...(subagentModel ? { subagentModel } : {}),
     permissionMode,
     ...(customPermissions ? { customPermissions } : {}),
+    ...(typeof value.goalFlow === "boolean" ? { goalFlow: value.goalFlow } : {}),
   };
 }
 

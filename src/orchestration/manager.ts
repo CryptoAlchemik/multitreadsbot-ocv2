@@ -131,7 +131,43 @@ export function buildOrchestratorPrompt(settings: OrchestrationSettings): string
     );
   }
 
+  if (settings.goalFlow !== false) {
+    lines.push("", ...buildGoalFlowLines(settings));
+  }
+
   return lines.join("\n");
+}
+
+export const GOAL_MARKER_OPEN = "[[GOAL]]";
+export const GOAL_MARKER_CLOSE = "[[/GOAL]]";
+
+function buildGoalFlowLines(settings: OrchestrationSettings): string[] {
+  const modelLabel = settings.subagentModel
+    ? formatSubagentModelReference(settings.subagentModel)
+    : "the session's current model";
+  return [
+    "GOAL FLOW (mandatory for every new task):",
+    `1. BEFORE delegating anything, tell the user in a short message: the model subagents will run on (${modelLabel}), how many subagents you will launch, and the exact task of each one.`,
+    "2. Launch the subagents.",
+    "3. Right after launching, propose 2-4 options of acceptance criteria that would count as success for the task, and ask the user to pick or adjust them (use the `question` tool). Wait for the answer.",
+    `4. Once the user has agreed, end your message with exactly one block: ${GOAL_MARKER_OPEN}the agreed objective and acceptance criteria${GOAL_MARKER_CLOSE}. The bot sets this text as the session /goal. Emit this block only after the user's agreement, never in examples or when merely describing the flow.`,
+    "5. Keep working until every agreed criterion is verified with evidence; do not report completion earlier.",
+  ];
+}
+
+/** Returns the objective from the first goal marker block, or undefined when there is none. */
+export function extractGoalObjective(text: string): string | undefined {
+  const start = text.indexOf(GOAL_MARKER_OPEN);
+  if (start === -1) {
+    return undefined;
+  }
+  const contentStart = start + GOAL_MARKER_OPEN.length;
+  const end = text.indexOf(GOAL_MARKER_CLOSE, contentStart);
+  if (end === -1) {
+    return undefined;
+  }
+  const objective = text.slice(contentStart, end).trim();
+  return objective === "" ? undefined : objective;
 }
 
 function buildSignature(settings: OrchestrationSettings | undefined): string {

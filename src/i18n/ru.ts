@@ -687,8 +687,8 @@ export const ru: I18nDictionary = {
   "orchestration.button.reconfigure": "⚙️ Перенастроить",
   "orchestration.button.disable": "⏹ Выключить",
   "orchestration.button.done": "✔️ Готово",
-  "orchestration.step.model": "🎼 Шаг 1/2: выберите модель для сабагентов.",
-  "orchestration.step.permissions": "🎼 Шаг 2/2: выберите уровень прав для сессии и её сабагентов.",
+  "orchestration.step.model": "🎼 Шаг 1/3: выберите модель для сабагентов.",
+  "orchestration.step.permissions": "🎼 Шаг 2/3: выберите уровень прав для сессии и её сабагентов.",
   "orchestration.step.custom":
     "🎼 Кастомные права. Нажимайте на категорию для переключения: ✅ разрешено → ❓ спрашивать → 🚫 запрещено. Чтение файлов и делегирование сабагентам разрешены всегда.",
   "orchestration.model.session_default": "Как у сессии",
@@ -703,6 +703,11 @@ export const ru: I18nDictionary = {
   "orchestration.effect.ask": "спрашивать",
   "orchestration.effect.deny": "запрещено",
   "orchestration.summary.model": "🤖 Модель сабагентов: {model}",
+  "orchestration.step.goal":
+    "🎼 Шаг 3/3: цель и критерии. Оркестратор сначала сообщает, на каких моделях, сколько и с какими задачами запускает сабагентов, затем предлагает критерии приёмки и после вашего согласия ставит их как /goal сессии.",
+  "orchestration.goal.on": "🎯 Цель и критерии: вкл",
+  "orchestration.goal.off": "🎯 Цель и критерии: выкл",
+  "orchestration.summary.goal_flow": "{state}",
   "orchestration.summary.permissions": "🔐 Права: {mode}",
   "orchestration.saved.enabled": "✅ Оркестрация включена.",
   "orchestration.saved.disabled": "⏹ Оркестрация выключена.",
