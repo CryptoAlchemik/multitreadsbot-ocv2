@@ -1,6 +1,7 @@
 import path from "node:path";
 import { config } from "../config.js";
 import { getClientForScope, getClientForServer } from "../server/client-scope.js";
+import { getOpenChamberFavoriteModels } from "../goal/openchamber-client.js";
 import { getCurrentModel, getScopedModels, setCurrentModel } from "../settings/manager.js";
 import { listModels } from "../opencode/models.js";
 import { logger } from "../utils/logger.js";
@@ -206,13 +207,34 @@ function getOpenCodeModelStatePath(): string {
   return path.join(homeDir, ".local", "state", "opencode", "model.json");
 }
 
+/** Models starred in OpenChamber for the scope's server; empty when it is not configured or unreachable. */
+async function getOpenChamberFavorites(scopeKey: string): Promise<FavoriteModel[]> {
+  try {
+    const { server } = await getClientForScope(scopeKey);
+    const openChamber =
+      server?.goal?.provider === "openchamber" ? server.goal.openchamber : undefined;
+    if (!openChamber) {
+      return [];
+    }
+
+    const favorites = await getOpenChamberFavoriteModels(openChamber);
+    return filterModelsByCatalog(favorites, await getValidModelKeys(scopeKey));
+  } catch (err) {
+    logger.warn("[ModelManager] Failed to load OpenChamber favorite models:", err);
+    return [];
+  }
+}
+
 /**
  * Get favorite and recent models from OpenCode local state file.
- * Config model is always treated as favorite.
+ * OpenChamber favorites come first, config model is always treated as favorite.
  */
-export async function getModelSelectionLists(scopeKey: string = "global"): Promise<ModelSelectionLists> {
+export async function getModelSelectionLists(
+  scopeKey: string = "global",
+): Promise<ModelSelectionLists> {
   const envDefaultModel = getEnvDefaultModel();
   const catalogModels = await getCatalogModels(scopeKey);
+  const openChamberFavorites = await getOpenChamberFavorites(scopeKey);
   const stateFilePath = getOpenCodeModelStatePath();
 
   try {
@@ -229,9 +251,11 @@ export async function getModelSelectionLists(scopeKey: string = "global"): Promi
     const validatedFavorites = filterModelsByCatalog(rawFavorites, validModelKeys);
     const validatedRecent = filterModelsByCatalog(rawRecent, validModelKeys);
 
-    const favorites = envDefaultModel
-      ? dedupeModels([...validatedFavorites, envDefaultModel])
-      : validatedFavorites;
+    const favorites = dedupeModels([
+      ...openChamberFavorites,
+      ...validatedFavorites,
+      ...(envDefaultModel ? [envDefaultModel] : []),
+    ]);
 
     if (rawFavorites.length === 0 && envDefaultModel) {
       logger.info(
@@ -283,23 +307,19 @@ export async function getModelSelectionLists(scopeKey: string = "global"): Promi
       logger.warn("[ModelManager] Failed to load OpenCode model state:", err);
     }
 
-    if (envDefaultModel) {
-      const available = catalogModels.filter(
-        (model) =>
-          getModelKey(model.providerID, model.modelID) !==
-          getModelKey(envDefaultModel.providerID, envDefaultModel.modelID),
-      );
-      return {
-        favorites: [envDefaultModel],
-        recent: [],
-        available,
-      };
-    }
-
+    const favorites = dedupeModels([
+      ...openChamberFavorites,
+      ...(envDefaultModel ? [envDefaultModel] : []),
+    ]);
+    const favoriteKeys = new Set(
+      favorites.map((model) => getModelKey(model.providerID, model.modelID)),
+    );
     return {
-      favorites: [],
+      favorites,
       recent: [],
-      available: catalogModels,
+      available: catalogModels.filter(
+        (model) => !favoriteKeys.has(getModelKey(model.providerID, model.modelID)),
+      ),
     };
   }
 }
@@ -330,7 +350,9 @@ export async function reconcileStoredModelSelection(): Promise<void> {
   for (const [scopeKey, model] of scopedEntries) {
     const validModelKeys = await getValidModelKeys(scopeKey);
     if (!validModelKeys) {
-      logger.warn(`[ModelManager] Skipping stored model validation: catalog unavailable for ${scopeKey}`);
+      logger.warn(
+        `[ModelManager] Skipping stored model validation: catalog unavailable for ${scopeKey}`,
+      );
       continue;
     }
     const currentModelKey = getModelKey(model.providerID, model.modelID);
@@ -366,7 +388,10 @@ export async function getFavoriteModels(): Promise<FavoriteModel[]> {
  * @param query Search query string
  * @returns Matching models, empty array if catalog unavailable or no matches
  */
-export async function searchModels(query: string, scopeKey: string = "global"): Promise<FavoriteModel[]> {
+export async function searchModels(
+  query: string,
+  scopeKey: string = "global",
+): Promise<FavoriteModel[]> {
   const normalizedQuery = query.trim().toLowerCase();
 
   if (!normalizedQuery) {
@@ -395,9 +420,7 @@ export async function searchModels(query: string, scopeKey: string = "global"): 
     })
     .slice(0, SEARCH_RESULTS_LIMIT);
 
-  logger.debug(
-    `[ModelManager] Model search: query="${query}", results=${results.length}`,
-  );
+  logger.debug(`[ModelManager] Model search: query="${query}", results=${results.length}`);
 
   return results;
 }

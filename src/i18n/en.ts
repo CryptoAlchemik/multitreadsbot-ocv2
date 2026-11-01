@@ -761,6 +761,8 @@ export const en = {
     "🎼 Step 3/3: goal flow. The orchestrator first tells you the subagent models, count and tasks, then proposes acceptance criteria and, once you agree, sets them as the session /goal.",
   "orchestration.goal.on": "🎯 Goal flow: on",
   "orchestration.goal.off": "🎯 Goal flow: off",
+  "orchestration.goal.failed":
+    "⚠️ The goal was agreed but could not be set.\nReason: {reason}\nSet it manually: /goal {objective}",
   "orchestration.summary.goal_flow": "{state}",
   "orchestration.summary.permissions": "🔐 Permissions: {mode}",
   "orchestration.saved.enabled": "✅ Orchestration enabled.",

@@ -5,11 +5,13 @@ const getOrchestrationSettings = vi.hoisted(() => vi.fn());
 
 vi.mock("../../src/settings/manager.js", () => ({ getOrchestrationSettings }));
 
+import { goalFailureReporters } from "../../src/bot/commands/goal-failure.js";
 import { applyOrchestratorGoalMarker } from "../../src/bot/orchestration-goal.js";
 import { GOAL_MARKER_CLOSE, GOAL_MARKER_OPEN } from "../../src/orchestration/manager.js";
 
+const sendMessage = vi.fn(async () => ({}));
 const bot = {
-  api: {},
+  api: { sendMessage },
   botInfo: { id: 1, is_bot: true, first_name: "b", username: "b" },
 } as unknown as Bot<Context>;
 const target = { chatId: -100, threadId: 7, scopeKey: "-100:7:group-topic" };
@@ -19,6 +21,7 @@ describe("applyOrchestratorGoalMarker", () => {
 
   beforeEach(() => {
     goalCommand.mockClear();
+    sendMessage.mockClear();
     getOrchestrationSettings.mockReset();
   });
 
@@ -86,5 +89,58 @@ describe("applyOrchestratorGoalMarker", () => {
     });
 
     expect(goalCommand).not.toHaveBeenCalled();
+  });
+
+  it("warns with the reason when /goal reports a failure", async () => {
+    getOrchestrationSettings.mockReturnValue({ enabled: true, permissionMode: "ask" });
+    const failing = vi.fn(async (ctx: Context) => {
+      goalFailureReporters.get(ctx)?.("goal provider is off");
+    });
+
+    await applyOrchestratorGoalMarker({
+      bot,
+      goalCommand: failing,
+      target,
+      messageKey: "s:ses:fail1",
+      text: `${GOAL_MARKER_OPEN}ship it${GOAL_MARKER_CLOSE}`,
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const [chatId, text, options] = sendMessage.mock.calls[0];
+    expect(chatId).toBe(-100);
+    expect(text).toContain("goal provider is off");
+    expect(text).toContain("/goal ship it");
+    expect(options).toEqual({ message_thread_id: 7 });
+  });
+
+  it("warns with the error message when /goal throws", async () => {
+    getOrchestrationSettings.mockReturnValue({ enabled: true, permissionMode: "ask" });
+
+    await applyOrchestratorGoalMarker({
+      bot,
+      goalCommand: vi.fn(async () => {
+        throw new Error("boom");
+      }),
+      target,
+      messageKey: "s:ses:fail2",
+      text: `${GOAL_MARKER_OPEN}x${GOAL_MARKER_CLOSE}`,
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage.mock.calls[0][1]).toContain("boom");
+  });
+
+  it("does not warn when /goal succeeds", async () => {
+    getOrchestrationSettings.mockReturnValue({ enabled: true, permissionMode: "ask" });
+
+    await applyOrchestratorGoalMarker({
+      bot,
+      goalCommand,
+      target,
+      messageKey: "s:ses:ok",
+      text: `${GOAL_MARKER_OPEN}x${GOAL_MARKER_CLOSE}`,
+    });
+
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 });

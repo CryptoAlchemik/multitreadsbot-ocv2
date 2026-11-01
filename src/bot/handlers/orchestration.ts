@@ -1,6 +1,7 @@
 import { Context, InlineKeyboard } from "grammy";
 import { getModelSelectionLists } from "../../model/manager.js";
-import type { FavoriteModel, ModelInfo } from "../../model/types.js";
+import type { FavoriteModel, ModelInfo, ModelSelectionLists } from "../../model/types.js";
+import { buildModelSelectionMenu } from "./model.js";
 import {
   ORCHESTRATION_PERMISSION_CATEGORIES,
   getOrchestrationSettings,
@@ -45,7 +46,6 @@ const CALLBACK = {
   GOAL_PREFIX: "orch:g:",
 } as const;
 
-const MAX_MODEL_CHOICES = 30;
 const EFFECT_CYCLE: readonly OrchestrationPermissionEffect[] = ["allow", "ask", "deny"];
 const EFFECT_ICON: Record<OrchestrationPermissionEffect, string> = {
   allow: "✅",
@@ -55,6 +55,7 @@ const EFFECT_ICON: Record<OrchestrationPermissionEffect, string> = {
 const PERMISSION_MODES: readonly OrchestrationPermissionMode[] = ["ask", "allow_all", "custom"];
 
 interface OrchestrationDraft {
+  lists: ModelSelectionLists;
   models: FavoriteModel[];
   subagentModel?: ModelInfo;
   permissionMode?: OrchestrationPermissionMode;
@@ -119,17 +120,23 @@ function buildStatusMenu(settings: OrchestrationSettings | undefined): {
   return { text: t("orchestration.status.disabled"), keyboard };
 }
 
-function buildModelStep(draft: OrchestrationDraft, currentModel?: ModelInfo): InlineKeyboard {
+async function buildModelStep(
+  draft: OrchestrationDraft,
+  currentModel?: ModelInfo,
+): Promise<InlineKeyboard> {
   const keyboard = new InlineKeyboard();
   const defaultLabel = t("orchestration.model.session_default");
   keyboard.text(currentModel ? defaultLabel : `✅ ${defaultLabel}`, CALLBACK.MODEL_DEFAULT).row();
 
-  draft.models.forEach((model, index) => {
-    const isActive =
-      currentModel?.providerID === model.providerID && currentModel.modelID === model.modelID;
-    const label = `${model.providerID}/${model.modelID}`;
-    keyboard.text(isActive ? `✅ ${label}` : label, `${CALLBACK.MODEL_PREFIX}${index}`).row();
+  const indexByKey = new Map(
+    draft.models.map((model, index) => [`${model.providerID}/${model.modelID}`, index]),
+  );
+  const models = await buildModelSelectionMenu(currentModel, draft.lists, {
+    withSearch: false,
+    callbackData: (model) =>
+      `${CALLBACK.MODEL_PREFIX}${indexByKey.get(`${model.providerID}/${model.modelID}`)}`,
   });
+  keyboard.inline_keyboard.push(...models.inline_keyboard);
 
   return keyboard;
 }
@@ -259,10 +266,11 @@ async function finalize(
   });
 }
 
-function createDraft(scopeKey: string, models: FavoriteModel[]): OrchestrationDraft {
+function createDraft(scopeKey: string, lists: ModelSelectionLists): OrchestrationDraft {
   const existing = getOrchestrationSettings(scopeKey);
   const draft: OrchestrationDraft = {
-    models,
+    lists,
+    models: dedupeModels([...lists.favorites, ...lists.recent, ...lists.available]),
     subagentModel: existing?.subagentModel,
     permissionMode: existing?.permissionMode,
     customPermissions: resolveCustomPermissions(existing ?? {}),
@@ -302,17 +310,12 @@ export async function handleOrchestrationCallback(ctx: Context): Promise<boolean
     }
 
     if (data === CALLBACK.ENABLE) {
-      const lists = await getModelSelectionLists(scopeKey);
-      const models = dedupeModels([...lists.favorites, ...lists.recent, ...lists.available]).slice(
-        0,
-        MAX_MODEL_CHOICES,
-      );
-      const draft = createDraft(scopeKey, models);
+      const draft = createDraft(scopeKey, await getModelSelectionLists(scopeKey));
       await ctx.answerCallbackQuery();
       await editMenu(
         ctx,
         t("orchestration.step.model"),
-        buildModelStep(draft, draft.subagentModel),
+        await buildModelStep(draft, draft.subagentModel),
       );
       return true;
     }

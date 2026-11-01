@@ -119,6 +119,26 @@ async function ensureOk(response: Response, operation: string): Promise<void> {
   }
 }
 
+/** Returns the models starred in OpenChamber (its `favoriteModels` setting), in the order they were added. */
+export async function getOpenChamberFavoriteModels(
+  config: ServerGoalOpenChamberConfig,
+): Promise<Array<{ providerID: string; modelID: string }>> {
+  const response = await request(config, "GET", "/api/config/settings");
+  await ensureOk(response, "settings read");
+
+  const data = (await response.json()) as { favoriteModels?: unknown };
+  if (!Array.isArray(data.favoriteModels)) {
+    return [];
+  }
+
+  return data.favoriteModels.flatMap((entry: unknown) => {
+    const { providerID, modelID } = (entry ?? {}) as { providerID?: unknown; modelID?: unknown };
+    return typeof providerID === "string" && providerID && typeof modelID === "string" && modelID
+      ? [{ providerID, modelID }]
+      : [];
+  });
+}
+
 export async function putObjective(
   config: ServerGoalOpenChamberConfig,
   sessionId: string,
@@ -164,7 +184,11 @@ export async function getSessionGoal(
 ): Promise<OpenChamberGoal | null> {
   assertValidSessionId(sessionId);
   const query = `?directory=${encodeURIComponent(directory)}`;
-  const response = await request(config, "GET", `/api/openchamber/sessions/${sessionId}/metadata${query}`);
+  const response = await request(
+    config,
+    "GET",
+    `/api/openchamber/sessions/${sessionId}/metadata${query}`,
+  );
   await ensureOk(response, "metadata read");
 
   const data = (await response.json()) as SessionMetadataResponse;
@@ -179,9 +203,14 @@ export async function patchSessionGoal(
   goal: OpenChamberGoalPatch,
 ): Promise<void> {
   assertValidSessionId(sessionId);
-  const response = await request(config, "POST", `/api/openchamber/sessions/${sessionId}/metadata`, {
-    patch: { openchamber: { goal } },
-    directory,
-  });
+  const response = await request(
+    config,
+    "POST",
+    `/api/openchamber/sessions/${sessionId}/metadata`,
+    {
+      patch: { openchamber: { goal } },
+      directory,
+    },
+  );
   await ensureOk(response, "metadata write");
 }
