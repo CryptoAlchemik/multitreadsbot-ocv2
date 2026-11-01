@@ -8,11 +8,13 @@ const {
   modelListMock,
   getClientForScopeMock,
   getClientForServerMock,
+  getOpenChamberFavoriteModelsMock,
   messageListMock,
   sessionGetMock,
   settingsGetCurrentModelMock,
   settingsSetCurrentModelMock,
 } = vi.hoisted(() => ({
+  getOpenChamberFavoriteModelsMock: vi.fn(),
   configMock: {
     opencode: {
       model: {
@@ -46,6 +48,10 @@ vi.mock("../../src/opencode/client.js", () => ({
 vi.mock("../../src/server/client-scope.js", () => ({
   getClientForScope: getClientForScopeMock,
   getClientForServer: getClientForServerMock,
+}));
+
+vi.mock("../../src/goal/openchamber-client.js", () => ({
+  getOpenChamberFavoriteModels: getOpenChamberFavoriteModelsMock,
 }));
 
 vi.mock("../../src/settings/manager.js", () => ({
@@ -122,7 +128,11 @@ describe("model/manager", () => {
     messageListMock.mockReset();
     messageListMock.mockResolvedValue({ data: [] });
     sessionGetMock.mockReset();
-    sessionGetMock.mockResolvedValue({ id: "session-1", title: "", location: { directory: "/repo" } });
+    sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      title: "",
+      location: { directory: "/repo" },
+    });
     settingsGetCurrentModelMock.mockReset();
     settingsGetCurrentModelMock.mockReturnValue(undefined);
     settingsSetCurrentModelMock.mockReset();
@@ -150,6 +160,49 @@ describe("model/manager", () => {
     process.env.XDG_STATE_HOME = tempDir;
     return modelFilePath;
   }
+
+  describe("getModelSelectionLists with OpenChamber favorites", () => {
+    const openChamberServer = {
+      goal: { provider: "openchamber", openchamber: { url: "http://127.0.0.1:3011" } },
+    };
+
+    beforeEach(() => {
+      getOpenChamberFavoriteModelsMock.mockReset();
+      getClientForScopeMock.mockResolvedValue({
+        serverId: "default",
+        server: openChamberServer,
+        client: { model: { list: modelListMock } },
+      });
+      process.env.XDG_STATE_HOME = path.join(os.tmpdir(), "opencode-model-test-missing");
+    });
+
+    it("puts OpenChamber favorites first, drops unknown models and removes them from available", async () => {
+      getOpenChamberFavoriteModelsMock.mockResolvedValue([
+        { providerID: "google", modelID: "gemini-pro" },
+        { providerID: "ghost", modelID: "missing" },
+        { providerID: "openai", modelID: "gpt-4o" },
+      ]);
+
+      const result = await getModelSelectionLists("scope");
+
+      expect(result.favorites.slice(0, 2)).toEqual([
+        { providerID: "google", modelID: "gemini-pro" },
+        { providerID: "openai", modelID: "gpt-4o" },
+      ]);
+      expect(result.favorites).not.toContainEqual({ providerID: "ghost", modelID: "missing" });
+      expect(result.available).not.toContainEqual({ providerID: "google", modelID: "gemini-pro" });
+      expect(result.available).toContainEqual({ providerID: "openai", modelID: "gpt-3.5" });
+    });
+
+    it("falls back to the regular lists when OpenChamber is unreachable", async () => {
+      getOpenChamberFavoriteModelsMock.mockRejectedValue(new Error("down"));
+
+      const result = await getModelSelectionLists("scope");
+
+      expect(result.favorites).toEqual([{ providerID: "opencode", modelID: "big-pickle" }]);
+      expect(result.available.length).toBe(4);
+    });
+  });
 
   describe("getModelSelectionLists", () => {
     it("returns favorites and recent from model.json", async () => {
@@ -389,7 +442,9 @@ describe("model/manager", () => {
               .fn()
               .mockResolvedValue(
                 makeModelList(
-                  scopeKey === "scope-one" ? [["server-one", "only-one"]] : [["server-two", "only-two"]],
+                  scopeKey === "scope-one"
+                    ? [["server-one", "only-one"]]
+                    : [["server-two", "only-two"]],
                 ),
               ),
           },
@@ -399,10 +454,22 @@ describe("model/manager", () => {
       const firstServer = await getModelSelectionLists("scope-one");
       const secondServer = await getModelSelectionLists("scope-two");
 
-      expect(firstServer.favorites).toContainEqual({ providerID: "server-one", modelID: "only-one" });
-      expect(firstServer.favorites).not.toContainEqual({ providerID: "server-two", modelID: "only-two" });
-      expect(secondServer.favorites).toContainEqual({ providerID: "server-two", modelID: "only-two" });
-      expect(secondServer.favorites).not.toContainEqual({ providerID: "server-one", modelID: "only-one" });
+      expect(firstServer.favorites).toContainEqual({
+        providerID: "server-one",
+        modelID: "only-one",
+      });
+      expect(firstServer.favorites).not.toContainEqual({
+        providerID: "server-two",
+        modelID: "only-two",
+      });
+      expect(secondServer.favorites).toContainEqual({
+        providerID: "server-two",
+        modelID: "only-two",
+      });
+      expect(secondServer.favorites).not.toContainEqual({
+        providerID: "server-one",
+        modelID: "only-one",
+      });
     });
   });
 
@@ -454,7 +521,11 @@ describe("model/manager", () => {
         { providerID: "anthropic", modelID: "claude-sonnet", variant: "default" },
         "scope-x",
       );
-      expect(result).toEqual({ providerID: "anthropic", modelID: "claude-sonnet", variant: "default" });
+      expect(result).toEqual({
+        providerID: "anthropic",
+        modelID: "claude-sonnet",
+        variant: "default",
+      });
     });
 
     it("uses the server id of the session when resolving the client", async () => {
@@ -539,7 +610,11 @@ describe("model/manager", () => {
         { providerID: "anthropic", modelID: "claude-sonnet", variant: "high" },
         "scope-x",
       );
-      expect(result).toEqual({ providerID: "anthropic", modelID: "claude-sonnet", variant: "high" });
+      expect(result).toEqual({
+        providerID: "anthropic",
+        modelID: "claude-sonnet",
+        variant: "high",
+      });
     });
   });
 });

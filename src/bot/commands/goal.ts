@@ -19,6 +19,7 @@ import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 import { safeBackgroundTask } from "../../utils/safe-background-task.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+import { goalFailureReporters } from "./goal-failure.js";
 import type { ExecuteCommandDeps } from "./commands.js";
 import { processUserPrompt, type ProcessPromptDeps } from "../handlers/prompt.js";
 import { startAssistantRun, clearAssistantRun } from "../assistant-run-dispatch.js";
@@ -77,7 +78,9 @@ async function unpinGoalMessage(update: GoalPinUpdate, messageId: number): Promi
 
 async function pinGoalMessage(update: GoalPinUpdate, messageId: number): Promise<boolean> {
   try {
-    await update.ctx.api.pinChatMessage(update.ctx.chat!.id, messageId, { disable_notification: true });
+    await update.ctx.api.pinChatMessage(update.ctx.chat!.id, messageId, {
+      disable_notification: true,
+    });
     return true;
   } catch (error) {
     logger.warn("[Goal] Failed to pin goal message", {
@@ -103,9 +106,16 @@ async function replaceGoalPin(update: GoalPinUpdate, objective: string): Promise
     getThreadSendOptions(update.threadId),
   );
   for (const part of parts.slice(1)) {
-    await update.ctx.api.sendMessage(update.ctx.chat!.id, part, getThreadSendOptions(update.threadId));
+    await update.ctx.api.sendMessage(
+      update.ctx.chat!.id,
+      part,
+      getThreadSendOptions(update.threadId),
+    );
   }
-  await setGoalPin(update.scopeKey, { sessionId: update.sessionId, messageId: firstMessage.message_id });
+  await setGoalPin(update.scopeKey, {
+    sessionId: update.sessionId,
+    messageId: firstMessage.message_id,
+  });
   await pinGoalMessage(update, firstMessage.message_id);
 }
 
@@ -163,7 +173,10 @@ async function applyGoalPin(update: GoalPinUpdate): Promise<void> {
   }
 }
 
-async function isOmoGoalCommandAvailable(client: OpenCodeClient, directory: string): Promise<boolean> {
+async function isOmoGoalCommandAvailable(
+  client: OpenCodeClient,
+  directory: string,
+): Promise<boolean> {
   const { data } = await client.command.list({ location: { directory } });
   return data.some((command) => command.name === OMO_GOAL_COMMAND_NAME);
 }
@@ -263,27 +276,43 @@ async function queueOpenChamberGoal(
   config: ServerGoalOpenChamberConfig,
   action: GoalAction,
   threadId: number | null,
-): Promise<void> {
+): Promise<string | undefined> {
   const target = { sessionId: session.id, directory: session.directory };
   const objective =
     action.kind === "set" ? action.objective : await readOpenChamberGoalObjective(config, target);
   if (objective === undefined) {
-    await ctx.reply(`${t("goal.no_goal")}\n${formatServerLabel(server)}`, getThreadSendOptions(threadId));
-    return;
+    await ctx.reply(
+      `${t("goal.no_goal")}\n${formatServerLabel(server)}`,
+      getThreadSendOptions(threadId),
+    );
+    return t("goal.no_goal");
   }
 
-  await ctx.reply(`${t("goal.queued")}\n${formatServerLabel(server)}`, getThreadSendOptions(threadId));
+  await ctx.reply(
+    `${t("goal.queued")}\n${formatServerLabel(server)}`,
+    getThreadSendOptions(threadId),
+  );
 
   const scopeKey = getScopeKeyFromContext(ctx);
-  await applyGoalPin({ ctx, scopeKey, threadId, sessionId: session.id, kind: action.kind, objective });
+  await applyGoalPin({
+    ctx,
+    scopeKey,
+    threadId,
+    sessionId: session.id,
+    kind: action.kind,
+    objective,
+  });
 
-  const promptText = action.kind === "set" ? action.objective : buildGoalContinuationPrompt(objective);
+  const promptText =
+    action.kind === "set" ? action.objective : buildGoalContinuationPrompt(objective);
   const sent = await dispatchGoalPrompt(ctx, deps, session, threadId, promptText, () =>
     armQueuedGoal(ctx, config, session, threadId, action),
   );
   if (!sent) {
     await applyGoalPin({ ctx, scopeKey, threadId, sessionId: session.id, kind: "clear" });
+    return t("bot.prompt_send_error");
   }
+  return undefined;
 }
 
 async function forwardOmoGoal(
@@ -295,16 +324,18 @@ async function forwardOmoGoal(
   action: GoalAction,
   argumentsText: string,
   threadId: number | null,
-): Promise<void> {
+): Promise<string | undefined> {
   if (!(await isOmoGoalCommandAvailable(client, session.directory))) {
-    await ctx.reply(t("goal.omo_unavailable"), getThreadSendOptions(threadId));
-    return;
+    const text = t("goal.omo_unavailable");
+    await ctx.reply(text, getThreadSendOptions(threadId));
+    return text;
   }
 
   const serverId = session.serverId ?? "default";
   if (action.kind === "set" && (await isSessionBusy(client, session.id))) {
-    await ctx.reply(t("bot.session_busy"), getThreadSendOptions(threadId));
-    return;
+    const text = t("bot.session_busy");
+    await ctx.reply(text, getThreadSendOptions(threadId));
+    return text;
   }
 
   const commandText = [`/${OMO_GOAL_COMMAND_NAME}`, argumentsText].filter(Boolean).join(" ");
@@ -354,13 +385,17 @@ async function forwardOmoGoal(
       logger.info(`[Goal] omo goal command completed: session=${session.id}`);
     },
     onError: (error) => {
-      logger.error("[Goal] omo goal command failed", { sessionId: session.id, action: action.kind });
+      logger.error("[Goal] omo goal command failed", {
+        sessionId: session.id,
+        action: action.kind,
+      });
       logger.error("[Goal] omo goal command failure details:", error);
       void ctx.api
         .sendMessage(ctx.chat!.id, t("commands.execute_error"), getThreadSendOptions(threadId))
         .catch(() => {});
     },
   });
+  return undefined;
 }
 
 async function replyOpenChamberGoal(
@@ -371,18 +406,21 @@ async function replyOpenChamberGoal(
   client: OpenCodeClient,
   action: GoalAction,
   threadId: number | null,
-): Promise<void> {
+): Promise<string | undefined> {
   const openChamberConfig = server.goal?.openchamber;
   if (!openChamberConfig) {
-    await ctx.reply(t("goal.error"), getThreadSendOptions(threadId));
-    return;
+    const text = t("goal.error");
+    await ctx.reply(text, getThreadSendOptions(threadId));
+    return "OpenChamber goal provider is not configured for this server";
   }
 
   // Arming the goal on a busy session would audit the turn still in progress, so the
   // goal is written only when its prompt is dispatched after that turn.
-  if ((action.kind === "set" || action.kind === "resume") && (await isSessionBusy(client, session.id))) {
-    await queueOpenChamberGoal(ctx, deps, session, server, openChamberConfig, action, threadId);
-    return;
+  if (
+    (action.kind === "set" || action.kind === "resume") &&
+    (await isSessionBusy(client, session.id))
+  ) {
+    return queueOpenChamberGoal(ctx, deps, session, server, openChamberConfig, action, threadId);
   }
 
   const result = await runOpenChamberGoalAction(
@@ -392,30 +430,44 @@ async function replyOpenChamberGoal(
   );
   await ctx.reply(`${result.text}\n${formatServerLabel(server)}`, getThreadSendOptions(threadId));
 
-  if (result.ok) {
-    await applyGoalPin({
-      ctx,
-      scopeKey: getScopeKeyFromContext(ctx),
-      threadId,
-      sessionId: session.id,
-      kind: action.kind,
-      objective: result.objective,
-    });
+  if (!result.ok) {
+    return result.text;
   }
 
-  if (result.ok && action.kind === "set") {
+  await applyGoalPin({
+    ctx,
+    scopeKey: getScopeKeyFromContext(ctx),
+    threadId,
+    sessionId: session.id,
+    kind: action.kind,
+    objective: result.objective,
+  });
+
+  if (action.kind === "set") {
     await dispatchGoalPrompt(ctx, deps, session, threadId, action.objective);
-  } else if (result.ok && action.kind === "resume") {
-    await dispatchGoalPrompt(ctx, deps, session, threadId, buildGoalContinuationPrompt(result.objective ?? ""));
+  } else if (action.kind === "resume") {
+    await dispatchGoalPrompt(
+      ctx,
+      deps,
+      session,
+      threadId,
+      buildGoalContinuationPrompt(result.objective ?? ""),
+    );
   }
+  return undefined;
 }
 
 export function createGoalCommand(deps: ProcessPromptDeps) {
   return async function goalCommand(ctx: CommandContext<Context>): Promise<void> {
     const threadId = getScopeFromContext(ctx)?.threadId ?? null;
+    const reportFailure = (reason: string): void => goalFailureReporters.get(ctx)?.(reason);
+    const fail = async (text: string, reason: string = text): Promise<void> => {
+      await ctx.reply(text, getThreadSendOptions(threadId));
+      reportFailure(reason);
+    };
     const session = getCurrentSession(getScopeKeyFromContext(ctx));
     if (!session) {
-      await ctx.reply(t("goal.no_session"), getThreadSendOptions(threadId));
+      await fail(t("goal.no_session"));
       return;
     }
 
@@ -423,32 +475,52 @@ export function createGoalCommand(deps: ProcessPromptDeps) {
       const argumentsText = getGoalArguments(ctx);
       const action = parseGoalAction(argumentsText);
       if (action.kind === "set" && action.objective.length > GOAL_OBJECTIVE_MAX_LENGTH) {
-        await ctx.reply(
-          t("goal.objective_too_long", { max: GOAL_OBJECTIVE_MAX_LENGTH }),
-          getThreadSendOptions(threadId),
-        );
+        await fail(t("goal.objective_too_long", { max: GOAL_OBJECTIVE_MAX_LENGTH }));
         return;
       }
 
       const { client, server } = await getClientForServer(session.serverId ?? "default");
       const provider = server.goal?.provider ?? "off";
       if (provider === "off") {
-        await ctx.reply(
-          t("goal.disabled", { server: server.name }),
-          getThreadSendOptions(threadId),
-        );
+        await fail(t("goal.disabled", { server: server.name }));
         return;
       }
 
       if (provider === "omo") {
-        await forwardOmoGoal(ctx, deps, session, server, client, action, argumentsText, threadId);
+        const omoFailure = await forwardOmoGoal(
+          ctx,
+          deps,
+          session,
+          server,
+          client,
+          action,
+          argumentsText,
+          threadId,
+        );
+        if (omoFailure) {
+          reportFailure(omoFailure);
+        }
         return;
       }
 
-      await replyOpenChamberGoal(ctx, deps, session, server, client, action, threadId);
+      const failure = await replyOpenChamberGoal(
+        ctx,
+        deps,
+        session,
+        server,
+        client,
+        action,
+        threadId,
+      );
+      if (failure) {
+        reportFailure(failure);
+      }
     } catch (error) {
       logger.error("[Goal] Failed to handle /goal", { sessionId: session.id, error });
-      await ctx.reply(t("goal.error"), getThreadSendOptions(threadId));
+      await fail(
+        t("goal.error"),
+        error instanceof Error && error.message ? error.message : String(error),
+      );
     }
   };
 }

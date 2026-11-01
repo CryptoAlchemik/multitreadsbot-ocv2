@@ -20,11 +20,7 @@ import {
 } from "./inline-menu.js";
 import { interactionManager } from "../../interaction/manager.js";
 import { t } from "../../i18n/index.js";
-import {
-  getScopeFromContext,
-  getScopeKeyFromContext,
-  getThreadSendOptions,
-} from "../scope.js";
+import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 
 const MODEL_SEARCH_CALLBACK = "model:search";
 const MODEL_SEARCH_AGAIN_CALLBACK = "model:search:again";
@@ -178,17 +174,29 @@ export async function handleModelSelect(ctx: Context): Promise<boolean> {
   }
 }
 
+export interface ModelSelectionMenuOptions {
+  /** Callback data for a model button; defaults to the root-session `model:<provider>:<model>`. */
+  callbackData?: (model: FavoriteModel) => string;
+  /** Show the search button (root-session picker only). Defaults to true. */
+  withSearch?: boolean;
+}
+
 export async function buildModelSelectionMenu(
   currentModel?: ModelInfo,
   modelLists?: ModelSelectionLists,
+  options: ModelSelectionMenuOptions = {},
 ): Promise<InlineKeyboard> {
   const keyboard = new InlineKeyboard();
   const lists = modelLists ?? (await getModelSelectionLists());
   const favorites = lists.favorites;
   const recent = lists.recent;
   const available = lists.available;
+  const callbackData =
+    options.callbackData ?? ((model) => `model:${model.providerID}:${model.modelID}`);
 
-  keyboard.text(t("model.search.button"), MODEL_SEARCH_CALLBACK).row();
+  if (options.withSearch !== false) {
+    keyboard.text(t("model.search.button"), MODEL_SEARCH_CALLBACK).row();
+  }
 
   if (favorites.length === 0 && recent.length === 0 && available.length === 0) {
     logger.warn("[ModelHandler] No model choices found in favorites/recent/runtime catalog");
@@ -204,7 +212,7 @@ export async function buildModelSelectionMenu(
     const label = `${prefix} ${model.providerID}/${model.modelID}`;
     const labelWithCheck = isActive ? `✅ ${label}` : label;
 
-    keyboard.text(labelWithCheck, `model:${model.providerID}:${model.modelID}`).row();
+    keyboard.text(labelWithCheck, callbackData(model)).row();
   };
 
   favorites.forEach((model) => addButton(model, "⭐"));

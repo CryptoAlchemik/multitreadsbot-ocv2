@@ -1,10 +1,12 @@
 import { Context, type Bot, type CommandContext } from "grammy";
 import type { Update } from "grammy/types";
 import { config } from "../config.js";
+import { t } from "../i18n/index.js";
 import { extractGoalObjective } from "../orchestration/manager.js";
 import { getOrchestrationSettings } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
-import { getScopeFromKey, SCOPE_CONTEXT } from "./scope.js";
+import { goalFailureReporters } from "./commands/goal-failure.js";
+import { getScopeFromKey, getThreadSendOptions, SCOPE_CONTEXT } from "./scope.js";
 
 export interface OrchestratorGoalTarget {
   chatId: number;
@@ -88,5 +90,25 @@ export async function applyOrchestratorGoalMarker(params: {
   logger.info(`[Orchestration] Setting session goal from marker, scope=${target.scopeKey}`);
   const ctx = new Context(buildGoalUpdate(target, objective), bot.api, bot.botInfo);
   Object.assign(ctx, { match: objective });
-  await goalCommand(ctx as CommandContext<Context>);
+
+  const reasons: string[] = [];
+  goalFailureReporters.set(ctx, (reason) => reasons.push(reason));
+  try {
+    await goalCommand(ctx as CommandContext<Context>);
+  } catch (error) {
+    reasons.push(error instanceof Error && error.message ? error.message : String(error));
+  }
+
+  if (reasons.length > 0) {
+    logger.warn(`[Orchestration] Goal from marker was not set: ${reasons.join("; ")}`);
+    await bot.api
+      .sendMessage(
+        target.chatId,
+        t("orchestration.goal.failed", { reason: reasons.join("; "), objective }),
+        getThreadSendOptions(target.threadId),
+      )
+      .catch((error) => {
+        logger.warn("[Orchestration] Failed to send goal failure warning", error);
+      });
+  }
 }

@@ -707,6 +707,8 @@ export const ru: I18nDictionary = {
     "🎼 Шаг 3/3: цель и критерии. Оркестратор сначала сообщает, на каких моделях, сколько и с какими задачами запускает сабагентов, затем предлагает критерии приёмки и после вашего согласия ставит их как /goal сессии.",
   "orchestration.goal.on": "🎯 Цель и критерии: вкл",
   "orchestration.goal.off": "🎯 Цель и критерии: выкл",
+  "orchestration.goal.failed":
+    "⚠️ Цель согласована, но выставить её не удалось.\nПричина: {reason}\nУстановите вручную: /goal {objective}",
   "orchestration.summary.goal_flow": "{state}",
   "orchestration.summary.permissions": "🔐 Права: {mode}",
   "orchestration.saved.enabled": "✅ Оркестрация включена.",
