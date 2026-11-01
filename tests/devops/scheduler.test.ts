@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DevopsScheduler } from "../../src/devops/scheduler.js";
-import { resetRuntimeLocale, setRuntimeLocale } from "../../src/i18n/index.js";
+import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
 
 describe("DevopsScheduler", () => {
   let mockClient: any;
@@ -43,6 +43,15 @@ describe("DevopsScheduler", () => {
     expect(mockTopicManager.sendAlert).toHaveBeenCalled();
   });
 
+  it("explains live watchdog action semantics in English and Russian", () => {
+    expect(t("devops.check.findings_details", { count: 1, findings: "finding" }, "en")).toContain(
+      "3+ checks, auto-restart disabled",
+    );
+    expect(t("devops.check.findings_details", { count: 1, findings: "finding" }, "ru")).toContain(
+      "3+ проверок, автоперезапуск выключен",
+    );
+  });
+
   it("triggers recovery alert when condition clears", async () => {
     mockClient.watchdogCheck.mockResolvedValueOnce({
       healthy: false,
@@ -76,6 +85,23 @@ describe("DevopsScheduler", () => {
     expect(mockTopicManager.sendAlert).toHaveBeenCalledWith(
       expect.stringContaining("<code>opencode-serve</code>"),
     );
+  });
+
+  it("alerts on action changes but ignores consecutive-count growth", async () => {
+    const event = { action: "degraded", kind: "engine", pid: 1, reasons: ["age"], consecutive: 2 };
+    mockClient.watchdogCheck
+      .mockResolvedValueOnce({ healthy: false, events: [event] })
+      .mockResolvedValueOnce({ healthy: false, events: [{ ...event, consecutive: 3 }] })
+      .mockResolvedValueOnce({
+        healthy: false,
+        events: [{ ...event, action: "restart_blocked", consecutive: 4 }],
+      });
+
+    await scheduler.triggerCheckNow();
+    await scheduler.triggerCheckNow();
+    expect(mockTopicManager.sendAlert).toHaveBeenCalledTimes(1);
+    await scheduler.triggerCheckNow();
+    expect(mockTopicManager.sendAlert).toHaveBeenCalledTimes(2);
   });
 
   it("runs periodically when started", async () => {
