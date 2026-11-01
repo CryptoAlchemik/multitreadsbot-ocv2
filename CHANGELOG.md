@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-11-01
+
+### Added
+
+- Show consecutive count and duration for watchdog findings, new restart/restart_failed/restart_skipped labels
+
+### Fixed
+
+- Run watchdog-check live instead of --dry-run so escalation labels reflect real state
+
 ## [0.44.1-29] - 2026-10-30
 
 Commits: `2387af0`, `49a8ce7`
@@ -438,7 +448,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.1-29...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.45.0...HEAD
+[0.45.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.1-29...v0.45.0
 [0.44.1-29]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.0...v0.44.1-29
 [0.44.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.42.1-42.40.21...v0.43.0
