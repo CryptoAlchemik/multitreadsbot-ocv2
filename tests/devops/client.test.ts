@@ -46,12 +46,12 @@ describe("DevopsCliClient", () => {
     expect(options.cwd).toBe("/var/opt/opencode-devops");
   });
 
-  it("runs watchdog-check in dry-run mode and reports healthy without events", async () => {
-    mockCliOutput("[DRY RUN] checked=287 targets=27 events=0\n");
+  it("runs watchdog-check live and reports healthy without events", async () => {
+    mockCliOutput("[LIVE] checked=287 targets=27 events=0\n");
 
     const result = await client.watchdogCheck();
 
-    expect(lastArgs()).toEqual(["watchdog-check", "--dry-run"]);
+    expect(lastArgs()).toEqual(["watchdog-check"]);
     expect(result.healthy).toBe(true);
     expect(result.checked).toBe(287);
     expect(result.targets).toBe(27);
@@ -75,6 +75,34 @@ describe("DevopsCliClient", () => {
       { action: "log", kind: "agentmemory-mcp", pid: 1472315, reasons: ["age"] },
       { action: "restart_blocked", kind: "opencode-serve", pid: 1473452, reasons: ["cpu", "rss"] },
     ]);
+  });
+
+  it("parses consecutive counts while remaining tolerant of unknown values", async () => {
+    mockCliOutput(
+      "restart_failed: future-engine pid=57 reasons=stale-binary,new-reason consecutive=17\n[LIVE] checked=1 targets=1 events=1\n",
+    );
+
+    const result = await client.watchdogCheck();
+
+    expect(result.events).toEqual([
+      {
+        action: "restart_failed",
+        kind: "future-engine",
+        pid: 57,
+        reasons: ["stale-binary", "new-reason"],
+        consecutive: 17,
+      },
+    ]);
+  });
+
+  it("parses legacy event lines without consecutive counts", async () => {
+    mockCliOutput(
+      "log: agentmemory-engine pid=12 reasons=orphan\n[LIVE] checked=1 targets=1 events=1\n",
+    );
+
+    const result = await client.watchdogCheck();
+
+    expect(result.events[0]?.consecutive).toBeUndefined();
   });
 
   it("parses status output", async () => {
@@ -134,7 +162,11 @@ describe("DevopsCliClient", () => {
     mockCliOutput("OpenCode DevOps status\n");
     await client.status();
 
-    const [, , options] = execFileMock.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv }];
+    const [, , options] = execFileMock.mock.calls[0] as [
+      string,
+      string[],
+      { env: NodeJS.ProcessEnv },
+    ];
     expect(options.env.GH_CONFIG_DIR).toBe(process.env.GH_CONFIG_DIR ?? "/root/.config/gh");
   });
 

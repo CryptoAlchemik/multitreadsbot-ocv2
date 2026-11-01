@@ -17,6 +17,7 @@ export const DEFAULT_DEVOPS_ROOT = "/var/opt/opencode-devops";
 export const DEFAULT_DEVOPS_CLI_PATH = `${DEFAULT_DEVOPS_ROOT}/bin/opencode-devops`;
 
 const DEFAULT_TIMEOUT = 30_000;
+const WATCHDOG_TIMEOUT = 180_000;
 const LONG_TIMEOUT = 120_000;
 const SYNC_TIMEOUT = 600_000;
 
@@ -54,7 +55,8 @@ function run(
   });
 }
 
-const WATCHDOG_EVENT_RE = /^(\w+):\s+(\S+)\s+pid=(\d+)\s+reasons=(\S*)\s*$/;
+const WATCHDOG_EVENT_RE =
+  /^(\S+):\s+(\S+)\s+pid=(\d+)\s+reasons=(\S*)(?:\s+consecutive=(\d+))?\s*$/;
 const WATCHDOG_SUMMARY_RE = /^\[(?:DRY RUN|LIVE)\]\s+checked=(\d+)\s+targets=(\d+)\s+events=(\d+)/m;
 
 export function parseWatchdogOutput(stdout: string): WatchdogCheckResult {
@@ -67,6 +69,7 @@ export function parseWatchdogOutput(stdout: string): WatchdogCheckResult {
         kind: match[2],
         pid: Number.parseInt(match[3], 10),
         reasons: match[4] ? match[4].split(",").filter(Boolean) : [],
+        ...(match[5] ? { consecutive: Number.parseInt(match[5], 10) } : {}),
       });
     }
   }
@@ -88,17 +91,17 @@ function readNumberField(stdout: string, field: string): number {
 }
 
 export function parseStatusOutput(stdout: string): DevopsStatusResult {
-  const unitsMatch = /^systemd units:\s*(\S+)/mi.exec(stdout);
+  const unitsMatch = /^systemd units:\s*(\S+)/im.exec(stdout);
   return {
     projects: readNumberField(stdout, "projects"),
     tasks: readNumberField(stdout, "tasks"),
     blocked: readNumberField(stdout, "blocked"),
-    watchdogConfigPresent: /^watchdog config:\s*present/mi.test(stdout),
+    watchdogConfigPresent: /^watchdog config:\s*present/im.test(stdout),
     systemdUnits: unitsMatch?.[1],
     activeTasks: readOptionalNumberField(stdout, "active tasks"),
     trackedIssues: readOptionalNumberField(stdout, "tracked issues"),
-    lastSync: /^last sync:\s*(\S+)/mi.exec(stdout)?.[1],
-    boardsUrl: /^boards:\s*(https?:\/\/\S+)/mi.exec(stdout)?.[1],
+    lastSync: /^last sync:\s*(\S+)/im.exec(stdout)?.[1],
+    boardsUrl: /^boards:\s*(https?:\/\/\S+)/im.exec(stdout)?.[1],
     rawOutput: stdout,
   };
 }
@@ -122,7 +125,7 @@ export function parseDiscoverOutput(stdout: string): DiscoverResult {
 export function parseExtractOutput(stdout: string): TaskExtractResult {
   const match = /extracted\s+(\d+)\s+tasks?\s+to\s+(\S+)/i.exec(stdout);
   const byStatus: Record<string, number> = {};
-  const statusLine = /^by status:\s*(.*)$/mi.exec(stdout)?.[1] ?? "";
+  const statusLine = /^by status:\s*(.*)$/im.exec(stdout)?.[1] ?? "";
   for (const pair of statusLine.split(/\s+/)) {
     const [key, value] = pair.split("=");
     if (key && value && /^\d+$/.test(value)) {
@@ -191,7 +194,7 @@ export class DevopsCliClient {
   }
 
   async watchdogCheck(): Promise<WatchdogCheckResult> {
-    const stdout = await run(this.cliPath, ["watchdog-check", "--dry-run"], this.cwd, DEFAULT_TIMEOUT);
+    const stdout = await run(this.cliPath, ["watchdog-check"], this.cwd, WATCHDOG_TIMEOUT);
     return parseWatchdogOutput(stdout);
   }
 
@@ -218,7 +221,12 @@ export class DevopsCliClient {
   /** Creates/updates GitHub issues and places them on the project boards. */
   async syncGithubLive(): Promise<GithubSyncResult> {
     try {
-      const stdout = await run(this.cliPath, ["sync-github", "--sync-projects"], this.cwd, SYNC_TIMEOUT);
+      const stdout = await run(
+        this.cliPath,
+        ["sync-github", "--sync-projects"],
+        this.cwd,
+        SYNC_TIMEOUT,
+      );
       return parseSyncOutput(stdout);
     } catch (error) {
       // Exit code 1 means "finished with per-task errors"; the summary is still on stdout.

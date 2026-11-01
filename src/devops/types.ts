@@ -11,10 +11,11 @@ export interface DevopsSettings {
 
 /** One `watchdog-check` event line: `<action>: <kind> pid=<pid> reasons=<a,b>`. */
 export interface WatchdogEvent {
-  action: string;
-  kind: string;
-  pid: number;
-  reasons: string[];
+  readonly action: string;
+  readonly kind: string;
+  readonly pid: number;
+  readonly reasons: readonly string[];
+  readonly consecutive?: number;
 }
 
 export interface WatchdogCheckResult {

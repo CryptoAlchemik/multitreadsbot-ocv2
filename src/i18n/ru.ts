@@ -988,7 +988,7 @@ export const ru: I18nDictionary = {
   "devops.card.checked_at": "Проверено: {time}",
   "devops.card.processes": "Процессы: {checked}, цели: {targets}",
   "devops.card.findings": "<b>Обнаруженные проблемы:</b>",
-  "devops.finding": "• {action}: <code>{kind}</code> pid {pid} ({reasons})",
+  "devops.finding": "• {action}: <code>{kind}</code> pid {pid} ({reasons}){consecutive}{duration}",
   "devops.truncated": "...[обрезано]",
   "devops.button.check": "🔍 Проверить watchdog",
   "devops.button.sync": "🔄 Синхронизировать задачи",
@@ -1075,11 +1075,11 @@ export const ru: I18nDictionary = {
   "devops.button.sync_live": "✅ Отправить в GitHub",
   "devops.more": "… и ещё {count}",
   "devops.guide":
-    "📖 <b>DevOps: как пользоваться</b>\n\n<b>Работает само (systemd):</b>\n• watchdog каждые 2 мин — здоровье процессов, инциденты уходят в GitHub issues;\n• синхронизация каждые 30 мин — проекты → задачи → GitHub issues + доски.\nБот проверяет watchdog раз в 10 мин и пишет сюда только при изменении находок.\n\n<b>С чего начать:</b>\n1. /devops_status (📋) — что настроено и чего не хватает.\n2. /devops_check (🔍) — здоровье процессов прямо сейчас.\n3. /devops_discover (🗂) — обновить список проектов после добавления репозитория.\n4. /devops_tasks (📝) — собрать задачи из сессий OpenCode.\n5. /devops_sync (🔄) — посмотреть, что уйдёт в GitHub, затем нажать ✅.\n6. /devops_report (📊) — сводка с активными задачами и ссылками.\n\n<b>Что синхронизируется:</b> только активные задачи (todo / в работе) основных сессий в проектах с GitHub-репозиторием. Завершённые задачи закрывают уже созданные issues. У каждого репозитория своя доска «OC: &lt;repo&gt;», все задачи также попадают на «OC: Priorities».",
+    "📖 <b>DevOps: как пользоваться</b>\n\n<b>Работает само (systemd):</b>\n• watchdog каждые 2 мин — здоровье процессов, инциденты уходят в GitHub issues;\n• синхронизация каждые 30 мин — проекты → задачи → GitHub issues + доски.\nБот запускает боевую проверку watchdog раз в 10 мин, отражает реальный журнал и пишет сюда только при изменении находок.\n\nДействия: <i>log</i> — первая/ранняя проверка; <i>degraded</i> — 2 проверки подряд; <i>restart_blocked</i> — 3+ проверок, автоперезапуск выключен; <i>restart</i>/<i>restart_failed</i>/<i>restart_skipped</i> — перезапуск выполнен/не удался/пропущен.\n\n<b>С чего начать:</b>\n1. /devops_status (📋) — что настроено и чего не хватает.\n2. /devops_check (🔍) — здоровье процессов прямо сейчас.\n3. /devops_discover (🗂) — обновить список проектов после добавления репозитория.\n4. /devops_tasks (📝) — собрать задачи из сессий OpenCode.\n5. /devops_sync (🔄) — посмотреть, что уйдёт в GitHub, затем нажать ✅.\n6. /devops_report (📊) — сводка с активными задачами и ссылками.\n\n<b>Что синхронизируется:</b> только активные задачи (todo / в работе) основных сессий в проектах с GitHub-репозиторием. Завершённые задачи закрывают уже созданные issues. У каждого репозитория своя доска «OC: &lt;repo&gt;», все задачи также попадают на «OC: Priorities».",
   "devops.check.healthy_details":
     "✅ Все отслеживаемые процессы в норме (процессов: {checked}, целей: {targets}).\nДальше: /devops_sync (🔄) или /devops_report (📊).",
   "devops.check.findings_details":
-    "⚠️ Находки watchdog: {count}\n{findings}\n\nЧто это значит: <i>log</i> — замечено впервые, <i>degraded</i> — повторяется, <i>restart_blocked</i> — нужен перезапуск, но автоперезапуск выключен.\nДальше: проверьте процесс или ослабьте пороги в config/watchdog.json, если это ожидаемо.",
+    "⚠️ Находки watchdog: {count}\n{findings}\n\nБоевая проверка, состояние из журнала watchdog. <i>log</i> — первая/ранняя проверка; <i>degraded</i> — 2 проверки подряд; <i>restart_blocked</i> — 3+ проверок, автоперезапуск выключен; <i>restart</i>/<i>restart_failed</i>/<i>restart_skipped</i> — перезапуск выполнен/не удался/пропущен.\nДальше: проверьте процесс или ослабьте пороги в config/watchdog.json, если это ожидаемо.",
   "devops.status.summary":
     "📋 <b>Статус DevOps</b>\nПроекты: <b>{projects}</b>\nЗадачи: <b>{tasks}</b> (активных: {active}, заблокировано: {blocked})\nОтслеживаемых issues: {tracked}\nПоследняя живая синхронизация: {lastSync}\nЮниты systemd: {units}\nДоски: {boards}\n\n<b>Дальше:</b>\n{next}",
   "devops.status.hint_units":

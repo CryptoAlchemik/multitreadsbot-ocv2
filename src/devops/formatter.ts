@@ -2,6 +2,7 @@ import type { DevopsStatusResult, WatchdogCheckResult, WatchdogEvent } from "./t
 import { t } from "../i18n/index.js";
 
 const MAX_CARD_LENGTH = 4000;
+const WATCHDOG_INTERVAL_MINUTES = 2;
 
 /** Escape HTML special chars for Telegram HTML parse mode. */
 export function esc(s: string): string {
@@ -15,6 +16,12 @@ export function renderWatchdogFinding(event: WatchdogEvent): string {
     kind: esc(event.kind),
     pid: event.pid,
     reasons: esc(event.reasons.join(", ") || "-"),
+    duration:
+      event.consecutive === undefined
+        ? ""
+        : ` (${event.consecutive * WATCHDOG_INTERVAL_MINUTES} min)`,
+    consecutive:
+      event.consecutive === undefined ? "" : ` — ${event.consecutive} consecutive checks`,
   });
 }
 
@@ -55,7 +62,9 @@ export function renderStatusCard(
     lines.push(
       t("devops.card.checked_at", { time: esc(new Date(lastCheck.timestamp).toUTCString()) }),
     );
-    lines.push(t("devops.card.processes", { checked: lastCheck.checked, targets: lastCheck.targets }));
+    lines.push(
+      t("devops.card.processes", { checked: lastCheck.checked, targets: lastCheck.targets }),
+    );
     if (lastCheck.events.length > 0) {
       lines.push("", t("devops.card.findings"));
       for (const event of lastCheck.events) {

@@ -723,7 +723,7 @@ export const zh: I18nDictionary = {
   "devops.card.checked_at": "检查时间：{time}",
   "devops.card.processes": "进程：{checked}，目标：{targets}",
   "devops.card.findings": "<b>发现的问题：</b>",
-  "devops.finding": "• {action}：<code>{kind}</code> pid {pid}（{reasons}）",
+  "devops.finding": "• {action}：<code>{kind}</code> pid {pid}（{reasons}）{consecutive}{duration}",
   "devops.truncated": "...[已截断]",
   "devops.button.check": "🔍 检查 Watchdog",
   "devops.button.sync": "🔄 同步任务",

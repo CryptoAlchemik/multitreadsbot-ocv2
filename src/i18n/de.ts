@@ -808,7 +808,7 @@ export const de: I18nDictionary = {
   "devops.card.checked_at": "Geprüft um: {time}",
   "devops.card.processes": "Prozesse: {checked}, Ziele: {targets}",
   "devops.card.findings": "<b>Befunde:</b>",
-  "devops.finding": "• {action}: <code>{kind}</code> pid {pid} ({reasons})",
+  "devops.finding": "• {action}: <code>{kind}</code> pid {pid} ({reasons}){consecutive}{duration}",
   "devops.truncated": "...[gekürzt]",
   "devops.button.check": "🔍 Watchdog prüfen",
   "devops.button.sync": "🔄 Aufgaben synchronisieren",

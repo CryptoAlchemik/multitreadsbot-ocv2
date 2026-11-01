@@ -8,16 +8,19 @@ export const fr: I18nDictionary = {
   "bot.upload_no_project":
     "🔴 Aucun projet sélectionné pour ce sujet, ou son dossier est absent sur ce serveur. Fichier non enregistré.",
   "bot.upload_error": "🔴 Impossible d'enregistrer le fichier envoyé",
-  "bot.upload_prompt_error": "🔴 Fichier enregistré dans {path}, mais impossible à envoyer à l'agent.",
+  "bot.upload_prompt_error":
+    "🔴 Fichier enregistré dans {path}, mais impossible à envoyer à l'agent.",
   "bot.upload_remote_unsupported":
     "🔴 Les envois ne sont pris en charge que pour les projets de ce serveur. Fichier non enregistré.",
   "cmd.description.opencode_restart": "Redémarrer le serveur OpenCode",
   "transcribe.topic_name": "📝 Transcriptions",
-  "transcribe.topic_created": "📝 <b>Transcriptions</b>\n\nEnvoie ici un fichier audio, vocal, vidéo ou document et je le transcrirai. Utilise les boutons sous une transcription pour la nettoyer ou la résumer.",
+  "transcribe.topic_created":
+    "📝 <b>Transcriptions</b>\n\nEnvoie ici un fichier audio, vocal, vidéo ou document et je le transcrirai. Utilise les boutons sous une transcription pour la nettoyer ou la résumer.",
   "transcribe.topic_exists": "📝 Le sujet de transcriptions existe déjà : {link}",
   "transcribe.topic_exists_no_link": "📝 Le sujet de transcriptions existe déjà.",
   "transcribe.wrong_place": "📝 Lance /whisper dans le sujet Général d'un groupe configuré.",
-  "transcribe.only_files": "📝 Envoie ici un fichier audio, vidéo ou document. Les messages texte ne sont pas traités dans ce sujet.",
+  "transcribe.only_files":
+    "📝 Envoie ici un fichier audio, vidéo ou document. Les messages texte ne sont pas traités dans ce sujet.",
   "transcribe.too_large": "📝 Le fichier est trop volumineux ({size} Mo). La limite est de 20 Mo.",
   "transcribe.processing": "📝 Transcription en cours...",
   "transcribe.error": "🔴 Échec de la transcription du fichier : {error}",
@@ -29,22 +32,28 @@ export const fr: I18nDictionary = {
   "transcribe.llm_error": "🔴 Échec du traitement de la transcription : {error}",
   "transcribe.llm_empty": "🔴 Le modèle a renvoyé un résultat vide.",
   "cmd.description.whisper": "Créer le sujet de transcriptions",
-  "cmd.description.goal": "Définir, consulter, suspendre, reprendre ou effacer l'objectif de la session",
+  "cmd.description.goal":
+    "Définir, consulter, suspendre, reprendre ou effacer l'objectif de la session",
   "goal.no_session": "⚠️ Aucune session active. Créez ou sélectionnez d'abord une session.",
   "goal.disabled":
     "⚠️ L'objectif est désactivé pour le serveur {server}. Définissez goal.provider dans servers.json pour l'activer.",
   "bot.prompt_before_dispatch_error":
     "⚠️ Le message n'a pas été envoyé à l'agent, car la préparation de l'objectif a échoué.\n\nQue faire : consultez les journaux du bot, puis renvoyez l'objectif.",
-  "goal.omo_unavailable": "⚠️ Fournisseur d'objectif omo indisponible : le serveur OpenCode n'a pas encore la commande /goal.",
+  "goal.omo_unavailable":
+    "⚠️ Fournisseur d'objectif omo indisponible : le serveur OpenCode n'a pas encore la commande /goal.",
   "goal.omo_forwarded": "🎯 Envoi à OpenCode\n{command}",
   "goal.objective_too_long": "⚠️ Le texte de l'objectif est trop long (maximum {max} caractères).",
-  "goal.error": "🔴 La commande d'objectif a échoué. Consultez les journaux du bot pour plus de détails.",
-  "goal.set": "🎯 Objectif défini et envoyé à l'agent. Il continue automatiquement jusqu'à ce que l'objectif soit atteint.",
-  "goal.queued": "🎯 Objectif accepté. L'agent est occupé : l'objectif sera mis en file d'attente et envoyé à l'agent après sa réponse en cours.",
+  "goal.error":
+    "🔴 La commande d'objectif a échoué. Consultez les journaux du bot pour plus de détails.",
+  "goal.set":
+    "🎯 Objectif défini et envoyé à l'agent. Il continue automatiquement jusqu'à ce que l'objectif soit atteint.",
+  "goal.queued":
+    "🎯 Objectif accepté. L'agent est occupé : l'objectif sera mis en file d'attente et envoyé à l'agent après sa réponse en cours.",
   "goal.no_goal": "ℹ️ Aucun objectif défini pour cette session.",
   "goal.cleared": "🗑 Objectif effacé.",
   "goal.paused": "⏸ Objectif suspendu.",
-  "goal.resumed": "▶️ Objectif repris et une relance a été envoyée à l'agent. Il continue automatiquement jusqu'à ce que l'objectif soit atteint.",
+  "goal.resumed":
+    "▶️ Objectif repris et une relance a été envoyée à l'agent. Il continue automatiquement jusqu'à ce que l'objectif soit atteint.",
   "goal.pinned_message": "🎯 Objectif :\n{objective}",
   "goal.state.active": "actif",
   "goal.state.paused": "suspendu",
@@ -57,7 +66,8 @@ export const fr: I18nDictionary = {
   "goal.status_budget": "Budget de jetons : {budget}",
   "goal.status_objective": "Tâche :\n{objective}",
   "opencode_restart.restarting": "🔄 Redémarrage du serveur OpenCode...",
-  "opencode_restart.success": "✅ Commande de redémarrage de la pile OpenCode terminée\n\nServeur : {server}",
+  "opencode_restart.success":
+    "✅ Commande de redémarrage de la pile OpenCode terminée\n\nServeur : {server}",
   "opencode_restart.error": "🔴 Une erreur est survenue lors du redémarrage du serveur.",
   "server_confirmation.prompt": "⚠️ Confirmer {action} sur le serveur {server} ?",
   "server_confirmation.button.confirm": "✅ Confirmer",
@@ -116,8 +126,10 @@ export const fr: I18nDictionary = {
   "end.no_active_session": "⚠️ Ce sujet n'a aucune session OpenCode active à terminer.",
   "end.topic_unbound": "⚠️ Ce sujet n'est pas lié à la session OpenCode actuelle.",
   "end.in_progress": "🔄 Fin de la session et préparation du transfert mémoire...",
-  "end.archive_error": "🔴 Impossible d'archiver cette session OpenCode. Le sujet n'a pas été supprimé.",
-  "end.report_error": "🔴 Impossible d'envoyer le statut final dans General. Le sujet n'a pas été supprimé.",
+  "end.archive_error":
+    "🔴 Impossible d'archiver cette session OpenCode. Le sujet n'a pas été supprimé.",
+  "end.report_error":
+    "🔴 Impossible d'envoyer le statut final dans General. Le sujet n'a pas été supprimé.",
   "end.agentmemory_triggered":
     "Signal d'archivage OpenCode envoyé ; agentmemory devrait traiter l'arrêt via son plugin OpenCode.",
   "end.general_report":
@@ -152,12 +164,12 @@ export const fr: I18nDictionary = {
   "status.line.server": "Server: {server}",
   "status.line.version": "Version : {version}",
   "status.line.bot_version": "Version du bot : {version}",
-   "status.stack.header": "🖥 Services du stack",
-   "status.stack.service": "{icon} {name}",
-   "status.stack.icon.running": "🟢",
-   "status.stack.icon.stopped": "🔴",
-   "status.stack.healthy": " (healthy)",
-   "status.stack.unhealthy": " (unhealthy)",
+  "status.stack.header": "🖥 Services du stack",
+  "status.stack.service": "{icon} {name}",
+  "status.stack.icon.running": "🟢",
+  "status.stack.icon.stopped": "🔴",
+  "status.stack.healthy": " (healthy)",
+  "status.stack.unhealthy": " (unhealthy)",
   "status.server_unavailable":
     "🔴 Le serveur OpenCode est indisponible\n\nUtilisez /opencode_start pour démarrer le serveur.",
   "opencode_start.starting": "🔄 Démarrage du serveur OpenCode...",
@@ -256,7 +268,7 @@ export const fr: I18nDictionary = {
   "devops.card.checked_at": "Vérifié le : {time}",
   "devops.card.processes": "Processus : {checked}, cibles : {targets}",
   "devops.card.findings": "<b>Constats :</b>",
-  "devops.finding": "• {action} : <code>{kind}</code> pid {pid} ({reasons})",
+  "devops.finding": "• {action} : <code>{kind}</code> pid {pid} ({reasons}){consecutive}{duration}",
   "devops.truncated": "...[tronqué]",
   "devops.button.check": "🔍 Vérifier watchdog",
   "devops.button.sync": "🔄 Synchroniser les tâches",
@@ -265,12 +277,14 @@ export const fr: I18nDictionary = {
   "devops.alert.findings_changed": "🚨 <b>Les constats watchdog ont changé</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog rétabli</b> : aucun constat.",
   "devops.command.unavailable": "❌ Intégration DevOps indisponible.",
-  "devops.command.topic_active": "🛠 <b>DevOps &amp; état du système</b>\n\nSujet du forum actif (ID du fil : <code>{threadId}</code>).\nUtilisez les boutons ci-dessous pour lancer des vérifications, synchroniser les tâches ou voir le rapport :",
+  "devops.command.topic_active":
+    "🛠 <b>DevOps &amp; état du système</b>\n\nSujet du forum actif (ID du fil : <code>{threadId}</code>).\nUtilisez les boutons ci-dessous pour lancer des vérifications, synchroniser les tâches ou voir le rapport :",
   "devops.command.topic_failed": "❌ Impossible d’accéder au sujet DevOps.",
   "devops.check.running": "🔍 Vérification de santé watchdog en cours...",
   "devops.check.in_progress": "⏳ Une vérification watchdog est déjà en cours.",
   "devops.check.failed": "❌ Erreur lors de la vérification watchdog.",
-  "devops.sync.running": "🔄 Extraction des tâches et aperçu de la synchronisation GitHub (simulation)...",
+  "devops.sync.running":
+    "🔄 Extraction des tâches et aperçu de la synchronisation GitHub (simulation)...",
   "devops.sync.failed": "❌ Erreur lors de la synchronisation des tâches avec GitHub.",
   "devops.report.running": "📊 Récupération du dernier rapport d’exploitation...",
   "devops.report.failed": "❌ Erreur lors de la génération du rapport DevOps.",

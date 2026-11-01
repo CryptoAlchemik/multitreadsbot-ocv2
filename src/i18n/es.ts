@@ -805,7 +805,7 @@ export const es: I18nDictionary = {
   "devops.card.checked_at": "Comprobado el: {time}",
   "devops.card.processes": "Procesos: {checked}, objetivos: {targets}",
   "devops.card.findings": "<b>Hallazgos:</b>",
-  "devops.finding": "• {action}: <code>{kind}</code> pid {pid} ({reasons})",
+  "devops.finding": "• {action}: <code>{kind}</code> pid {pid} ({reasons}){consecutive}{duration}",
   "devops.truncated": "...[truncado]",
   "devops.button.check": "🔍 Comprobar watchdog",
   "devops.button.sync": "🔄 Sincronizar tareas",

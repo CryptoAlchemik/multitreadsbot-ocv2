@@ -982,7 +982,7 @@ export const en = {
   "devops.card.checked_at": "Checked at: {time}",
   "devops.card.processes": "Processes: {checked}, targets: {targets}",
   "devops.card.findings": "<b>Findings:</b>",
-  "devops.finding": "• {action}: <code>{kind}</code> pid {pid} ({reasons})",
+  "devops.finding": "• {action}: <code>{kind}</code> pid {pid} ({reasons}){consecutive}{duration}",
   "devops.truncated": "...[truncated]",
   "devops.button.check": "🔍 Check Watchdog",
   "devops.button.sync": "🔄 Sync Tasks",
@@ -1066,11 +1066,11 @@ export const en = {
   "devops.button.sync_live": "✅ Push to GitHub",
   "devops.more": "… and {count} more",
   "devops.guide":
-    "📖 <b>DevOps: how to use</b>\n\n<b>Runs on its own (systemd):</b>\n• watchdog every 2 min — process health, incidents go to GitHub issues;\n• sync every 30 min — discover → tasks → GitHub issues + boards.\nThe bot checks the watchdog every 10 min and posts here only when findings change.\n\n<b>Where to start:</b>\n1. /devops_status (📋) — what is set up and what is missing.\n2. /devops_check (🔍) — process health right now.\n3. /devops_discover (🗂) — refresh the project list after adding a repo.\n4. /devops_tasks (📝) — collect tasks from OpenCode sessions.\n5. /devops_sync (🔄) — preview what goes to GitHub, then press ✅ to push.\n6. /devops_report (📊) — summary with active tasks and links.\n\n<b>What gets synced:</b> only active tasks (todo / in progress) of main sessions in projects with a GitHub remote. Finished tasks close their existing issues. Each repo gets the board «OC: &lt;repo&gt;», all tasks also land on «OC: Priorities».",
+    "📖 <b>DevOps: how to use</b>\n\n<b>Runs on its own (systemd):</b>\n• watchdog every 2 min — process health, incidents go to GitHub issues;\n• sync every 30 min — discover → tasks → GitHub issues + boards.\nThe bot runs a live watchdog check every 10 min, reflects the real watchdog journal, and posts here only when findings change.\n\nActions: <i>log</i> — first/early check; <i>degraded</i> — 2 consecutive checks; <i>restart_blocked</i> — 3+ checks, auto-restart disabled; <i>restart</i>/<i>restart_failed</i>/<i>restart_skipped</i> — restart performed/failed/skipped.\n\n<b>Where to start:</b>\n1. /devops_status (📋) — what is set up and what is missing.\n2. /devops_check (🔍) — process health right now.\n3. /devops_discover (🗂) — refresh the project list after adding a repo.\n4. /devops_tasks (📝) — collect tasks from OpenCode sessions.\n5. /devops_sync (🔄) — preview what goes to GitHub, then press ✅ to push.\n6. /devops_report (📊) — summary with active tasks and links.\n\n<b>What gets synced:</b> only active tasks (todo / in progress) of main sessions in projects with a GitHub remote. Finished tasks close their existing issues. Each repo gets the board «OC: &lt;repo&gt;», all tasks also land on «OC: Priorities».",
   "devops.check.healthy_details":
     "✅ All watched processes are healthy (processes: {checked}, targets: {targets}).\nNext: /devops_sync (🔄) or /devops_report (📊).",
   "devops.check.findings_details":
-    "⚠️ Watchdog findings: {count}\n{findings}\n\nWhat it means: <i>log</i> — first sighting, <i>degraded</i> — repeated, <i>restart_blocked</i> — would restart but auto-restart is off.\nNext: inspect the process, or loosen thresholds in config/watchdog.json if this is expected.",
+    "⚠️ Watchdog findings: {count}\n{findings}\n\nLive findings from the watchdog journal. <i>log</i> — first/early check; <i>degraded</i> — 2 consecutive checks; <i>restart_blocked</i> — 3+ checks, auto-restart disabled; <i>restart</i>/<i>restart_failed</i>/<i>restart_skipped</i> — restart performed/failed/skipped.\nNext: inspect the process, or loosen thresholds in config/watchdog.json if this is expected.",
   "devops.status.summary":
     "📋 <b>DevOps status</b>\nProjects: <b>{projects}</b>\nTasks: <b>{tasks}</b> (active: {active}, blocked: {blocked})\nTracked GitHub issues: {tracked}\nLast live sync: {lastSync}\nSystemd units: {units}\nBoards: {boards}\n\n<b>Next:</b>\n{next}",
   "devops.status.hint_units":
