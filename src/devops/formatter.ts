@@ -3,6 +3,12 @@ import { t } from "../i18n/index.js";
 
 const MAX_CARD_LENGTH = 4000;
 const WATCHDOG_INTERVAL_MINUTES = 2;
+const ACTION_MARKERS: Readonly<Record<string, string>> = {
+  restart: "🔄",
+  restart_failed: "❌",
+  restart_skipped: "⏭",
+  restart_blocked: "⛔",
+};
 
 /** Escape HTML special chars for Telegram HTML parse mode. */
 export function esc(s: string): string {
@@ -11,17 +17,19 @@ export function esc(s: string): string {
 
 /** Renders one watchdog finding as a Telegram-safe HTML bullet line. */
 export function renderWatchdogFinding(event: WatchdogEvent): string {
+  const consecutive =
+    event.consecutive === undefined
+      ? ""
+      : t("devops.finding.consecutive", {
+          count: event.consecutive,
+          minutes: event.consecutive * WATCHDOG_INTERVAL_MINUTES,
+        });
   return t("devops.finding", {
-    action: esc(event.action),
+    action: `${ACTION_MARKERS[event.action] ? `${ACTION_MARKERS[event.action]} ` : ""}${esc(event.action)}`,
     kind: esc(event.kind),
     pid: event.pid,
     reasons: esc(event.reasons.join(", ") || "-"),
-    duration:
-      event.consecutive === undefined
-        ? ""
-        : ` (${event.consecutive * WATCHDOG_INTERVAL_MINUTES} min)`,
-    consecutive:
-      event.consecutive === undefined ? "" : ` — ${event.consecutive} consecutive checks`,
+    consecutive,
   });
 }
 

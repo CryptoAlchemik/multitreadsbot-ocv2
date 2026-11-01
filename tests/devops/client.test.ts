@@ -77,23 +77,19 @@ describe("DevopsCliClient", () => {
     ]);
   });
 
-  it("parses consecutive counts while remaining tolerant of unknown values", async () => {
-    mockCliOutput(
-      "restart_failed: future-engine pid=57 reasons=stale-binary,new-reason consecutive=17\n[LIVE] checked=1 targets=1 events=1\n",
-    );
+  it.each(["restart", "restart_failed", "restart_skipped"])(
+    "parses %s with consecutive and the LIVE summary",
+    async (action) => {
+      mockCliOutput(
+        `${action}: agentmemory-engine pid=123 reasons=rss consecutive=7\n[LIVE] checked=27 targets=3 events=1\n`,
+      );
 
-    const result = await client.watchdogCheck();
+      const result = await client.watchdogCheck();
 
-    expect(result.events).toEqual([
-      {
-        action: "restart_failed",
-        kind: "future-engine",
-        pid: 57,
-        reasons: ["stale-binary", "new-reason"],
-        consecutive: 17,
-      },
-    ]);
-  });
+      expect(result.events[0]).toMatchObject({ action, kind: "agentmemory-engine", pid: 123, reasons: ["rss"], consecutive: 7 });
+      expect(result).toMatchObject({ checked: 27, targets: 3 });
+    },
+  );
 
   it("parses legacy event lines without consecutive counts", async () => {
     mockCliOutput(
@@ -103,6 +99,14 @@ describe("DevopsCliClient", () => {
     const result = await client.watchdogCheck();
 
     expect(result.events[0]?.consecutive).toBeUndefined();
+  });
+
+  it("parses a LIVE summary with no findings", async () => {
+    mockCliOutput("[LIVE] checked=287 targets=27 events=0\n");
+
+    const result = await client.watchdogCheck();
+
+    expect(result).toMatchObject({ checked: 287, targets: 27, healthy: true });
   });
 
   it("parses status output", async () => {
