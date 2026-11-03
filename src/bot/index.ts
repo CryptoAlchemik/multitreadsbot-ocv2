@@ -154,12 +154,15 @@ import {
 } from "./handlers/prompt.js";
 import { handleVoiceMessage } from "./handlers/voice.js";
 import { handleTranscribeCommand } from "./commands/transcribe.js";
+import { handleWhisperBookCommand } from "./commands/whisper-book.js";
 import {
   getTranscribeMediaInput,
   handleTranscribeCallback,
   handleTranscribeMedia,
 } from "../transcribe/handler.js";
 import { isTranscribeTopicContext } from "../transcribe/topic.js";
+import { handleBookCallback } from "../book/callbacks.js";
+import { handleBookTopicMessage } from "../book/intake.js";
 import { handleDocumentMessage } from "./handlers/document.js";
 import { getUploadSourceFromMessage, handleFileUpload } from "./handlers/file-upload.js";
 import { isSttConfigured } from "../stt/client.js";
@@ -1897,6 +1900,7 @@ export function createBot(): Bot<Context> {
   }
   bot.command(BOT_COMMAND.QUOTAS, handleQuotasCommand);
   bot.command(BOT_COMMAND.WHISPER, handleTranscribeCommand);
+  bot.command(BOT_COMMAND.WHISPER_BOOK, handleWhisperBookCommand);
   bot.command(BOT_COMMAND.ORCHESTRATOR, createOrchestratorCommand(orchestratorCommandDeps));
 
   bot.on("message:text", unknownCommandMiddleware);
@@ -1932,6 +1936,7 @@ export function createBot(): Bot<Context> {
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledTts = (await handleTtsCallback(ctx)) || (await handleTtsConfigCallback(ctx));
       const handledTranscribe = await handleTranscribeCallback(ctx);
+      const handledBook = await handleBookCallback(ctx);
       const handledToolview = await handleToolviewCallback(ctx);
       const handledRenameCancel = await handleRenameCancel(ctx);
       const handledCommands = await handleCommandsCallback(ctx, { ensureEventSubscription });
@@ -1984,6 +1989,7 @@ export function createBot(): Bot<Context> {
         !handledCompactConfirm &&
         !handledTts &&
         !handledTranscribe &&
+        !handledBook &&
         !handledToolview &&
         !handledRenameCancel &&
         !handledCommands &&
@@ -2148,6 +2154,10 @@ export function createBot(): Bot<Context> {
       return;
     }
 
+    if (await handleBookTopicMessage(ctx)) {
+      return;
+    }
+
     const scopeKey = getScopeFromContext(ctx)?.key ?? GLOBAL_SCOPE_KEY;
 
     if (questionManager.isActive(scopeKey)) {
@@ -2189,6 +2199,10 @@ export function createBot(): Bot<Context> {
     rememberScopeTarget(ctx);
 
     if (await handleTranscribeTopicMessage(ctx)) {
+      return;
+    }
+
+    if (await handleBookTopicMessage(ctx)) {
       return;
     }
 
@@ -2238,6 +2252,10 @@ export function createBot(): Bot<Context> {
       return;
     }
 
+    if (await handleBookTopicMessage(ctx)) {
+      return;
+    }
+
     if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
@@ -2264,6 +2282,10 @@ export function createBot(): Bot<Context> {
     logger.debug(`[Bot] Received photo message, chatId=${ctx.chat.id}`);
 
     if (await handleTranscribeTopicMessage(ctx)) {
+      return;
+    }
+
+    if (await handleBookTopicMessage(ctx)) {
       return;
     }
 
@@ -2354,6 +2376,10 @@ export function createBot(): Bot<Context> {
       return;
     }
 
+    if (await handleBookTopicMessage(ctx)) {
+      return;
+    }
+
     if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
@@ -2384,6 +2410,10 @@ export function createBot(): Bot<Context> {
     }
 
     if (await handleTranscribeTopicMessage(ctx)) {
+      return;
+    }
+
+    if (await handleBookTopicMessage(ctx)) {
       return;
     }
 

@@ -698,6 +698,58 @@ export const de: I18nDictionary = {
   "transcribe.llm_error": "🔴 Das Transkript konnte nicht verarbeitet werden: {error}",
   "transcribe.llm_empty": "🔴 Das Modell hat ein leeres Ergebnis geliefert.",
   "cmd.description.whisper": "Transkriptions-Thema erstellen",
+  "cmd.description.whisper_book": "Buch in Hörbuch umwandeln",
+  "book.wrong_place":
+    "🔊 Führen Sie /whisper_book im Thema «General» einer konfigurierten Forum-Gruppe aus.",
+  "book.topic_placeholder": "📚 Neues Buch",
+  "book.default_session_title": "Hörbuch",
+  "book.topic_created":
+    "📚 Hörbuch-Thema erstellt: {link}\nSenden Sie Ihre Buchdatei (EPUB, FB2, TXT, PDF bis 20 MB) dorthin.",
+  "book.topic_created_no_link":
+    "📚 Hörbuch-Thema erstellt. Öffnen Sie es und senden Sie Ihre Buchdatei (EPUB, FB2, TXT, PDF bis 20 MB).",
+  "book.send_file_prompt":
+    "📖 Senden Sie Ihre Buchdatei hierher.\nUnterstützte Formate: EPUB, FB2, TXT, PDF (bis 20 MB).",
+  "book.expecting_document":
+    "📖 Bitte senden Sie eine Buchdatei als Dokument (EPUB, FB2, TXT, PDF).",
+  "book.file_too_large":
+    "⚠️ Datei ist zu groß ({size} MB). Das Telegram-Bot-Limit beträgt 20 MB.",
+  "book.unsupported_format": "⚠️ Nicht unterstütztes Format. Unterstützt: EPUB, FB2, TXT, PDF.",
+  "book.parsing": "📖 Buch wird verarbeitet...",
+  "book.error_unsupported_format": "⚠️ Nicht unterstütztes Buchformat.",
+  "book.error_empty_book": "⚠️ Buch enthält keinen lesbaren Text.",
+  "book.error_parse_failed": "⚠️ Verarbeiten der Buchdatei fehlgeschlagen.",
+  "book.error_generic": "🔴 Buchverarbeitungsfehler: {error}",
+  "book.toc_header": "📑 <b>Inhaltsverzeichnis:</b>",
+  "book.no_toc_split":
+    "📑 Kein Inhaltsverzeichnis gefunden. Das Buch wurde in {count} logische Teile (~20–30k Zeichen) aufgeteilt.",
+  "book.menu.title":
+    "🔊 <b>Hörbuch-Einstellungen:</b> {title}\nKapitel / Teile: {count}\n\nWählen Sie Modell und Stimme für die Synthese:",
+  "book.menu.samples_checking": "🎧 Sprachbeispiele werden in Ihren privaten Chat gesendet...",
+  "book.menu.samples_sent": "🎧 Sprachbeispiele an Ihren privaten Chat gesendet.",
+  "book.menu.samples_dm_blocked":
+    "⚠️ Sprachbeispiele konnten nicht gesendet werden. Bitte starten Sie den Bot zuerst im privaten Chat.",
+  "book.button.send_samples": "🎧 Proben an DM",
+  "book.button.retry_samples": "🔁 Proben erneut senden",
+  "book.button.start": "▶️ Starten",
+  "book.button.stop": "⏹ Anhalten",
+  "book.button.next": "▶️ Nächstes Kapitel",
+  "book.button.auto": "⏭ Automatisch fortsetzen",
+  "book.button.retry": "🔁 Wiederholen",
+  "book.button.skip": "⏭ Kapitel überspringen",
+  "book.status.progress": "🔊 Kapitel {current}/{total} «{title}»: Teil {done}/{subChunks}…",
+  "book.status.chapter_ready":
+    "✅ Kapitel {current}/{total} «{title}» ist bereit.\nMit nächstem Kapitel «{nextTitle}» fortfahren?",
+  "book.status.completed": "🎉 Alle Kapitel von «{title}» wurden synthetisiert!",
+  "book.status.stopped": "⏹ Hörbuch-Synthese angehalten.",
+  "book.status.failed": "🔴 Fehler bei Synthese von Kapitel {current} «{title}»: {error}",
+  "book.status.restarted":
+    "🔄 Bot neu gestartet. Drücken Sie ▶️, um «{title}» ab Kapitel {current} fortzusetzen.",
+  "book.not_your_book":
+    "⚠️ Nur der Benutzer, der dieses Hörbuch gestartet hat, kann es steuern.",
+  "book.project_not_selected": "⚠️ Kein OpenCode-Projekt ausgewählt. Wählen Sie zuerst ein Projekt.",
+  "book.audio_caption": "🔊 {chapter}\n⏱ Dauer: {duration}\n📖 {book}",
+  "book.busy_hint": "🔊 Hörbuch wird verarbeitet. Verwende die Steuerungstasten unten.",
+  "book.stale": "⚠️ Buchsitzung nicht gefunden oder abgelaufen.",
   "stt.empty_result": "🎤 Keine Sprache in der Audionachricht erkannt.",
 
   "start.welcome_dm":

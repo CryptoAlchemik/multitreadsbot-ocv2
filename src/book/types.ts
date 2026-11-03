@@ -41,7 +41,7 @@ export interface BookState {
     index: number;
     title: string;
     charCount: number;
-    status: "pending" | "running" | "done" | "failed";
+    status: "pending" | "running" | "done" | "failed" | "skipped";
   }>;
   nextChapterIndex: number;
   awaitingContinue: boolean;

@@ -40,6 +40,7 @@ export const BOT_COMMAND = {
   QUOTAS: "quotas",
   ORCHESTRATOR: "orchestrator",
   WHISPER: "whisper",
+  WHISPER_BOOK: "whisper_book",
 } as const;
 
 export type BotCommandName = (typeof BOT_COMMAND)[keyof typeof BOT_COMMAND];
@@ -67,6 +68,7 @@ export const REMOTE_EXCLUDED_COMMANDS: readonly BotCommandName[] = [
   BOT_COMMAND.QUOTAS,
   BOT_COMMAND.ORCHESTRATOR,
   BOT_COMMAND.WHISPER,
+  BOT_COMMAND.WHISPER_BOOK,
 ];
 
 export const DM_ALLOWED_COMMANDS: readonly BotCommandName[] = [

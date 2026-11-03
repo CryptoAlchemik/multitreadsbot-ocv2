@@ -29,6 +29,58 @@ export const fr: I18nDictionary = {
   "transcribe.llm_error": "🔴 Échec du traitement de la transcription : {error}",
   "transcribe.llm_empty": "🔴 Le modèle a renvoyé un résultat vide.",
   "cmd.description.whisper": "Créer le sujet de transcriptions",
+  "cmd.description.whisper_book": "Convertir un livre en livre audio",
+  "book.wrong_place":
+    "🔊 Exécutez /whisper_book dans le sujet Général d'un groupe forum configuré.",
+  "book.topic_placeholder": "📚 Nouveau livre",
+  "book.default_session_title": "Livre audio",
+  "book.topic_created":
+    "📚 Sujet de livre audio créé: {link}\nEnvoyez-y votre fichier de livre (EPUB, FB2, TXT, PDF jusqu'à 20 Mo).",
+  "book.topic_created_no_link":
+    "📚 Sujet de livre audio créé. Ouvrez-le et envoyez votre fichier de livre (EPUB, FB2, TXT, PDF jusqu'à 20 Mo).",
+  "book.send_file_prompt":
+    "📖 Envoyez votre fichier de livre ici.\nFormats supportés: EPUB, FB2, TXT, PDF (jusqu'à 20 Mo).",
+  "book.expecting_document":
+    "📖 Veuillez envoyer un fichier de livre comme document (EPUB, FB2, TXT, PDF).",
+  "book.file_too_large":
+    "⚠️ Fichier trop volumineux ({size} Mo). La limite du bot Telegram est de 20 Mo.",
+  "book.unsupported_format": "⚠️ Format non supporté. Supportés: EPUB, FB2, TXT, PDF.",
+  "book.parsing": "📖 Analyse du livre en cours...",
+  "book.error_unsupported_format": "⚠️ Format de livre non supporté.",
+  "book.error_empty_book": "⚠️ Le livre ne contient aucun texte lisible.",
+  "book.error_parse_failed": "⚠️ Échec de l'analyse du fichier de livre.",
+  "book.error_generic": "🔴 Erreur de traitement du livre: {error}",
+  "book.toc_header": "📑 <b>Table des matières:</b>",
+  "book.no_toc_split":
+    "📑 Aucune table des matières trouvée. Le livre a été divisé en {count} parties logiques (~20–30k caractères chacune).",
+  "book.menu.title":
+    "🔊 <b>Configuration du livre audio:</b> {title}\nChapitres / parties: {count}\n\nSélectionnez le modèle et la voix pour la synthèse:",
+  "book.menu.samples_checking": "🎧 Envoi des échantillons de voix dans votre chat privé...",
+  "book.menu.samples_sent": "🎧 Échantillons de voix envoyés dans votre chat privé.",
+  "book.menu.samples_dm_blocked":
+    "⚠️ Impossible d'envoyer les échantillons en privé. Démarrez d'abord le bot en chat privé.",
+  "book.button.send_samples": "🎧 Échantillons en MP",
+  "book.button.retry_samples": "🔁 Réessayer les échantillons",
+  "book.button.start": "▶️ Démarrer",
+  "book.button.stop": "⏹ Arrêter",
+  "book.button.next": "▶️ Chapitre suivant",
+  "book.button.auto": "⏭ Tout continuer",
+  "book.button.retry": "🔁 Réessayer",
+  "book.button.skip": "⏭ Passer le chapitre",
+  "book.status.progress": "🔊 Chapitre {current}/{total} «{title}»: partie {done}/{subChunks}…",
+  "book.status.chapter_ready":
+    "✅ Chapitre {current}/{total} «{title}» prêt.\nContinuer avec le chapitre suivant «{nextTitle}»?",
+  "book.status.completed": "🎉 Tous les chapitres de «{title}» ont été synthétisés!",
+  "book.status.stopped": "⏹ Synthèse du livre audio arrêtée.",
+  "book.status.failed": "🔴 Erreur lors de la synthèse du chapitre {current} «{title}»: {error}",
+  "book.status.restarted":
+    "🔄 Bot redémarré. Appuyez sur ▶️ pour reprendre «{title}» à partir du chapitre {current}.",
+  "book.not_your_book": "⚠️ Seul l'utilisateur ayant lancé ce livre audio peut le contrôler.",
+  "book.project_not_selected":
+    "⚠️ Aucun projet OpenCode sélectionné. Sélectionnez d'abord un projet.",
+  "book.audio_caption": "🔊 {chapter}\n⏱ Durée: {duration}\n📖 {book}",
+  "book.busy_hint": "🔊 Livre audio en cours. Utilisez les boutons de contrôle ci-dessous.",
+  "book.stale": "⚠️ Session de livre introuvable ou expirée.",
   "cmd.description.goal": "Définir, consulter, suspendre, reprendre ou effacer l'objectif de la session",
   "goal.no_session": "⚠️ Aucune session active. Créez ou sélectionnez d'abord une session.",
   "goal.disabled":
