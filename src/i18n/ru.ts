@@ -890,6 +890,55 @@ export const ru: I18nDictionary = {
   "transcribe.llm_error": "🔴 Не удалось обработать транскрибацию: {error}",
   "transcribe.llm_empty": "🔴 Модель вернула пустой результат.",
   "cmd.description.whisper": "Создать тему транскрибаций",
+  "cmd.description.whisper_book": "Преобразовать книгу в аудиокнигу",
+  "book.wrong_place": "🔊 Запустите /whisper_book в теме General настроенной группы-форума.",
+  "book.topic_placeholder": "📚 Новая книга",
+  "book.default_session_title": "Аудиокнига",
+  "book.topic_created":
+    "📚 Создана тема для аудиокниги: {link}\nОтправьте туда файл книги (EPUB, FB2, TXT, PDF до 20 МБ).",
+  "book.topic_created_no_link":
+    "📚 Создана тема для аудиокниги. Перейдите в неё и отправьте файл книги (EPUB, FB2, TXT, PDF до 20 МБ).",
+  "book.send_file_prompt":
+    "📖 Отправьте сюда файл книги.\nПоддерживаемые форматы: EPUB, FB2, TXT, PDF (до 20 МБ).",
+  "book.expecting_document":
+    "📖 Пожалуйста, отправьте файл книги как документ (EPUB, FB2, TXT, PDF).",
+  "book.file_too_large": "⚠️ Файл слишком большой ({size} МБ). Лимит бота Telegram — 20 МБ.",
+  "book.unsupported_format": "⚠️ Неподдерживаемый формат. Поддерживаются: EPUB, FB2, TXT, PDF.",
+  "book.parsing": "📖 Читаем и разбираем книгу...",
+  "book.error_unsupported_format": "⚠️ Неподдерживаемый формат книги.",
+  "book.error_empty_book": "⚠️ В книге не найдено читаемого текста.",
+  "book.error_parse_failed": "⚠️ Не удалось разобрать файл книги.",
+  "book.error_generic": "🔴 Ошибка обработки книги: {error}",
+  "book.toc_header": "📑 <b>Оглавление:</b>",
+  "book.no_toc_split":
+    "📑 Оглавление не найдено. Книга разбита на {count} логических частей (~20–30 тыс. символов каждая).",
+  "book.menu.title":
+    "🔊 <b>Настройка аудиокниги:</b> {title}\nГлав / частей: {count}\n\nВыберите модель и голос для озвучивания:",
+  "book.menu.samples_checking": "🎧 Отправляем примеры голосов вам в личные сообщения...",
+  "book.menu.samples_sent": "🎧 Примеры голосов отправлены вам в личные сообщения.",
+  "book.menu.samples_dm_blocked":
+    "⚠️ Не удалось отправить примеры в ЛС. Пожалуйста, откройте бота в личных сообщениях и нажмите Start.",
+  "book.button.send_samples": "🎧 Примеры в ЛС",
+  "book.button.retry_samples": "🔁 Повторить отправку примеров",
+  "book.button.start": "▶️ Начать озвучивание",
+  "book.button.stop": "⏹ Стоп",
+  "book.button.next": "▶️ Следующая глава",
+  "book.button.auto": "⏭ Озвучить всю книгу",
+  "book.button.retry": "🔁 Повторить",
+  "book.button.skip": "⏭ Пропустить главу",
+  "book.status.progress": "🔊 Глава {current}/{total} «{title}»: часть {done}/{subChunks}…",
+  "book.status.chapter_ready":
+    "✅ Глава {current}/{total} «{title}» готова.\nПерейти к следующей главе «{nextTitle}»?",
+  "book.status.completed": "🎉 Все главы книги «{title}» успешно озвучены!",
+  "book.status.stopped": "⏹ Озвучивание книги остановлено.",
+  "book.status.failed": "🔴 Ошибка озвучивания главы {current} «{title}»: {error}",
+  "book.status.restarted":
+    "🔄 Бот перезапущен. Нажмите ▶️, чтобы продолжить «{title}» с главы {current}.",
+  "book.not_your_book": "⚠️ Управлять озвучиванием может только пользователь, запустивший его.",
+  "book.project_not_selected": "⚠️ Проект OpenCode не выбран. Сначала выберите проект.",
+  "book.audio_caption": "🔊 {chapter}\n⏱ Длительность: {duration}\n📖 {book}",
+  "book.busy_hint": "🔊 Аудиокнига уже обрабатывается. Используйте кнопки управления ниже.",
+  "book.stale": "⚠️ Сессия книги не найдена или устарела.",
   "stt.empty_result": "🎤 В аудиосообщении не обнаружена речь.",
 
   "start.welcome_dm":

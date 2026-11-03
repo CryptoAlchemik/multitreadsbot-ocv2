@@ -17,6 +17,12 @@ import { createAppServerMonitorRuntime } from "../server-monitor/index.js";
 import { getRuntimeMode } from "../runtime/mode.js";
 import { getRuntimePaths } from "../runtime/paths.js";
 import { flushTtsSessionState, initTtsSessionState } from "../tts/session-state.js";
+import {
+  flushBookProgressState,
+  initBookProgressState,
+  resumeRunningBooks,
+} from "../book/progress.js";
+import { flushBookSamplesState, initBookSamplesState } from "../book/samples.js";
 import { clearServiceStateFile } from "../service/manager.js";
 import { getServiceStateFilePathFromEnv, isServiceChildProcess } from "../service/runtime.js";
 import { logger } from "../utils/logger.js";
@@ -36,11 +42,14 @@ export async function startBotApp(): Promise<void> {
 
   await loadSettings();
   initTtsSessionState(path.join(runtimePaths.appHome, "tts-state.json"));
+  initBookProgressState(path.join(runtimePaths.appHome, "book-state.json"));
+  initBookSamplesState(path.join(runtimePaths.appHome, "book-samples.json"));
   await processManager.initialize();
   await reconcileStoredModelSelection();
   await warmupSessionDirectoryCache();
 
   const bot = createBot();
+  void resumeRunningBooks(bot.api);
   const scheduledTaskRuntime = createScheduledTaskRuntime(bot);
   scheduledTaskRuntime.start();
   startDevopsRuntime();
@@ -91,6 +100,8 @@ export async function startBotApp(): Promise<void> {
     scheduledTaskRuntime.stop();
     serverMonitorRuntime?.stop();
     flushTtsSessionState();
+    flushBookProgressState();
+    flushBookSamplesState();
 
     shutdownTimeout = setTimeout(() => {
       logger.warn(`[App] Shutdown did not finish in ${SHUTDOWN_TIMEOUT_MS}ms, forcing exit.`);

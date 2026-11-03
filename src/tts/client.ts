@@ -1,5 +1,6 @@
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
+import type { SynthesizeOptions } from "../book/types.js";
 import { ensurePiperService, isPiperAutostartEnabled } from "./piper-service.js";
 import {
   getEffectiveGeminiModel,
@@ -24,6 +25,7 @@ export class TtsProviderError extends Error {
     message: string,
     readonly status?: number,
     readonly providerMessage?: string,
+    readonly retryAfterSec?: number,
   ) {
     super(message);
     this.name = "TtsProviderError";
@@ -140,9 +142,13 @@ async function synthesizeWithOpenAi(input: string): Promise<TtsResult> {
 /* Google Gemini Developer API (gemini-2.5-flash-preview-tts)                  */
 /* -------------------------------------------------------------------------- */
 
-async function synthesizeWithGemini(input: string): Promise<TtsResult> {
-  const model = getEffectiveGeminiModel();
-  const voice = getEffectiveGeminiVoice();
+async function synthesizeWithGemini(
+  input: string,
+  model = getEffectiveGeminiModel(),
+  voice = getEffectiveGeminiVoice(),
+  timeoutMs = TTS_REQUEST_TIMEOUT_MS,
+  signal?: AbortSignal,
+): Promise<TtsResult> {
   const apiUrl = config.tts.geminiApiUrl || GEMINI_DEFAULT_API_URL;
   const url = `${apiUrl}/models/${model}:generateContent`;
 
@@ -177,10 +183,13 @@ async function synthesizeWithGemini(input: string): Promise<TtsResult> {
     async (response) => {
       if (!response.ok) {
         const providerMessage = await readErrorBody(response);
+        const retryHeader = response.headers.get("retry-after");
+        const retryAfterSec = retryHeader ? Number(retryHeader) : undefined;
         throw new TtsProviderError(
           `Gemini TTS API returned HTTP ${response.status}: ${providerMessage}`,
           response.status,
           providerMessage,
+          Number.isFinite(retryAfterSec) ? retryAfterSec : undefined,
         );
       }
 
@@ -224,6 +233,8 @@ async function synthesizeWithGemini(input: string): Promise<TtsResult> {
         mimeType,
       };
     },
+    timeoutMs,
+    signal,
   );
 }
 
@@ -231,9 +242,13 @@ async function synthesizeWithGemini(input: string): Promise<TtsResult> {
  * Gemini 3.x TTS models use the Interactions API (`POST /interactions`); the audio
  * comes back base64-encoded as a step content item (WAV for unary requests).
  */
-async function synthesizeWithGeminiInteractions(input: string): Promise<TtsResult> {
-  const model = getEffectiveGeminiModel();
-  const voice = getEffectiveGeminiVoice();
+async function synthesizeWithGeminiInteractions(
+  input: string,
+  model = getEffectiveGeminiModel(),
+  voice = getEffectiveGeminiVoice(),
+  timeoutMs = TTS_REQUEST_TIMEOUT_MS,
+  signal?: AbortSignal,
+): Promise<TtsResult> {
   const apiUrl = config.tts.geminiApiUrl || GEMINI_DEFAULT_API_URL;
   const url = `${apiUrl}/interactions`;
 
@@ -259,10 +274,13 @@ async function synthesizeWithGeminiInteractions(input: string): Promise<TtsResul
     async (response) => {
       if (!response.ok) {
         const providerMessage = await readErrorBody(response);
+        const retryHeader = response.headers.get("retry-after");
+        const retryAfterSec = retryHeader ? Number(retryHeader) : undefined;
         throw new TtsProviderError(
           `Gemini Interactions API returned HTTP ${response.status}: ${providerMessage}`,
           response.status,
           providerMessage,
+          Number.isFinite(retryAfterSec) ? retryAfterSec : undefined,
         );
       }
 
@@ -299,7 +317,37 @@ async function synthesizeWithGeminiInteractions(input: string): Promise<TtsResul
         mimeType,
       };
     },
+    timeoutMs,
+    signal,
   );
+}
+
+/**
+ * Synthesizes speech using Google Gemini with explicit model/voice options.
+ *
+ * @param text - Text to synthesize
+ * @param options - Gemini model, voice, optional signal, and optional timeoutMs
+ * @returns Audio buffer (WAV format)
+ */
+export async function synthesizeGeminiSpeech(
+  text: string,
+  options: SynthesizeOptions & { timeoutMs?: number },
+): Promise<Buffer> {
+  if (!config.tts.geminiApiKey) {
+    throw new Error("TTS is not configured: Gemini API key is missing");
+  }
+
+  const input = text.trim();
+  if (!input) {
+    throw new Error("TTS input text is empty");
+  }
+
+  const { model, voice, timeoutMs, signal } = options;
+  const result = usesGeminiInteractionsApi(model)
+    ? await synthesizeWithGeminiInteractions(input, model, voice, timeoutMs, signal)
+    : await synthesizeWithGemini(input, model, voice, timeoutMs, signal);
+
+  return result.buffer;
 }
 
 /**
@@ -482,21 +530,39 @@ async function fetchWithTimeout<T>(
   url: string,
   init: RequestInit,
   readResponse: (response: Response) => Promise<T>,
+  timeoutMs = TTS_REQUEST_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TTS_REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => {
+    controller.abort(signal?.reason);
+  };
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timeout);
+      throw signal.reason ?? new Error("Aborted");
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
 
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
     return await readResponse(response);
   } catch (err) {
+    if (signal?.aborted) {
+      throw signal.reason ?? err;
+    }
     if (err instanceof DOMException && err.name === "AbortError") {
-      throw new Error(`TTS request timed out after ${TTS_REQUEST_TIMEOUT_MS}ms`);
+      throw new Error(`TTS request timed out after ${timeoutMs}ms`);
     }
 
     throw err;
   } finally {
     clearTimeout(timeout);
+    if (signal) {
+      signal.removeEventListener("abort", onAbort);
+    }
   }
 }
 

@@ -695,6 +695,58 @@ export const es: I18nDictionary = {
   "transcribe.llm_error": "🔴 No se pudo procesar la transcripción: {error}",
   "transcribe.llm_empty": "🔴 El modelo devolvió un resultado vacío.",
   "cmd.description.whisper": "Crear el tema de transcripciones",
+  "cmd.description.whisper_book": "Convertir un libro en audiolibro",
+  "book.wrong_place":
+    "🔊 Ejecute /whisper_book en el tema General de un grupo con foros configurado.",
+  "book.topic_placeholder": "📚 Nuevo libro",
+  "book.default_session_title": "Audiolibro",
+  "book.topic_created":
+    "📚 Tema de audiolibro creado: {link}\nEnvíe allí su archivo de libro (EPUB, FB2, TXT, PDF hasta 20 MB).",
+  "book.topic_created_no_link":
+    "📚 Tema de audiolibro creado. Ábralo y envíe su archivo de libro (EPUB, FB2, TXT, PDF hasta 20 MB).",
+  "book.send_file_prompt":
+    "📖 Envíe su archivo de libro aquí.\nFormatos compatibles: EPUB, FB2, TXT, PDF (hasta 20 MB).",
+  "book.expecting_document":
+    "📖 Por favor, envíe el archivo del libro como documento (EPUB, FB2, TXT, PDF).",
+  "book.file_too_large":
+    "⚠️ El archivo es demasiado grande ({size} MB). El límite de Telegram es de 20 MB.",
+  "book.unsupported_format": "⚠️ Formato no compatible. Compatibles: EPUB, FB2, TXT, PDF.",
+  "book.parsing": "📖 Analizando libro...",
+  "book.error_unsupported_format": "⚠️ Formato de libro no compatible.",
+  "book.error_empty_book": "⚠️ El libro no contiene texto legible.",
+  "book.error_parse_failed": "⚠️ Error al analizar el archivo del libro.",
+  "book.error_generic": "🔴 Error al procesar el libro: {error}",
+  "book.toc_header": "📑 <b>Índice:</b>",
+  "book.no_toc_split":
+    "📑 No se encontró índice. El libro se dividió en {count} partes lógicas (~20–30k caracteres cada una).",
+  "book.menu.title":
+    "🔊 <b>Configuración de audiolibro:</b> {title}\nCapítulos / partes: {count}\n\nSeleccione modelo y voz para la síntesis:",
+  "book.menu.samples_checking": "🎧 Enviando muestras de voz a su chat privado...",
+  "book.menu.samples_sent": "🎧 Muestras de voz enviadas a su chat privado.",
+  "book.menu.samples_dm_blocked":
+    "⚠️ No se pudieron enviar muestras por privado. Inicie el bot en el chat privado primero.",
+  "book.button.send_samples": "🎧 Muestras a DM",
+  "book.button.retry_samples": "🔁 Reintentar muestras",
+  "book.button.start": "▶️ Iniciar",
+  "book.button.stop": "⏹ Detener",
+  "book.button.next": "▶️ Siguiente capítulo",
+  "book.button.auto": "⏭ Continuar todo",
+  "book.button.retry": "🔁 Reintentar",
+  "book.button.skip": "⏭ Omitir capítulo",
+  "book.status.progress": "🔊 Capítulo {current}/{total} «{title}»: parte {done}/{subChunks}…",
+  "book.status.chapter_ready":
+    "✅ Capítulo {current}/{total} «{title}» listo.\n¿Continuar con el siguiente capítulo «{nextTitle}»?",
+  "book.status.completed": "🎉 ¡Todos los capítulos de «{title}» han sido sintetizados!",
+  "book.status.stopped": "⏹ Síntesis de audiolibro detenida.",
+  "book.status.failed": "🔴 Error al sintetizar capítulo {current} «{title}»: {error}",
+  "book.status.restarted":
+    "🔄 Bot reiniciado. Pulse ▶️ para reanudar «{title}» desde el capítulo {current}.",
+  "book.not_your_book": "⚠️ Solo el usuario que inició este audiolibro puede controlarlo.",
+  "book.project_not_selected":
+    "⚠️ Ningún proyecto OpenCode seleccionado. Seleccione un proyecto primero.",
+  "book.audio_caption": "🔊 {chapter}\n⏱ Duración: {duration}\n📖 {book}",
+  "book.busy_hint": "🔊 Audiolibro en curso. Usa los botones de control de abajo.",
+  "book.stale": "⚠️ Sesión de libro no encontrada o expirada.",
   "stt.empty_result": "🎤 No se detectó voz en el mensaje de audio.",
 
   "start.welcome_dm":
