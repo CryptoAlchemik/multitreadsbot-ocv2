@@ -55,15 +55,18 @@
     "@opencode/client": "^2.0.22",
     "better-sqlite3": "^12.6.2",
     "dotenv": "^17.2.3",
+    "fast-xml-parser": "^5.12.0",
+    "fflate": "^0.8.3",
     "grammy": "^1.39.2",
     "https-proxy-agent": "^7.0.6",
     "mdast-util-to-string": "^4.0.0",
+    "pdfjs-dist": "5.4.394",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "socks-proxy-agent": "^8.0.5",
     "telegram-markdown-v2": "^0.0.4",
-    "unified": "^11.0.5",
-    "undici": "^7.16.0"
+    "undici": "^7.16.0",
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "@remotion/cli": "^4.0.446",
