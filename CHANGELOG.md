@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.46.0] - 2026-11-03
 
+Commits: `9addb0b`, `5e96a27`, `0f288eb`, `63b9b5b`
+
 ### Added
 
 - Orchestration goal flow: orchestrator announces subagent models/tasks, proposes acceptance criteria and sets /goal from an agreed [[GOAL]] marker; separate default-on step in the orchestration dialog
