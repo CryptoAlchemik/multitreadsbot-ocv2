@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.47.0] - 2026-11-03
 
+Commits: `4f1526d`, `8faa153`, `b6d8fc3`
+
 ### Added
 
 - /whisper_book command: audiobooks from EPUB/FB2/TXT/PDF in a dedicated session topic with a speaker-icon title
