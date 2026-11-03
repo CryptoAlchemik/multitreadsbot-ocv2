@@ -9,6 +9,18 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-11-03
+
+### Added
+
+- Orchestration goal flow: orchestrator announces subagent models/tasks, proposes acceptance criteria and sets /goal from an agreed [[GOAL]] marker; separate default-on step in the orchestration dialog
+- Subagent model picker is two-step (favorites / recent / providers, then models) and shows the full catalog
+- OpenChamber favorite models are shown first with a star in model pickers and cached locally for when OpenChamber is unavailable
+
+### Fixed
+
+- Explicit warning with the reason when the orchestrator goal cannot be set
+
 ## [0.45.0] - 2026-11-01
 
 Commits: `1dc1d19`, `71a94ad`, `f7086a9`
@@ -450,7 +462,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.45.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.46.0...HEAD
+[0.46.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.1-29...v0.45.0
 [0.44.1-29]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.0...v0.44.1-29
 [0.44.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.43.0...v0.44.0
