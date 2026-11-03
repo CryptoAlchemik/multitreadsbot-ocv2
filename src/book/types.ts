@@ -1,0 +1,64 @@
+export type BookFormat = "epub" | "fb2" | "txt" | "pdf";
+
+export interface BookChapter {
+  index: number;
+  title: string;
+  text: string;
+}
+
+/**
+ * When `hasToc` is false, `chapters` hold logical 20-30k-char chunks titled "Part N".
+ */
+export interface ParsedBook {
+  format: BookFormat;
+  title: string;
+  author?: string;
+  chapters: BookChapter[];
+  hasToc: boolean;
+}
+
+export interface VoiceChoice {
+  provider: "gemini";
+  model: string;
+  voice: string;
+}
+
+export interface BookChunkProgress {
+  chapterIndex: number;
+  subChunkIndex: number;
+}
+
+export interface BookState {
+  id: string;
+  chatId: number;
+  threadId: number;
+  userId: number;
+  title: string;
+  format: BookFormat;
+  sourcePath: string;
+  voice: VoiceChoice | null;
+  chapters: Array<{
+    index: number;
+    title: string;
+    charCount: number;
+    status: "pending" | "running" | "done" | "failed";
+  }>;
+  nextChapterIndex: number;
+  awaitingContinue: boolean;
+  menuMessageId?: number;
+  updatedAt: number;
+}
+
+export interface SynthesizeOptions {
+  model: string;
+  voice: string;
+  signal?: AbortSignal;
+}
+
+export const BOOK_CALLBACK_PREFIX = "book:";
+export const BOOK_CHAPTER_TARGET_CHARS = 25_000;
+export const BOOK_CHAPTER_MIN_CHARS = 20_000;
+export const BOOK_CHAPTER_MAX_CHARS = 30_000;
+export const BOOK_SUBCHUNK_TARGET_CHARS = 4_000;
+export const BOOK_SUBCHUNK_MAX_CHARS = 5_000;
+export const BOOK_SUBCHUNK_MIN_SPLIT_CHARS = 600;
