@@ -740,6 +740,11 @@ export const en = {
   "orchestration.button.reconfigure": "⚙️ Reconfigure",
   "orchestration.button.disable": "⏹ Disable",
   "orchestration.button.done": "✔️ Done",
+  "orchestration.button.back": "◀️ Back",
+  "orchestration.section.favorites": "⭐ Favorites ({count})",
+  "orchestration.section.recent": "🕘 Recent ({count})",
+  "orchestration.section.provider": "📦 {provider} ({count})",
+  "orchestration.step.model_section": "🎼 Step 1/3: choose the model for subagents.\n{section}",
   "orchestration.step.model": "🎼 Step 1/3: choose the model for subagents.",
   "orchestration.step.permissions":
     "🎼 Step 2/3: choose the permission level for the session and its subagents.",

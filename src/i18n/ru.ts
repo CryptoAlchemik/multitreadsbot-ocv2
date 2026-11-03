@@ -687,6 +687,11 @@ export const ru: I18nDictionary = {
   "orchestration.button.reconfigure": "⚙️ Перенастроить",
   "orchestration.button.disable": "⏹ Выключить",
   "orchestration.button.done": "✔️ Готово",
+  "orchestration.button.back": "◀️ Назад",
+  "orchestration.section.favorites": "⭐ Избранные ({count})",
+  "orchestration.section.recent": "🕘 Недавние ({count})",
+  "orchestration.section.provider": "📦 {provider} ({count})",
+  "orchestration.step.model_section": "🎼 Шаг 1/3: выберите модель для сабагентов.\n{section}",
   "orchestration.step.model": "🎼 Шаг 1/3: выберите модель для сабагентов.",
   "orchestration.step.permissions": "🎼 Шаг 2/3: выберите уровень прав для сессии и её сабагентов.",
   "orchestration.step.custom":

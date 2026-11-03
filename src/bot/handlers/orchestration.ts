@@ -44,7 +44,13 @@ const CALLBACK = {
   CUSTOM_TOGGLE_PREFIX: "orch:c:",
   CUSTOM_DONE: "orch:c:done",
   GOAL_PREFIX: "orch:g:",
+  SECTION_PREFIX: "orch:s:",
 } as const;
+
+const SECTION_FAVORITES = "fav";
+const SECTION_RECENT = "recent";
+const SECTION_PROVIDER_PREFIX = "p";
+const SECTION_BACK = "back";
 
 const EFFECT_CYCLE: readonly OrchestrationPermissionEffect[] = ["allow", "ask", "deny"];
 const EFFECT_ICON: Record<OrchestrationPermissionEffect, string> = {
@@ -120,24 +126,99 @@ function buildStatusMenu(settings: OrchestrationSettings | undefined): {
   return { text: t("orchestration.status.disabled"), keyboard };
 }
 
-async function buildModelStep(
-  draft: OrchestrationDraft,
-  currentModel?: ModelInfo,
-): Promise<InlineKeyboard> {
+function getProviders(draft: OrchestrationDraft): string[] {
+  return [...new Set(draft.models.map((model) => model.providerID))].sort();
+}
+
+function buildModelStep(draft: OrchestrationDraft, currentModel?: ModelInfo): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   const defaultLabel = t("orchestration.model.session_default");
   keyboard.text(currentModel ? defaultLabel : `✅ ${defaultLabel}`, CALLBACK.MODEL_DEFAULT).row();
 
+  if (draft.lists.favorites.length > 0) {
+    keyboard
+      .text(
+        t("orchestration.section.favorites", { count: draft.lists.favorites.length }),
+        `${CALLBACK.SECTION_PREFIX}${SECTION_FAVORITES}`,
+      )
+      .row();
+  }
+  if (draft.lists.recent.length > 0) {
+    keyboard
+      .text(
+        t("orchestration.section.recent", { count: draft.lists.recent.length }),
+        `${CALLBACK.SECTION_PREFIX}${SECTION_RECENT}`,
+      )
+      .row();
+  }
+  getProviders(draft).forEach((provider, index) => {
+    const count = draft.models.filter((model) => model.providerID === provider).length;
+    keyboard
+      .text(
+        t("orchestration.section.provider", { provider, count }),
+        `${CALLBACK.SECTION_PREFIX}${SECTION_PROVIDER_PREFIX}${index}`,
+      )
+      .row();
+  });
+
+  return keyboard;
+}
+
+function getSectionLists(
+  draft: OrchestrationDraft,
+  section: string,
+): { title: string; lists: ModelSelectionLists } | undefined {
+  const { favorites, recent, available } = draft.lists;
+  if (section === SECTION_FAVORITES) {
+    return {
+      title: t("orchestration.section.favorites", { count: favorites.length }),
+      lists: { favorites, recent: [], available: [] },
+    };
+  }
+  if (section === SECTION_RECENT) {
+    return {
+      title: t("orchestration.section.recent", { count: recent.length }),
+      lists: { favorites: [], recent, available: [] },
+    };
+  }
+  if (!section.startsWith(SECTION_PROVIDER_PREFIX)) {
+    return undefined;
+  }
+
+  const provider = getProviders(draft)[Number(section.slice(SECTION_PROVIDER_PREFIX.length))];
+  if (provider === undefined) {
+    return undefined;
+  }
+  const ofProvider = (models: FavoriteModel[]): FavoriteModel[] =>
+    models.filter((model) => model.providerID === provider);
+  const lists = {
+    favorites: ofProvider(favorites),
+    recent: ofProvider(recent),
+    available: ofProvider(available),
+  };
+  return {
+    title: t("orchestration.section.provider", {
+      provider,
+      count: lists.favorites.length + lists.recent.length + lists.available.length,
+    }),
+    lists,
+  };
+}
+
+async function buildSectionStep(
+  draft: OrchestrationDraft,
+  lists: ModelSelectionLists,
+  currentModel?: ModelInfo,
+): Promise<InlineKeyboard> {
   const indexByKey = new Map(
     draft.models.map((model, index) => [`${model.providerID}/${model.modelID}`, index]),
   );
-  const models = await buildModelSelectionMenu(currentModel, draft.lists, {
+  const keyboard = await buildModelSelectionMenu(currentModel, lists, {
     withSearch: false,
     callbackData: (model) =>
       `${CALLBACK.MODEL_PREFIX}${indexByKey.get(`${model.providerID}/${model.modelID}`)}`,
   });
-  keyboard.inline_keyboard.push(...models.inline_keyboard);
-
+  keyboard.text(t("orchestration.button.back"), `${CALLBACK.SECTION_PREFIX}${SECTION_BACK}`).row();
   return keyboard;
 }
 
@@ -315,7 +396,7 @@ export async function handleOrchestrationCallback(ctx: Context): Promise<boolean
       await editMenu(
         ctx,
         t("orchestration.step.model"),
-        await buildModelStep(draft, draft.subagentModel),
+        buildModelStep(draft, draft.subagentModel),
       );
       return true;
     }
@@ -323,6 +404,31 @@ export async function handleOrchestrationCallback(ctx: Context): Promise<boolean
     const draft = draftsByScope.get(scopeKey);
     if (!draft) {
       await ctx.answerCallbackQuery({ text: t("inline.inactive_callback"), show_alert: true });
+      return true;
+    }
+
+    if (data.startsWith(CALLBACK.SECTION_PREFIX)) {
+      const section = data.slice(CALLBACK.SECTION_PREFIX.length);
+      await ctx.answerCallbackQuery();
+      if (section === SECTION_BACK) {
+        await editMenu(
+          ctx,
+          t("orchestration.step.model"),
+          buildModelStep(draft, draft.subagentModel),
+        );
+        return true;
+      }
+
+      const sectionLists = getSectionLists(draft, section);
+      if (!sectionLists) {
+        await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
+        return true;
+      }
+      await editMenu(
+        ctx,
+        t("orchestration.step.model_section", { section: sectionLists.title }),
+        await buildSectionStep(draft, sectionLists.lists, draft.subagentModel),
+      );
       return true;
     }
 

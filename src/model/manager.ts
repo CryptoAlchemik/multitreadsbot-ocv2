@@ -4,6 +4,7 @@ import { getClientForScope, getClientForServer } from "../server/client-scope.js
 import { getOpenChamberFavoriteModels } from "../goal/openchamber-client.js";
 import { getCurrentModel, getScopedModels, setCurrentModel } from "../settings/manager.js";
 import { listModels } from "../opencode/models.js";
+import { readCachedFavoriteModels, writeCachedFavoriteModels } from "./favorites-cache.js";
 import { logger } from "../utils/logger.js";
 import type { FavoriteModel, ModelInfo, ModelSelectionLists } from "./types.js";
 
@@ -207,17 +208,27 @@ function getOpenCodeModelStatePath(): string {
   return path.join(homeDir, ".local", "state", "opencode", "model.json");
 }
 
-/** Models starred in OpenChamber for the scope's server; empty when it is not configured or unreachable. */
+/**
+ * Models starred in OpenChamber for the scope's server. Every successful read is saved to a
+ * local cache that is used instead when OpenChamber is unreachable; empty when not configured.
+ */
 async function getOpenChamberFavorites(scopeKey: string): Promise<FavoriteModel[]> {
   try {
-    const { server } = await getClientForScope(scopeKey);
+    const { server, serverId } = await getClientForScope(scopeKey);
     const openChamber =
       server?.goal?.provider === "openchamber" ? server.goal.openchamber : undefined;
     if (!openChamber) {
       return [];
     }
 
-    const favorites = await getOpenChamberFavoriteModels(openChamber);
+    let favorites: FavoriteModel[];
+    try {
+      favorites = await getOpenChamberFavoriteModels(openChamber);
+      await writeCachedFavoriteModels(serverId, favorites);
+    } catch (err) {
+      logger.warn("[ModelManager] OpenChamber unavailable, using cached favorite models:", err);
+      favorites = await readCachedFavoriteModels(serverId);
+    }
     return filterModelsByCatalog(favorites, await getValidModelKeys(scopeKey));
   } catch (err) {
     logger.warn("[ModelManager] Failed to load OpenChamber favorite models:", err);

@@ -13,8 +13,12 @@ const {
   sessionGetMock,
   settingsGetCurrentModelMock,
   settingsSetCurrentModelMock,
+  readCachedFavoriteModelsMock,
+  writeCachedFavoriteModelsMock,
 } = vi.hoisted(() => ({
   getOpenChamberFavoriteModelsMock: vi.fn(),
+  readCachedFavoriteModelsMock: vi.fn(),
+  writeCachedFavoriteModelsMock: vi.fn(),
   configMock: {
     opencode: {
       model: {
@@ -52,6 +56,11 @@ vi.mock("../../src/server/client-scope.js", () => ({
 
 vi.mock("../../src/goal/openchamber-client.js", () => ({
   getOpenChamberFavoriteModels: getOpenChamberFavoriteModelsMock,
+}));
+
+vi.mock("../../src/model/favorites-cache.js", () => ({
+  readCachedFavoriteModels: readCachedFavoriteModelsMock,
+  writeCachedFavoriteModels: writeCachedFavoriteModelsMock,
 }));
 
 vi.mock("../../src/settings/manager.js", () => ({
@@ -168,6 +177,9 @@ describe("model/manager", () => {
 
     beforeEach(() => {
       getOpenChamberFavoriteModelsMock.mockReset();
+      readCachedFavoriteModelsMock.mockReset();
+      readCachedFavoriteModelsMock.mockResolvedValue([]);
+      writeCachedFavoriteModelsMock.mockReset();
       getClientForScopeMock.mockResolvedValue({
         serverId: "default",
         server: openChamberServer,
@@ -194,7 +206,30 @@ describe("model/manager", () => {
       expect(result.available).toContainEqual({ providerID: "openai", modelID: "gpt-3.5" });
     });
 
-    it("falls back to the regular lists when OpenChamber is unreachable", async () => {
+    it("saves the favorites it read from OpenChamber to the cache", async () => {
+      const favorites = [{ providerID: "openai", modelID: "gpt-4o" }];
+      getOpenChamberFavoriteModelsMock.mockResolvedValue(favorites);
+
+      await getModelSelectionLists("scope");
+
+      expect(writeCachedFavoriteModelsMock).toHaveBeenCalledWith("default", favorites);
+    });
+
+    it("shows cached favorites first when OpenChamber is unreachable", async () => {
+      getOpenChamberFavoriteModelsMock.mockRejectedValue(new Error("down"));
+      readCachedFavoriteModelsMock.mockResolvedValue([
+        { providerID: "google", modelID: "gemini-pro" },
+        { providerID: "ghost", modelID: "missing" },
+      ]);
+
+      const result = await getModelSelectionLists("scope");
+
+      expect(readCachedFavoriteModelsMock).toHaveBeenCalledWith("default");
+      expect(result.favorites[0]).toEqual({ providerID: "google", modelID: "gemini-pro" });
+      expect(result.favorites).not.toContainEqual({ providerID: "ghost", modelID: "missing" });
+    });
+
+    it("falls back to the regular lists when OpenChamber is unreachable and nothing is cached", async () => {
       getOpenChamberFavoriteModelsMock.mockRejectedValue(new Error("down"));
 
       const result = await getModelSelectionLists("scope");
