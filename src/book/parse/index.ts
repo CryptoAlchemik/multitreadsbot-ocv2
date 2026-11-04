@@ -37,12 +37,13 @@ function isBinaryGarbage(buffer: Buffer): boolean {
   return nullCount > 10;
 }
 
-/** Parses a book and guarantees single-line titles for the book and every chapter. */
+/** Parses a book and guarantees single-line titles and authors for the book and every chapter. */
 export async function parseBook(buffer: Buffer, fileName: string): Promise<ParsedBook> {
   const parsed = await parseBookFormat(buffer, fileName);
   return {
     ...parsed,
     title: normalizeTitle(parsed.title) || DEFAULT_BOOK_TITLE,
+    author: parsed.author ? normalizeTitle(parsed.author) || undefined : undefined,
     chapters: parsed.chapters.map((chapter) => ({
       ...chapter,
       title: normalizeTitle(chapter.title) || chapter.title,

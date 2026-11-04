@@ -44,18 +44,25 @@ function decodeXmlBuffer(buffer: Buffer): string {
   return decodeTextBuffer(buffer);
 }
 
-function extractAuthor(authorNode: unknown): string | undefined {
-  if (!authorNode) return undefined;
-  const node = (Array.isArray(authorNode) ? authorNode[0] : authorNode) as Record<string, unknown>;
-  if (typeof node === "string") return node;
-  if (typeof node === "object" && node !== null) {
-    const parts = [node["first-name"], node["middle-name"], node["last-name"]]
-      .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-      .join(" ");
-    if (parts) return parts;
-    if (typeof node.nickname === "string" && node.nickname.trim()) return node.nickname.trim();
-  }
+function extractAuthorName(node: unknown): string | undefined {
+  if (typeof node === "string") return node.trim() || undefined;
+  if (typeof node !== "object" || node === null) return undefined;
+  const record = node as Record<string, unknown>;
+  const name = [record["first-name"], record["last-name"]]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join(" ");
+  if (name) return name;
+  if (typeof record.nickname === "string" && record.nickname.trim()) return record.nickname.trim();
   return undefined;
+}
+
+/** Up to two `<author>` entries, each as "first last", joined by ", ". */
+function extractAuthors(authorNode: unknown): string | undefined {
+  const nodes = Array.isArray(authorNode) ? authorNode : [authorNode];
+  const names = nodes
+    .map(extractAuthorName)
+    .filter((name): name is string => name !== undefined);
+  return names.length > 0 ? names.slice(0, 2).join(", ") : undefined;
 }
 
 export async function parseFb2(buffer: Buffer, fileName: string): Promise<ParsedBook> {
@@ -111,7 +118,7 @@ export async function parseFb2(buffer: Buffer, fileName: string): Promise<Parsed
   const titleInfo = desc?.["title-info"] as Record<string, unknown> | undefined;
   const rawTitle = titleInfo?.["book-title"];
   const title = (typeof rawTitle === "string" ? rawTitle : fileName.replace(/\.[^/.]+$/, "")).trim() || "Untitled";
-  const author = extractAuthor(titleInfo?.author);
+  const author = extractAuthors(titleInfo?.author);
 
   const bodyMatch =
     xmlText.match(/<body(?:\s+(?!name=["']notes\b)[^>]*)?>([\s\S]*?)<\/body>/i) ??

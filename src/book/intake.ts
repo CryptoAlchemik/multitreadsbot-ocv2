@@ -14,13 +14,13 @@ import { detectBookFormat, parseBook } from "./parse/index.js";
 import { formatToc, splitTocForMessages } from "./toc.js";
 import type { ParsedBook } from "./types.js";
 import { sendBookMenu } from "./menu.js";
-import { sanitizeSourceFileName, truncateCodePoints } from "./text-utils.js";
+import { sanitizeSourceFileName, titleFromFileName } from "./text-utils.js";
+import { buildTopicName } from "./topic-name.js";
 import { formatBookError } from "./error-format.js";
 import { BookSynthesisError } from "./synth-validate.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
-const MAX_TOPIC_NAME_LENGTH = 128;
 const BUSY_HINT_THROTTLE_MS = 30_000;
 const lastBusyHintTime = new Map<string, number>();
 
@@ -79,6 +79,8 @@ async function processBookUpload(
   const statusMsg = await ctx.reply(t("book.parsing"), {
     message_thread_id: book.threadId,
   });
+  const rename = createTopicRenamer(ctx, book);
+  await rename(buildTopicName(titleFromFileName(doc.file_name ?? "")));
 
   try {
     const buffer = await downloadUploadedBook(ctx, doc.file_id);
@@ -89,7 +91,7 @@ async function processBookUpload(
 
     await storeParsedBook(book, safeName, buffer, parsed.chapters);
 
-    await updateTitles(ctx, book, parsed.title);
+    await rename(buildTopicName(parsed.title, parsed.author));
     await sendTableOfContents(ctx, book, parsed);
 
     book.title = parsed.title;
@@ -150,25 +152,32 @@ async function storeParsedBook(
   }
 }
 
-async function updateTitles(ctx: Context, book: StoredBookState, rawTitle: string): Promise<void> {
-  const fullTitle = `🔊 ${rawTitle}`;
-  const topicName = truncateCodePoints(fullTitle, MAX_TOPIC_NAME_LENGTH);
-
-  await ctx.api
-    .editForumTopic(book.chatId, book.threadId, { name: topicName })
-    .catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes("TOPIC_NOT_MODIFIED")) {
-        logger.warn("[BookIntake] Failed to edit forum topic title", err);
-      }
-    });
+/**
+ * Renames the topic and the bound OpenCode session to the same name. Returns a
+ * TOPIC_RENAME error when Telegram rejects the topic edit (TOPIC_NOT_MODIFIED is ignored).
+ */
+async function applyTopicName(
+  ctx: Context,
+  book: StoredBookState,
+  name: string,
+): Promise<BookSynthesisError | undefined> {
+  let topicError: BookSynthesisError | undefined;
+  try {
+    await ctx.api.editForumTopic(book.chatId, book.threadId, { name });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("TOPIC_NOT_MODIFIED")) {
+      logger.warn("[BookIntake] Failed to edit forum topic title", err);
+      topicError = new BookSynthesisError("Forum topic rename failed", "TOPIC_RENAME", undefined, err);
+    }
+  }
 
   if (book.sessionId) {
     try {
       const serverId = book.serverId ?? "default";
       const { client } = await getClientForServer(serverId);
-      await client.session.update({ sessionID: book.sessionId, title: fullTitle });
-      updateTopicBindingNameBySessionId(serverId, book.sessionId, topicName);
+      await client.session.update({ sessionID: book.sessionId, title: name });
+      updateTopicBindingNameBySessionId(serverId, book.sessionId, name);
       const topicScopeKey = createScopeKeyFromParams({
         chatId: book.chatId,
         threadId: book.threadId,
@@ -176,12 +185,28 @@ async function updateTitles(ctx: Context, book: StoredBookState, rawTitle: strin
       });
       const current = getCurrentSession(topicScopeKey);
       if (current) {
-        setCurrentSession({ ...current, title: fullTitle }, topicScopeKey);
+        setCurrentSession({ ...current, title: name }, topicScopeKey);
       }
     } catch (err) {
       logger.warn("[BookIntake] Failed to update session title in OpenCode", err);
     }
   }
+  return topicError;
+}
+
+/** Renames the topic for one upload; a failed rename is reported in the topic once. */
+function createTopicRenamer(ctx: Context, book: StoredBookState): (name: string) => Promise<void> {
+  let noticeSent = false;
+  return async (name) => {
+    const failure = await applyTopicName(ctx, book, name);
+    if (!failure || noticeSent) return;
+    noticeSent = true;
+    await ctx
+      .reply(t("book.error_generic", { error: formatBookError(t, failure) }), {
+        message_thread_id: book.threadId,
+      })
+      .catch(() => {});
+  };
 }
 
 async function sendTableOfContents(

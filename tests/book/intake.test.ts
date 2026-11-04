@@ -208,6 +208,11 @@ describe("book intake", () => {
     expect(ctx.api.editForumTopic).toHaveBeenCalledWith(
       -1001,
       10,
+      expect.objectContaining({ name: "🔊 hobbit" }),
+    );
+    expect(ctx.api.editForumTopic).toHaveBeenLastCalledWith(
+      -1001,
+      10,
       expect.objectContaining({ name: "🔊 The Hobbit" }),
     );
 
@@ -275,6 +280,169 @@ describe("book intake", () => {
 
     const updatedSession = getCurrentSession(topicScopeKey);
     expect(updatedSession?.title).toBe("🔊 My Great Book");
+  });
+
+  function awaitingBook(): void {
+    saveBook({
+      id: bookId,
+      chatId: -1001,
+      threadId: 10,
+      userId: 42,
+      title: "",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      status: "awaiting_file",
+      updatedAt: Date.now(),
+    });
+  }
+
+  it("renames the topic to the file name first, then to author - title after parsing", async () => {
+    awaitingBook();
+    vi.mocked(detectBookFormat).mockReturnValue("epub");
+    vi.mocked(parseBook).mockResolvedValue({
+      format: "epub",
+      title: "Real Title",
+      author: "Jane Doe",
+      chapters: [{ index: 0, title: "Ch", text: "Body" }],
+      hasToc: false,
+    });
+    const ctx = makeContext({
+      document: { file_id: "doc_order", file_name: "my-book.epub", file_size: 10 },
+    });
+
+    await handleBookTopicMessage(ctx);
+
+    const names = ctx.api.editForumTopic.mock.calls.map((call: unknown[]) =>
+      (call[2] as { name: string }).name,
+    );
+    expect(names).toEqual(["🔊 my-book", "🔊 Jane Doe - Real Title"]);
+  });
+
+  it("uses a Cyrillic file name as the early topic name without underscores", async () => {
+    awaitingBook();
+    vi.mocked(detectBookFormat).mockReturnValue("txt");
+    vi.mocked(parseBook).mockResolvedValue({
+      format: "txt",
+      title: "Книга",
+      chapters: [{ index: 0, title: "Part 1", text: "Текст" }],
+      hasToc: false,
+    });
+    const ctx = makeContext({
+      document: { file_id: "doc_ru", file_name: "Книга.txt", file_size: 10 },
+    });
+
+    await handleBookTopicMessage(ctx);
+
+    expect(ctx.api.editForumTopic.mock.calls[0]?.[2]).toEqual({ name: "🔊 Книга" });
+  });
+
+  it("renames the topic to the file name when parsing fails", async () => {
+    awaitingBook();
+    vi.mocked(detectBookFormat).mockReturnValue("pdf");
+    vi.mocked(parseBook).mockRejectedValueOnce(
+      Object.assign(new Error("Broken PDF"), { code: "PARSE_FAILED" }),
+    );
+    const ctx = makeContext({
+      document: { file_id: "doc_pdf", file_name: "broken.pdf", file_size: 10 },
+    });
+
+    await handleBookTopicMessage(ctx);
+
+    expect(ctx.api.editForumTopic).toHaveBeenCalledTimes(1);
+    expect(ctx.api.editForumTopic.mock.calls[0]?.[2]).toEqual({ name: "🔊 broken" });
+    const failureText = String(ctx.api.editMessageText.mock.calls[0]?.[2]);
+    expect(failureText).toContain("Error: PARSE_FAILED");
+  });
+
+  it("ignores TOPIC_NOT_MODIFIED quietly", async () => {
+    awaitingBook();
+    vi.mocked(detectBookFormat).mockReturnValue("txt");
+    vi.mocked(parseBook).mockResolvedValue({
+      format: "txt",
+      title: "Same",
+      chapters: [{ index: 0, title: "Part 1", text: "Text" }],
+      hasToc: false,
+    });
+    const ctx = makeContext({
+      document: { file_id: "doc_same", file_name: "same.txt", file_size: 10 },
+    });
+    ctx.api.editForumTopic = vi
+      .fn()
+      .mockRejectedValue(new Error("400: Bad Request: TOPIC_NOT_MODIFIED"));
+
+    await handleBookTopicMessage(ctx);
+
+    const replies = ctx.reply.mock.calls.map((call: unknown[]) => String(call[0]));
+    expect(replies.some((text) => text.includes("Could not rename the topic"))).toBe(false);
+    expect(getBook(bookId)?.status).toBe("configuring");
+  });
+
+  it("sends one localized rename notice with the error code when topic edits fail", async () => {
+    awaitingBook();
+    vi.mocked(detectBookFormat).mockReturnValue("epub");
+    vi.mocked(parseBook).mockResolvedValue({
+      format: "epub",
+      title: "Real Title",
+      author: "Jane Doe",
+      chapters: [{ index: 0, title: "Ch", text: "Body" }],
+      hasToc: false,
+    });
+    const ctx = makeContext({
+      document: { file_id: "doc_rights", file_name: "rights.epub", file_size: 10 },
+    });
+    ctx.api.editForumTopic = vi
+      .fn()
+      .mockRejectedValue(new Error("Forbidden: not enough rights to manage topics"));
+
+    await handleBookTopicMessage(ctx);
+
+    const notices = ctx.reply.mock.calls.filter((call: unknown[]) =>
+      String(call[0]).includes("Could not rename the topic."),
+    );
+    expect(notices).toHaveLength(1);
+    expect(String(notices[0]?.[0])).toContain("Error: TOPIC_RENAME");
+    expect(String(notices[0]?.[0])).toContain("Details: Forbidden: not enough rights");
+    expect(ctx.api.editForumTopic).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets the OpenCode session title and in-memory title to the same topic name", async () => {
+    const topicScopeKey = createScopeKeyFromParams({
+      chatId: -1001,
+      threadId: 10,
+      context: SCOPE_CONTEXT.GROUP_TOPIC,
+    });
+    setCurrentSession(
+      { serverId: "default", id: "ses_abc", title: "Old", directory: "/tmp" },
+      topicScopeKey,
+    );
+    awaitingBook();
+    saveBook({ ...getBook(bookId)!, sessionId: "ses_abc", serverId: "default" });
+    const sessionUpdate = vi.fn().mockResolvedValue(true);
+    vi.mocked(getClientForServer).mockResolvedValue({
+      client: { session: { update: sessionUpdate } },
+    } as any);
+    vi.mocked(detectBookFormat).mockReturnValue("epub");
+    vi.mocked(parseBook).mockResolvedValue({
+      format: "epub",
+      title: "Если кто-то его создаст",
+      author: "Элиезер Юдковский",
+      chapters: [{ index: 0, title: "Ch", text: "Body" }],
+      hasToc: false,
+    });
+    const ctx = makeContext({
+      document: { file_id: "doc_ru_book", file_name: "eliezer.epub", file_size: 10 },
+    });
+
+    await handleBookTopicMessage(ctx);
+
+    const expected = "🔊 Элиезер Юдковский - Если кто-то его создаст";
+    expect(sessionUpdate).toHaveBeenLastCalledWith({ sessionID: "ses_abc", title: expected });
+    expect(getCurrentSession(topicScopeKey)?.title).toBe(expected);
+    expect(ctx.api.editForumTopic).toHaveBeenLastCalledWith(-1001, 10, { name: expected });
   });
 
   it("sanitizes malicious filename to prevent path traversal", async () => {

@@ -109,7 +109,11 @@ export async function parseEpub(buffer: Buffer, fileName: string): Promise<Parse
   const rawTitle = meta?.["dc:title"];
   const title = (typeof rawTitle === "string" ? rawTitle : rawTitle?.["#text"] ?? fileName.replace(/\.[^/.]+$/, "")).trim() || "Untitled";
   const rawCreator = meta?.["dc:creator"];
-  const author = (typeof rawCreator === "string" ? rawCreator : rawCreator?.["#text"])?.trim() || undefined;
+  const creatorNames = (Array.isArray(rawCreator) ? rawCreator : [rawCreator])
+    .map((creator) => (typeof creator === "string" ? creator : creator?.["#text"]))
+    .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
+    .map((name) => name.trim());
+  const author = creatorNames.length > 0 ? creatorNames.slice(0, 2).join(", ") : undefined;
 
   const manifestItems = (Array.isArray(pkg.manifest?.item) ? pkg.manifest.item : [pkg.manifest?.item].filter(Boolean)) as ManifestItem[];
   const manifestMap = new Map<string, { href: string; mediaType: string; properties?: string }>();
