@@ -131,6 +131,14 @@ async function promptContinue(api: Context["api"], book: StoredBookState): Promi
   await api.sendMessage(book.chatId, text, { message_thread_id: book.threadId, reply_markup: kb });
 }
 
+/** Rate limits get the localized quota hint; other errors keep their own message. */
+function describeFlowError(err: unknown): string {
+  if (err instanceof BookSynthesisError && err.code === "RATE_LIMIT") {
+    return t("tts.failed.hint_quota");
+  }
+  return err instanceof BookSynthesisError || err instanceof Error ? err.message : String(err);
+}
+
 async function handleFlowError(api: Context["api"], bookId: string, err: unknown): Promise<void> {
   const book = getBook(bookId);
   if (!book) return;
@@ -165,7 +173,7 @@ async function handleFlowError(api: Context["api"], bookId: string, err: unknown
   book.status = "paused";
   saveBook(book);
 
-  const errorMsg = err instanceof BookSynthesisError || err instanceof Error ? err.message : String(err);
+  const errorMsg = describeFlowError(err);
   const text = t("book.status.failed", {
     current: book.nextChapterIndex + 1,
     title: chapter?.title ?? "",
