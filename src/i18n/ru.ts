@@ -941,6 +941,8 @@ export const ru: I18nDictionary = {
   "book.project_not_selected": "⚠️ Проект OpenCode не выбран. Сначала выберите проект.",
   "book.part_caption": "🔊 {chapter} - часть {part}/{total} ({duration})",
   "book.full_caption": "🔊 {chapter} - вся глава ({duration})",
+  "book.error.send_failed":
+    "Не удалось отправить «{title}» в Telegram. Повторите, чтобы отправить недостающие части; уже доставленные части повторно не отправляются.",
   "book.status.full_too_large":
     "⚠️ Полный аудиофайл «{title}» превышает лимит Telegram в 50 МБ. Части, отправленные выше, составляют полную главу.",
   "book.busy_hint": "🔊 Аудиокнига уже обрабатывается. Используйте кнопки управления ниже.",
