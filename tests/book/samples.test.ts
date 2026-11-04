@@ -222,6 +222,23 @@ describe("book samples", () => {
     expect((await getSamplesStatus(USER)).sentVoices).toEqual([]);
   });
 
+  it("paces the next Telegram send after a failed voice send, not only after success", async () => {
+    const api = makeApi();
+    api.sendVoice
+      .mockRejectedValueOnce(new Error("Bad Request: voice too large"))
+      .mockImplementation(async (_chatId: number, file: { filename?: string }) => ({
+        message_id: 500,
+        voice: { file_id: `file_${String(file.filename).replace(/\.ogg$/, "")}` },
+      }));
+    const sleepFn = vi.fn().mockResolvedValue(undefined);
+
+    const result = await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn });
+
+    expect(result.failed).toEqual([{ voice: GEMINI_TTS_VOICES[0], reason: "Bad Request: voice too large" }]);
+    expect(sleepFn).toHaveBeenCalledWith(1100);
+    expect(sleepFn.mock.calls.filter(([ms]) => ms === 1100).length).toBe(GEMINI_TTS_VOICES.length);
+  });
+
   it("handles DM blocked (403) by stopping and setting dmBlocked=true", async () => {
     const api = {
       sendVoice: vi.fn().mockRejectedValue({
