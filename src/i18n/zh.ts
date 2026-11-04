@@ -663,7 +663,10 @@ export const zh: I18nDictionary = {
   "book.status.restarted": "🔄 Bot 已重启。点击 ▶️ 继续从章节 {current} 合成《{title}》。",
   "book.not_your_book": "⚠️ 仅发起此有声书的用户可以控制它。",
   "book.project_not_selected": "⚠️ 未选择 OpenCode 项目。请先选择一个项目。",
-  "book.audio_caption": "🔊 {chapter}\n⏱ 时长：{duration}\n📖 {book}",
+  "book.part_caption": "🔊 {chapter} - 第 {part}/{total} 部分（{duration}）",
+  "book.full_caption": "🔊 {chapter} - 整章（{duration}）",
+  "book.status.full_too_large":
+    "⚠️《{title}》的完整音频超过 Telegram 50 MB 限制。以上已发送的各部分即为完整章节。",
   "book.busy_hint": "🔊 有声书正在处理中。请使用下方的控制按钮。",
   "book.stale": "⚠️ 未找到图书会话或已过期。",
   "stt.empty_result": "🎤 音频消息中未检测到语音。",

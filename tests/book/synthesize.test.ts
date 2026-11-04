@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pcmToWav } from "../../src/tts/client.js";
 
-// Mock chunk.js since Agent A writes it in parallel
+// Mock chunk.js so the retry ladder's split is deterministic
 vi.mock("../../src/book/chunk.js", () => ({
-  splitIntoSubchunks: vi.fn((text: string) => [text]),
   splitInHalf: vi.fn((text: string) => {
     if (text.length <= 600) return null;
     const mid = Math.floor(text.length / 2);
@@ -20,15 +19,9 @@ vi.mock("../../src/tts/client.js", async (importOriginal) => {
   };
 });
 
-import {
-  splitInHalf,
-  splitIntoSubchunks,
-} from "../../src/book/chunk.js";
-import { synthesizeGeminiSpeech } from "../../src/tts/client.js";
-import {
-  BookSynthesisError,
-  synthesizeChapterAudio,
-} from "../../src/book/synthesize.js";
+import { splitInHalf } from "../../src/book/chunk.js";
+import { synthesizeGeminiSpeech, TtsProviderError } from "../../src/tts/client.js";
+import { BookSynthesisError, synthesizeSubChunk } from "../../src/book/synthesize.js";
 
 function makeWavOfDuration(seconds: number): Buffer {
   const sampleRate = 24000;
@@ -37,10 +30,8 @@ function makeWavOfDuration(seconds: number): Buffer {
   return pcmToWav(pcm, sampleRate);
 }
 
-describe("synthesizeChapterAudio", () => {
+describe("synthesizeSubChunk", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(splitIntoSubchunks).mockImplementation((text: string) => [text]);
     vi.mocked(splitInHalf).mockImplementation((text: string) => {
       if (text.length <= 600) return null;
       const mid = Math.floor(text.length / 2);
@@ -48,25 +39,18 @@ describe("synthesizeChapterAudio", () => {
     });
   });
 
-  it("synthesizes valid chapter audio successfully", async () => {
+  it("returns one validated WAV for a sub-chunk", async () => {
     // 300 chars / 15 chars/sec = 20 seconds expected. 75% = 15s.
     const text = "A".repeat(300);
     const wav = makeWavOfDuration(20);
     vi.mocked(synthesizeGeminiSpeech).mockResolvedValue(wav);
 
-    const progressCalls: Array<[number, number]> = [];
-    const result = await synthesizeChapterAudio(
-      text,
-      { model: "gemini-3.8-flash-tts", voice: "Puck" },
-      { onProgress: (done, total) => progressCalls.push([done, total]) },
-    );
+    const result = await synthesizeSubChunk(text, { model: "gemini-3.8-flash-tts", voice: "Puck" });
 
-    expect(result.format).toBe("ogg");
-    expect(result.subChunks).toBe(1);
+    expect(result.wav).toBe(wav);
     expect(result.retries).toBe(0);
     expect(result.fallbackUsed).toBe(false);
     expect(result.durationSec).toBeCloseTo(20, 1);
-    expect(progressCalls).toEqual([[1, 1]]);
   });
 
   it("detects truncation and retries with backoff", async () => {
@@ -84,14 +68,11 @@ describe("synthesizeChapterAudio", () => {
       .mockResolvedValueOnce(truncatedWav)
       .mockResolvedValueOnce(validWav);
 
-    const result = await synthesizeChapterAudio(
-      text,
-      {
-        model: "gemini-3.8-flash-tts",
-        voice: "Puck",
-        sleepFn: fakeSleep,
-      },
-    );
+    const result = await synthesizeSubChunk(text, {
+      model: "gemini-3.8-flash-tts",
+      voice: "Puck",
+      sleepFn: fakeSleep,
+    });
 
     expect(result.retries).toBe(1);
     expect(result.fallbackUsed).toBe(false);
@@ -99,12 +80,35 @@ describe("synthesizeChapterAudio", () => {
     expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(2);
   });
 
+  it("waits for the advertised retry delay on 429 and retries the same request", async () => {
+    const text = "A".repeat(300);
+    const validWav = makeWavOfDuration(20);
+    const sleepCalls: number[] = [];
+    const fakeSleep = vi.fn(async (ms: number) => {
+      sleepCalls.push(ms);
+    });
+
+    vi.mocked(synthesizeGeminiSpeech)
+      .mockRejectedValueOnce(new TtsProviderError("Gemini TTS API returned HTTP 429", 429, "quota", 17))
+      .mockResolvedValueOnce(validWav);
+
+    const result = await synthesizeSubChunk(text, {
+      model: "gemini-3.8-flash-tts",
+      voice: "Puck",
+      sleepFn: fakeSleep,
+    });
+
+    expect(sleepCalls).toEqual([17_000]);
+    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(2);
+    expect(result.wav).toBe(validWav);
+  });
+
   it("allows short fragments (headings, roman numerals) without false truncation", async () => {
     const text = "Chapter I. * * *"; // ~9 meaningful chars (< 150)
     const wav = makeWavOfDuration(0.5); // 0.5s >= 0.2s minimum
     vi.mocked(synthesizeGeminiSpeech).mockResolvedValue(wav);
 
-    const result = await synthesizeChapterAudio(text, {
+    const result = await synthesizeSubChunk(text, {
       model: "gemini-3.8-flash-tts",
       voice: "Puck",
     });
@@ -119,7 +123,7 @@ describe("synthesizeChapterAudio", () => {
     vi.mocked(synthesizeGeminiSpeech).mockResolvedValue(wav);
 
     await expect(
-      synthesizeChapterAudio(text, {
+      synthesizeSubChunk(text, {
         model: "gemini-3.8-flash-tts",
         voice: "Puck",
         sleepFn: vi.fn(),
@@ -147,14 +151,11 @@ describe("synthesizeChapterAudio", () => {
       .mockResolvedValueOnce(halfWav)
       .mockResolvedValueOnce(halfWav);
 
-    const result = await synthesizeChapterAudio(
-      text,
-      {
-        model: "gemini-3.8-flash-tts",
-        voice: "Puck",
-        sleepFn: fakeSleep,
-      },
-    );
+    const result = await synthesizeSubChunk(text, {
+      model: "gemini-3.8-flash-tts",
+      voice: "Puck",
+      sleepFn: fakeSleep,
+    });
 
     expect(result.retries).toBe(2);
     expect(result.fallbackUsed).toBe(false);
@@ -177,14 +178,11 @@ describe("synthesizeChapterAudio", () => {
       .mockRejectedValueOnce(failError)
       .mockResolvedValueOnce(fallbackWav);
 
-    const result = await synthesizeChapterAudio(
-      text,
-      {
-        model: "gemini-3.8-flash-tts",
-        voice: "Puck",
-        sleepFn: fakeSleep,
-      },
-    );
+    const result = await synthesizeSubChunk(text, {
+      model: "gemini-3.8-flash-tts",
+      voice: "Puck",
+      sleepFn: fakeSleep,
+    });
 
     expect(result.fallbackUsed).toBe(true);
     // Verify fallback model was called
@@ -200,7 +198,7 @@ describe("synthesizeChapterAudio", () => {
     vi.mocked(synthesizeGeminiSpeech).mockRejectedValue(failError);
 
     await expect(
-      synthesizeChapterAudio(text, {
+      synthesizeSubChunk(text, {
         model: "gemini-3.8-flash-tts",
         voice: "Puck",
         sleepFn: fakeSleep,
@@ -214,7 +212,7 @@ describe("synthesizeChapterAudio", () => {
     controller.abort();
 
     await expect(
-      synthesizeChapterAudio(text, {
+      synthesizeSubChunk(text, {
         model: "gemini-3.8-flash-tts",
         voice: "Puck",
         signal: controller.signal,

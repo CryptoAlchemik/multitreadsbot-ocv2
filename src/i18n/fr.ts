@@ -81,7 +81,10 @@ export const fr: I18nDictionary = {
   "book.not_your_book": "⚠️ Seul l'utilisateur ayant lancé ce livre audio peut le contrôler.",
   "book.project_not_selected":
     "⚠️ Aucun projet OpenCode sélectionné. Sélectionnez d'abord un projet.",
-  "book.audio_caption": "🔊 {chapter}\n⏱ Durée: {duration}\n📖 {book}",
+  "book.part_caption": "🔊 {chapter} - partie {part}/{total} ({duration})",
+  "book.full_caption": "🔊 {chapter} - chapitre complet ({duration})",
+  "book.status.full_too_large":
+    "⚠️ L'audio complet de «{title}» dépasse la limite de 50 Mo de Telegram. Les parties envoyées ci-dessus forment le chapitre complet.",
   "book.busy_hint": "🔊 Livre audio en cours. Utilisez les boutons de contrôle ci-dessous.",
   "book.stale": "⚠️ Session de livre introuvable ou expirée.",
   "cmd.description.goal": "Définir, consulter, suspendre, reprendre ou effacer l'objectif de la session",

@@ -1,9 +1,11 @@
 import { logger } from "../utils/logger.js";
 import { GEMINI_TTS_MODELS } from "../tts/selection.js";
-import { synthesizeGeminiSpeech, TtsProviderError } from "../tts/client.js";
+import { pcmToWav, synthesizeGeminiSpeech, TtsProviderError } from "../tts/client.js";
 import type { SynthesizeOptions } from "./types.js";
-import { splitInHalf, splitIntoSubchunks } from "./chunk.js";
-import { concatWavToPcm, encodePcmToOgg, parseWavInfo } from "./audio-join.js";
+import { BOOK_AUDIO_SAMPLE_RATE, BOOK_CHARS_PER_SECOND } from "./types.js";
+import { splitInHalf } from "./chunk.js";
+import { concatWavToPcm, parseWavInfo } from "./audio-join.js";
+import { withTtsRateLimitRetry } from "./rate-limit.js";
 import {
   BookSynthesisError,
   type BookSynthesisErrorCode,
@@ -23,22 +25,19 @@ export {
   TRUNCATION_RATIO,
 };
 
-export const DEFAULT_CHARS_PER_SECOND = 15;
+export const DEFAULT_CHARS_PER_SECOND = BOOK_CHARS_PER_SECOND;
 export const FALLBACK_GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
 const CHAPTER_REQUEST_TIMEOUT_MS = 300_000;
-const MAX_TELEGRAM_AUDIO_BYTES = 50 * 1024 * 1024;
+const SPLIT_SILENCE_MS = 400;
 
-export interface ChapterAudio {
-  data: Buffer;
-  format: "ogg";
+export interface SubChunkAudio {
+  wav: Buffer;
   durationSec: number;
-  subChunks: number;
   retries: number;
   fallbackUsed: boolean;
 }
 
 export interface SynthesizeChapterOptions extends SynthesizeOptions {
-  concurrency?: number;
   charsPerSecond?: number;
   sleepFn?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
@@ -87,19 +86,23 @@ async function synthesizePiece(
     }
 
     try {
-      const wav = await synthesizeGeminiSpeech(text, {
-        model: options.model,
-        voice: options.voice,
-        timeoutMs: CHAPTER_REQUEST_TIMEOUT_MS,
-        signal: options.signal,
-      });
+      const wav = await withTtsRateLimitRetry(
+        () =>
+          synthesizeGeminiSpeech(text, {
+            model: options.model,
+            voice: options.voice,
+            timeoutMs: CHAPTER_REQUEST_TIMEOUT_MS,
+            signal: options.signal,
+          }),
+        (ms) => sleep(ms, options.signal),
+      );
 
       if (!wav || wav.length === 0) {
         throw new BookSynthesisError("Empty audio response", "INVALID_AUDIO", { text });
       }
 
       const info = parseWavInfo(wav);
-      if (info.sampleRate !== 24000 || info.channels !== 1 || info.bitsPerSample !== 16) {
+      if (info.sampleRate !== BOOK_AUDIO_SAMPLE_RATE || info.channels !== 1 || info.bitsPerSample !== 16) {
         throw new BookSynthesisError(
           `Unexpected WAV format: rate=${info.sampleRate}, ch=${info.channels}, bits=${info.bitsPerSample}`,
           "INVALID_AUDIO",
@@ -160,53 +163,32 @@ async function synthesizePiece(
 }
 
 /**
- * Synthesizes a full chapter text into a single Opus OGG audio file with retry ladder and validation.
+ * Synthesizes one sub-chunk into a single validated 24 kHz mono WAV, using the
+ * retry ladder (retries, split in half, fallback model). A 429 waits and retries.
  */
-export async function synthesizeChapterAudio(
+export async function synthesizeSubChunk(
   text: string,
   options: SynthesizeChapterOptions,
-  hooks?: { onProgress?: (done: number, total: number) => void },
-): Promise<ChapterAudio> {
+): Promise<SubChunkAudio> {
   if (options.signal?.aborted) {
     throw new BookSynthesisError("Synthesis aborted", "ABORTED");
   }
 
   const trimmed = text.trim();
   if (!trimmed) {
-    throw new BookSynthesisError("Empty chapter text", "INVALID_AUDIO");
+    throw new BookSynthesisError("Empty sub-chunk text", "INVALID_AUDIO");
   }
 
-  const subchunks = splitIntoSubchunks(trimmed);
-  if (subchunks.length === 0) {
-    throw new BookSynthesisError("No subchunks produced from text", "INVALID_AUDIO");
-  }
+  const piece = await synthesizePiece(trimmed, options);
+  const wav =
+    piece.wavBuffers.length === 1
+      ? piece.wavBuffers[0]
+      : pcmToWav(concatWavToPcm(piece.wavBuffers, SPLIT_SILENCE_MS), BOOK_AUDIO_SAMPLE_RATE);
 
-  const allWavBuffers: Buffer[] = [];
-  let totalRetries = 0;
-  let fallbackUsed = false;
-
-  for (let i = 0; i < subchunks.length; i++) {
-    const pieceResult = await synthesizePiece(subchunks[i], options);
-    allWavBuffers.push(...pieceResult.wavBuffers);
-    totalRetries += pieceResult.retries;
-    if (pieceResult.fallbackUsed) fallbackUsed = true;
-    hooks?.onProgress?.(i + 1, subchunks.length);
-  }
-
-  const pcm = concatWavToPcm(allWavBuffers, 400);
-  const ogg = await encodePcmToOgg(pcm, 24000);
-
-  if (ogg.length > MAX_TELEGRAM_AUDIO_BYTES) {
-    throw new BookSynthesisError("Chapter audio exceeds Telegram 50MB limit", "SIZE_EXCEEDED");
-  }
-
-  const durationSec = pcm.length / 48000;
   return {
-    data: ogg,
-    format: "ogg",
-    durationSec,
-    subChunks: subchunks.length,
-    retries: totalRetries,
-    fallbackUsed,
+    wav,
+    durationSec: parseWavInfo(wav).durationSec,
+    retries: piece.retries,
+    fallbackUsed: piece.fallbackUsed,
   };
 }

@@ -747,7 +747,10 @@ export const es: I18nDictionary = {
   "book.not_your_book": "⚠️ Solo el usuario que inició este audiolibro puede controlarlo.",
   "book.project_not_selected":
     "⚠️ Ningún proyecto OpenCode seleccionado. Seleccione un proyecto primero.",
-  "book.audio_caption": "🔊 {chapter}\n⏱ Duración: {duration}\n📖 {book}",
+  "book.part_caption": "🔊 {chapter} - parte {part}/{total} ({duration})",
+  "book.full_caption": "🔊 {chapter} - capítulo completo ({duration})",
+  "book.status.full_too_large":
+    "⚠️ El audio completo de «{title}» supera el límite de 50 MB de Telegram. Las partes enviadas arriba son el capítulo completo.",
   "book.busy_hint": "🔊 Audiolibro en curso. Usa los botones de control de abajo.",
   "book.stale": "⚠️ Sesión de libro no encontrada o expirada.",
   "stt.empty_result": "🎤 No se detectó voz en el mensaje de audio.",

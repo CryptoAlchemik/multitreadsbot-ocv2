@@ -939,7 +939,10 @@ export const ru: I18nDictionary = {
     "🔄 Бот перезапущен. Нажмите ▶️, чтобы продолжить «{title}» с главы {current}.",
   "book.not_your_book": "⚠️ Управлять озвучиванием может только пользователь, запустивший его.",
   "book.project_not_selected": "⚠️ Проект OpenCode не выбран. Сначала выберите проект.",
-  "book.audio_caption": "🔊 {chapter}\n⏱ Длительность: {duration}\n📖 {book}",
+  "book.part_caption": "🔊 {chapter} - часть {part}/{total} ({duration})",
+  "book.full_caption": "🔊 {chapter} - вся глава ({duration})",
+  "book.status.full_too_large":
+    "⚠️ Полный аудиофайл «{title}» превышает лимит Telegram в 50 МБ. Части, отправленные выше, составляют полную главу.",
   "book.busy_hint": "🔊 Аудиокнига уже обрабатывается. Используйте кнопки управления ниже.",
   "book.stale": "⚠️ Сессия книги не найдена или устарела.",
   "stt.empty_result": "🎤 В аудиосообщении не обнаружена речь.",

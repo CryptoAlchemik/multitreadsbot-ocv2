@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { runBookFlow, abortBookFlow, isBookFlowRunning, formatDuration } from "../../src/book/flow.js";
 import { saveBook, resetBookProgressState, getBook, getBookDataDir } from "../../src/book/progress.js";
-import { BOOK_CHAPTER_MAX_CHARS } from "../../src/book/types.js";
+import { pcmToWav } from "../../src/tts/client.js";
 
 vi.mock("../../src/book/synthesize.js", () => {
   class BookSynthesisError extends Error {
@@ -13,20 +13,33 @@ vi.mock("../../src/book/synthesize.js", () => {
     }
   }
   return {
-    synthesizeChapterAudio: vi.fn(),
+    synthesizeSubChunk: vi.fn(),
     BookSynthesisError,
   };
 });
 
-vi.mock("../../src/book/chunk.js", () => ({
-  splitIntoLogicalChunks: vi.fn((text: string) => [
-    text.slice(0, Math.floor(text.length / 2)),
-    text.slice(Math.floor(text.length / 2)),
-  ]),
-}));
+import { synthesizeSubChunk, BookSynthesisError } from "../../src/book/synthesize.js";
+import { encodePcmToOgg } from "../../src/book/audio-join.js";
 
-import { synthesizeChapterAudio, BookSynthesisError } from "../../src/book/synthesize.js";
-import { splitIntoLogicalChunks } from "../../src/book/chunk.js";
+// ffmpeg encoding of minutes of audio is too slow for unit tests; the Opus bytes are not asserted.
+vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/audio-join.js")>();
+  return { ...actual, encodePcmToOgg: vi.fn() };
+});
+
+const CHARS_PER_SECOND = 15;
+
+/** A 24 kHz mono WAV whose duration matches what the text should take to speak. */
+function wavForText(text: string): { wav: Buffer; durationSec: number } {
+  const durationSec = text.length / CHARS_PER_SECOND;
+  const pcm = Buffer.alloc(Math.round(durationSec * 24000) * 2, 0);
+  return { wav: pcmToWav(pcm, 24000), durationSec };
+}
+
+function okSubChunk(text: string) {
+  const { wav, durationSec } = wavForText(text);
+  return { wav, durationSec, retries: 0, fallbackUsed: false };
+}
 
 describe("book flow", () => {
   const bookId = "flow_test_book";
@@ -41,14 +54,8 @@ describe("book flow", () => {
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Short chapter text", "utf8");
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-1.txt"), "Second chapter text", "utf8");
 
-    vi.mocked(synthesizeChapterAudio).mockResolvedValue({
-      data: Buffer.from("audio-ogg-content"),
-      format: "ogg",
-      durationSec: 125,
-      subChunks: 1,
-      retries: 0,
-      fallbackUsed: false,
-    });
+    vi.mocked(synthesizeSubChunk).mockImplementation(async (text) => okSubChunk(text));
+    vi.mocked(encodePcmToOgg).mockResolvedValue(Buffer.from("OggS-test"));
   });
 
   afterEach(async () => {
@@ -66,147 +73,174 @@ describe("book flow", () => {
     } as any;
   }
 
-  it("formats duration correctly", () => {
-    expect(formatDuration(45)).toBe("0:45");
-    expect(formatDuration(125)).toBe("2:05");
-    expect(formatDuration(3665)).toBe("1:01:05");
-  });
-
-  it("synthesizes chapter, sends audio and pauses for continue confirmation", async () => {
+  function saveSingleChapterBook(overrides: Partial<Parameters<typeof saveBook>[0]> = {}) {
     saveBook({
       id: bookId,
       chatId: -100,
       threadId: 50,
       userId: 1,
       title: "Flow Book",
-      format: "epub",
+      format: "txt",
       sourcePath: "",
       voice: { provider: "gemini", model: "gemini-3.8-flash-tts", voice: "Kore" },
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "pending" }],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      updatedAt: Date.now(),
+      ...overrides,
+    });
+  }
+
+  function audioCaptions(api: { sendAudio: ReturnType<typeof vi.fn> }): string[] {
+    return api.sendAudio.mock.calls.map((call) => String(call[2].caption));
+  }
+
+  it("formats duration correctly", () => {
+    expect(formatDuration(45)).toBe("0:45");
+    expect(formatDuration(125)).toBe("2:05");
+    expect(formatDuration(3665)).toBe("1:01:05");
+  });
+
+  it("sends the part and the full chapter, then pauses for continue confirmation", async () => {
+    saveSingleChapterBook({
       chapters: [
         { index: 0, title: "Chapter 1", charCount: 18, status: "pending" },
         { index: 1, title: "Chapter 2", charCount: 19, status: "pending" },
       ],
-      nextChapterIndex: 0,
-      awaitingContinue: false,
-      updatedAt: Date.now(),
     });
 
     const api = makeApi();
     await runBookFlow(api, bookId);
 
-    expect(synthesizeChapterAudio).toHaveBeenCalledTimes(1);
+    expect(synthesizeSubChunk).toHaveBeenCalledTimes(1);
+    expect(audioCaptions(api)).toEqual([
+      expect.stringContaining("Chapter 1 - part 1/1"),
+      expect.stringContaining("Chapter 1 - full chapter"),
+    ]);
     expect(api.sendAudio).toHaveBeenCalledWith(
       -100,
       expect.anything(),
-      expect.objectContaining({
-        title: "Chapter 1",
-        performer: "Flow Book",
-        duration: 125,
-      }),
+      expect.objectContaining({ performer: "Flow Book", message_thread_id: 50 }),
     );
 
     const updated = getBook(bookId);
     expect(updated?.nextChapterIndex).toBe(1);
     expect(updated?.chapters[0].status).toBe("done");
     expect(updated?.awaitingContinue).toBe(true);
+    expect(updated?.chapterProgress).toBeUndefined();
     expect(api.sendMessage).toHaveBeenCalledWith(
       -100,
       expect.stringContaining("Chapter 1"),
-      expect.objectContaining({
-        reply_markup: expect.anything(),
-      }),
+      expect.objectContaining({ reply_markup: expect.anything() }),
     );
   });
 
-  it("splits chapter if char count exceeds BOOK_CHAPTER_MAX_CHARS", async () => {
-    const longText = "A".repeat(BOOK_CHAPTER_MAX_CHARS + 500);
-    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), longText, "utf8");
+  it("sends each part once and the full chapter once for a multi-part chapter", async () => {
+    const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
+    saveSingleChapterBook();
 
-    saveBook({
-      id: bookId,
-      chatId: -100,
-      threadId: 50,
-      userId: 1,
-      title: "Long Book",
-      format: "txt",
-      sourcePath: "",
-      voice: { provider: "gemini", model: "gemini-3.8-flash-tts", voice: "Kore" },
-      chapters: [
-        { index: 0, title: "Big Chapter", charCount: longText.length, status: "pending" },
-      ],
-      nextChapterIndex: 0,
-      awaitingContinue: false,
-      updatedAt: Date.now(),
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    const captions = audioCaptions(api);
+    const partCaptions = captions.filter((c) => c.includes(" - part "));
+    const fullCaptions = captions.filter((c) => c.includes(" - full chapter"));
+    expect(partCaptions.length).toBeGreaterThanOrEqual(2);
+    partCaptions.forEach((caption, index) => {
+      expect(caption).toContain(`part ${index + 1}/${partCaptions.length}`);
+    });
+    expect(fullCaptions).toHaveLength(1);
+    expect(synthesizeSubChunk).toHaveBeenCalledTimes(partCaptions.length);
+  });
+
+  it("reuses persisted sub-chunk WAVs and skips parts already sent on resume", async () => {
+    const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
+    saveSingleChapterBook();
+
+    // First run: the first part succeeds, the second fails after it was persisted.
+    vi.mocked(synthesizeSubChunk).mockImplementation(async (chunk) => {
+      if (chunk.startsWith("B")) throw new BookSynthesisError("network down");
+      return okSubChunk(chunk);
+    });
+    const firstApi = makeApi();
+    await runBookFlow(firstApi, bookId);
+    const sentInFirstRun = firstApi.sendAudio.mock.calls.length;
+    expect(sentInFirstRun).toBe(1);
+
+    const audioDir = path.join(bookDir, "audio");
+    const persisted = await fs.readdir(audioDir);
+    expect(persisted).toContain("ch0-sub0.wav");
+
+    // Resume: only the failed part is synthesized and sent; the full file goes out once.
+    vi.mocked(synthesizeSubChunk).mockReset();
+    vi.mocked(synthesizeSubChunk).mockImplementation(async (chunk) => okSubChunk(chunk));
+    const secondApi = makeApi();
+    const book = getBook(bookId);
+    if (book) {
+      book.chapters[0].status = "pending";
+      book.status = "running";
+      saveBook(book);
+    }
+    await runBookFlow(secondApi, bookId);
+
+    expect(synthesizeSubChunk).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(synthesizeSubChunk).mock.calls[0][0]).toMatch(/^B/);
+    const resumedCaptions = audioCaptions(secondApi);
+    expect(resumedCaptions.filter((c) => c.includes(" - part 2/2")).length).toBe(1);
+    expect(resumedCaptions.filter((c) => c.includes(" - full chapter")).length).toBe(1);
+    expect(resumedCaptions.some((c) => c.includes(" - part 1/2"))).toBe(false);
+    expect(getBook(bookId)?.chapters[0].status).toBe("done");
+  });
+
+  it("does not mark a chapter done when its audio is far shorter than its text", async () => {
+    const text = "A".repeat(3000);
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
+    saveSingleChapterBook();
+
+    vi.mocked(synthesizeSubChunk).mockResolvedValue({
+      wav: pcmToWav(Buffer.alloc(24000 * 2, 0), 24000),
+      durationSec: 1,
+      retries: 0,
+      fallbackUsed: false,
     });
 
     const api = makeApi();
     await runBookFlow(api, bookId);
 
-    expect(splitIntoLogicalChunks).toHaveBeenCalledWith(longText);
-    expect(synthesizeChapterAudio).toHaveBeenCalledTimes(2);
-    expect(api.sendAudio).toHaveBeenCalledTimes(2);
+    const updated = getBook(bookId);
+    expect(updated?.chapters[0].status).toBe("failed");
+    expect(updated?.status).toBe("paused");
+    expect(audioCaptions(api).some((c) => c.includes("full chapter"))).toBe(false);
   });
 
   it("prevents concurrent duplicate runs (idempotent)", async () => {
-    saveBook({
-      id: bookId,
-      chatId: -100,
-      threadId: 50,
-      userId: 1,
+    saveSingleChapterBook({
       title: "Idempotent Book",
-      format: "txt",
-      sourcePath: "",
-      voice: { provider: "gemini", model: "gemini-3.8-flash-tts", voice: "Kore" },
-      chapters: [
-        { index: 0, title: "Ch 1", charCount: 10, status: "pending" },
-      ],
-      nextChapterIndex: 0,
-      awaitingContinue: false,
-      updatedAt: Date.now(),
+      chapters: [{ index: 0, title: "Ch 1", charCount: 10, status: "pending" }],
     });
 
     const api = makeApi();
-    // Simulate long synthesis
-    vi.mocked(synthesizeChapterAudio).mockImplementation(async () => {
+    vi.mocked(synthesizeSubChunk).mockImplementation(async (chunk) => {
       expect(isBookFlowRunning(bookId)).toBe(true);
-      return {
-        data: Buffer.from("audio"),
-        format: "ogg",
-        durationSec: 10,
-        subChunks: 1,
-        retries: 0,
-        fallbackUsed: false,
-      };
+      return okSubChunk(chunk);
     });
 
     const promise1 = runBookFlow(api, bookId);
     const promise2 = runBookFlow(api, bookId); // Should be ignored
     await Promise.all([promise1, promise2]);
 
-    expect(synthesizeChapterAudio).toHaveBeenCalledTimes(1);
+    expect(synthesizeSubChunk).toHaveBeenCalledTimes(1);
   });
 
   it("handles BookSynthesisError and prompts retry / skip", async () => {
-    saveBook({
-      id: bookId,
-      chatId: -100,
-      threadId: 50,
-      userId: 1,
+    saveSingleChapterBook({
       title: "Failing Book",
-      format: "txt",
-      sourcePath: "",
-      voice: { provider: "gemini", model: "gemini-3.8-flash-tts", voice: "Kore" },
-      chapters: [
-        { index: 0, title: "Failed Chapter", charCount: 10, status: "pending" },
-      ],
-      nextChapterIndex: 0,
-      awaitingContinue: false,
-      updatedAt: Date.now(),
+      chapters: [{ index: 0, title: "Failed Chapter", charCount: 10, status: "pending" }],
     });
 
-    vi.mocked(synthesizeChapterAudio).mockRejectedValueOnce(
-      new BookSynthesisError("Gemini quota exceeded"),
-    );
+    vi.mocked(synthesizeSubChunk).mockRejectedValueOnce(new BookSynthesisError("Gemini quota exceeded"));
 
     const api = makeApi();
     await runBookFlow(api, bookId);
@@ -217,9 +251,7 @@ describe("book flow", () => {
     expect(api.sendMessage).toHaveBeenCalledWith(
       -100,
       expect.stringContaining("Gemini quota exceeded"),
-      expect.objectContaining({
-        reply_markup: expect.anything(),
-      }),
+      expect.objectContaining({ reply_markup: expect.anything() }),
     );
   });
 
@@ -227,21 +259,10 @@ describe("book flow", () => {
     // Non-contiguous chapter index (e.g. 5)
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-5.txt"), "Renumbered text", "utf8");
 
-    saveBook({
-      id: bookId,
-      chatId: -100,
-      threadId: 50,
-      userId: 1,
+    saveSingleChapterBook({
       title: "Renumbered Book",
       format: "epub",
-      sourcePath: "",
-      voice: { provider: "gemini", model: "gemini-3.8-flash-tts", voice: "Kore" },
-      chapters: [
-        { index: 5, title: "Chapter Five", charCount: 15, status: "pending" },
-      ],
-      nextChapterIndex: 0,
-      awaitingContinue: false,
-      updatedAt: Date.now(),
+      chapters: [{ index: 5, title: "Chapter Five", charCount: 15, status: "pending" }],
     });
 
     const api = makeApi();
@@ -250,34 +271,19 @@ describe("book flow", () => {
     const updated = getBook(bookId);
     expect(updated?.nextChapterIndex).toBe(1);
     expect(updated?.chapters[0].status).toBe("done");
-    expect(synthesizeChapterAudio).toHaveBeenCalledWith(
-      "Renumbered text",
-      expect.anything(),
-      expect.anything(),
-    );
+    expect(synthesizeSubChunk).toHaveBeenCalledWith("Renumbered text", expect.anything());
   });
 
   it("resets running chapter and sets awaitingContinue=true on user Stop", async () => {
-    saveBook({
-      id: bookId,
-      chatId: -100,
-      threadId: 50,
-      userId: 1,
+    saveSingleChapterBook({
       title: "Abort Book",
       format: "epub",
-      sourcePath: "",
-      voice: { provider: "gemini", model: "gemini-3.8-flash-tts", voice: "Kore" },
-      chapters: [
-        { index: 0, title: "Ch 1", charCount: 10, status: "pending" },
-      ],
-      nextChapterIndex: 0,
-      awaitingContinue: false,
+      chapters: [{ index: 0, title: "Ch 1", charCount: 10, status: "pending" }],
       autoContinue: true,
-      updatedAt: Date.now(),
     });
 
     const api = makeApi();
-    vi.mocked(synthesizeChapterAudio).mockImplementation(async (_text, opts) => {
+    vi.mocked(synthesizeSubChunk).mockImplementation(async () => {
       // Trigger abort while running
       abortBookFlow(bookId);
       const err = new Error("AbortError");
@@ -308,30 +314,18 @@ describe("book flow", () => {
   });
 
   it("truncates caption to <=1024 code points and titles to <=64 chars", async () => {
-    const longTitle = "T".repeat(100);
+    const longTitle = "T".repeat(1100);
     const longBookTitle = "B".repeat(2000);
 
-    saveBook({
-      id: bookId,
-      chatId: -100,
-      threadId: 50,
-      userId: 1,
+    saveSingleChapterBook({
       title: longBookTitle,
       format: "txt",
-      sourcePath: "",
-      voice: { provider: "gemini", model: "gemini-3.8-flash-tts", voice: "Kore" },
-      chapters: [
-        { index: 0, title: longTitle, charCount: 10, status: "pending" },
-      ],
-      nextChapterIndex: 0,
-      awaitingContinue: false,
-      updatedAt: Date.now(),
+      chapters: [{ index: 0, title: longTitle, charCount: 10, status: "pending" }],
     });
 
     const api = makeApi();
     await runBookFlow(api, bookId);
 
-    expect(api.sendAudio).toHaveBeenCalledTimes(1);
     const callArgs = api.sendAudio.mock.calls[0][2];
     expect(Array.from(callArgs.caption).length).toBeLessThanOrEqual(1024);
     expect(callArgs.caption.endsWith("…")).toBe(true);

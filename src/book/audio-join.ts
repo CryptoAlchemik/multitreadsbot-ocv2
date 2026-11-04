@@ -3,8 +3,15 @@ import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
 
 const FFMPEG_TIMEOUT_MS = 120_000;
-const MAX_TELEGRAM_AUDIO_BYTES = 50 * 1024 * 1024;
+export const MAX_TELEGRAM_AUDIO_BYTES = 50 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 500;
+
+export class AudioTooLargeError extends Error {
+  constructor() {
+    super(`Encoded audio exceeds Telegram ${MAX_TELEGRAM_AUDIO_BYTES} byte limit`);
+    this.name = "AudioTooLargeError";
+  }
+}
 
 export interface WavInfo {
   sampleRate: number;
@@ -156,7 +163,7 @@ export async function encodePcmToOgg(pcm: Buffer, sampleRate = 24000): Promise<B
       if (stdoutBytes > MAX_TELEGRAM_AUDIO_BYTES) {
         child.kill("SIGKILL");
         clearTimeout(timer);
-        reject(new Error(`Encoded audio exceeds Telegram ${MAX_TELEGRAM_AUDIO_BYTES} byte limit`));
+        reject(new AudioTooLargeError());
         return;
       }
       stdoutChunks.push(chunk);

@@ -989,7 +989,10 @@ export const en = {
     "🔄 Bot restarted. Press ▶️ to resume «{title}» from chapter {current}.",
   "book.not_your_book": "⚠️ Only the user who initiated this audiobook can control it.",
   "book.project_not_selected": "⚠️ No OpenCode project selected. Select a project first.",
-  "book.audio_caption": "🔊 {chapter}\n⏱ Duration: {duration}\n📖 {book}",
+  "book.part_caption": "🔊 {chapter} - part {part}/{total} ({duration})",
+  "book.full_caption": "🔊 {chapter} - full chapter ({duration})",
+  "book.status.full_too_large":
+    "⚠️ The full audio of «{title}» exceeds Telegram's 50 MB limit. The parts above are the complete chapter.",
   "book.busy_hint": "🔊 Audiobook in progress. Use the control buttons below to manage playback.",
   "book.stale": "⚠️ Book session not found or expired.",
   "stt.empty_result": "🎤 No speech detected in the audio message.",
