@@ -1,6 +1,7 @@
 import type { BookChapter } from "../types.js";
 import { BOOK_CHAPTER_MAX_CHARS } from "../types.js";
 import { cleanBookText, splitIntoLogicalChunks } from "../chunk.js";
+import { normalizeTitle } from "../text-utils.js";
 
 /** Chapters shorter than this (front matter, epigraph, "Contents") are merged into a neighbour. */
 export const MIN_STANDALONE_CHAPTER_CHARS = 1_500;
@@ -12,10 +13,11 @@ export interface RawChapter {
 
 /**
  * Joins a parent title with a child title ("Part I" + "Chapter 1" -> "Part I. Chapter 1").
+ * Each part is normalized to one line first, so a multi-line <title> never leaks newlines.
  * Empty parts are dropped so the result never starts with a dangling separator.
  */
 export function joinTitles(parent: string, child: string): string {
-  return [parent, child].map((s) => s.trim()).filter(Boolean).join(". ");
+  return [parent, child].map((s) => normalizeTitle(s)).filter(Boolean).join(". ");
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { BookFormat, ParsedBook } from "../types.js";
+import { DEFAULT_BOOK_TITLE, normalizeTitle } from "../text-utils.js";
 import { BookParseError } from "./txt.js";
 import { parseTxt } from "./txt.js";
 import { parseFb2 } from "./fb2.js";
@@ -36,7 +37,20 @@ function isBinaryGarbage(buffer: Buffer): boolean {
   return nullCount > 10;
 }
 
+/** Parses a book and guarantees single-line titles for the book and every chapter. */
 export async function parseBook(buffer: Buffer, fileName: string): Promise<ParsedBook> {
+  const parsed = await parseBookFormat(buffer, fileName);
+  return {
+    ...parsed,
+    title: normalizeTitle(parsed.title) || DEFAULT_BOOK_TITLE,
+    chapters: parsed.chapters.map((chapter) => ({
+      ...chapter,
+      title: normalizeTitle(chapter.title) || chapter.title,
+    })),
+  };
+}
+
+async function parseBookFormat(buffer: Buffer, fileName: string): Promise<ParsedBook> {
   if (!buffer || buffer.length === 0) {
     throw new BookParseError("EMPTY_BOOK", "Provided book buffer is empty");
   }

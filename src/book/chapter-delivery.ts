@@ -15,7 +15,9 @@ import {
 } from "./chapter-audio.js";
 import {
   formatDuration,
+  normalizeTitle,
   sendAudioFileWithRetry,
+  toAudioFileName,
   truncateCodePoints,
 } from "./text-utils.js";
 import { t } from "../i18n/index.js";
@@ -38,6 +40,7 @@ export async function deliverChapter(
   signal: AbortSignal,
 ): Promise<void> {
   const chapter = book.chapters[chapterIndex];
+  const chapterTitle = normalizeTitle(chapter.title);
   const subChunks = splitIntoSubchunks(text.trim());
   if (subChunks.length === 0) {
     throw new BookSynthesisError("No subchunks produced from text", "INVALID_AUDIO");
@@ -56,7 +59,7 @@ export async function deliverChapter(
       wavs.push(wav);
 
       if (i >= progress.sentParts) {
-        await sendPart(api, book, chapter.title, i, subChunks.length, wav);
+        await sendPart(api, book, chapterTitle, i, subChunks.length, wav);
         progress.sentParts = i + 1;
         saveBook(book);
       }
@@ -76,7 +79,7 @@ export async function deliverChapter(
     assertChapterDuration(pcmDurationSec(pcm), text);
 
     if (!progress.fullSent) {
-      await sendFullChapter(api, book, chapter.title, pcm);
+      await sendFullChapter(api, book, chapterTitle, pcm);
       progress.fullSent = true;
       saveBook(book);
     }
@@ -186,7 +189,7 @@ async function sendChapterAudio(
   rawCaption: string,
 ): Promise<void> {
   try {
-    await sendAudioFileWithRetry(api, book.chatId, new InputFile(ogg, `${name}.ogg`), {
+    await sendAudioFileWithRetry(api, book.chatId, new InputFile(ogg, toAudioFileName(name)), {
       message_thread_id: book.threadId,
       title: truncateCodePoints(name, 64),
       performer: truncateCodePoints(book.title, 64),

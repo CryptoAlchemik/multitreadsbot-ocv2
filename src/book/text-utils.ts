@@ -13,6 +13,30 @@ export function truncateCodePoints(str: string, maxLen: number, ellipsis?: strin
   return chars.slice(0, keep).join("") + ellipsis;
 }
 
+export const DEFAULT_BOOK_TITLE = "Book";
+const TITLE_MAX_CODE_POINTS = 120;
+
+/**
+ * Makes a title single-line: every whitespace run (newlines, tabs, Unicode
+ * separators) and zero-width spaces collapse to one space, then the result is trimmed and capped.
+ */
+export function normalizeTitle(raw: string, maxCodePoints = TITLE_MAX_CODE_POINTS): string {
+  const collapsed = raw.replace(/[\s\u200B]+/g, " ").trim();
+  return truncateCodePoints(collapsed, maxCodePoints).trim();
+}
+
+/** Readable title from a file name: extension stripped, normalized, never empty. */
+export function titleFromFileName(fileName: string): string {
+  const base = path.basename(fileName).replace(/\.fb2\.zip$/i, "").replace(/\.[^.]*$/, "");
+  return normalizeTitle(base) || DEFAULT_BOOK_TITLE;
+}
+
+/** ASCII-only upload name (`<slug>.ogg`); the readable title goes to the caption and `title` instead. */
+export function toAudioFileName(name: string): string {
+  const slug = name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
+  return `${slug || "audio"}.ogg`;
+}
+
 export function sanitizeSourceFileName(rawName: string | undefined, ext: string): string {
   const fallback = `source.${ext}`;
   if (!rawName) return fallback;
