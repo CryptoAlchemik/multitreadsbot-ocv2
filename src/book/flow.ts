@@ -12,6 +12,7 @@ import {
 import { BookSynthesisError } from "./synthesize.js";
 import { deliverChapter } from "./chapter-delivery.js";
 import { formatDuration } from "./text-utils.js";
+import { formatBookError } from "./error-format.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
@@ -131,12 +132,13 @@ async function promptContinue(api: Context["api"], book: StoredBookState): Promi
   await api.sendMessage(book.chatId, text, { message_thread_id: book.threadId, reply_markup: kb });
 }
 
-/** Rate limits get the localized quota hint; other errors keep their own message. */
+/** Shows the localized cause with its error code; rate limits also get the quota hint. */
 function describeFlowError(err: unknown): string {
+  const description = formatBookError(t, err);
   if (err instanceof BookSynthesisError && err.code === "RATE_LIMIT") {
-    return t("tts.failed.hint_quota");
+    return `${description}\n${t("tts.failed.hint_quota")}`;
   }
-  return err instanceof BookSynthesisError || err instanceof Error ? err.message : String(err);
+  return description;
 }
 
 async function handleFlowError(api: Context["api"], bookId: string, err: unknown): Promise<void> {

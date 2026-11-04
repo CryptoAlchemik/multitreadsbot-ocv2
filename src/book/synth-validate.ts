@@ -11,7 +11,10 @@ export type BookSynthesisErrorCode =
   | "API_ERROR"
   | "INVALID_AUDIO"
   | "ABORTED"
-  | "SIZE_EXCEEDED";
+  | "SIZE_EXCEEDED"
+  | "TELEGRAM_SEND"
+  | "TOPIC_RENAME"
+  | "DOWNLOAD_FAILED";
 
 export class BookSynthesisError extends Error {
   constructor(

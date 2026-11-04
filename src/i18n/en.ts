@@ -991,8 +991,14 @@ export const en = {
   "book.project_not_selected": "⚠️ No OpenCode project selected. Select a project first.",
   "book.part_caption": "🔊 {chapter} - part {part}/{total} ({duration})",
   "book.full_caption": "🔊 {chapter} - full chapter ({duration})",
-  "book.error.send_failed":
-    "Could not send «{title}» to Telegram. Retry to send the missing parts; parts already delivered are not sent again.",
+  "book.error.detail": "Error: {code}\nDetails: {detail}",
+  "book.error.retry_after": "retry in {seconds} s",
+  "book.error.sentence_download": "Could not download the file from Telegram.",
+  "book.error.sentence_send":
+    "Could not send the audio to Telegram. Parts already delivered are not sent again.",
+  "book.error.sentence_synth": "Speech synthesis failed.",
+  "book.error.sentence_topic": "Could not rename the topic.",
+  "book.error.sentence_generic": "Something went wrong while processing the book.",
   "book.status.full_too_large":
     "⚠️ The full audio of «{title}» exceeds Telegram's 50 MB limit. The parts above are the complete chapter.",
   "book.busy_hint": "🔊 Audiobook in progress. Use the control buttons below to manage playback.",

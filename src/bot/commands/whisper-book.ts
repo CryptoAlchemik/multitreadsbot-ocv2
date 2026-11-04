@@ -16,6 +16,7 @@ import { TOPIC_COLORS } from "../../topic/colors.js";
 import { keyboardManager } from "../../keyboard/manager.js";
 import { buildTopicLink } from "../../book/topic.js";
 import { saveBook, type StoredBookState } from "../../book/progress.js";
+import { formatBookError } from "../../book/error-format.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 
@@ -128,6 +129,6 @@ export async function handleWhisperBookCommand(ctx: CommandContext<Context>): Pr
     logger.info(`[WhisperBook] Created book topic: thread=${topicThreadId}, bookId=${bookId}`);
   } catch (err) {
     logger.error("[WhisperBook] Error in /whisper_book command", err);
-    await ctx.reply(t("book.error_generic", { error: err instanceof Error ? err.message : String(err) }));
+    await ctx.reply(t("book.error_generic", { error: formatBookError(t, err) }));
   }
 }

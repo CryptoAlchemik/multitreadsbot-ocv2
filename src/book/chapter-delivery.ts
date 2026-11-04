@@ -198,7 +198,7 @@ async function sendChapterAudio(
     });
   } catch (err) {
     logger.error(`[BookDelivery] Failed to send "${name}"`, err);
-    throw new BookSynthesisError(t("book.error.send_failed", { title: name }), "API_ERROR", undefined, err);
+    throw new BookSynthesisError(`Telegram send failed for "${name}"`, "TELEGRAM_SEND", undefined, err);
   }
 }
 
