@@ -5,7 +5,7 @@ import type { SynthesizeOptions } from "./types.js";
 import { BOOK_AUDIO_SAMPLE_RATE, BOOK_CHARS_PER_SECOND } from "./types.js";
 import { splitInHalf } from "./chunk.js";
 import { concatWavToPcm, parseWavInfo } from "./audio-join.js";
-import { withTtsRateLimitRetry } from "./rate-limit.js";
+import { isTtsRateLimitError, withTtsRateLimitRetry } from "./rate-limit.js";
 import {
   BookSynthesisError,
   type BookSynthesisErrorCode,
@@ -118,6 +118,10 @@ async function synthesizePiece(
       lastError = err;
       if (options.signal?.aborted) {
         throw new BookSynthesisError("Synthesis aborted", "ABORTED", { text }, err);
+      }
+      // The bounded 429 wait already ran; more attempts, splits or fallback would only burn quota.
+      if (isTtsRateLimitError(err)) {
+        throw new BookSynthesisError("TTS provider rate limit exhausted", "RATE_LIMIT", { text }, err);
       }
       logger.warn(`[BookSynth] Attempt ${attempt + 1}/3 failed (${text.length} chars): ${String(err)}`);
     }

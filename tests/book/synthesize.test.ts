@@ -22,6 +22,7 @@ vi.mock("../../src/tts/client.js", async (importOriginal) => {
 import { splitInHalf } from "../../src/book/chunk.js";
 import { synthesizeGeminiSpeech, TtsProviderError } from "../../src/tts/client.js";
 import { BookSynthesisError, synthesizeSubChunk } from "../../src/book/synthesize.js";
+import { RATE_LIMIT_MAX_ATTEMPTS } from "../../src/book/rate-limit.js";
 
 function makeWavOfDuration(seconds: number): Buffer {
   const sampleRate = 24000;
@@ -204,6 +205,29 @@ describe("synthesizeSubChunk", () => {
         sleepFn: fakeSleep,
       }),
     ).rejects.toThrow(BookSynthesisError);
+  });
+
+  it("stops at RATE_LIMIT after the bounded 429 wait, without split or fallback", async () => {
+    // 800 chars is splittable, so a split would otherwise run after the retries.
+    const text = "A".repeat(800);
+    const rateLimit = new TtsProviderError("Gemini TTS API returned HTTP 429: quota", 429, "quota", 5);
+    const fakeSleep = vi.fn(async () => {});
+    vi.mocked(splitInHalf).mockClear();
+    vi.mocked(synthesizeGeminiSpeech).mockReset();
+    vi.mocked(synthesizeGeminiSpeech).mockRejectedValue(rateLimit);
+
+    const error = await synthesizeSubChunk(text, {
+      model: "gemini-3.8-flash-tts",
+      voice: "Puck",
+      sleepFn: fakeSleep,
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(BookSynthesisError);
+    expect((error as BookSynthesisError).code).toBe("RATE_LIMIT");
+    // Only the bounded 429 attempts ran: no 3-attempt ladder, no split, no fallback model.
+    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(RATE_LIMIT_MAX_ATTEMPTS);
+    expect(vi.mocked(synthesizeGeminiSpeech).mock.calls.every(([, opts]) => opts.model === "gemini-3.8-flash-tts")).toBe(true);
+    expect(splitInHalf).not.toHaveBeenCalled();
   });
 
   it("aborts when AbortSignal is signaled", async () => {
