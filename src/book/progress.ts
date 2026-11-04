@@ -4,6 +4,7 @@ import path from "node:path";
 import { InlineKeyboard } from "grammy";
 import type { BookState } from "./types.js";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
+import { normalizeTitle } from "./text-utils.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
@@ -69,8 +70,9 @@ export function initBookProgressState(filePath: string): void {
 
     for (const [id, book] of Object.entries(parsed.books ?? {})) {
       if (book && typeof book.chatId === "number" && typeof book.threadId === "number") {
-        booksById.set(id, book);
-        booksByThread.set(threadKey(book.chatId, book.threadId), id);
+        const healed = healStoredTitles(book);
+        booksById.set(id, healed);
+        booksByThread.set(threadKey(healed.chatId, healed.threadId), id);
       }
     }
     logger.info(`[BookProgress] Loaded ${booksById.size} book states from ${filePath}`);
@@ -80,6 +82,22 @@ export function initBookProgressState(filePath: string): void {
       logger.warn("[BookProgress] Failed to load book progress state", error);
     }
   }
+}
+
+/**
+ * Books stored before titles were normalized may hold newlines (from <p> markup).
+ * Single-line titles are restored here so pending chapters can be sent without a re-upload.
+ */
+export function healStoredTitles(book: StoredBookState): StoredBookState {
+  if (!book.chapters) return { ...book, title: normalizeTitle(book.title ?? "") };
+  return {
+    ...book,
+    title: normalizeTitle(book.title ?? ""),
+    chapters: book.chapters.map((chapter) => ({
+      ...chapter,
+      title: normalizeTitle(chapter.title) || chapter.title,
+    })),
+  };
 }
 
 export function flushBookProgressState(): void {
