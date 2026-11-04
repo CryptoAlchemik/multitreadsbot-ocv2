@@ -9,6 +9,14 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.47.2] - 2026-11-04
+
+### Fixed
+
+- Book audio upload no longer fails on chapter titles containing line breaks: titles are normalized to one line when parsing and when loading saved books, and uploaded audio file names are ASCII-safe
+- Book errors now show the error name and a sanitized detail (for example RATE_LIMIT, TELEGRAM_SEND, DOWNLOAD_FAILED, PARSE_FAILED) instead of a generic message; secrets, URLs with credentials and stack traces are never shown
+- Book topic is named '🔊 Author - Title' from the book metadata (file name when there is no metadata), renamed to the file name as soon as the file arrives and to the final name after parsing; rename failures are reported
+
 ## [0.47.1-47] - 2026-11-04
 
 Commits: `4ee26ca`, `3fa5526`, `a088b58`, `99bd69e`, `df0aaae`, `e5c0096`, `bb3c5d8`, `7dfa980`, `dd8156c`
@@ -486,7 +494,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.1-47...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.2...HEAD
+[0.47.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.1-47...v0.47.2
 [0.47.1-47]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.0...v0.47.1-47
 [0.47.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.45.0...v0.46.0
