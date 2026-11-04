@@ -320,6 +320,51 @@ describe("book intake", () => {
     expect(updated?.sourcePath).not.toContain("..");
   });
 
+  it("shows the error code for a failed download and a failed parse", async () => {
+    const awaitingBook = {
+      id: bookId,
+      chatId: -1001,
+      threadId: 10,
+      userId: 42,
+      title: "",
+      format: "txt" as const,
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      status: "awaiting_file" as const,
+      updatedAt: Date.now(),
+    };
+    saveBook(awaitingBook);
+
+    vi.mocked(detectBookFormat).mockReturnValue("txt");
+    vi.mocked(downloadTelegramFileByUrl).mockRejectedValueOnce(
+      new Error("Telegram file download failed with HTTP 500"),
+    );
+    const downloadCtx = makeContext({
+      document: { file_id: "doc_dl", file_name: "book.txt", file_size: 10 },
+    });
+    await handleBookTopicMessage(downloadCtx);
+    const downloadText = String(downloadCtx.api.editMessageText.mock.calls[0]?.[2]);
+    expect(downloadText).toContain("Error: DOWNLOAD_FAILED");
+    expect(downloadText).toContain("Details: Telegram file download failed with HTTP 500");
+
+    saveBook({ ...awaitingBook, status: "awaiting_file" });
+    vi.mocked(detectBookFormat).mockReturnValue("txt");
+    vi.mocked(parseBook).mockRejectedValueOnce(
+      Object.assign(new Error("Missing FictionBook root element"), { code: "PARSE_FAILED" }),
+    );
+    const parseCtx = makeContext({
+      document: { file_id: "doc_bad", file_name: "bad.txt", file_size: 10 },
+    });
+    await handleBookTopicMessage(parseCtx);
+    const parseText = String(parseCtx.api.editMessageText.mock.calls[0]?.[2]);
+    expect(parseText).toContain("Error: PARSE_FAILED");
+    expect(parseText).toContain("Details: Missing FictionBook root element");
+    expect(parseText).not.toContain("    at ");
+  });
+
   it("sends busy hint when not awaiting_file and throttles repeated hints", async () => {
     saveBook({
       id: bookId,

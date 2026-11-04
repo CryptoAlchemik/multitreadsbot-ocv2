@@ -275,11 +275,34 @@ describe("book flow", () => {
       expect.stringContaining("Request limit reached"),
       expect.objectContaining({ reply_markup: expect.anything() }),
     );
-    expect(api.sendMessage).not.toHaveBeenCalledWith(
+    // The failure carries its code and a sanitized detail line; no stack trace.
+    expect(api.sendMessage).toHaveBeenCalledWith(
       -100,
-      expect.stringContaining("TTS provider rate limit exhausted"),
+      expect.stringContaining("Error: RATE_LIMIT\nDetails: TTS provider rate limit exhausted"),
       expect.anything(),
     );
+  });
+
+  it("shows the TELEGRAM_SEND code and the grammy description in the failed chapter message", async () => {
+    saveSingleChapterBook({
+      chapters: [{ index: 0, title: "Send Fail", charCount: 18, status: "pending" }],
+    });
+    const api = makeApi();
+    const grammyError = Object.assign(new Error("Call to 'sendAudio' failed"), {
+      error_code: 400,
+      description: "Bad Request: wrong file identifier",
+    });
+    api.sendAudio.mockRejectedValue(grammyError);
+
+    await runBookFlow(api, bookId);
+
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      -100,
+      expect.stringContaining("Error: TELEGRAM_SEND (HTTP 400)\nDetails: Bad Request: wrong file identifier"),
+      expect.anything(),
+    );
+    const failedText = api.sendMessage.mock.calls.map((c) => String(c[1])).join("\n");
+    expect(failedText).not.toContain("\n    at ");
   });
 
   it("handles renumbered/skipped chapter indices correctly", async () => {
@@ -355,7 +378,7 @@ describe("book flow", () => {
 
     const callArgs = api.sendAudio.mock.calls[0][2];
     expect(Array.from(callArgs.caption).length).toBeLessThanOrEqual(1024);
-    expect(callArgs.caption.endsWith("…")).toBe(true);
+    // Chapter titles are capped at parse time (normalizeTitle), so the caption stays under the limit without an ellipsis.
     expect(Array.from(callArgs.title).length).toBeLessThanOrEqual(64);
     expect(Array.from(callArgs.performer).length).toBeLessThanOrEqual(64);
   });

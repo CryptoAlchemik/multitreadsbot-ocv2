@@ -15,6 +15,8 @@ import { formatToc, splitTocForMessages } from "./toc.js";
 import type { ParsedBook } from "./types.js";
 import { sendBookMenu } from "./menu.js";
 import { sanitizeSourceFileName, truncateCodePoints } from "./text-utils.js";
+import { formatBookError } from "./error-format.js";
+import { BookSynthesisError } from "./synth-validate.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
@@ -79,11 +81,7 @@ async function processBookUpload(
   });
 
   try {
-    const file = await ctx.api.getFile(doc.file_id);
-    if (!file.file_path) throw new Error("File path unavailable from Telegram");
-
-    const url = `https://api.telegram.org/file/bot${config.telegram.token}/${file.file_path}`;
-    const buffer = await downloadTelegramFileByUrl(url);
+    const buffer = await downloadUploadedBook(ctx, doc.file_id);
 
     const safeName = sanitizeSourceFileName(doc.file_name, format);
     const parsed = await parseBook(buffer, safeName);
@@ -109,19 +107,22 @@ async function processBookUpload(
     await sendBookMenu(ctx, book);
   } catch (err: unknown) {
     logger.error("[BookIntake] Failed to parse uploaded book", err);
-    const code = (err as { code?: string })?.code;
-    const msg =
-      code === "UNSUPPORTED_FORMAT"
-        ? t("book.error_unsupported_format")
-        : code === "EMPTY_BOOK"
-          ? t("book.error_empty_book")
-          : code === "PARSE_FAILED"
-            ? t("book.error_parse_failed")
-            : t("book.error_generic", { error: err instanceof Error ? err.message : String(err) });
+    const msg = t("book.error_generic", { error: formatBookError(t, err) });
 
     await ctx.api
       .editMessageText(book.chatId, statusMsg.message_id, msg)
       .catch(() => ctx.reply(msg, { message_thread_id: book.threadId }));
+  }
+}
+
+async function downloadUploadedBook(ctx: Context, fileId: string): Promise<Buffer> {
+  try {
+    const file = await ctx.api.getFile(fileId);
+    if (!file.file_path) throw new Error("File path unavailable from Telegram");
+    const url = `https://api.telegram.org/file/bot${config.telegram.token}/${file.file_path}`;
+    return await downloadTelegramFileByUrl(url);
+  } catch (err) {
+    throw new BookSynthesisError("Book file download failed", "DOWNLOAD_FAILED", undefined, err);
   }
 }
 
