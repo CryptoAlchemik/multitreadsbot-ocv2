@@ -73,6 +73,7 @@ vi.mock("../../src/config.js", () => ({
 }));
 
 import { isTtsConfigured, pcmToWav, synthesizeSpeech } from "../../src/tts/client.js";
+import { TtsTruncatedError } from "../../src/tts/gemini-audio.js";
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -233,6 +234,45 @@ describe("synthesizeSpeech - gemini", () => {
     const result = await synthesizeSpeech("Hello");
 
     expect(result.buffer.readUInt32LE(24)).toBe(24000);
+  });
+
+  it("concatenates audio spread over several inline parts", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: {
+              parts: [
+                { inlineData: { mimeType: "audio/mpeg", data: Buffer.from([1, 2]).toString("base64") } },
+                { inlineData: { mimeType: "audio/mpeg", data: Buffer.from([3, 4]).toString("base64") } },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+
+    const result = await synthesizeSpeech("Hello");
+
+    expect(result.buffer).toEqual(Buffer.from([1, 2, 3, 4]));
+  });
+
+  it("throws TtsTruncatedError when the model stops at MAX_TOKENS", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({
+        candidates: [
+          {
+            finishReason: "MAX_TOKENS",
+            content: {
+              parts: [{ inlineData: { mimeType: "audio/mpeg", data: Buffer.from([1]).toString("base64") } }],
+            },
+          },
+        ],
+      }),
+    );
+
+    await expect(synthesizeSpeech("Hello")).rejects.toBeInstanceOf(TtsTruncatedError);
   });
 });
 
