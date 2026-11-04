@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.47.2] - 2026-11-04
 
+Commits: `d542a36`, `bfa9848`, `3c664ae`, `50f691d`
+
 ### Fixed
 
 - Book audio upload no longer fails on chapter titles containing line breaks: titles are normalized to one line when parsing and when loading saved books, and uploaded audio file names are ASCII-safe
