@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.47.1-47] - 2026-11-04
 
+Commits: `4ee26ca`, `3fa5526`, `a088b58`, `99bd69e`, `df0aaae`, `e5c0096`, `bb3c5d8`, `7dfa980`, `dd8156c`
+
 ### Fixed
 
 - Voice samples in DM: no more duplicates (per-user in-flight lock, sent-state shared across Gemini models, the Samples button sends only missing voices) and no more missing voices (Gemini 429 rate limits are waited out and retried, menu shows N/M delivered)
