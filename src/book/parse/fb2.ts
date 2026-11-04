@@ -3,6 +3,8 @@ import { XMLParser } from "fast-xml-parser";
 import type { ParsedBook, BookChapter } from "../types.js";
 import { cleanBookText, splitIntoLogicalChunks } from "../chunk.js";
 import { BookParseError, decodeTextBuffer } from "./txt.js";
+import { finalizeChapters } from "./structure.js";
+import { flattenSections, parseSections } from "./fb2-sections.js";
 
 const MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 1000;
@@ -40,29 +42,6 @@ function decodeXmlBuffer(buffer: Buffer): string {
     }
   }
   return decodeTextBuffer(buffer);
-}
-
-function findTopLevelSections(body: string): { xml: string; start: number }[] {
-  const sections: { xml: string; start: number }[] = [];
-  const tagRe = /<\/?section\b[^>]*>/gi;
-  let match: RegExpExecArray | null;
-  let depth = 0;
-  let startIdx = -1;
-
-  while ((match = tagRe.exec(body)) !== null) {
-    const isClosing = match[0].startsWith("</");
-    if (!isClosing) {
-      if (depth === 0) startIdx = match.index;
-      depth++;
-    } else {
-      depth--;
-      if (depth === 0 && startIdx !== -1) {
-        sections.push({ xml: body.slice(startIdx, match.index + match[0].length), start: startIdx });
-        startIdx = -1;
-      }
-    }
-  }
-  return sections;
 }
 
 function extractAuthor(authorNode: unknown): string | undefined {
@@ -139,43 +118,21 @@ export async function parseFb2(buffer: Buffer, fileName: string): Promise<Parsed
     xmlText.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
 
   const bodyXml = bodyMatch ? bodyMatch[1] : "";
-  const sections = findTopLevelSections(bodyXml);
-
-  const rawChapters: { title: string; text: string }[] = [];
-  let foundAnyTitle = false;
-
-  for (const s of sections) {
-    const tMatch = s.xml.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-    let sTitle = "";
-    let sContent = s.xml;
-    if (tMatch) {
-      sTitle = cleanBookText(cleanXmlContent(tMatch[1]));
-      sContent = s.xml.replace(tMatch[0], "");
-      if (sTitle) foundAnyTitle = true;
-    }
-    const sText = cleanBookText(cleanXmlContent(sContent));
-    if (sText) {
-      rawChapters.push({ title: sTitle, text: sText });
-    }
-  }
-
-  if (sections.length > 0 && sections[0].start > 0 && rawChapters.length > 0) {
-    const frontText = cleanBookText(cleanXmlContent(bodyXml.slice(0, sections[0].start)));
-    if (frontText) {
-      rawChapters[0].text = frontText + "\n\n" + rawChapters[0].text;
-    }
-  }
+  const { sections, leadingText } = parseSections(bodyXml, cleanXmlContent);
+  const rawChapters = flattenSections(sections);
+  const foundAnyTitle = rawChapters.some((ch) => ch.title.length > 0);
 
   let hasToc = false;
   let chapters: BookChapter[] = [];
 
   if (rawChapters.length > 0 && foundAnyTitle) {
     hasToc = true;
-    chapters = rawChapters.map((ch, idx) => ({
-      index: idx,
-      title: ch.title || `Chapter ${idx + 1}`,
-      text: ch.text,
-    }));
+    // Front matter before the first section (no <title>) is prepended to the first
+    // chapter instead of being voiced as its own "Chapter 1".
+    if (leadingText) {
+      rawChapters.unshift({ title: "", text: leadingText });
+    }
+    chapters = finalizeChapters(rawChapters, (n) => `Section ${n}`);
   } else {
     const fullText = cleanBookText(cleanXmlContent(bodyXml));
     if (!fullText) {

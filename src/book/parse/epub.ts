@@ -3,6 +3,8 @@ import { XMLParser } from "fast-xml-parser";
 import type { ParsedBook, BookChapter } from "../types.js";
 import { cleanBookText, splitIntoLogicalChunks } from "../chunk.js";
 import { BookParseError, decodeTextBuffer } from "./txt.js";
+import { finalizeChapters } from "./structure.js";
+import { sliceTocChapters } from "./epub-slices.js";
 
 const MAX_BYTES = 200 * 1024 * 1024;
 const MAX_FILES = 2000;
@@ -168,25 +170,16 @@ export async function parseEpub(buffer: Buffer, fileName: string): Promise<Parse
   }
 
   if (tocEntries.length > 0) {
-    let firstTocSpineIdx = spinePaths.length;
-    for (const entry of tocEntries) {
-      const basePath = entry.href.split("#")[0];
-      const anchor = entry.href.includes("#") ? entry.href.split("#")[1] : null;
-      const docHtml = spineDocs.get(basePath);
-      if (!docHtml) continue;
+    const targets = tocEntries.map((entry) => {
+      const [basePath, anchor] = entry.href.split("#");
+      return { title: entry.title, basePath, anchor: anchor ?? null };
+    });
+    rawChapters.push(...sliceTocChapters(targets, spinePaths, spineDocs, cleanHtml));
 
-      const spIdx = spinePaths.indexOf(basePath);
-      if (spIdx !== -1 && spIdx < firstTocSpineIdx) firstTocSpineIdx = spIdx;
-
-      let partHtml = docHtml;
-      if (anchor) {
-        const m = docHtml.match(new RegExp(`(?:id|name)=["']${anchor}["'][^>]*>`, "i"));
-        if (m && m.index !== undefined) partHtml = docHtml.slice(m.index);
-      }
-      const text = cleanBookText(cleanHtml(partHtml));
-      if (text) rawChapters.push({ title: entry.title, text });
-    }
-
+    const firstTocSpineIdx = Math.min(
+      ...targets.map((t) => spinePaths.indexOf(t.basePath)).filter((idx) => idx !== -1),
+      spinePaths.length,
+    );
     if (rawChapters.length > 0 && firstTocSpineIdx > 0) {
       const frontTexts: string[] = [];
       for (let i = 0; i < firstTocSpineIdx; i++) {
@@ -207,7 +200,7 @@ export async function parseEpub(buffer: Buffer, fileName: string): Promise<Parse
 
   if (rawChapters.length > 0) {
     hasToc = true;
-    chapters = rawChapters.map((ch, idx) => ({ index: idx, title: ch.title || `Chapter ${idx + 1}`, text: ch.text }));
+    chapters = finalizeChapters(rawChapters, (n) => `Section ${n}`);
   } else {
     const allTexts: string[] = [];
     for (const sp of spinePaths) {
