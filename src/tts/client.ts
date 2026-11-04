@@ -2,6 +2,7 @@ import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
 import type { SynthesizeOptions } from "../book/types.js";
 import { ensurePiperService, isPiperAutostartEnabled } from "./piper-service.js";
+import { assertNotTruncated, collectInlineAudio } from "./gemini-audio.js";
 import {
   getEffectiveGeminiModel,
   getEffectiveGeminiVoice,
@@ -195,6 +196,7 @@ async function synthesizeWithGemini(
 
       const data = (await response.json()) as {
         candidates?: Array<{
+          finishReason?: string;
           content?: {
             parts?: Array<{
               inlineData?: { mimeType?: string; data?: string };
@@ -203,14 +205,19 @@ async function synthesizeWithGemini(
         }>;
       };
 
-      const audioPart = data.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data);
+      const candidate = data.candidates?.[0];
+      assertNotTruncated(candidate?.finishReason);
+      const audio = collectInlineAudio(
+        (candidate?.content?.parts ?? []).map((part) => part.inlineData ?? {}),
+        "audio/mpeg",
+      );
 
-      if (!audioPart?.inlineData?.data) {
+      if (!audio) {
         throw new Error("Gemini TTS API response does not contain audio data");
       }
 
-      const rawBuffer = Buffer.from(audioPart.inlineData.data, "base64");
-      const mimeType = audioPart.inlineData.mimeType || "audio/mpeg";
+      const rawBuffer = audio.data;
+      const mimeType = audio.mimeType;
 
       if (rawBuffer.length === 0) {
         throw new Error("Gemini TTS API returned an empty audio response");
@@ -288,16 +295,18 @@ async function synthesizeWithGeminiInteractions(
         steps?: Array<{ content?: Array<{ mime_type?: string; data?: string }> }>;
       };
 
-      const audio = data.steps
-        ?.flatMap((step) => step.content ?? [])
-        .find((item) => typeof item.data === "string" && item.data.length > 0);
+      const items = data.steps?.flatMap((step) => step.content ?? []) ?? [];
+      const audio = collectInlineAudio(
+        items.map((item) => ({ mimeType: item.mime_type, data: item.data })),
+        "audio/wav",
+      );
 
-      if (!audio?.data) {
+      if (!audio) {
         throw new Error("Gemini Interactions API response does not contain audio data");
       }
 
-      const rawBuffer = Buffer.from(audio.data, "base64");
-      const mimeType = audio.mime_type || "audio/wav";
+      const rawBuffer = audio.data;
+      const mimeType = audio.mimeType;
 
       logger.debug(
         `[TTS] Gemini Interactions generated speech audio: ${rawBuffer.length} bytes, ${mimeType}`,
