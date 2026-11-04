@@ -9,6 +9,15 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.47.1-47] - 2026-11-04
+
+### Fixed
+
+- Voice samples in DM: no more duplicates (per-user in-flight lock, sent-state shared across Gemini models, the Samples button sends only missing voices) and no more missing voices (Gemini 429 rate limits are waited out and retried, menu shows N/M delivered)
+- FB2/EPUB book parsing: nested sections become separate chapters, short front matter is merged instead of being voiced as 'Chapter 1', oversized chapters are split, EPUB chapters end at the next TOC anchor
+- Book synthesis: each sub-chunk audio is saved on disk and sent as a separate part as soon as it is ready, then one joined chapter file is sent; a chapter is marked done only after a duration sanity check; send failures and rate limits fail the chapter with retry/skip instead of silently finishing
+- Gemini TTS: all audio parts of a response are joined correctly (multi-part WAV) and MAX_TOKENS is treated as truncation
+
 ## [0.47.0] - 2026-11-03
 
 Commits: `4f1526d`, `8faa153`, `b6d8fc3`
@@ -475,7 +484,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.1-47...HEAD
+[0.47.1-47]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.0...v0.47.1-47
 [0.47.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.44.1-29...v0.45.0
