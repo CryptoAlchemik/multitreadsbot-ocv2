@@ -28,6 +28,14 @@ export interface BookChunkProgress {
   subChunkIndex: number;
 }
 
+/** Delivery progress of the chapter being synthesized; lets a resumed run skip sent parts. */
+export interface BookChapterProgress {
+  chapterIndex: number;
+  subChunkCount: number;
+  sentParts: number;
+  fullSent: boolean;
+}
+
 export interface BookState {
   id: string;
   chatId: number;
@@ -45,6 +53,7 @@ export interface BookState {
   }>;
   nextChapterIndex: number;
   awaitingContinue: boolean;
+  chapterProgress?: BookChapterProgress;
   menuMessageId?: number;
   updatedAt: number;
 }
@@ -62,3 +71,5 @@ export const BOOK_CHAPTER_MAX_CHARS = 30_000;
 export const BOOK_SUBCHUNK_TARGET_CHARS = 4_000;
 export const BOOK_SUBCHUNK_MAX_CHARS = 5_000;
 export const BOOK_SUBCHUNK_MIN_SPLIT_CHARS = 600;
+export const BOOK_CHARS_PER_SECOND = 15;
+export const BOOK_AUDIO_SAMPLE_RATE = 24_000;

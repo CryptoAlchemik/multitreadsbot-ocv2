@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { InlineKeyboard, InputFile, type Context } from "grammy";
-import { BOOK_CALLBACK_PREFIX, BOOK_CHAPTER_MAX_CHARS } from "./types.js";
+import { InlineKeyboard, type Context } from "grammy";
+import { BOOK_CALLBACK_PREFIX } from "./types.js";
 import {
   getBook,
   saveBook,
@@ -9,20 +9,15 @@ import {
   cleanupBookFiles,
   type StoredBookState,
 } from "./progress.js";
-import { splitIntoLogicalChunks } from "./chunk.js";
-import { synthesizeChapterAudio, BookSynthesisError } from "./synthesize.js";
-import {
-  formatDuration,
-  sendAudioFileWithRetry,
-  truncateCodePoints,
-} from "./text-utils.js";
+import { BookSynthesisError } from "./synthesize.js";
+import { deliverChapter } from "./chapter-delivery.js";
+import { formatDuration } from "./text-utils.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
 export { formatDuration };
 
 const activeControllers = new Map<string, AbortController>();
-const THROTTLE_MS = 3_000;
 
 export function isBookFlowRunning(bookId: string): boolean {
   return activeControllers.has(bookId);
@@ -110,65 +105,10 @@ async function processChapter(
 ): Promise<boolean> {
   const chapter = book.chapters[chapterIndex];
   if (!chapter) return false;
-  const bookDir = getBookDataDir(book.id);
-  const chapterPath = path.join(bookDir, "chapters", `chapter-${chapter.index}.txt`);
+  const chapterPath = path.join(getBookDataDir(book.id), "chapters", `chapter-${chapter.index}.txt`);
   const fullText = await fs.readFile(chapterPath, "utf8");
 
-  const parts =
-    fullText.length > BOOK_CHAPTER_MAX_CHARS ? splitIntoLogicalChunks(fullText) : [fullText];
-  const stopKb = new InlineKeyboard().text(t("book.button.stop"), `${BOOK_CALLBACK_PREFIX}${book.id}:stop`);
-  let statusMsgId: number | undefined;
-  let lastEdit = 0;
-
-  for (let i = 0; i < parts.length; i += 1) {
-    if (signal.aborted) throw new BookSynthesisError("Synthesis aborted", "ABORTED");
-    const partTitle = parts.length > 1 ? `${chapter.title} (${i + 1}/${parts.length})` : chapter.title;
-
-    const audio = await synthesizeChapterAudio(
-      parts[i],
-      { model: book.voice?.model ?? "gemini-3.8-flash-tts", voice: book.voice?.voice ?? "Kore", signal },
-      {
-        onProgress: (done, total) => {
-          const now = Date.now();
-          if (now - lastEdit < THROTTLE_MS) return;
-          lastEdit = now;
-          const text = t("book.status.progress", {
-            current: chapterIndex + 1,
-            total: book.chapters.length,
-            title: partTitle,
-            done,
-            subChunks: total,
-          });
-          if (!statusMsgId) {
-            void api.sendMessage(book.chatId, text, { message_thread_id: book.threadId, reply_markup: stopKb })
-              .then((m) => { statusMsgId = m.message_id; })
-              .catch(() => {});
-          } else {
-            void api.editMessageText(book.chatId, statusMsgId, text, { reply_markup: stopKb }).catch(() => {});
-          }
-        },
-      },
-    );
-
-    if (statusMsgId) {
-      await api.deleteMessage(book.chatId, statusMsgId).catch(() => {});
-      statusMsgId = undefined;
-    }
-
-    const rawCaption = t("book.audio_caption", {
-      chapter: partTitle,
-      duration: formatDuration(audio.durationSec),
-      book: book.title,
-    });
-    const caption = truncateCodePoints(rawCaption, 1024, "…");
-    await sendAudioFileWithRetry(api, book.chatId, new InputFile(audio.data, `${partTitle}.ogg`), {
-      message_thread_id: book.threadId,
-      title: truncateCodePoints(partTitle, 64),
-      performer: truncateCodePoints(book.title, 64),
-      caption,
-      duration: Math.round(audio.durationSec),
-    });
-  }
+  await deliverChapter(api, book, chapterIndex, fullText, signal);
 
   chapter.status = "done";
   saveBook(book);
