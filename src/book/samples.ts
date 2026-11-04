@@ -144,7 +144,6 @@ async function runSamples(
     try {
       await deliverVoice(api, userId, model, voice, sleep);
       result.sent.push(voice);
-      await sleep(SEND_INTERVAL_MS);
     } catch (err) {
       if (isDmBlocked(err)) {
         logger.warn(`[BookSamples] User ${userId} blocked DM or chat not found: ${String(err)}`);
@@ -161,6 +160,8 @@ async function runSamples(
       logger.error(`[BookSamples] Failed to send voice sample ${voice} to user ${userId}`, err);
       result.failed.push({ voice, reason: err instanceof Error ? err.message : String(err) });
     }
+    // Paced after success and after a failed send, so the next Telegram call stays within the limit.
+    await sleep(SEND_INTERVAL_MS);
   }
 
   return result;

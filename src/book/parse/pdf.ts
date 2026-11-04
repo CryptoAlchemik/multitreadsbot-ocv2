@@ -112,7 +112,7 @@ export async function parsePdf(buffer: Buffer, fileName: string): Promise<Parsed
     hasToc = true;
     chapters = rawChapters.map((ch, idx) => ({
       index: idx,
-      title: ch.title || `Chapter ${idx + 1}`,
+      title: ch.title || `Section ${idx + 1}`,
       text: ch.text,
     }));
   } else {
