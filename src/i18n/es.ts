@@ -721,8 +721,11 @@ export const es: I18nDictionary = {
     "📑 No se encontró índice. El libro se dividió en {count} partes lógicas (~20–30k caracteres cada una).",
   "book.menu.title":
     "🔊 <b>Configuración de audiolibro:</b> {title}\nCapítulos / partes: {count}\n\nSeleccione modelo y voz para la síntesis:",
-  "book.menu.samples_checking": "🎧 Enviando muestras de voz a su chat privado...",
+  "book.menu.samples_checking":
+    "🎧 Enviando muestras de voz a su chat privado: {delivered}/{total} entregadas...",
   "book.menu.samples_sent": "🎧 Muestras de voz enviadas a su chat privado.",
+  "book.menu.samples_partial":
+    "🎧 Muestras de voz: {delivered}/{total} entregadas, el envío continúa. Pulse Muestras para reintentar las que faltan.",
   "book.menu.samples_dm_blocked":
     "⚠️ No se pudieron enviar muestras por privado. Inicie el bot en el chat privado primero.",
   "book.button.send_samples": "🎧 Muestras a DM",

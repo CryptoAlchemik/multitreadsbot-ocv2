@@ -2,10 +2,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { InputFile, type Api } from "grammy";
 import { logger } from "../utils/logger.js";
-import { getRuntimePaths } from "../runtime/paths.js";
 import { GEMINI_TTS_VOICES } from "../tts/selection.js";
 import { synthesizeGeminiSpeech } from "../tts/client.js";
+import { getTelegramRetryAfterMs } from "../bot/utils/send-with-markdown-fallback.js";
 import { concatWavToPcm, encodePcmToOgg } from "./audio-join.js";
+import { isTtsRateLimitError, withTtsRateLimitRetry, type SleepFn } from "./rate-limit.js";
+import {
+  getDeliveredRecord,
+  saveSampleRecord,
+  type SampleRecord,
+} from "./samples-state.js";
+
+export {
+  flushBookSamplesState,
+  getSamplesStatus,
+  initBookSamplesState,
+  type SampleRecord,
+  type SamplesStatus,
+} from "./samples-state.js";
 
 export const SAMPLE_TEXT_RU =
   "В тишине вечерней библиотеки шелестели страницы старых книг, хранящих забытые тайны столетий. За окном мягко падал первый снег, укутывая город в безмолвный белый покров.";
@@ -24,82 +38,27 @@ const VOICE_DESCRIPTIONS: Record<string, string> = {
   Orus: "Steady, authoritative",
 };
 
-export interface SamplesStatus {
-  userId: number;
-  sentVoices: string[];
-  missingVoices: string[];
-}
+/** Telegram allows roughly one message per second per chat; keep sends paced. */
+const SEND_INTERVAL_MS = 1100;
+const MAX_TELEGRAM_ATTEMPTS = 3;
 
-export interface SampleRecord {
-  messageId: number;
-  fileId: string;
-  sentAt: number;
-}
-
-type SamplesCache = Record<string, Record<string, Record<string, SampleRecord>>>;
-
-let stateFilePath: string | null = null;
-let stateCache: SamplesCache = {};
 let audioCacheDir = "/var/opt/opencode-scratch/book-samples";
 
 export function setSamplesAudioCacheDirForTest(dir: string): void {
   audioCacheDir = dir;
 }
 
-export function initBookSamplesState(filePath: string): void {
-  stateFilePath = filePath;
-  stateCache = {};
-  if (fs.existsSync(filePath)) {
-    try {
-      stateCache = JSON.parse(fs.readFileSync(filePath, "utf8")) as SamplesCache;
-    } catch (e) {
-      logger.warn(`[BookSamples] Failed to read ${filePath}, resetting`, e);
-      stateCache = {};
-    }
-  }
+export interface SamplesRunResult {
+  sent: string[];
+  skipped: string[];
+  failed: Array<{ voice: string; reason: string }>;
+  dmBlocked: boolean;
 }
 
-export function flushBookSamplesState(): void {
-  const targetPath = stateFilePath ?? path.join(getRuntimePaths().appHome, "book-samples.json");
-  const tmpPath = `${targetPath}.tmp`;
-  try {
-    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    fs.writeFileSync(tmpPath, JSON.stringify(stateCache, null, 2), "utf8");
-    fs.renameSync(tmpPath, targetPath);
-  } catch (error) {
-    logger.warn("[BookSamples] Failed to persist state", error);
-  }
-}
+const activeRuns = new Map<number, Promise<SamplesRunResult>>();
 
-function loadStateIfNeeded(): void {
-  if (!stateFilePath) {
-    initBookSamplesState(path.join(getRuntimePaths().appHome, "book-samples.json"));
-  }
-}
-
-function getRecord(userId: number, model: string, voice: string): SampleRecord | undefined {
-  loadStateIfNeeded();
-  return stateCache[String(userId)]?.[model]?.[voice];
-}
-
-function saveRecord(userId: number, model: string, voice: string, record: SampleRecord): void {
-  loadStateIfNeeded();
-  const uKey = String(userId);
-  if (!stateCache[uKey]) stateCache[uKey] = {};
-  if (!stateCache[uKey][model]) stateCache[uKey][model] = {};
-  stateCache[uKey][model][voice] = record;
-  flushBookSamplesState();
-}
-
-export async function getSamplesStatus(
-  userId: number,
-  model = "gemini-3.8-flash-tts",
-): Promise<SamplesStatus> {
-  loadStateIfNeeded();
-  const userModelVoices = stateCache[String(userId)]?.[model] ?? {};
-  const sentVoices = GEMINI_TTS_VOICES.filter((v) => Boolean(userModelVoices[v]));
-  const missingVoices = GEMINI_TTS_VOICES.filter((v) => !userModelVoices[v]);
-  return { userId, sentVoices, missingVoices };
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function isDmBlocked(err: unknown): boolean {
@@ -129,76 +88,103 @@ async function getOrSynthesizeSampleOgg(model: string, voice: string): Promise<B
   return ogg;
 }
 
-export async function ensureVoiceSamplesSent(
+/** Retries a Telegram call on `retry_after` (429) a bounded number of times. */
+async function withTelegramRetry<T>(operation: () => Promise<T>, sleep: SleepFn): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation();
+    } catch (err) {
+      const waitMs = getTelegramRetryAfterMs(err);
+      if (!waitMs || attempt >= MAX_TELEGRAM_ATTEMPTS) throw err;
+      logger.warn(`[BookSamples] Telegram rate limit, waiting ${waitMs}ms`);
+      await sleep(waitMs + 100);
+    }
+  }
+}
+
+async function deliverVoice(
   api: Api,
   userId: number,
   model: string,
-  options?: {
-    voices?: string[];
-    force?: boolean;
-    onProgress?: (sent: number, total: number) => void;
-    sleepFn?: (ms: number) => Promise<void>;
-  },
-): Promise<{
-  sent: string[];
-  skipped: string[];
-  failed: Array<{ voice: string; reason: string }>;
-  dmBlocked: boolean;
-}> {
-  loadStateIfNeeded();
-  const voices = options?.voices ?? [...GEMINI_TTS_VOICES];
-  const sleep = options?.sleepFn ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
-  const sent: string[] = [];
-  const skipped: string[] = [];
-  const failed: Array<{ voice: string; reason: string }> = [];
+  voice: string,
+  sleep: SleepFn,
+): Promise<void> {
+  const ogg = await withTtsRateLimitRetry(() => getOrSynthesizeSampleOgg(model, voice), sleep);
+  const desc = VOICE_DESCRIPTIONS[voice];
+  const caption = desc ? `🎙 ${voice} — ${desc}` : `🎙 ${voice}`;
+  const sentMsg = await withTelegramRetry(
+    () => api.sendVoice(userId, new InputFile(ogg, `${voice}.ogg`), { caption }),
+    sleep,
+  );
+  if (!sentMsg.message_id) {
+    throw new Error("Telegram returned no message_id for voice sample");
+  }
+  const record: SampleRecord = {
+    messageId: sentMsg.message_id,
+    fileId: sentMsg.voice?.file_id ?? "",
+    sentAt: Date.now(),
+  };
+  saveSampleRecord(userId, model, voice, record);
+}
 
-  for (let i = 0; i < voices.length; i++) {
-    const voice = voices[i];
-    const existing = getRecord(userId, model, voice);
+async function runSamples(
+  api: Api,
+  userId: number,
+  model: string,
+  sleep: SleepFn,
+): Promise<SamplesRunResult> {
+  const result: SamplesRunResult = { sent: [], skipped: [], failed: [], dmBlocked: false };
 
-    if (existing && !options?.force) {
-      skipped.push(voice);
+  for (const voice of GEMINI_TTS_VOICES) {
+    if (getDeliveredRecord(userId, voice)) {
+      result.skipped.push(voice);
       continue;
     }
 
-    const desc = VOICE_DESCRIPTIONS[voice];
-    const caption = desc ? `🎙 ${voice} — ${desc}` : `🎙 ${voice}`;
-
     try {
-      let sentMsg;
-      if (existing?.fileId && options?.force) {
-        sentMsg = await api.sendVoice(userId, existing.fileId, { caption });
-      } else {
-        const audioBuf = await getOrSynthesizeSampleOgg(model, voice);
-        sentMsg = await api.sendVoice(userId, new InputFile(audioBuf, `${voice}.ogg`), { caption });
-      }
-
-      saveRecord(userId, model, voice, {
-        messageId: sentMsg.message_id,
-        fileId: sentMsg.voice?.file_id ?? "",
-        sentAt: Date.now(),
-      });
-      sent.push(voice);
-      options?.onProgress?.(sent.length, voices.length);
-      await sleep(250);
+      await deliverVoice(api, userId, model, voice, sleep);
+      result.sent.push(voice);
+      await sleep(SEND_INTERVAL_MS);
     } catch (err) {
       if (isDmBlocked(err)) {
         logger.warn(`[BookSamples] User ${userId} blocked DM or chat not found: ${String(err)}`);
-        failed.push({ voice, reason: "DM blocked" });
-        return { sent, skipped, failed, dmBlocked: true };
+        result.failed.push({ voice, reason: "DM blocked" });
+        result.dmBlocked = true;
+        return result;
       }
-
-      const retryAfter = (err as { parameters?: { retry_after?: number } })?.parameters?.retry_after;
-      if (retryAfter) {
-        await sleep(retryAfter * 1000);
-        i--;
-        continue;
+      if (isTtsRateLimitError(err)) {
+        // Still rate limited after waiting: pause the run, the user can retry later.
+        logger.warn(`[BookSamples] TTS still rate limited, pausing samples for user ${userId}`);
+        result.failed.push({ voice, reason: "rate limited" });
+        return result;
       }
-
       logger.error(`[BookSamples] Failed to send voice sample ${voice} to user ${userId}`, err);
-      failed.push({ voice, reason: err instanceof Error ? err.message : String(err) });
+      result.failed.push({ voice, reason: err instanceof Error ? err.message : String(err) });
     }
   }
 
-  return { sent, skipped, failed, dmBlocked: false };
+  return result;
+}
+
+/**
+ * Sends the voice samples that the user has not received yet.
+ *
+ * Calls for the same user share one in-flight run (no duplicate sends). Each
+ * delivered voice is persisted right after Telegram returns a message_id.
+ */
+export function ensureVoiceSamplesSent(
+  api: Api,
+  userId: number,
+  model: string,
+  options?: { sleepFn?: SleepFn },
+): Promise<SamplesRunResult> {
+  const running = activeRuns.get(userId);
+  if (running) return running;
+
+  const sleep = options?.sleepFn ?? defaultSleep;
+  const run = runSamples(api, userId, model, sleep).finally(() => {
+    activeRuns.delete(userId);
+  });
+  activeRuns.set(userId, run);
+  return run;
 }

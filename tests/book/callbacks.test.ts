@@ -4,14 +4,11 @@ import { saveBook, resetBookProgressState, getBook } from "../../src/book/progre
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../../src/tts/selection.js";
 
 vi.mock("../../src/book/samples.js", () => ({
-  getSamplesStatus: vi.fn().mockResolvedValue({ userId: 42, sentVoices: [], missingVoices: [] }),
-  ensureVoiceSamplesSent: vi.fn().mockResolvedValue({
-    sent: ["Kore"],
-    skipped: [],
-    failed: [],
-    dmBlocked: false,
-  }),
+  getSamplesStatus: vi.fn(),
+  ensureVoiceSamplesSent: vi.fn(),
 }));
+
+import { ensureVoiceSamplesSent, getSamplesStatus } from "../../src/book/samples.js";
 
 vi.mock("../../src/book/flow.js", () => ({
   runBookFlow: vi.fn(),
@@ -24,7 +21,13 @@ import { runBookFlow, abortBookFlow } from "../../src/book/flow.js";
 describe("book callbacks", () => {
   beforeEach(() => {
     resetBookProgressState();
-    vi.clearAllMocks();
+    vi.mocked(getSamplesStatus).mockResolvedValue({ userId: 42, sentVoices: [], missingVoices: [] });
+    vi.mocked(ensureVoiceSamplesSent).mockResolvedValue({
+      sent: ["Kore"],
+      skipped: [],
+      failed: [],
+      dmBlocked: false,
+    });
   });
 
   function makeContext(data?: string, fromId = 42) {
@@ -104,6 +107,34 @@ describe("book callbacks", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenCalledTimes(1);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
     expect(runBookFlow).toHaveBeenCalled();
+  });
+
+  it("samples button sends only missing voices and does not force resend", async () => {
+    vi.mocked(getSamplesStatus).mockResolvedValue({
+      userId: 42,
+      sentVoices: ["Kore"],
+      missingVoices: ["Puck"],
+    });
+    saveBook({
+      id: "b2",
+      chatId: 100,
+      threadId: 200,
+      userId: 42,
+      title: "My Book",
+      format: "txt",
+      sourcePath: "",
+      voice: { provider: "gemini", model: GEMINI_TTS_MODELS[0], voice: "Kore" },
+      menuMessageId: 10,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      updatedAt: Date.now(),
+    });
+
+    await handleBookCallback(makeContext("book:b2:s", 42));
+
+    // Exactly three arguments: no `force` option, so delivered voices are never resent.
+    expect(ensureVoiceSamplesSent).toHaveBeenCalledWith(expect.anything(), 42, GEMINI_TTS_MODELS[0]);
   });
 
   it("updates model when m:<idx> is pressed", async () => {

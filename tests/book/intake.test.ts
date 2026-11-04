@@ -16,8 +16,8 @@ vi.mock("../../src/book/toc.js", () => ({
 }));
 
 vi.mock("../../src/book/samples.js", () => ({
-  getSamplesStatus: vi.fn().mockResolvedValue({ userId: 42, sentVoices: [], missingVoices: [] }),
-  ensureVoiceSamplesSent: vi.fn().mockResolvedValue({ sent: [], skipped: [], failed: [], dmBlocked: false }),
+  getSamplesStatus: vi.fn(),
+  ensureVoiceSamplesSent: vi.fn(),
 }));
 
 vi.mock("../../src/bot/utils/telegram-download.js", () => ({
@@ -42,11 +42,19 @@ import { parseBook, detectBookFormat } from "../../src/book/parse/index.js";
 import { formatToc, splitTocForMessages } from "../../src/book/toc.js";
 import { downloadTelegramFileByUrl } from "../../src/bot/utils/telegram-download.js";
 import { getClientForServer } from "../../src/server/client-scope.js";
+import { ensureVoiceSamplesSent, getSamplesStatus } from "../../src/book/samples.js";
 
 describe("book intake", () => {
   const bookId = "intake_test_book";
 
   beforeEach(() => {
+    vi.mocked(getSamplesStatus).mockResolvedValue({ userId: 42, sentVoices: [], missingVoices: [] });
+    vi.mocked(ensureVoiceSamplesSent).mockResolvedValue({
+      sent: [],
+      skipped: [],
+      failed: [],
+      dmBlocked: false,
+    });
     resetBookProgressState();
     vi.clearAllMocks();
     vi.mocked(downloadTelegramFileByUrl).mockResolvedValue(Buffer.from("dummy-book-bytes"));

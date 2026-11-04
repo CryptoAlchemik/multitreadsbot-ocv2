@@ -55,8 +55,11 @@ export const fr: I18nDictionary = {
     "📑 Aucune table des matières trouvée. Le livre a été divisé en {count} parties logiques (~20–30k caractères chacune).",
   "book.menu.title":
     "🔊 <b>Configuration du livre audio:</b> {title}\nChapitres / parties: {count}\n\nSélectionnez le modèle et la voix pour la synthèse:",
-  "book.menu.samples_checking": "🎧 Envoi des échantillons de voix dans votre chat privé...",
+  "book.menu.samples_checking":
+    "🎧 Envoi des échantillons de voix dans votre chat privé : {delivered}/{total} livrés...",
   "book.menu.samples_sent": "🎧 Échantillons de voix envoyés dans votre chat privé.",
+  "book.menu.samples_partial":
+    "🎧 Échantillons de voix : {delivered}/{total} livrés, l'envoi continue. Appuyez sur Échantillons pour réessayer les manquants.",
   "book.menu.samples_dm_blocked":
     "⚠️ Impossible d'envoyer les échantillons en privé. Démarrez d'abord le bot en chat privé.",
   "book.button.send_samples": "🎧 Échantillons en MP",

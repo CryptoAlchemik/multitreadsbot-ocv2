@@ -11,6 +11,19 @@ import { getSamplesStatus, ensureVoiceSamplesSent } from "./samples.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
+export interface BookMenuOptions {
+  dmBlocked?: boolean;
+  samplesPending?: boolean;
+  /** Number of voice samples already delivered to the user's DM. */
+  delivered?: number;
+}
+
+export interface SamplesRunSummary {
+  dmBlocked: boolean;
+  delivered: number;
+  total: number;
+}
+
 export function getDefaultModel(): string {
   if (GEMINI_TTS_MODELS.includes("gemini-3.8-flash-tts")) {
     return "gemini-3.8-flash-tts";
@@ -29,10 +42,7 @@ export function formatModelLabel(model: string, isSelected: boolean): string {
   return isSelected ? `✅ ${short}` : short;
 }
 
-export function buildBookMenuKeyboard(
-  book: StoredBookState,
-  options: { dmBlocked?: boolean; samplesPending?: boolean } = {},
-): InlineKeyboard {
+export function buildBookMenuKeyboard(book: StoredBookState, options: BookMenuOptions = {}): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   const currentModel = book.voice?.model ?? getDefaultModel();
   const currentVoice = book.voice?.voice ?? getDefaultVoice();
@@ -57,7 +67,7 @@ export function buildBookMenuKeyboard(
   }
   keyboard.row();
 
-  // Samples button (or retry if DM blocked)
+  // Samples button (sends only the missing voices; label says retry when DM was blocked)
   const samplesLabel = options.dmBlocked
     ? t("book.button.retry_samples")
     : t("book.button.send_samples");
@@ -69,22 +79,23 @@ export function buildBookMenuKeyboard(
   return keyboard;
 }
 
-export function buildBookMenuText(
-  book: StoredBookState,
-  options: { dmBlocked?: boolean; samplesPending?: boolean } = {},
-): string {
+export function buildBookMenuText(book: StoredBookState, options: BookMenuOptions = {}): string {
   const base = t("book.menu.title", {
     title: book.title || "Audiobook",
     count: book.chapters?.length ?? 0,
   });
+  const total = GEMINI_TTS_VOICES.length;
+  const delivered = options.delivered ?? 0;
 
   const lines = [base];
   if (options.samplesPending) {
-    lines.push(`\n${t("book.menu.samples_checking")}`);
+    lines.push(`\n${t("book.menu.samples_checking", { delivered, total })}`);
   } else if (options.dmBlocked) {
     lines.push(`\n${t("book.menu.samples_dm_blocked")}`);
-  } else {
+  } else if (delivered >= total) {
     lines.push(`\n${t("book.menu.samples_sent")}`);
+  } else {
+    lines.push(`\n${t("book.menu.samples_partial", { delivered, total })}`);
   }
 
   return lines.join("\n");
@@ -94,23 +105,42 @@ export async function checkAndSendSamples(
   api: Context["api"],
   userId: number,
   model: string,
-  onStatusChange?: (status: { dmBlocked: boolean; pending: boolean }) => void,
-): Promise<{ dmBlocked: boolean }> {
+): Promise<SamplesRunSummary> {
+  let dmBlocked = false;
   try {
-    const status = await getSamplesStatus(userId, model);
-    if (status.missingVoices.length === 0) {
-      return { dmBlocked: false };
-    }
-
-    onStatusChange?.({ dmBlocked: false, pending: true });
-    const result = await ensureVoiceSamplesSent(api, userId, model, {
-      voices: status.missingVoices,
-    });
-    return { dmBlocked: result.dmBlocked };
+    const run = await ensureVoiceSamplesSent(api, userId, model);
+    dmBlocked = run.dmBlocked;
   } catch (err) {
     logger.warn("[BookMenu] Failed checking/sending voice samples", err);
-    return { dmBlocked: false };
   }
+  const status = await getSamplesStatus(userId);
+  return { dmBlocked, delivered: status.sentVoices.length, total: GEMINI_TTS_VOICES.length };
+}
+
+/**
+ * Runs the samples delivery in the background and re-renders the menu text
+ * once it finishes. Concurrent calls for the same user share one run.
+ */
+export function startSamplesRun(
+  api: Context["api"],
+  book: StoredBookState,
+  model: string,
+  menuMessageId: number | undefined,
+): void {
+  void checkAndSendSamples(api, book.userId, model).then(async (summary) => {
+    if (!menuMessageId) return;
+    const text = buildBookMenuText(book, { dmBlocked: summary.dmBlocked, delivered: summary.delivered });
+    const keyboard = buildBookMenuKeyboard(book, { dmBlocked: summary.dmBlocked });
+    await api
+      .editMessageText(book.chatId, menuMessageId, text, {
+        reply_markup: keyboard,
+        parse_mode: "HTML",
+      })
+      .catch((err) => {
+        // Includes "message is not modified" when nothing changed
+        logger.debug("[BookMenu] Samples menu not re-rendered", err);
+      });
+  });
 }
 
 export async function sendBookMenu(ctx: Context, book: StoredBookState): Promise<void> {
@@ -123,8 +153,10 @@ export async function sendBookMenu(ctx: Context, book: StoredBookState): Promise
     saveBook(book);
   }
 
-  const keyboard = buildBookMenuKeyboard(book, { samplesPending: true });
-  const text = buildBookMenuText(book, { samplesPending: true });
+  const status = await getSamplesStatus(book.userId);
+  const options: BookMenuOptions = { samplesPending: true, delivered: status.sentVoices.length };
+  const keyboard = buildBookMenuKeyboard(book, options);
+  const text = buildBookMenuText(book, options);
 
   const sent = await ctx.api.sendMessage(book.chatId, text, {
     message_thread_id: book.threadId,
@@ -136,25 +168,13 @@ export async function sendBookMenu(ctx: Context, book: StoredBookState): Promise
   book.status = "configuring";
   saveBook(book);
 
-  // Background samples check
-  void checkAndSendSamples(ctx.api, book.userId, book.voice.model).then(async (res) => {
-    if (book.menuMessageId) {
-      const updatedKeyboard = buildBookMenuKeyboard(book, { dmBlocked: res.dmBlocked });
-      const updatedText = buildBookMenuText(book, { dmBlocked: res.dmBlocked });
-      await ctx.api
-        .editMessageText(book.chatId, book.menuMessageId, updatedText, {
-          reply_markup: updatedKeyboard,
-          parse_mode: "HTML",
-        })
-        .catch(() => {});
-    }
-  });
+  startSamplesRun(ctx.api, book, book.voice.model, sent.message_id);
 }
 
 export async function updateBookMenu(
   ctx: Context,
   book: StoredBookState,
-  options: { dmBlocked?: boolean; samplesPending?: boolean } = {},
+  options: BookMenuOptions = {},
 ): Promise<void> {
   const messageId = book.menuMessageId ?? ctx.callbackQuery?.message?.message_id;
   if (!messageId) return;
