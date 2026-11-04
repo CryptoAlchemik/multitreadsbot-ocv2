@@ -964,8 +964,11 @@ export const en = {
     "📑 No table of contents found. The book has been split into {count} logical parts (~20–30k characters each).",
   "book.menu.title":
     "🔊 <b>Audiobook setup:</b> {title}\nChapters / parts: {count}\n\nSelect model and voice for synthesis:",
-  "book.menu.samples_checking": "🎧 Sending voice samples to your private chat...",
+  "book.menu.samples_checking":
+    "🎧 Sending voice samples to your private chat: {delivered}/{total} delivered...",
   "book.menu.samples_sent": "🎧 Voice samples sent to your private chat.",
+  "book.menu.samples_partial":
+    "🎧 Voice samples: {delivered}/{total} delivered, sending continues. Press Samples to retry the missing ones.",
   "book.menu.samples_dm_blocked":
     "⚠️ Could not send samples to DM. Please start the bot in private chat first.",
   "book.button.send_samples": "🎧 Send samples to DM",

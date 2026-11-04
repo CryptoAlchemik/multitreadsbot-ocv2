@@ -82,8 +82,24 @@ describe("book menu", () => {
     const textBlocked = buildBookMenuText(sampleBook, { dmBlocked: true });
     expect(textBlocked).toContain("War and Peace");
 
-    const textSent = buildBookMenuText(sampleBook, { samplesPending: false, dmBlocked: false });
+    const textSent = buildBookMenuText(sampleBook, { delivered: GEMINI_TTS_VOICES.length });
     expect(textSent).toContain("War and Peace");
+  });
+
+  it("shows how many of N voices were delivered when some are missing", () => {
+    const text = buildBookMenuText(sampleBook, { delivered: 4 });
+    expect(text).toContain(`4/${GEMINI_TTS_VOICES.length}`);
+    expect(text).toContain("sending continues");
+  });
+
+  it("does not claim all samples were sent while voices are still missing", () => {
+    const text = buildBookMenuText(sampleBook, { delivered: 0 });
+    expect(text).not.toContain("Voice samples sent to your private chat.");
+  });
+
+  it("shows all-sent text only when every voice was delivered", () => {
+    const text = buildBookMenuText(sampleBook, { delivered: GEMINI_TTS_VOICES.length });
+    expect(text).toContain("Voice samples sent to your private chat.");
   });
 
   beforeEach(() => {
@@ -100,13 +116,11 @@ describe("book menu", () => {
     });
   });
 
-  it("calls checkAndSendSamples and returns dmBlocked status", async () => {
-    const api = {} as any;
+  it("runs the shared samples send and reports delivered/total counts", async () => {
+    const api = {} as never;
     const res = await checkAndSendSamples(api, 42, "gemini-3.8-flash-tts");
-    expect(getSamplesStatus).toHaveBeenCalledWith(42, "gemini-3.8-flash-tts");
-    expect(ensureVoiceSamplesSent).toHaveBeenCalledWith(api, 42, "gemini-3.8-flash-tts", {
-      voices: ["Kore"],
-    });
-    expect(res.dmBlocked).toBe(false);
+    expect(ensureVoiceSamplesSent).toHaveBeenCalledWith(api, 42, "gemini-3.8-flash-tts");
+    expect(getSamplesStatus).toHaveBeenCalledWith(42);
+    expect(res).toEqual({ dmBlocked: false, delivered: 0, total: GEMINI_TTS_VOICES.length });
   });
 });

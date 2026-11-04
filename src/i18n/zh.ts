@@ -641,8 +641,10 @@ export const zh: I18nDictionary = {
     "📑 未找到目录。本书已拆分为 {count} 个逻辑部分（每部分约 2–3 万字）。",
   "book.menu.title":
     "🔊 <b>有声书设置：</b>{title}\n章节/部分数：{count}\n\n请选择合成所用的模型和音色：",
-  "book.menu.samples_checking": "🎧 正在将声音示例发送至您的私聊...",
+  "book.menu.samples_checking": "🎧 正在将声音示例发送至您的私聊：已送达 {delivered}/{total}...",
   "book.menu.samples_sent": "🎧 声音示例已发送至您的私聊。",
+  "book.menu.samples_partial":
+    "🎧 声音示例：已送达 {delivered}/{total}，仍在继续发送。点击“发送示例”可重试缺失的部分。",
   "book.menu.samples_dm_blocked": "⚠️ 无法通过私聊发送示例。请先在私聊中启动该 Bot。",
   "book.button.send_samples": "🎧 发送音色示例到私聊",
   "book.button.retry_samples": "🔁 重新发送示例",

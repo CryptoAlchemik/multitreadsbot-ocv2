@@ -724,8 +724,11 @@ export const de: I18nDictionary = {
     "📑 Kein Inhaltsverzeichnis gefunden. Das Buch wurde in {count} logische Teile (~20–30k Zeichen) aufgeteilt.",
   "book.menu.title":
     "🔊 <b>Hörbuch-Einstellungen:</b> {title}\nKapitel / Teile: {count}\n\nWählen Sie Modell und Stimme für die Synthese:",
-  "book.menu.samples_checking": "🎧 Sprachbeispiele werden in Ihren privaten Chat gesendet...",
+  "book.menu.samples_checking":
+    "🎧 Sprachbeispiele werden in Ihren privaten Chat gesendet: {delivered}/{total} zugestellt...",
   "book.menu.samples_sent": "🎧 Sprachbeispiele an Ihren privaten Chat gesendet.",
+  "book.menu.samples_partial":
+    "🎧 Sprachbeispiele: {delivered}/{total} zugestellt, das Senden läuft weiter. Mit „Proben senden“ die fehlenden erneut anfordern.",
   "book.menu.samples_dm_blocked":
     "⚠️ Sprachbeispiele konnten nicht gesendet werden. Bitte starten Sie den Bot zuerst im privaten Chat.",
   "book.button.send_samples": "🎧 Proben an DM",

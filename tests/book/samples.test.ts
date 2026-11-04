@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { pcmToWav } from "../../src/tts/client.js";
+import { pcmToWav, TtsProviderError } from "../../src/tts/client.js";
+import { GEMINI_TTS_VOICES } from "../../src/tts/selection.js";
 
 // Mock synthesizeGeminiSpeech
 vi.mock("../../src/tts/client.js", async (importOriginal) => {
@@ -23,12 +24,28 @@ import {
   setSamplesAudioCacheDirForTest,
 } from "../../src/book/samples.js";
 
+const MODEL = "gemini-3.8-flash-tts";
+const USER = 12345;
+
 function makeWav(): Buffer {
   const sampleRate = 24000;
   // 0.1 sec of audio
   const pcm = Buffer.alloc(2400 * 2, 0);
   return pcmToWav(pcm, sampleRate);
 }
+
+function makeApi() {
+  let nextMessageId = 100;
+  return {
+    sendVoice: vi.fn().mockImplementation(async (_chatId: number, file: { filename?: string }) => {
+      nextMessageId += 1;
+      const voice = String(file.filename ?? "").replace(/\.ogg$/, "");
+      return { message_id: nextMessageId, voice: { file_id: `file_${voice}` } };
+    }),
+  };
+}
+
+const noSleep = vi.fn().mockResolvedValue(undefined);
 
 describe("book samples", () => {
   let tmpDir: string;
@@ -50,166 +67,175 @@ describe("book samples", () => {
     expect(SAMPLE_TEXT_EN.length).toBeGreaterThan(50);
   });
 
-  it("reports all voices missing initially, then sent once completed", async () => {
-    const statusBefore = await getSamplesStatus(12345, "gemini-3.8-flash-tts");
-    expect(statusBefore.sentVoices).toEqual([]);
-    expect(statusBefore.missingVoices.length).toBeGreaterThan(0);
+  it("reports all voices missing initially, then sent once delivered", async () => {
+    const before = await getSamplesStatus(USER);
+    expect(before.sentVoices).toEqual([]);
+    expect(before.missingVoices).toEqual([...GEMINI_TTS_VOICES]);
 
-    const mockApi = {
-      sendVoice: vi.fn().mockResolvedValue({
-        message_id: 101,
-        voice: { file_id: "file_voice_101" },
-      }),
-    };
+    const api = makeApi();
+    const result = await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn: noSleep });
 
-    const result = await ensureVoiceSamplesSent(
-      mockApi as never,
-      12345,
-      "gemini-3.8-flash-tts",
-      {
-        voices: ["Kore"],
-        sleepFn: vi.fn().mockResolvedValue(undefined),
-      },
-    );
-
-    expect(result.sent).toEqual(["Kore"]);
-    expect(result.skipped).toEqual([]);
+    expect(result.sent).toEqual([...GEMINI_TTS_VOICES]);
+    expect(result.failed).toEqual([]);
     expect(result.dmBlocked).toBe(false);
 
-    const statusAfter = await getSamplesStatus(12345, "gemini-3.8-flash-tts");
-    expect(statusAfter.sentVoices).toContain("Kore");
-    expect(statusAfter.missingVoices).not.toContain("Kore");
+    const after = await getSamplesStatus(USER);
+    expect(after.missingVoices).toEqual([]);
   });
 
-  it("skips voices already recorded as sent without re-synthesizing", async () => {
-    const mockApi = {
-      sendVoice: vi.fn().mockResolvedValue({
-        message_id: 101,
-        voice: { file_id: "file_kore" },
-      }),
-    };
+  it("delivers each voice exactly once when called concurrently (in-flight lock)", async () => {
+    const api = makeApi();
+    const [a, b, c] = await Promise.all([
+      ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn: noSleep }),
+      ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn: noSleep }),
+      ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn: noSleep }),
+    ]);
 
-    const sleepFn = vi.fn().mockResolvedValue(undefined);
-
-    // First send
-    await ensureVoiceSamplesSent(mockApi as never, 12345, "gemini-3.8-flash-tts", {
-      voices: ["Kore"],
-      sleepFn,
-    });
-    expect(mockApi.sendVoice).toHaveBeenCalledTimes(1);
-    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(1);
-
-    // Second call: should skip Kore
-    const result2 = await ensureVoiceSamplesSent(mockApi as never, 12345, "gemini-3.8-flash-tts", {
-      voices: ["Kore"],
-      sleepFn,
-    });
-
-    expect(result2.skipped).toEqual(["Kore"]);
-    expect(result2.sent).toEqual([]);
-    // Should NOT have called sendVoice or synthesizeGeminiSpeech again
-    expect(mockApi.sendVoice).toHaveBeenCalledTimes(1);
-    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(1);
+    expect(a).toBe(b);
+    expect(b).toBe(c);
+    expect(api.sendVoice).toHaveBeenCalledTimes(GEMINI_TTS_VOICES.length);
+    const sentCaptions = api.sendVoice.mock.calls.map((call) => call[2]?.caption as string);
+    expect(new Set(sentCaptions).size).toBe(GEMINI_TTS_VOICES.length);
   });
 
-  it("resends by file_id when force option is set", async () => {
-    const mockApi = {
-      sendVoice: vi.fn().mockResolvedValue({
-        message_id: 102,
-        voice: { file_id: "file_kore_cached" },
-      }),
-    };
-
+  it("does not resend voices that were already delivered", async () => {
+    const api = makeApi();
     const sleepFn = vi.fn().mockResolvedValue(undefined);
 
-    // Initial send
-    await ensureVoiceSamplesSent(mockApi as never, 12345, "gemini-3.8-flash-tts", {
-      voices: ["Kore"],
-      sleepFn,
-    });
-
-    // Force resend: should send file_kore_cached directly without synthesis
+    await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn });
+    const callsAfterFirst = api.sendVoice.mock.calls.length;
     vi.mocked(synthesizeGeminiSpeech).mockClear();
-    mockApi.sendVoice.mockClear();
 
-    const result = await ensureVoiceSamplesSent(mockApi as never, 12345, "gemini-3.8-flash-tts", {
-      voices: ["Kore"],
-      force: true,
-      sleepFn,
+    const second = await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn });
+
+    expect(second.sent).toEqual([]);
+    expect(second.skipped).toEqual([...GEMINI_TTS_VOICES]);
+    expect(api.sendVoice.mock.calls.length).toBe(callsAfterFirst);
+    expect(synthesizeGeminiSpeech).not.toHaveBeenCalled();
+  });
+
+  it("does not resend voices delivered under another Gemini model", async () => {
+    const api = makeApi();
+    await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn: noSleep });
+    const callsAfterFirst = api.sendVoice.mock.calls.length;
+
+    const other = await ensureVoiceSamplesSent(api as never, USER, "gemini-2.5-flash-tts", {
+      sleepFn: noSleep,
     });
 
-    expect(result.sent).toEqual(["Kore"]);
-    expect(synthesizeGeminiSpeech).not.toHaveBeenCalled();
-    expect(mockApi.sendVoice).toHaveBeenCalledWith(
-      12345,
-      "file_kore_cached",
-      expect.objectContaining({ caption: expect.stringContaining("Kore") }),
+    expect(other.sent).toEqual([]);
+    expect(api.sendVoice.mock.calls.length).toBe(callsAfterFirst);
+  });
+
+  it("honours the old state format (user -> model -> voice) and treats any model entry as delivered", async () => {
+    const legacy = {
+      [String(USER)]: {
+        "gemini-2.5-flash-tts": {
+          Kore: { messageId: 7, fileId: "file_kore_old", sentAt: 1 },
+          Puck: { messageId: 8, fileId: "file_puck_old", sentAt: 2 },
+        },
+      },
+    };
+    fs.writeFileSync(stateFile, JSON.stringify(legacy), "utf8");
+    initBookSamplesState(stateFile);
+
+    const status = await getSamplesStatus(USER);
+    expect(status.sentVoices).toEqual(["Kore", "Puck"]);
+
+    const api = makeApi();
+    const result = await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn: noSleep });
+
+    expect(result.skipped).toEqual(["Kore", "Puck"]);
+    expect(api.sendVoice).toHaveBeenCalledTimes(GEMINI_TTS_VOICES.length - 2);
+    const persisted = JSON.parse(fs.readFileSync(stateFile, "utf8")) as Record<string, unknown>;
+    expect(Object.keys(persisted[String(USER)] as object)).toEqual(
+      expect.arrayContaining(["gemini-2.5-flash-tts", MODEL]),
     );
   });
 
-  it("keys samples state per user+model+voice and reports missing voices when switching model", async () => {
-    const mockApi = {
-      sendVoice: vi.fn().mockResolvedValue({
-        message_id: 201,
-        voice: { file_id: "file_kore_m1" },
-      }),
-    };
+  it("persists each voice with the Telegram message_id it received", async () => {
+    const api = makeApi();
+
+    await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn: noSleep });
+
+    const persisted = JSON.parse(fs.readFileSync(stateFile, "utf8")) as Record<
+      string,
+      Record<string, Record<string, { messageId: number; fileId: string }>>
+    >;
+    const kore = persisted[String(USER)][MODEL].Kore;
+    expect(kore.messageId).toBe(101);
+    expect(kore.fileId).toBe("file_Kore");
+  });
+
+  it("honours Telegram retry_after on sendVoice and then delivers the voice", async () => {
+    const api = makeApi();
+    api.sendVoice.mockRejectedValueOnce({ parameters: { retry_after: 3 } });
     const sleepFn = vi.fn().mockResolvedValue(undefined);
 
-    // Send Kore for model 1
-    await ensureVoiceSamplesSent(mockApi as never, 12345, "gemini-3.8-flash-tts", {
-      voices: ["Kore"],
-      sleepFn,
-    });
+    const result = await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn });
 
-    // Model 1 has Kore
-    const statusM1 = await getSamplesStatus(12345, "gemini-3.8-flash-tts");
-    expect(statusM1.sentVoices).toContain("Kore");
+    expect(result.sent).toEqual([...GEMINI_TTS_VOICES]);
+    expect(sleepFn).toHaveBeenCalledWith(3_100);
+    // The synthesized voice is reused on the retry, so TTS is called once per voice.
+    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(GEMINI_TTS_VOICES.length);
+  });
 
-    // Model 2 does NOT have Kore yet
-    const statusM2 = await getSamplesStatus(12345, "gemini-2.5-flash-tts");
-    expect(statusM2.sentVoices).not.toContain("Kore");
-    expect(statusM2.missingVoices).toContain("Kore");
+  it("waits and retries the same voice on TTS 429, then delivers all voices", async () => {
+    const wav = makeWav();
+    vi.mocked(synthesizeGeminiSpeech)
+      .mockRejectedValueOnce(
+        new TtsProviderError("Gemini TTS API returned HTTP 429: Please retry in 17s", 429, "Please retry in 17s"),
+      )
+      .mockResolvedValue(wav);
+    const sleepFn = vi.fn().mockResolvedValue(undefined);
+    const api = makeApi();
 
-    // Send Kore for model 2
-    mockApi.sendVoice.mockResolvedValueOnce({
-      message_id: 202,
-      voice: { file_id: "file_kore_m2" },
-    });
-    const resultM2 = await ensureVoiceSamplesSent(mockApi as never, 12345, "gemini-2.5-flash-tts", {
-      voices: statusM2.missingVoices.filter((v) => v === "Kore"),
-      sleepFn,
-    });
-    expect(resultM2.sent).toEqual(["Kore"]);
+    const result = await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn });
 
-    // Now both models have Kore in state
-    const statusM2After = await getSamplesStatus(12345, "gemini-2.5-flash-tts");
-    expect(statusM2After.sentVoices).toContain("Kore");
+    expect(result.sent).toEqual([...GEMINI_TTS_VOICES]);
+    expect(result.failed).toEqual([]);
+    expect(sleepFn).toHaveBeenCalledWith(17_000);
+    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(GEMINI_TTS_VOICES.length + 1);
+  });
+
+  it("uses Retry-After seconds from the TTS error before the default wait", async () => {
+    vi.mocked(synthesizeGeminiSpeech)
+      .mockRejectedValueOnce(new TtsProviderError("HTTP 429", 429, "quota", 9))
+      .mockResolvedValue(makeWav());
+    const sleepFn = vi.fn().mockResolvedValue(undefined);
+
+    await ensureVoiceSamplesSent(makeApi() as never, USER, MODEL, { sleepFn });
+
+    expect(sleepFn).toHaveBeenCalledWith(9_000);
+  });
+
+  it("pauses the run after repeated 429 and records the failure without marking the voice sent", async () => {
+    vi.mocked(synthesizeGeminiSpeech).mockRejectedValue(
+      new TtsProviderError("Gemini TTS API returned HTTP 429: quota", 429, "quota"),
+    );
+    const sleepFn = vi.fn().mockResolvedValue(undefined);
+
+    const result = await ensureVoiceSamplesSent(makeApi() as never, USER, MODEL, { sleepFn });
+
+    expect(result.sent).toEqual([]);
+    expect(result.failed).toEqual([{ voice: GEMINI_TTS_VOICES[0], reason: "rate limited" }]);
+    expect((await getSamplesStatus(USER)).sentVoices).toEqual([]);
   });
 
   it("handles DM blocked (403) by stopping and setting dmBlocked=true", async () => {
-    const mockApi = {
+    const api = {
       sendVoice: vi.fn().mockRejectedValue({
         error_code: 403,
         description: "Forbidden: bot was blocked by the user",
       }),
     };
 
-    const sleepFn = vi.fn().mockResolvedValue(undefined);
-
-    const result = await ensureVoiceSamplesSent(mockApi as never, 12345, "gemini-3.8-flash-tts", {
-      voices: ["Kore", "Puck"],
-      sleepFn,
-    });
+    const result = await ensureVoiceSamplesSent(api as never, USER, MODEL, { sleepFn: noSleep });
 
     expect(result.dmBlocked).toBe(true);
     expect(result.sent).toEqual([]);
-    expect(result.failed).toEqual([{ voice: "Kore", reason: "DM blocked" }]);
-    // Should stop immediately and not attempt Puck
-    expect(mockApi.sendVoice).toHaveBeenCalledTimes(1);
-
-    // Kore should NOT be marked as sent
-    const status = await getSamplesStatus(12345, "gemini-3.8-flash-tts");
-    expect(status.sentVoices).not.toContain("Kore");
+    expect(result.failed).toEqual([{ voice: GEMINI_TTS_VOICES[0], reason: "DM blocked" }]);
+    expect(api.sendVoice).toHaveBeenCalledTimes(1);
+    expect((await getSamplesStatus(USER)).sentVoices).not.toContain(GEMINI_TTS_VOICES[0]);
   });
 });

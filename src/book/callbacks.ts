@@ -8,7 +8,6 @@ import {
   getDefaultVoice,
   updateBookMenu,
 } from "./menu.js";
-import { ensureVoiceSamplesSent } from "./samples.js";
 import { abortBookFlow, isBookFlowRunning, runBookFlow } from "./flow.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
@@ -57,7 +56,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         saveBook(book);
         await updateBookMenu(ctx, book, { samplesPending: true });
         const res = await checkAndSendSamples(ctx.api, book.userId, model);
-        await updateBookMenu(ctx, book, { dmBlocked: res.dmBlocked });
+        await updateBookMenu(ctx, book, { dmBlocked: res.dmBlocked, delivered: res.delivered });
       }
       break;
     }
@@ -76,11 +75,12 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "s": {
+      // Sends only the voices the user is still missing; delivered ones are never resent.
+      const model = book.voice?.model ?? getDefaultModel();
       await updateBookMenu(ctx, book, { samplesPending: true });
       try {
-        const model = book.voice?.model ?? getDefaultModel();
-        const res = await ensureVoiceSamplesSent(ctx.api, book.userId, model, { force: true });
-        await updateBookMenu(ctx, book, { dmBlocked: res.dmBlocked });
+        const res = await checkAndSendSamples(ctx.api, book.userId, model);
+        await updateBookMenu(ctx, book, { dmBlocked: res.dmBlocked, delivered: res.delivered });
       } catch (err) {
         logger.warn("[BookCallback] Error sending samples", err);
         await updateBookMenu(ctx, book);
