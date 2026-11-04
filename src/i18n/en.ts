@@ -991,6 +991,8 @@ export const en = {
   "book.project_not_selected": "⚠️ No OpenCode project selected. Select a project first.",
   "book.part_caption": "🔊 {chapter} - part {part}/{total} ({duration})",
   "book.full_caption": "🔊 {chapter} - full chapter ({duration})",
+  "book.error.send_failed":
+    "Could not send «{title}» to Telegram. Retry to send the missing parts; parts already delivered are not sent again.",
   "book.status.full_too_large":
     "⚠️ The full audio of «{title}» exceeds Telegram's 50 MB limit. The parts above are the complete chapter.",
   "book.busy_hint": "🔊 Audiobook in progress. Use the control buttons below to manage playback.",

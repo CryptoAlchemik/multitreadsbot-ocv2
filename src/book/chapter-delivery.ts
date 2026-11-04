@@ -81,9 +81,9 @@ export async function deliverChapter(
       saveBook(book);
     }
   } catch (err) {
+    // Sent parts stay recorded so a retry skips them; only the WAVs are re-synthesized.
     if (err instanceof BookSynthesisError && err.code === "TRUNCATED") {
       await discardChapterAudio(bookDir);
-      delete book.chapterProgress;
     }
     throw err;
   } finally {
@@ -194,7 +194,8 @@ async function sendChapterAudio(
       duration: Math.round(durationSec),
     });
   } catch (err) {
-    logger.error(`[BookDelivery] Failed to send "${name}", continuing`, err);
+    logger.error(`[BookDelivery] Failed to send "${name}"`, err);
+    throw new BookSynthesisError(t("book.error.send_failed", { title: name }), "API_ERROR", undefined, err);
   }
 }
 

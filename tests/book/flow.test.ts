@@ -7,9 +7,11 @@ import { pcmToWav } from "../../src/tts/client.js";
 
 vi.mock("../../src/book/synthesize.js", () => {
   class BookSynthesisError extends Error {
-    constructor(message: string) {
+    code?: string;
+    constructor(message: string, code?: string) {
       super(message);
       this.name = "BookSynthesisError";
+      this.code = code;
     }
   }
   return {
@@ -255,6 +257,31 @@ describe("book flow", () => {
     );
   });
 
+  it("shows the quota hint instead of the raw message for RATE_LIMIT", async () => {
+    saveSingleChapterBook({
+      title: "Limited Book",
+      chapters: [{ index: 0, title: "Limited Chapter", charCount: 10, status: "pending" }],
+    });
+
+    vi.mocked(synthesizeSubChunk).mockRejectedValueOnce(
+      new BookSynthesisError("TTS provider rate limit exhausted", "RATE_LIMIT"),
+    );
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      -100,
+      expect.stringContaining("Request limit reached"),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+    expect(api.sendMessage).not.toHaveBeenCalledWith(
+      -100,
+      expect.stringContaining("TTS provider rate limit exhausted"),
+      expect.anything(),
+    );
+  });
+
   it("handles renumbered/skipped chapter indices correctly", async () => {
     // Non-contiguous chapter index (e.g. 5)
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-5.txt"), "Renumbered text", "utf8");
@@ -331,5 +358,65 @@ describe("book flow", () => {
     expect(callArgs.caption.endsWith("…")).toBe(true);
     expect(Array.from(callArgs.title).length).toBeLessThanOrEqual(64);
     expect(Array.from(callArgs.performer).length).toBeLessThanOrEqual(64);
+  });
+
+  it("fails the chapter when a part cannot be sent, then retry sends only the missing parts", async () => {
+    const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
+    saveSingleChapterBook();
+
+    const failingApi = makeApi();
+    failingApi.sendAudio
+      .mockResolvedValueOnce({ message_id: 201 })
+      .mockRejectedValueOnce(new Error("telegram unreachable"));
+    await runBookFlow(failingApi, bookId);
+
+    const failed = getBook(bookId);
+    expect(failed?.chapters[0].status).toBe("failed");
+    expect(failed?.status).toBe("paused");
+    expect(failed?.chapterProgress).toMatchObject({ sentParts: 1, fullSent: false });
+    expect(failingApi.sendMessage).toHaveBeenCalledWith(
+      -100,
+      expect.stringContaining("Could not send"),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+
+    const retryApi = makeApi();
+    await runBookFlow(retryApi, bookId);
+
+    expect(audioCaptions(retryApi)).toEqual([
+      expect.stringContaining("Chapter 1 - part 2/2"),
+      expect.stringContaining("Chapter 1 - full chapter"),
+    ]);
+    // Both WAVs were persisted before the failed send, so the retry reuses them.
+    expect(synthesizeSubChunk).toHaveBeenCalledTimes(2);
+    expect(getBook(bookId)?.chapters[0].status).toBe("done");
+  });
+
+  it("keeps delivered parts recorded when the chapter length check fails, so retry does not resend them", async () => {
+    const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
+    saveSingleChapterBook();
+
+    // Each part is 1 s long, far shorter than its text: the whole-chapter check fails after the parts were sent.
+    vi.mocked(synthesizeSubChunk).mockResolvedValue({
+      wav: pcmToWav(Buffer.alloc(24000 * 2, 0), 24000),
+      durationSec: 1,
+      retries: 0,
+      fallbackUsed: false,
+    });
+    const firstApi = makeApi();
+    await runBookFlow(firstApi, bookId);
+
+    expect(getBook(bookId)?.chapters[0].status).toBe("failed");
+    expect(getBook(bookId)?.chapterProgress).toMatchObject({ sentParts: 2, fullSent: false });
+    expect(audioCaptions(firstApi).filter((c) => c.includes(" - part ")).length).toBe(2);
+
+    vi.mocked(synthesizeSubChunk).mockImplementation(async (chunk) => okSubChunk(chunk));
+    const retryApi = makeApi();
+    await runBookFlow(retryApi, bookId);
+
+    expect(audioCaptions(retryApi)).toEqual([expect.stringContaining("Chapter 1 - full chapter")]);
+    expect(getBook(bookId)?.chapters[0].status).toBe("done");
   });
 });

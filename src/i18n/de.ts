@@ -752,6 +752,8 @@ export const de: I18nDictionary = {
   "book.project_not_selected": "⚠️ Kein OpenCode-Projekt ausgewählt. Wählen Sie zuerst ein Projekt.",
   "book.part_caption": "🔊 {chapter} - Teil {part}/{total} ({duration})",
   "book.full_caption": "🔊 {chapter} - ganzes Kapitel ({duration})",
+  "book.error.send_failed":
+    "«{title}» konnte nicht an Telegram gesendet werden. Erneut versuchen, um die fehlenden Teile zu senden; bereits zugestellte Teile werden nicht erneut gesendet.",
   "book.status.full_too_large":
     "⚠️ Die vollständige Audiodatei von «{title}» überschreitet das Telegram-Limit von 50 MB. Die oben gesendeten Teile sind das vollständige Kapitel.",
   "book.busy_hint": "🔊 Hörbuch wird verarbeitet. Verwende die Steuerungstasten unten.",

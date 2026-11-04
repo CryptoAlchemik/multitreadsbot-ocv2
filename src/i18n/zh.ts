@@ -665,6 +665,8 @@ export const zh: I18nDictionary = {
   "book.project_not_selected": "⚠️ 未选择 OpenCode 项目。请先选择一个项目。",
   "book.part_caption": "🔊 {chapter} - 第 {part}/{total} 部分（{duration}）",
   "book.full_caption": "🔊 {chapter} - 整章（{duration}）",
+  "book.error.send_failed":
+    "无法将《{title}》发送到 Telegram。请重试以发送缺失的部分；已送达的部分不会重复发送。",
   "book.status.full_too_large":
     "⚠️《{title}》的完整音频超过 Telegram 50 MB 限制。以上已发送的各部分即为完整章节。",
   "book.busy_hint": "🔊 有声书正在处理中。请使用下方的控制按钮。",
