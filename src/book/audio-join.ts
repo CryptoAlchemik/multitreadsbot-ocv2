@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
+import { parseWavInfo } from "../tts/wav.js";
 
 const FFMPEG_TIMEOUT_MS = 120_000;
 export const MAX_TELEGRAM_AUDIO_BYTES = 50 * 1024 * 1024;
@@ -13,76 +14,7 @@ export class AudioTooLargeError extends Error {
   }
 }
 
-export interface WavInfo {
-  sampleRate: number;
-  channels: number;
-  bitsPerSample: number;
-  durationSec: number;
-  dataOffset: number;
-  dataLength: number;
-}
-
-/**
- * Parses RIFF/WAVE header chunk metadata to find format and audio data range.
- */
-export function parseWavInfo(wav: Buffer): WavInfo {
-  if (wav.length < 12) {
-    throw new Error("Invalid WAV audio: buffer too small");
-  }
-
-  if (
-    wav.subarray(0, 4).toString("ascii") !== "RIFF" ||
-    wav.subarray(8, 12).toString("ascii") !== "WAVE"
-  ) {
-    throw new Error("Invalid WAV audio: missing RIFF/WAVE header");
-  }
-
-  let offset = 12;
-  let sampleRate = 0;
-  let channels = 0;
-  let bitsPerSample = 0;
-  let dataOffset = -1;
-  let dataLength = 0;
-
-  while (offset + 8 <= wav.length) {
-    const chunkId = wav.subarray(offset, offset + 4).toString("ascii");
-    const chunkSize = wav.readUInt32LE(offset + 4);
-    const chunkDataOffset = offset + 8;
-
-    if (chunkId === "fmt ") {
-      if (chunkSize < 16 || chunkDataOffset + 16 > wav.length) {
-        throw new Error("Invalid WAV: corrupted fmt chunk");
-      }
-      channels = wav.readUInt16LE(chunkDataOffset + 2);
-      sampleRate = wav.readUInt32LE(chunkDataOffset + 4);
-      bitsPerSample = wav.readUInt16LE(chunkDataOffset + 14);
-    } else if (chunkId === "data") {
-      dataOffset = chunkDataOffset;
-      dataLength = Math.min(chunkSize, Math.max(0, wav.length - dataOffset));
-    }
-
-    offset = chunkDataOffset + chunkSize + (chunkSize % 2);
-  }
-
-  if (sampleRate === 0 || channels === 0 || bitsPerSample === 0) {
-    throw new Error("Invalid WAV: missing or incomplete fmt chunk");
-  }
-  if (dataOffset === -1) {
-    throw new Error("Invalid WAV: missing data chunk");
-  }
-
-  const bytesPerSecond = sampleRate * channels * (bitsPerSample / 8);
-  const durationSec = bytesPerSecond > 0 ? dataLength / bytesPerSecond : 0;
-
-  return {
-    sampleRate,
-    channels,
-    bitsPerSample,
-    durationSec,
-    dataOffset,
-    dataLength,
-  };
-}
+export { parseWavInfo, type WavInfo } from "../tts/wav.js";
 
 /**
  * Strips WAV headers and concatenates raw PCM audio chunks with silence in between.

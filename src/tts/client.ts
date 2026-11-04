@@ -3,6 +3,7 @@ import { logger } from "../utils/logger.js";
 import type { SynthesizeOptions } from "../book/types.js";
 import { ensurePiperService, isPiperAutostartEnabled } from "./piper-service.js";
 import { assertNotTruncated, collectInlineAudio } from "./gemini-audio.js";
+import { pcmToWav } from "./wav.js";
 import {
   getEffectiveGeminiModel,
   getEffectiveGeminiVoice,
@@ -37,7 +38,6 @@ const GEMINI_DEFAULT_API_URL = "https://generativelanguage.googleapis.com/v1beta
 const GCLOUD_DEFAULT_API_URL = "https://texttospeech.googleapis.com/v1";
 
 const GEMINI_DEFAULT_SAMPLE_RATE = 24000;
-const WAV_HEADER_SIZE = 44;
 
 /**
  * Returns true if the active TTS provider has its credentials configured.
@@ -372,35 +372,7 @@ function parseSampleRate(mimeType: string): number {
   return match ? Number(match[1]) : GEMINI_DEFAULT_SAMPLE_RATE;
 }
 
-/**
- * Wraps raw 16-bit mono little-endian PCM in a 44-byte RIFF/WAVE header.
- *
- * @param pcm - Raw PCM samples
- * @param sampleRate - Sample rate in Hz
- * @returns WAV file bytes
- */
-export function pcmToWav(pcm: Buffer, sampleRate: number): Buffer {
-  const channels = 1;
-  const bitsPerSample = 16;
-  const bytesPerSample = bitsPerSample / 8;
-  const header = Buffer.alloc(WAV_HEADER_SIZE);
-
-  header.write("RIFF", 0, "ascii");
-  header.writeUInt32LE(WAV_HEADER_SIZE - 8 + pcm.length, 4);
-  header.write("WAVE", 8, "ascii");
-  header.write("fmt ", 12, "ascii");
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(channels, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(sampleRate * channels * bytesPerSample, 28);
-  header.writeUInt16LE(channels * bytesPerSample, 32);
-  header.writeUInt16LE(bitsPerSample, 34);
-  header.write("data", 36, "ascii");
-  header.writeUInt32LE(pcm.length, 40);
-
-  return Buffer.concat([header, pcm]);
-}
+export { pcmToWav };
 
 /* -------------------------------------------------------------------------- */
 /* Google Cloud Text-to-Speech (WaveNet, Neural2, Chirp 3 HD)                  */
