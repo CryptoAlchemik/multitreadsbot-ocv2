@@ -1941,6 +1941,44 @@ export function updateTopicSessionBindingStatus(
   });
 }
 
+export function hasScopeSettings(scopeKey: string): boolean {
+  const normalized = normalizeScopeKey(scopeKey);
+  if (normalized === GLOBAL_SCOPE_KEY) {
+    return Boolean(currentSettings.global && !isEmptyScopeState(currentSettings.global));
+  }
+
+  const parsed = parseScopeKey(normalized);
+  if (!parsed) {
+    return false;
+  }
+
+  if (findTopicSessionBindingByScopeKey(normalized)) {
+    return true;
+  }
+
+  const orch = getOrchestratorSettings();
+  if (orch.chatId === parsed.chatId && orch.threadId === parsed.threadId) {
+    return true;
+  }
+
+  if (
+    currentIndexes.scopedSessions[normalized] ||
+    currentIndexes.scopedProjects[normalized] ||
+    currentIndexes.scopedModels[normalized] ||
+    currentIndexes.scopedAgents[normalized] ||
+    currentIndexes.scopedPinnedMessageIds[normalized]
+  ) {
+    return true;
+  }
+
+  if (parsed.context === SCOPE_CONTEXT.GROUP_GENERAL) {
+    const group = currentSettings.groups?.[String(parsed.chatId)];
+    return Boolean(group?.general && !isEmptyScopeState(group.general));
+  }
+
+  return false;
+}
+
 export function getServerProcess(): ServerProcessInfo | undefined {
   return currentSettings.serverProcess ? { ...currentSettings.serverProcess } : undefined;
 }

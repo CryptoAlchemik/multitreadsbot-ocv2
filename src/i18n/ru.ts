@@ -1121,6 +1121,7 @@ export const ru: I18nDictionary = {
   "devops.refresh.done": "♻️ Панель обновлена.",
   "devops.refresh.failed": "❌ Не удалось обновить панель.",
   "orchestrator.topic_name": "🧭 Оркестратор",
+  "orchestrator.topic_ready": "🧭 Топик оркестратора готов. Используйте кнопки управления ниже или отправьте сообщение.",
   "orchestrator.card.header":
     "🧭 Оркестратор · режим: {mode} · автономность: {autonomy} · каждые {interval} мин · нагрузка: {pressure}",
   "orchestrator.alert.critical": "🚨 Оркестратор: критическая нагрузка\n{alerts}",

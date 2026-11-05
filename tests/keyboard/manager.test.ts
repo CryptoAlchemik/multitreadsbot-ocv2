@@ -1,12 +1,44 @@
 import { describe, expect, it } from "vitest";
 import { keyboardManager } from "../../src/keyboard/manager.js";
 import { contextStateManager } from "../../src/context/manager.js";
+import {
+  setCurrentSession,
+  setCurrentModel,
+  setCurrentAgent,
+  clearSession,
+  clearCurrentModel,
+  clearCurrentAgent,
+} from "../../src/settings/manager.js";
 
 function getButtonText(button: string | { text: string }): string {
   return typeof button === "string" ? button : button.text;
 }
 
 describe("keyboard/manager", () => {
+  it("lazy hydrates state from settings when isInitialized is called after restart", () => {
+    const scopeKey = "-100123:99";
+    setCurrentSession(
+      { serverId: "local", id: "ses_test", title: "Test Topic", directory: "/tmp/test" },
+      scopeKey,
+    );
+    setCurrentModel({ providerID: "openai", modelID: "gpt-5.4", variant: "default" }, scopeKey);
+    setCurrentAgent("build", scopeKey);
+
+    // Clear in-memory state
+    keyboardManager.clear(scopeKey);
+
+    // isInitialized should check settings and lazy hydrate
+    expect(keyboardManager.isInitialized(scopeKey)).toBe(true);
+    const state = keyboardManager.getState(scopeKey);
+    expect(state?.currentModel.modelID).toBe("gpt-5.4");
+    expect(state?.currentAgent).toBe("build");
+    expect(keyboardManager.getKeyboard(scopeKey)).toBeDefined();
+
+    keyboardManager.clear(scopeKey);
+    clearSession(scopeKey);
+    clearCurrentModel(scopeKey);
+    clearCurrentAgent(scopeKey);
+  });
   it("uses shared context state for topic scopes", () => {
     const scopeKey = "-100123:77";
 

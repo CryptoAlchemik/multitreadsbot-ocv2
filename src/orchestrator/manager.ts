@@ -36,6 +36,7 @@ import { getStoredAgent, resolveProjectAgent } from "../agent/manager.js";
 import { getStoredModel } from "../model/manager.js";
 import { TOPIC_COLORS } from "../topic/colors.js";
 import { registerTopicSessionBinding } from "../topic/manager.js";
+import { keyboardManager } from "../keyboard/manager.js";
 import { logger } from "../utils/logger.js";
 import { safeBackgroundTask } from "../utils/safe-background-task.js";
 import { buildDigest, type OrchestratorDigest } from "./digest.js";
@@ -248,6 +249,11 @@ export class OrchestratorManager {
       });
 
       await setOrchestratorSettings({ sessionId: session.id, serverId, directory });
+      keyboardManager.initialize(this.api as unknown as Api, this.chatId, scopeKey);
+      await this.api.sendMessage(this.chatId, t("orchestrator.topic_ready"), {
+        ...getThreadSendOptions(threadId),
+        reply_markup: keyboardManager.getKeyboard(scopeKey),
+      });
       logger.info(`[Orchestrator] Session ${session.id} bound to topic ${threadId}`);
       return { sessionId: session.id, serverId };
     } catch (error) {

@@ -9,6 +9,7 @@ import type { ContextInfo, KeyboardState } from "./types.js";
 import { t } from "../i18n/index.js";
 import { SCOPE_CONTEXT, getScopeFromKey, getThreadIdFromScopeKey } from "../bot/scope.js";
 import { contextStateManager } from "../context/manager.js";
+import { hasScopeSettings } from "../settings/manager.js";
 
 class KeyboardManager {
   private stateByScope: Map<string, KeyboardState> = new Map();
@@ -18,7 +19,7 @@ class KeyboardManager {
   private lastUpdateTimeByScope = new Map<string, number>();
   private readonly UPDATE_DEBOUNCE_MS = 2000;
 
-  private getOrCreateState(scopeKey: string): KeyboardState {
+  public getOrCreateState(scopeKey: string): KeyboardState {
     const existing = this.stateByScope.get(scopeKey);
     if (existing) {
       return existing;
@@ -135,7 +136,7 @@ class KeyboardManager {
   }
 
   public getKeyboard(scopeKey: string = "global") {
-    if (!this.stateByScope.has(scopeKey)) {
+    if (!this.isInitialized(scopeKey)) {
       return undefined;
     }
 
@@ -143,11 +144,23 @@ class KeyboardManager {
   }
 
   public getState(scopeKey: string = "global"): KeyboardState | undefined {
+    if (!this.stateByScope.has(scopeKey) && hasScopeSettings(scopeKey)) {
+      this.getOrCreateState(scopeKey);
+    }
     return this.stateByScope.get(scopeKey);
   }
 
   public isInitialized(scopeKey: string = "global"): boolean {
-    return this.stateByScope.has(scopeKey);
+    if (this.stateByScope.has(scopeKey)) {
+      return true;
+    }
+
+    if (hasScopeSettings(scopeKey)) {
+      this.getOrCreateState(scopeKey);
+      return true;
+    }
+
+    return false;
   }
 }
 

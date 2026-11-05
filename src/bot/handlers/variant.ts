@@ -24,6 +24,7 @@ import {
   getScopeKeyFromContext,
   getThreadSendOptions,
 } from "../scope.js";
+import { replyWithBoundedRetry } from "../utils/send-with-markdown-fallback.js";
 
 /**
  * Handle variant selection callback
@@ -105,7 +106,7 @@ export async function handleVariantSelect(ctx: Context): Promise<boolean> {
     clearActiveInlineMenu("variant_selected", scopeKey);
 
     await ctx.answerCallbackQuery({ text: t("variant.changed_callback", { name: displayName }) });
-    await ctx.reply(t("variant.changed_message", { name: displayName }), {
+    await replyWithBoundedRetry(ctx, t("variant.changed_message", { name: displayName }), {
       reply_markup: keyboard,
       ...getThreadSendOptions(threadId),
     });

@@ -1,5 +1,5 @@
 import { logger } from "../../utils/logger.js";
-import type { Api, RawApi } from "grammy";
+import type { Api, RawApi, Context } from "grammy";
 
 type SendMessageApi = Pick<Api<RawApi>, "sendMessage">;
 type EditMessageApi = Pick<Api<RawApi>, "editMessageText">;
@@ -171,6 +171,30 @@ export function getTelegramRetryAfterMs(error: unknown): number | null {
   }
 
   return retryAfter * 1000;
+}
+
+export async function replyWithBoundedRetry(
+  ctx: Context,
+  text: string,
+  options?: Parameters<Context["reply"]>[1],
+  maxRetries: number = 3,
+): Promise<Awaited<ReturnType<Context["reply"]>>> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await ctx.reply(text, options);
+    } catch (error) {
+      attempt++;
+      const retryAfterMs = getTelegramRetryAfterMs(error);
+      if (!retryAfterMs || attempt > maxRetries) {
+        throw error;
+      }
+      logger.info(
+        `[Bot] Telegram 429 on reply; retry in ${retryAfterMs}ms (attempt ${attempt}/${maxRetries})`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
+    }
+  }
 }
 
 export async function sendMessageWithMarkdownFallback({
