@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.48.0] - 2026-11-05
 
+Commits: `f9946fe`, `edb6a5a`, `6255506`, `5507f26`, `d309c4f`, `07b8bdc`, `37c9a4c`, `c4bca22`, `72c1959`, `d2add1c`, `9e2590a`, `3ef1fba`, `0703aad`, `2c1ac33`, `a38f140`, `48b590d`, `b9befc6`, `1f70b50`, `1c1a01e`, `86b812c`, `e53f2ea`, `bca81d8`, `777f976`, `514e10d`, `e18b23f`, `29d3b3a`, `8567f2c`, `18f0b7e`, `90c5843`, `3957861`
+
 ### Added
 
 - Gemini key pool and 429 quota recovery for audiobook synthesis and /tts reply audio
