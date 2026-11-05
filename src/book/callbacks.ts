@@ -90,7 +90,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     return true;
   }
 
-  if (ctx.from?.id && ctx.from.id !== book.userId) {
+  if (ctx.from?.id !== book.userId) {
     await ctx
       .answerCallbackQuery({
         text: t("book.not_your_book"),

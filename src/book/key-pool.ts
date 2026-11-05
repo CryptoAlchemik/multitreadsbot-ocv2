@@ -1,9 +1,13 @@
 import { createHash, createHmac } from "node:crypto";
+import fs from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { logger } from "../utils/logger.js";
 
 export const GEMINI_KEY_FILE_MAX_BYTES = 4096;
+
+/** O_NOFOLLOW where the platform has it; 0 elsewhere (lstat still rejects symlinks). */
+const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 
 const KNOWN_FIELDS = new Set([
   "gemini_api_key",
@@ -29,14 +33,20 @@ export type GeminiKeySkipReason =
   | "unknown-field"
   | "empty-key"
   | "schema"
+  | "unreadable"
   | "duplicate";
 
-export interface GeminiKeyEntry {
-  /** Opaque digest-based ID; never derived from a file name. */
+/** Public, key-free view of a pool entry; safe for menus, logs and other consumers. */
+export interface GeminiKeyListEntry {
+  /** Opaque keyed ID; never derived from a file name or the key value. */
   id: string;
   /** Neutral UI label: "Primary key" or "Key N". */
   label: string;
   isPrimary: boolean;
+}
+
+/** Internal entry; `apiKey` stays inside the lease and resolve API. */
+export interface GeminiKeyEntry extends GeminiKeyListEntry {
   apiKey: string;
 }
 
@@ -134,8 +144,14 @@ async function assertSafeDirectory(keysDir: string): Promise<void> {
   }
 }
 
+/** Reads a candidate without following symlinks where the platform supports O_NOFOLLOW. */
 async function readCandidate(filePath: string): Promise<ParsedRecord> {
-  const stats = await lstat(filePath);
+  let stats;
+  try {
+    stats = await lstat(filePath);
+  } catch (error) {
+    return { ok: false, reason: unreadableReason(error) };
+  }
   if (stats.isSymbolicLink()) {
     return { ok: false, reason: "symlink" };
   }
@@ -145,7 +161,21 @@ async function readCandidate(filePath: string): Promise<ParsedRecord> {
   if (!stats.isFile() || stats.size > GEMINI_KEY_FILE_MAX_BYTES) {
     return { ok: false, reason: "too-large" };
   }
-  return parseRecord(await readFile(filePath, "utf8"));
+  let raw: string;
+  try {
+    raw = await readFile(filePath, { encoding: "utf8", flag: fs.constants.O_RDONLY | NOFOLLOW });
+  } catch (error) {
+    return { ok: false, reason: unreadableReason(error) };
+  }
+  return parseRecord(raw);
+}
+
+/** Only permission problems and ELOOP (a symlink race) get their own labels; the rest is a read failure. */
+function unreadableReason(error: unknown): GeminiKeySkipReason {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "EACCES" || code === "EPERM") return "permissions";
+  if (code === "ELOOP") return "symlink";
+  return "unreadable";
 }
 
 async function buildCatalog({ keysDir, primaryKey, idSecret }: CatalogInput): Promise<GeminiKeyCatalog> {
@@ -165,7 +195,7 @@ async function buildCatalog({ keysDir, primaryKey, idSecret }: CatalogInput): Pr
   const names = (await readdir(keysDir)).filter((name) => name.endsWith(".json")).sort();
   for (const [index, name] of names.entries()) {
     const result = await readCandidate(path.join(keysDir, name)).catch(
-      (): ParsedRecord => ({ ok: false, reason: "schema" }),
+      (error: unknown): ParsedRecord => ({ ok: false, reason: unreadableReason(error) }),
     );
     if (!result.ok) {
       skipped.push({ index, reason: result.reason });

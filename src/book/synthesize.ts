@@ -82,10 +82,7 @@ async function synthesizePiece(
 
     if (attempt > 0) {
       retriesForPiece++;
-      let backoffMs = attempt === 1 ? 2000 : 5000;
-      if (lastError instanceof TtsProviderError && lastError.status === 429 && lastError.retryAfterSec) {
-        backoffMs = Math.max(backoffMs, lastError.retryAfterSec * 1000);
-      }
+      const backoffMs = attempt === 1 ? 2000 : 5000;
       await sleep(backoffMs, options.signal);
     }
 
