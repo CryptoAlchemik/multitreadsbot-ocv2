@@ -9,9 +9,9 @@ import type { GeminiKeyEntry } from "./key-pool.js";
 
 export const KEY_CHOOSER_ACTION = "k";
 
-/** Callback payload for one key row; carries the list index, never the key value. */
-export function keyCallbackData(bookId: string, index: number): string {
-  return `${BOOK_CALLBACK_PREFIX}${bookId}:${KEY_CHOOSER_ACTION}:${index}`;
+/** Callback payload for one key row; carries the stable opaque key ID, never the key value. */
+export function keyCallbackData(bookId: string, keyId: string): string {
+  return `${BOOK_CALLBACK_PREFIX}${bookId}:${KEY_CHOOSER_ACTION}:${keyId}`;
 }
 
 /** Localized row label: key name, selection mark, and exact or ESTIMATED availability. */
@@ -40,13 +40,13 @@ export async function buildKeyChooserKeyboard(
   const selectedId = book.geminiKeyId ?? catalog.entries.find((entry) => entry.isPrimary)?.id;
   const keyboard = new InlineKeyboard();
   let poolNumber = 0;
-  for (const [index, entry] of catalog.entries.entries()) {
+  for (const entry of catalog.entries) {
     if (!entry.isPrimary) poolNumber += 1;
     const availability = await store.getAvailability(entry.id, now);
     const cooling =
       !availability.available && availability.record ? availability.record : undefined;
     const name = keyDisplayName(entry, poolNumber);
-    keyboard.text(formatKeyLabel(name, entry.id === selectedId, cooling), keyCallbackData(book.id, index)).row();
+    keyboard.text(formatKeyLabel(name, entry.id === selectedId, cooling), keyCallbackData(book.id, entry.id)).row();
   }
   keyboard.text(t("book.button.back"), `${BOOK_CALLBACK_PREFIX}${book.id}:back`);
   return keyboard;

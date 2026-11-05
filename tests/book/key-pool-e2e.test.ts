@@ -186,7 +186,7 @@ describe("book key pool end to end", () => {
     expect(labels.some((text) => text.includes("Key 1"))).toBe(true);
 
     // Manual selection is stored on this book only.
-    expect(await handleBookCallback(makeCallbackContext(keyCallbackData(BOOK_ID, 1)))).toBe(true);
+    expect(await handleBookCallback(makeCallbackContext(keyCallbackData(BOOK_ID, await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir))))).toBe(true);
     expect(getBook(BOOK_ID)?.geminiKeyId).toBe(await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir));
     expect(getBook(OTHER_BOOK_ID)?.geminiKeyId).toBeUndefined();
 

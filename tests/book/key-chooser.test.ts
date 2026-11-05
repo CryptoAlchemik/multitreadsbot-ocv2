@@ -35,6 +35,7 @@ vi.mock("../../src/book/flow.js", () => ({
 
 const PRIMARY = "AIza-fake-chooser-primary-11111111";
 const POOL_KEY = "AIza-fake-chooser-pool-22222222";
+const OTHER_POOL_KEY = "AIza-fake-chooser-other-33333333";
 const NOW = Date.parse("2026-11-05T10:00:00.000Z");
 
 describe("key chooser", () => {
@@ -84,9 +85,9 @@ describe("key chooser", () => {
     };
   }
 
-  it("builds the callback payload from a list index, never a key value", () => {
-    expect(keyCallbackData("b1", 2)).toBe("book:b1:k:2");
-    expect(keyCallbackData("b1", 2)).not.toContain("AIza");
+  it("builds the callback payload from the stable key id, never a key value", () => {
+    expect(keyCallbackData("b1", "0123456789abcdef")).toBe("book:b1:k:0123456789abcdef");
+    expect(keyCallbackData("b1", "0123456789abcdef")).not.toContain("AIza");
   });
 
   it("labels a cooling key with its exact time in the configured timezone", () => {
@@ -120,17 +121,18 @@ describe("key chooser", () => {
   it("selects a pool key for the book through its callback", async () => {
     config.tts.geminiKeysDir = await writePoolDir();
     saveBook(makeBook());
-    const ctx = makeContext("book:b1:k:1");
+    const poolId = await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir);
+    const ctx = makeContext(keyCallbackData("b1", poolId));
 
     expect(await handleBookCallback(ctx)).toBe(true);
 
-    expect(getBook("b1")?.geminiKeyId).toBe(await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir));
+    expect(getBook("b1")?.geminiKeyId).toBe(poolId);
   });
 
   it("refreshes the menu instead of selecting when the index is stale", async () => {
     config.tts.geminiKeysDir = await writePoolDir();
     saveBook(makeBook());
-    const ctx = makeContext("book:b1:k:9");
+    const ctx = makeContext(keyCallbackData("b1", "ffffffffffffffff"));
 
     await handleBookCallback(ctx);
 
@@ -150,9 +152,34 @@ describe("key chooser", () => {
     expect(error).toBeInstanceOf(BookGeminiKeyUnavailableError);
   });
 
+  it("selects by stable key id so a catalog change between render and press cannot pick another key", async () => {
+    const keysDir = await writePoolDir();
+    config.tts.geminiKeysDir = keysDir;
+    const poolId = await keyIdFor(keysDir, PRIMARY, POOL_KEY, dir);
+    saveBook(makeBook());
+    const keyboard = await buildKeyChooserKeyboard(makeBook(), store, NOW);
+    const poolButton = keyboard.inline_keyboard.flat().find((button) => button.text.includes("Key 1"));
+    const callbackData = (poolButton as { callback_data: string }).callback_data;
+
+    // A second pool key sorts before the first, shifting every index.
+    await writeFile(path.join(keysDir, "0-new.json"), JSON.stringify({ gemini_api_key: OTHER_POOL_KEY }));
+    await chmod(path.join(keysDir, "0-new.json"), 0o600);
+    await handleBookCallback(makeContext(callbackData));
+
+    expect(getBook("b1")?.geminiKeyId).toBe(poolId);
+  });
+
+  it("keeps every chooser callback under Telegram's 64-byte limit", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    const keyboard = await buildKeyChooserKeyboard(makeBook(), store, NOW);
+    for (const button of keyboard.inline_keyboard.flat()) {
+      expect(Buffer.byteLength((button as { callback_data: string }).callback_data, "utf8")).toBeLessThanOrEqual(64);
+    }
+  });
+
   it("refuses a chooser callback from another user", async () => {
     saveBook(makeBook());
-    const ctx = makeContext("book:b1:k:0", 999);
+    const ctx = makeContext(keyCallbackData("b1", "ffffffffffffffff"), 999);
 
     await handleBookCallback(ctx);
 
