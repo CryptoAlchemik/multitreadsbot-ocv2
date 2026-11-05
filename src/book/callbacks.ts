@@ -1,8 +1,9 @@
-import type { Context } from "grammy";
+import type { Context, InlineKeyboard } from "grammy";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../tts/selection.js";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
 import { getBook, saveBook, type StoredBookState } from "./progress.js";
 import { keyStore, loadCatalogForConfig } from "./key-gate.js";
+import type { GeminiKeyEntry } from "./key-pool.js";
 import { buildKeyChooserKeyboard } from "./key-menu.js";
 import {
   checkAndSendSamples,
@@ -21,7 +22,14 @@ import { logger } from "../utils/logger.js";
 async function renderKeyChooser(ctx: Context, book: StoredBookState): Promise<void> {
   const messageId = book.menuMessageId ?? ctx.callbackQuery?.message?.message_id;
   if (!messageId) return;
-  const keyboard = await buildKeyChooserKeyboard(book, keyStore(), Date.now());
+  let keyboard: InlineKeyboard;
+  try {
+    keyboard = await buildKeyChooserKeyboard(book, keyStore(), Date.now());
+  } catch (error) {
+    logger.warn("[BookCallback] Key chooser unavailable", error);
+    await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
+    return;
+  }
   await ctx.api
     .editMessageText(book.chatId, messageId, t("book.key.menu_header"), {
       reply_markup: keyboard,
@@ -30,13 +38,30 @@ async function renderKeyChooser(ctx: Context, book: StoredBookState): Promise<vo
     .catch((err) => logger.debug("[BookCallback] Key chooser not rendered", err));
 }
 
+/**
+ * Finds a pool entry by id. Any catalog failure is logged and reported as
+ * `"unavailable"` so the chooser answers with localized text, never raw error text.
+ */
+async function loadCatalogEntry(keyId: string | undefined): Promise<GeminiKeyEntry | undefined | "unavailable"> {
+  try {
+    const catalog = await loadCatalogForConfig();
+    return catalog.entries.find((candidate) => candidate.id === keyId);
+  } catch (error) {
+    logger.warn("[BookCallback] Key catalog unavailable for the chooser", error);
+    return "unavailable";
+  }
+}
+
 async function handleKeySelection(
   ctx: Context,
   book: StoredBookState,
   keyId: string | undefined,
 ): Promise<void> {
-  const catalog = await loadCatalogForConfig();
-  const entry = catalog.entries.find((candidate) => candidate.id === keyId);
+  const entry = await loadCatalogEntry(keyId);
+  if (entry === "unavailable") {
+    await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
+    return;
+  }
   if (!entry) {
     await ctx.answerCallbackQuery({ text: t("book.key.stale"), show_alert: true }).catch(() => {});
     return;

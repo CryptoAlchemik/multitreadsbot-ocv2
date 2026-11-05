@@ -6,6 +6,7 @@ import { config } from "../../src/config.js";
 import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
 import { buildKeyChooserKeyboard, formatKeyLabel, keyCallbackData } from "../../src/book/key-menu.js";
 import { handleBookCallback } from "../../src/book/callbacks.js";
+import { t } from "../../src/i18n/index.js";
 import { resetBookProgressState, saveBook, getBook } from "../../src/book/progress.js";
 import type { BookState } from "../../src/book/types.js";
 import { keyIdFor } from "../helpers/key-id.js";
@@ -175,6 +176,19 @@ describe("key chooser", () => {
     for (const button of keyboard.inline_keyboard.flat()) {
       expect(Buffer.byteLength((button as { callback_data: string }).callback_data, "utf8")).toBeLessThanOrEqual(64);
     }
+  });
+
+  it("answers with a localized alert, not raw error text, when the key directory is unusable", async () => {
+    config.tts.geminiKeysDir = path.join(dir, "missing-dir");
+    saveBook(makeBook());
+    const ctx = makeContext(keyCallbackData("b1", "0123456789abcdef"));
+
+    await expect(handleBookCallback(ctx)).resolves.toBe(true);
+
+    expect(ctx.answerCallbackQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ show_alert: true, text: t("book.key.unavailable") }),
+    );
+    expect(JSON.stringify(ctx.answerCallbackQuery.mock.calls)).not.toContain("ENOENT");
   });
 
   it("refuses a chooser callback from another user", async () => {
