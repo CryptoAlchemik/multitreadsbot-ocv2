@@ -14,6 +14,8 @@ import type { SessionRoute } from "../../session/route.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 import { getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
+import { getEffectiveTtsProvider } from "../../tts/selection.js";
+import { orchestrateGeminiTts } from "./tts-gemini-orchestrator.js";
 
 const MAX_TTS_INPUT_CHARS = 4_000;
 // Gemini TTS synthesizes roughly 30 chars/s, so long chunks risk hitting the request timeout.
@@ -46,6 +48,7 @@ interface SendTtsResponseParams {
   sessionRoute: SessionRoute;
   chatId: number;
   threadId: number | null;
+  actorId?: number;
   text: string;
   consumeResponseMode?: (route: SessionRoute) => "text_only" | "text_and_tts" | null;
   isTtsConfigured?: () => boolean;
@@ -59,6 +62,7 @@ export async function sendTtsResponseForSession({
   sessionRoute,
   chatId,
   threadId,
+  actorId,
   text,
   consumeResponseMode: consumeResponseModeImpl = consumeEffectiveResponseMode,
   isTtsConfigured: isTtsConfiguredImpl = isTtsConfigured,
@@ -95,6 +99,7 @@ export async function sendTtsResponseForSession({
     sessionRoute,
     chatId,
     threadId,
+    actorId,
     chunks: splitTextForTts(normalizedText, MAX_TTS_CHUNK_CHARS),
     synthesizeSpeech: synthesizeSpeechImpl,
     audioFormat,
@@ -107,6 +112,7 @@ interface SpeakTextParams {
   sessionRoute: SessionRoute;
   chatId: number;
   threadId: number | null;
+  actorId?: number;
   text: string;
   isTtsConfigured?: () => boolean;
   synthesizeSpeech?: (text: string) => Promise<TtsResult>;
@@ -123,6 +129,7 @@ export async function speakTextForSession({
   sessionRoute,
   chatId,
   threadId,
+  actorId,
   text,
   isTtsConfigured: isTtsConfiguredImpl = isTtsConfigured,
   synthesizeSpeech: synthesizeSpeechImpl = synthesizeSpeech,
@@ -139,6 +146,7 @@ export async function speakTextForSession({
     sessionRoute,
     chatId,
     threadId,
+    actorId,
     chunks,
     synthesizeSpeech: synthesizeSpeechImpl,
     audioFormat,
@@ -203,6 +211,7 @@ interface SpeakChunksParams {
   sessionRoute: SessionRoute;
   chatId: number;
   threadId: number | null;
+  actorId?: number;
   chunks: string[];
   synthesizeSpeech: (text: string) => Promise<TtsResult>;
   audioFormat: TtsAudioFormat;
@@ -214,11 +223,28 @@ async function speakChunks({
   sessionRoute,
   chatId,
   threadId,
+  actorId,
   chunks,
   synthesizeSpeech: synthesizeSpeechImpl,
   audioFormat,
   convertAudio: convertAudioImpl,
 }: SpeakChunksParams): Promise<boolean> {
+  if (getEffectiveTtsProvider() === "gemini") {
+    const outcome = await orchestrateGeminiTts({
+      api,
+      sessionRoute,
+      chatId,
+      threadId,
+      actorId,
+      text: chunks.join("\n\n"),
+      chunks,
+      synthesizeSpeech: synthesizeSpeechImpl,
+      audioFormat,
+      convertAudio: convertAudioImpl,
+    });
+    return outcome.outcome === "success";
+  }
+
   try {
     for (const chunk of chunks) {
       const synthesized = await synthesizeSpeechImpl(chunk);
@@ -301,7 +327,7 @@ export function describeTtsFailure(error: unknown): string {
   return lines.join("\n");
 }
 
-async function deliverSpeech(
+export async function deliverSpeech(
   api: TelegramAudioApi,
   sessionId: string,
   chatId: number,
@@ -349,7 +375,7 @@ async function sendWithRateLimitRetry(
   }
 }
 
-async function convertForDelivery(
+export async function convertForDelivery(
   speech: TtsResult,
   targetFormat: TtsAudioFormat,
   sessionId: string,

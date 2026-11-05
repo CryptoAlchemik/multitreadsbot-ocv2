@@ -532,6 +532,25 @@ describe("wizard selection overrides", () => {
     }
   });
 
+  it("passes apiKeyOverride through synthesizeSpeech for both Gemini endpoints", async () => {
+    mockTts.provider = "gemini";
+    mockTts.geminiApiKey = "fake-configured-primary";
+    for (const [model, isInteractions] of [
+      ["gemini-2.5-pro-preview-tts", false],
+      ["gemini-3.8-flash-tts", true],
+    ] as const) {
+      mockSelection.value = { geminiModel: model, geminiVoice: "Puck" };
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        isInteractions
+          ? jsonResponse({ steps: [{ content: [{ mime_type: "audio/wav", data: Buffer.from("RIFFxxxxWAVE").toString("base64") }] }] })
+          : geminiAudioResponse("audio/L16;codec=pcm;rate=24000", [1, 0, 2, 0]),
+      );
+      await synthesizeSpeech("hello world", { apiKeyOverride: "fake-override-key-tts" });
+      expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("x-goog-api-key")).toBe("fake-override-key-tts");
+      fetchMock.mockRestore();
+    }
+  });
+
   it("uses the Interactions API for Gemini 3.x models", async () => {
     mockTts.provider = "gemini";
     mockSelection.value = { geminiModel: "gemini-3.8-flash-tts", geminiVoice: "Kore" };

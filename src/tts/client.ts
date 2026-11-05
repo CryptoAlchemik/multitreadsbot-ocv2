@@ -69,14 +69,22 @@ export function isTtsConfigured(): boolean {
   return isProviderConfigured(getEffectiveTtsProvider());
 }
 
+export interface SynthesizeSpeechOptions {
+  apiKeyOverride?: string;
+}
+
 /**
  * Synthesizes speech for the given text using the configured TTS provider.
  *
  * @param text - Text to speak
+ * @param options - Optional synthesis options (e.g. per-call key override)
  * @returns Audio buffer plus a Telegram-friendly filename and MIME type
  * @throws Error if TTS is not configured, the request fails, or the response is invalid
  */
-export async function synthesizeSpeech(text: string): Promise<TtsResult> {
+export async function synthesizeSpeech(
+  text: string,
+  options?: SynthesizeSpeechOptions,
+): Promise<TtsResult> {
   if (!isTtsConfigured()) {
     throw new Error("TTS is not configured: set TTS provider credentials");
   }
@@ -89,8 +97,22 @@ export async function synthesizeSpeech(text: string): Promise<TtsResult> {
   switch (getEffectiveTtsProvider()) {
     case "gemini":
       return usesGeminiInteractionsApi(getEffectiveGeminiModel())
-        ? synthesizeWithGeminiInteractions(input)
-        : synthesizeWithGemini(input);
+        ? synthesizeWithGeminiInteractions(
+            input,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            options?.apiKeyOverride,
+          )
+        : synthesizeWithGemini(
+            input,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            options?.apiKeyOverride,
+          );
     case "gcloud":
       return synthesizeWithGcloud(input);
     case "piper":
@@ -166,6 +188,9 @@ async function synthesizeWithGemini(
   signal?: AbortSignal,
   apiKey = config.tts.geminiApiKey,
 ): Promise<TtsResult> {
+  if (!apiKey) {
+    throw new Error("TTS is not configured: Gemini API key is missing");
+  }
   const apiUrl = config.tts.geminiApiUrl || GEMINI_DEFAULT_API_URL;
   const url = `${apiUrl}/models/${model}:generateContent`;
 
@@ -274,6 +299,9 @@ async function synthesizeWithGeminiInteractions(
   signal?: AbortSignal,
   apiKey = config.tts.geminiApiKey,
 ): Promise<TtsResult> {
+  if (!apiKey) {
+    throw new Error("TTS is not configured: Gemini API key is missing");
+  }
   const apiUrl = config.tts.geminiApiUrl || GEMINI_DEFAULT_API_URL;
   const url = `${apiUrl}/interactions`;
 
