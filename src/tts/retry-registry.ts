@@ -23,7 +23,7 @@ export interface RetryOperationRecord {
   readonly actorId: number;
   readonly chatId: number;
   readonly threadId: number | null;
-  sourceMessageId: number;
+  readonly sourceMessageId: number;
   readonly sessionRoute: SessionRoute;
   readonly text: string;
   readonly textBytes: number;
