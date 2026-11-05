@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.48.3] - 2026-11-05
 
+Commits: `bb3f92e`, `4185857`
+
 ### Fixed
 
 - Handle raw Telegram 429 responses and retry question delivery
