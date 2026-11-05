@@ -72,7 +72,7 @@ vi.mock("../../src/config.js", () => ({
   },
 }));
 
-import { isTtsConfigured, pcmToWav, synthesizeSpeech } from "../../src/tts/client.js";
+import { isTtsConfigured, pcmToWav, synthesizeGeminiSpeech, synthesizeSpeech } from "../../src/tts/client.js";
 import { TtsTruncatedError } from "../../src/tts/gemini-audio.js";
 
 function jsonResponse(body: unknown): Response {
@@ -493,6 +493,41 @@ describe("wizard selection overrides", () => {
       });
       expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("x-goog-api-key"))
         .toBe("fabricated-primary");
+      fetchMock.mockRestore();
+    }
+  });
+
+  it.each([
+    ["generateContent", "gemini-2.5-pro-preview-tts", "Gemini TTS API returned HTTP 429"],
+    ["Interactions", "gemini-3.8-flash-tts", "Gemini Interactions API returned HTTP 429"],
+  ])("keeps only safe retry metadata on the %s endpoint", async (_name, model, expectedMessage) => {
+    const body = JSON.stringify({ error: { message: "quota for fake-selected-book-key; retry in 21h29m54s" } });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(body, { status: 429, headers: { "Retry-After": "77394" } }),
+    );
+    const error = await synthesizeGeminiSpeech("book chapter", {
+      model,
+      voice: "Kore",
+      apiKeyOverride: "fake-selected-book-key",
+    }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ status: 429, retryAfterSec: 77394, retryHint: "retry in 21h29m54s" });
+    expect((error as Error).message).toBe(expectedMessage);
+    expect(JSON.stringify(error)).not.toContain("fake-selected-book-key");
+    expect(String(error)).not.toContain("quota for");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockRestore();
+  });
+
+  it("sends the per-call book key on both Gemini endpoints and never the configured primary", async () => {
+    mockTts.geminiApiKey = "fake-configured-primary";
+    for (const model of ["gemini-2.5-pro-preview-tts", "gemini-3.8-flash-tts"]) {
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        model.startsWith("gemini-3")
+          ? jsonResponse({ steps: [{ content: [{ mime_type: "audio/wav", data: Buffer.from("RIFFxxxxWAVE").toString("base64") }] }] })
+          : geminiAudioResponse("audio/L16;codec=pcm;rate=24000", [1, 0, 2, 0]),
+      );
+      await synthesizeGeminiSpeech("book chapter", { model, voice: "Puck", apiKeyOverride: "fake-selected-book-key" });
+      expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("x-goog-api-key")).toBe("fake-selected-book-key");
       fetchMock.mockRestore();
     }
   });

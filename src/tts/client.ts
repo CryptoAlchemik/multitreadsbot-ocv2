@@ -34,12 +34,19 @@ export class TtsProviderError extends Error {
     readonly retryAfterSec?: number,
     readonly retryAfter?: string,
     retryAfterDate?: string,
+    retryHint?: string,
   ) {
     super(message);
     this.name = "TtsProviderError";
-    this.retryHint = extractRateLimitRetryHint(providerMessage);
+    this.retryHint = retryHint ?? extractRateLimitRetryHint(providerMessage);
     this.retryAfterDate = retryAfterDate;
   }
+}
+
+/** Reads only the bounded retry-duration token from a 429 body; the raw body is never kept. */
+async function readRetryHint(response: Response): Promise<string | undefined> {
+  if (response.status !== 429) return undefined;
+  return extractRateLimitRetryHint(await response.text().catch(() => ""));
 }
 
 const GEMINI_DEFAULT_API_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -157,6 +164,7 @@ async function synthesizeWithGemini(
   voice = getEffectiveGeminiVoice(),
   timeoutMs = TTS_REQUEST_TIMEOUT_MS,
   signal?: AbortSignal,
+  apiKey = config.tts.geminiApiKey,
 ): Promise<TtsResult> {
   const apiUrl = config.tts.geminiApiUrl || GEMINI_DEFAULT_API_URL;
   const url = `${apiUrl}/models/${model}:generateContent`;
@@ -174,7 +182,7 @@ async function synthesizeWithGemini(
     {
       method: "POST",
       headers: {
-        "x-goog-api-key": config.tts.geminiApiKey,
+        "x-goog-api-key": apiKey,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -191,15 +199,15 @@ async function synthesizeWithGemini(
     },
     async (response) => {
       if (!response.ok) {
-        const providerMessage = await readErrorBody(response);
         const retryHeader = response.headers.get("retry-after");
-        const retryAfterSec = getRetryAfterSeconds(retryHeader);
         throw new TtsProviderError(
-          `Gemini TTS API returned HTTP ${response.status}: ${providerMessage}`,
+          `Gemini TTS API returned HTTP ${response.status}`,
           response.status,
-          providerMessage,
-          Number.isFinite(retryAfterSec) ? retryAfterSec : undefined,
-          retryAfterSec === undefined && retryHeader ? retryHeader : undefined,
+          undefined,
+          getRetryAfterSeconds(retryHeader),
+          retryHeader ?? undefined,
+          undefined,
+          await readRetryHint(response),
         );
       }
 
@@ -264,6 +272,7 @@ async function synthesizeWithGeminiInteractions(
   voice = getEffectiveGeminiVoice(),
   timeoutMs = TTS_REQUEST_TIMEOUT_MS,
   signal?: AbortSignal,
+  apiKey = config.tts.geminiApiKey,
 ): Promise<TtsResult> {
   const apiUrl = config.tts.geminiApiUrl || GEMINI_DEFAULT_API_URL;
   const url = `${apiUrl}/interactions`;
@@ -277,7 +286,7 @@ async function synthesizeWithGeminiInteractions(
     {
       method: "POST",
       headers: {
-        "x-goog-api-key": config.tts.geminiApiKey,
+        "x-goog-api-key": apiKey,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -289,16 +298,15 @@ async function synthesizeWithGeminiInteractions(
     },
     async (response) => {
       if (!response.ok) {
-        const providerMessage = await readErrorBody(response);
         const retryHeader = response.headers.get("retry-after");
-        const retryAfterSec = getRetryAfterSeconds(retryHeader);
         throw new TtsProviderError(
-          `Gemini Interactions API returned HTTP ${response.status}: ${providerMessage}`,
+          `Gemini Interactions API returned HTTP ${response.status}`,
           response.status,
-          providerMessage,
-          Number.isFinite(retryAfterSec) ? retryAfterSec : undefined,
           undefined,
-          retryAfterSec === undefined ? retryHeader ?? undefined : undefined,
+          getRetryAfterSeconds(retryHeader),
+          retryHeader ?? undefined,
+          undefined,
+          await readRetryHint(response),
         );
       }
 
@@ -344,16 +352,19 @@ async function synthesizeWithGeminiInteractions(
 
 /**
  * Synthesizes speech using Google Gemini with explicit model/voice options.
+ * `apiKeyOverride` is used only when given (book key pool); otherwise the
+ * configured primary key is used. An explicit empty override never falls back.
  *
  * @param text - Text to synthesize
- * @param options - Gemini model, voice, optional signal, and optional timeoutMs
+ * @param options - Gemini model, voice, optional signal, timeoutMs, and apiKeyOverride
  * @returns Audio buffer (WAV format)
  */
 export async function synthesizeGeminiSpeech(
   text: string,
-  options: SynthesizeOptions & { timeoutMs?: number },
+  options: SynthesizeOptions & { timeoutMs?: number; apiKeyOverride?: string },
 ): Promise<Buffer> {
-  if (!config.tts.geminiApiKey) {
+  const apiKey = options.apiKeyOverride ?? config.tts.geminiApiKey;
+  if (!apiKey) {
     throw new Error("TTS is not configured: Gemini API key is missing");
   }
 
@@ -364,8 +375,8 @@ export async function synthesizeGeminiSpeech(
 
   const { model, voice, timeoutMs, signal } = options;
   const result = usesGeminiInteractionsApi(model)
-    ? await synthesizeWithGeminiInteractions(input, model, voice, timeoutMs, signal)
-    : await synthesizeWithGemini(input, model, voice, timeoutMs, signal);
+    ? await synthesizeWithGeminiInteractions(input, model, voice, timeoutMs, signal, apiKey)
+    : await synthesizeWithGemini(input, model, voice, timeoutMs, signal, apiKey);
 
   return result.buffer;
 }
