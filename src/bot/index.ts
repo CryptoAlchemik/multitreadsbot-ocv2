@@ -146,6 +146,7 @@ import { taskCreationManager } from "../scheduled-task/creation-manager.js";
 import { t } from "../i18n/index.js";
 import {
   clearPromptResponseMode,
+  consumePromptActor,
   dispatchNextQueuedPrompt,
   processUserPrompt,
   handleQueueCancelCallback,
@@ -889,11 +890,13 @@ async function deliverAssistantCompletion(
       });
 
       if (finalizedInPlace) {
+        const promptActorId = consumePromptActor(route);
         const ttsSent = await sendTtsResponseForSession({
           api: activeBot.api,
           sessionRoute: route,
           chatId: target.chatId,
           threadId: target.threadId,
+          actorId: promptActorId,
           text: normalizedMessageText,
         });
 
@@ -943,11 +946,13 @@ async function deliverAssistantCompletion(
       }
     }
 
+    const promptActorId = consumePromptActor(route);
     const ttsSent = await sendTtsResponseForSession({
       api: activeBot.api,
       sessionRoute: route,
       chatId: target.chatId,
       threadId: target.threadId,
+      actorId: promptActorId,
       text: normalizedMessageText,
     });
 
@@ -1700,6 +1705,22 @@ async function prepareSessionForPrompt(sessionRoute: SessionRoute): Promise<void
   await liveStream.sealCurrentMessage(sessionRoute, true);
 }
 
+function safeCallbackCategory(data?: string): string {
+  if (!data) return "N/A";
+  if (data.startsWith("tts:")) {
+    const parts = data.split(":");
+    return `tts:${parts[1] ?? "action"}`;
+  }
+  if (data.startsWith("ttscfg:")) {
+    const parts = data.slice("ttscfg:".length).split(":");
+    return `ttscfg:${parts[0] ?? "action"}`;
+  }
+  if (data.startsWith("book:")) {
+    return "book:action";
+  }
+  return data;
+}
+
 export function createBot(): Bot<Context> {
   clearAllInteractionState(INTERACTION_CLEAR_REASON.BOT_STARTUP);
 
@@ -1765,7 +1786,7 @@ export function createBot(): Bot<Context> {
 
     const hasCallbackQuery = !!ctx.callbackQuery;
     const hasMessage = !!ctx.message;
-    const callbackData = ctx.callbackQuery?.data || "N/A";
+    const callbackData = safeCallbackCategory(ctx.callbackQuery?.data);
     logger.debug(
       `[DEBUG] Incoming update: hasCallbackQuery=${hasCallbackQuery}, hasMessage=${hasMessage}, callbackData=${callbackData}`,
     );
@@ -1906,7 +1927,7 @@ export function createBot(): Bot<Context> {
   bot.on("message:text", unknownCommandMiddleware);
 
   bot.on("callback_query:data", async (ctx) => {
-    logger.debug(`[Bot] Received callback_query:data: ${ctx.callbackQuery?.data}`);
+    logger.debug(`[Bot] Received callback_query:data: ${safeCallbackCategory(ctx.callbackQuery?.data)}`);
     logger.debug(`[Bot] Callback context: from=${ctx.from?.id}, chat=${ctx.chat?.id}`);
 
     if (ctx.chat) {

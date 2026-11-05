@@ -7,10 +7,14 @@ const mocked = vi.hoisted(() => ({
   isTtsEnabledMock: vi.fn(),
   setTtsEnabledMock: vi.fn(),
   updateTtsSelectionMock: vi.fn(),
+  getGlobalTtsGeminiKeyIdMock: vi.fn(),
+  setGlobalTtsGeminiKeyIdMock: vi.fn(),
   isTtsConfiguredMock: vi.fn(),
   getEffectiveTtsProviderMock: vi.fn(),
   isProviderConfiguredMock: vi.fn(),
   listPiperVoicesMock: vi.fn(),
+  loadCatalogForConfigMock: vi.fn(),
+  keyStoreMock: vi.fn(),
 }));
 
 vi.mock("../../../src/settings/manager.js", () => ({
@@ -18,6 +22,8 @@ vi.mock("../../../src/settings/manager.js", () => ({
   isTtsEnabled: mocked.isTtsEnabledMock,
   setTtsEnabled: mocked.setTtsEnabledMock,
   updateTtsSelection: mocked.updateTtsSelectionMock,
+  getGlobalTtsGeminiKeyId: mocked.getGlobalTtsGeminiKeyIdMock,
+  setGlobalTtsGeminiKeyId: mocked.setGlobalTtsGeminiKeyIdMock,
 }));
 
 vi.mock("../../../src/tts/client.js", () => ({
@@ -33,6 +39,11 @@ vi.mock("../../../src/tts/selection.js", () => ({
   getEffectiveTtsProvider: mocked.getEffectiveTtsProviderMock,
   isProviderConfigured: mocked.isProviderConfiguredMock,
   listPiperVoices: mocked.listPiperVoicesMock,
+}));
+
+vi.mock("../../../src/book/key-gate.js", () => ({
+  loadCatalogForConfig: mocked.loadCatalogForConfigMock,
+  keyStore: mocked.keyStoreMock,
 }));
 
 function commandContext() {
@@ -78,6 +89,15 @@ describe("bot/commands/tts", () => {
       (id: string) => id === "piper" || id === "gemini",
     );
     mocked.listPiperVoicesMock.mockResolvedValue(["ru_RU-irina-medium", "ru_RU-denis-medium"]);
+    mocked.loadCatalogForConfigMock.mockResolvedValue({
+      entries: [
+        { id: "key-prim", label: "Primary key", isPrimary: true },
+        { id: "key-alt", label: "Key 2", isPrimary: false },
+      ],
+    });
+    mocked.keyStoreMock.mockReturnValue({
+      getAvailability: vi.fn().mockResolvedValue({ available: true }),
+    });
   });
 
   it("shows a card with status, service, voice and selection buttons", async () => {
@@ -222,5 +242,40 @@ describe("bot/commands/tts", () => {
     for (const data of buttonData(sendMessage.mock.calls[0][2].reply_markup)) {
       expect(Buffer.byteLength(data)).toBeLessThanOrEqual(64);
     }
+  });
+
+  it("opens the Gemini key menu and updates key selection", async () => {
+    mocked.isTtsEnabledMock.mockReturnValue(true);
+    mocked.getEffectiveTtsProviderMock.mockReturnValue("gemini");
+    const { ctx, editMessageText } = callbackContext("ttscfg:gk:menu");
+
+    await handleTtsConfigCallback(ctx);
+
+    expect(editMessageText).toHaveBeenCalledWith(
+      t("book.key.menu_header"),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+
+    // Select alternative key
+    const selectCtx = callbackContext("ttscfg:gk:set:key-alt");
+    await handleTtsConfigCallback(selectCtx.ctx);
+
+    expect(mocked.setGlobalTtsGeminiKeyIdMock).toHaveBeenCalledWith("key-alt");
+    expect(selectCtx.answerCallbackQuery).toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringContaining("Key 2") }),
+    );
+  });
+
+  it("returns to main card when clicking back from key menu", async () => {
+    mocked.isTtsEnabledMock.mockReturnValue(true);
+    mocked.getEffectiveTtsProviderMock.mockReturnValue("gemini");
+    const { ctx, editMessageText } = callbackContext("ttscfg:gk:back");
+
+    await handleTtsConfigCallback(ctx);
+
+    expect(editMessageText).toHaveBeenCalledWith(
+      expect.stringContaining(t("tts.card.title")),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
   });
 });

@@ -12,6 +12,8 @@ import { isTtsEnabled } from "../../settings/manager.js";
 import { speakTextForSession } from "../utils/send-tts-response.js";
 import { logger } from "../../utils/logger.js";
 
+import { isTtsRetryAction, handleTtsRetryCallback } from "./tts-retry-actions.js";
+
 const CALLBACK_PREFIX = "tts:";
 const ACTION_SAY = "say";
 const ACTION_ALWAYS = "always";
@@ -49,6 +51,10 @@ export async function handleTtsCallback(ctx: Context): Promise<boolean> {
   }
 
   const [, action, token] = data.split(":");
+  if (action && isTtsRetryAction(action)) {
+    return handleTtsRetryCallback(ctx);
+  }
+
   const reply = token ? getPendingTtsReply(token) : undefined;
   if (!reply) {
     await ctx.answerCallbackQuery({ text: t("tts.button.expired"), show_alert: true });
@@ -82,6 +88,7 @@ export async function handleTtsCallback(ctx: Context): Promise<boolean> {
     sessionRoute: reply.route,
     chatId: reply.chatId,
     threadId: reply.threadId,
+    actorId: ctx.from?.id,
     text: reply.text,
   });
   return true;
