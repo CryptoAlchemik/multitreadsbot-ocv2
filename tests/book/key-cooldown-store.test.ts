@@ -1,11 +1,12 @@
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
+import { KeyCooldownStore, KeyCooldownStoreError } from "../../src/book/key-cooldown-store.js";
 
-const UNTIL = "2026-11-05T12:00:00.000Z";
-const UNTIL_MS = Date.parse(UNTIL);
+const UNTIL_MS = Date.now() + 24 * 60 * 60 * 1000;
+const UNTIL = new Date(UNTIL_MS).toISOString();
 const RECORD = { cooldownUntil: UNTIL, source: "retry-after" as const };
 
 describe("KeyCooldownStore", () => {
@@ -61,12 +62,59 @@ describe("KeyCooldownStore", () => {
     expect((await restarted.getAvailability("k1", UNTIL_MS)).available).toBe(true);
   });
 
-  it("ignores a corrupt file instead of trusting or echoing it", async () => {
+  it("fails closed on a corrupt file and never overwrites it", async () => {
     await new KeyCooldownStore(filePath).recordCooldown("k1", RECORD);
     await writeFile(filePath, "not json SECRET-EXCERPT", "utf8");
 
     const store = new KeyCooldownStore(filePath);
-    expect((await store.getAvailability("k1", UNTIL_MS - 1)).available).toBe(true);
+    await expect(store.getAvailability("k1", UNTIL_MS - 1)).rejects.toMatchObject({ reason: "corrupt" });
+    await expect(store.recordCooldown("k2", RECORD)).rejects.toBeInstanceOf(KeyCooldownStoreError);
+    expect(await readFile(filePath, "utf8")).toBe("not json SECRET-EXCERPT");
+  });
+
+  it("fails closed when the state file is unreadable instead of treating it as empty", async () => {
+    await mkdir(filePath, { recursive: true });
+    const store = new KeyCooldownStore(filePath);
+
+    await expect(store.getAvailability("k1", UNTIL_MS - 1)).rejects.toMatchObject({ reason: "unreadable" });
+  });
+
+  it("keeps earlier entries when concurrent load and write start together", async () => {
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(
+      filePath,
+      JSON.stringify({ version: 1, cooldowns: { old: RECORD } }),
+      "utf8",
+    );
+    const store = new KeyCooldownStore(filePath);
+
+    await Promise.all([
+      store.recordCooldown("k1", RECORD),
+      store.getAvailability("old", UNTIL_MS - 1),
+      store.recordCooldown("k2", RECORD),
+    ]);
+
+    const persisted = JSON.parse(await readFile(filePath, "utf8")) as { cooldowns: Record<string, unknown> };
+    expect(Object.keys(persisted.cooldowns).sort()).toEqual(["k1", "k2", "old"]);
+  });
+
+  it("rejects a second writer while a live process holds the lock, without writing", async () => {
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(`${filePath}.lock`, String(process.pid), "utf8");
+    const store = new KeyCooldownStore(filePath);
+
+    await expect(store.recordCooldown("k1", RECORD)).rejects.toMatchObject({ reason: "locked" });
+    await expect(stat(filePath)).rejects.toThrow();
+  });
+
+  it("takes over a stale lock left by a dead process", async () => {
+    await mkdir(path.dirname(filePath), { recursive: true });
+    const deadPid = spawnSync(process.execPath, ["-e", ""]).pid ?? 0;
+    await writeFile(`${filePath}.lock`, String(deadPid), "utf8");
+    const store = new KeyCooldownStore(filePath);
+
+    expect((await store.recordCooldown("k1", RECORD)).durable).toBe(true);
+    await expect(stat(`${filePath}.lock`)).rejects.toThrow();
   });
 
   it("keeps the key blocked in process and reports non-durable when the write fails", async () => {
