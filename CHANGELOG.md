@@ -9,6 +9,17 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-11-05
+
+### Added
+
+- Gemini key pool and 429 quota recovery for audiobook synthesis and /tts reply audio
+- Configurable extra key directory via TTS_GEMINI_KEYS_DIR and configured TIMEZONE support
+
+### Fixed
+
+- Chapter audio filenames formatting and optional intermediate parts toggle
+
 ## [0.47.2] - 2026-11-04
 
 Commits: `d542a36`, `bfa9848`, `3c664ae`, `50f691d`
@@ -496,7 +507,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.0...HEAD
+[0.48.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.2...v0.48.0
 [0.47.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.1-47...v0.47.2
 [0.47.1-47]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.0...v0.47.1-47
 [0.47.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.46.0...v0.47.0
