@@ -22,6 +22,7 @@ import {
   getThreadSendOptions,
 } from "../scope.js";
 import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
+import { getTelegramRetryAfterMs } from "../utils/send-with-markdown-fallback.js";
 
 const MAX_BUTTON_LENGTH = 60;
 const QUESTION_ALLOWED_COMMANDS = [...DEFAULT_ALLOWED_INTERACTION_COMMANDS, "/last"];
@@ -30,6 +31,7 @@ const BOOLEAN_OPTIONS = [
   { label: "❌ False", description: "", value: "false" },
 ] as const;
 const FORM_REPLY_TIMEOUT_MS = 15_000;
+const MAX_QUESTION_SEND_RETRIES = 3;
 const MAX_CLOSED_FORM_IDS = 200;
 const closedFormIDs = new Set<string>();
 const SAFE_STRING_PATTERNS = new Map<string, RegExp>([["^[a-z]+$", /^[a-z]+$/]]);
@@ -389,14 +391,28 @@ export async function showCurrentQuestion(
     return;
   }
   const detachedAtSend = questionManager.isDetached(scopeKey);
-  const message = await bot.sendMessage(chatId, formatQuestionText(question, scopeKey), {
-    reply_markup: buildQuestionKeyboard(
-      question,
-      questionManager.getSelectedOptions(questionManager.getCurrentIndex(scopeKey), scopeKey),
-      scopeKey,
-    ),
-    ...getThreadSendOptions(threadId),
-  });
+  let message: Awaited<ReturnType<typeof bot.sendMessage>> | null = null;
+  for (let attempt = 0; attempt <= MAX_QUESTION_SEND_RETRIES; attempt++) {
+    try {
+      message = await bot.sendMessage(chatId, formatQuestionText(question, scopeKey), {
+        reply_markup: buildQuestionKeyboard(
+          question,
+          questionManager.getSelectedOptions(questionManager.getCurrentIndex(scopeKey), scopeKey),
+          scopeKey,
+        ),
+        ...getThreadSendOptions(threadId),
+      });
+      break;
+    } catch (error) {
+      const retryAfterMs = getTelegramRetryAfterMs(error);
+      if (retryAfterMs === null || attempt === MAX_QUESTION_SEND_RETRIES) throw error;
+      logger.warn(
+        `[QuestionHandler] Retrying question after Telegram 429: requestID=${requestID}, attempt=${attempt + 1}, retryAfterMs=${retryAfterMs}`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
+    }
+  }
+  if (!message) throw new Error("Question message send failed without Telegram response");
 
   if (questionManager.getRequestID(scopeKey) !== requestID) {
     await bot.deleteMessage(chatId, message.message_id).catch((error) => {
