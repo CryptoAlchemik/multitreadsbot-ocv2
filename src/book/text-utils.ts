@@ -44,14 +44,22 @@ export type ChapterAudioFileNameInput = {
   readonly part?: { readonly label: string; readonly number: number };
 };
 
+const FILE_NAME_MAX_CODE_POINTS = 180;
+const FILE_NAME_BOOK_TITLE_MAX_CODE_POINTS = 60;
+
 /** Formats a safe Unicode chapter filename while preserving its identifying prefix and extension. */
 export function formatChapterAudioFileName(input: ChapterAudioFileNameInput): string {
   const chapter = String(input.chapterNumber).padStart(2, "0");
   const part = input.part ? ` - ${input.part.label} ${input.part.number}` : "";
   const prefix = `${chapter} `;
-  const suffix = `${part} - ${sanitizeFilenameText(input.bookTitle)}.ogg`;
+  const bookTitle = truncateCodePoints(
+    sanitizeFilenameText(input.bookTitle),
+    FILE_NAME_BOOK_TITLE_MAX_CODE_POINTS,
+    "…",
+  );
+  const suffix = `${part} - ${bookTitle}.ogg`;
   const title = sanitizeFilenameText(input.chapterTitle);
-  const budget = Math.max(0, 180 - Array.from(prefix + suffix).length);
+  const budget = Math.max(0, FILE_NAME_MAX_CODE_POINTS - Array.from(prefix + suffix).length);
   return `${prefix}${truncateCodePoints(title, budget).trim()}${suffix}`;
 }
 

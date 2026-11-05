@@ -19,8 +19,3 @@ export function parseProviderDuration(message: string | undefined): number | und
   }, 0);
   return Number.isFinite(milliseconds) && milliseconds > 0 ? milliseconds : undefined;
 }
-
-export function parseShortProviderDuration(message: string): number | undefined {
-  const seconds = message.match(/retry\s+in\s+(\d+(?:\.\d+)?)\s*s/i)?.[1];
-  return seconds ? Number(seconds) : undefined;
-}
