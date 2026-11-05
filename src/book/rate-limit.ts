@@ -1,10 +1,11 @@
 import { TtsProviderError } from "../tts/client.js";
 import { logger } from "../utils/logger.js";
-import { parseShortProviderDuration } from "./cooldown-duration.js";
 
 export const RATE_LIMIT_DEFAULT_WAIT_MS = 20_000;
 export const RATE_LIMIT_MAX_WAIT_MS = 65_000;
 export const RATE_LIMIT_MAX_ATTEMPTS = 3;
+
+const RETRY_IN_RE = /retry in (\d+(?:\.\d+)?)\s*s/i;
 
 export type SleepFn = (ms: number) => Promise<void>;
 
@@ -18,7 +19,8 @@ export function isTtsRateLimitError(err: unknown): boolean {
  */
 export function getTtsRetryDelayMs(err: unknown): number {
   if (!(err instanceof TtsProviderError)) return RATE_LIMIT_DEFAULT_WAIT_MS;
-  const hintedSec = err.retryAfterSec ?? parseShortProviderDuration(err.retryHint ?? "");
+  const hintedSec =
+    err.retryAfterSec ?? parseRetryInSec(`${err.providerMessage ?? ""} ${err.message}`);
   if (hintedSec === undefined || !Number.isFinite(hintedSec) || hintedSec <= 0) {
     return RATE_LIMIT_DEFAULT_WAIT_MS;
   }
@@ -45,4 +47,9 @@ export async function withTtsRateLimitRetry<T>(
       await sleep(delayMs);
     }
   }
+}
+
+function parseRetryInSec(text: string): number | undefined {
+  const match = RETRY_IN_RE.exec(text);
+  return match ? Number(match[1]) : undefined;
 }

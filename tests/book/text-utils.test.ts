@@ -26,6 +26,18 @@ describe("text-utils", () => {
       expect(Array.from(name).length).toBeLessThanOrEqual(180);
       expect(name).not.toMatch(/[\/\\\n:]/);
     });
+
+    it("keeps the whole name under the cap when the book title is very long", () => {
+      const name = formatChapterAudioFileName({
+        chapterNumber: 3,
+        chapterTitle: "The Long Road",
+        bookTitle: "B".repeat(400),
+        part: { label: "part", number: 2 },
+      });
+      expect(Array.from(name).length).toBeLessThanOrEqual(180);
+      expect(name.startsWith("03 ")).toBe(true);
+      expect(name.endsWith(".ogg")).toBe(true);
+    });
   });
   describe("sanitizeSourceFileName", () => {
     it("strips path traversal and replaces non-alphanumeric characters", () => {
