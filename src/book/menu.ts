@@ -143,11 +143,12 @@ export function startSamplesRun(
     if (!menuMessageId) return;
     const text = buildBookMenuText(book, { dmBlocked: summary.dmBlocked, delivered: summary.delivered });
     const keyboard = await buildBookMenuKeyboard(book, { dmBlocked: summary.dmBlocked });
-    await api
-      .editMessageText(book.chatId, menuMessageId, text, {
+    await Promise.resolve(
+      api.editMessageText(book.chatId, menuMessageId, text, {
         reply_markup: keyboard,
         parse_mode: "HTML",
-      })
+      }),
+    )
       .catch((err) => {
         // Includes "message is not modified" when nothing changed
         logger.debug("[BookMenu] Samples menu not re-rendered", err);

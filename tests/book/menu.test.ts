@@ -83,6 +83,14 @@ describe("book menu", () => {
     expect(labels).toContain("📦 Parts: off");
   });
 
+  it("updates an already-sent menu after voice samples finish", async () => {
+    const { startSamplesRun } = await import("../../src/book/menu.js");
+    const editMessageText = vi.fn().mockResolvedValue(true);
+    startSamplesRun({ editMessageText } as unknown as Parameters<typeof startSamplesRun>[0], sampleBook, "model", 50);
+    await vi.waitFor(() => expect(editMessageText).toHaveBeenCalled());
+    expect(editMessageText.mock.calls[0]?.[1]).toBe(50);
+  });
+
   it("shows the parts toggle as on when intermediate parts are enabled", async () => {
     const kb = await buildBookMenuKeyboard({ ...sampleBook, sendIntermediateParts: true });
     const labels = kb.inline_keyboard.flat().map((btn) => btn.text);
