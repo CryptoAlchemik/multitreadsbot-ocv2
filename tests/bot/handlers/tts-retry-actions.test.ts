@@ -42,7 +42,7 @@ describe("TTS retry callback actions", () => {
     settingsManager.__resetSettingsForTests();
   });
 
-  function createMockCtx(data: string, overrides: Record<string, any> = {}) {
+  function createMockCtx(data: string, overrides: Record<string, unknown> = {}) {
     return {
       callbackQuery: {
         data,
@@ -63,7 +63,7 @@ describe("TTS retry callback actions", () => {
       editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
       editMessageText: vi.fn().mockResolvedValue(true),
       ...overrides,
-    } as any;
+    } as unknown as import("grammy").Context;
   }
 
   it("rejects callback if ctx.from is absent", async () => {

@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { validateSessionRouteBinding } from "../../src/session/route-validator.js";
 import * as topicManager from "../../src/topic/manager.js";
 import * as clientScope from "../../src/server/client-scope.js";
+import type { ServerConfig } from "../../src/server/types.js";
+import type { OpenCodeClient } from "../../src/server/client-scope.js";
 
 describe("validateSessionRouteBinding", () => {
   const baseParams = {
@@ -26,12 +28,12 @@ describe("validateSessionRouteBinding", () => {
 
     vi.spyOn(clientScope, "getClientForServer").mockResolvedValue({
       serverId: "srv-default",
-      server: {} as any,
+      server: {} as unknown as ServerConfig,
       client: {
         session: {
           get: vi.fn().mockResolvedValue({ id: "ses-12345" }),
         },
-      } as any,
+      } as unknown as OpenCodeClient,
     });
 
     const result = await validateSessionRouteBinding(baseParams);
@@ -92,12 +94,12 @@ describe("validateSessionRouteBinding", () => {
 
     vi.spyOn(clientScope, "getClientForServer").mockResolvedValue({
       serverId: "srv-default",
-      server: {} as any,
+      server: {} as unknown as ServerConfig,
       client: {
         session: {
           get: vi.fn().mockRejectedValue(new Error("Session not found")),
         },
-      } as any,
+      } as unknown as OpenCodeClient,
     });
 
     const result = await validateSessionRouteBinding(baseParams);
@@ -113,12 +115,12 @@ describe("validateSessionRouteBinding", () => {
 
     vi.spyOn(clientScope, "getClientForServer").mockResolvedValue({
       serverId: "srv-default",
-      server: {} as any,
+      server: {} as unknown as ServerConfig,
       client: {
         session: {
           get: vi.fn().mockResolvedValue({ id: "ses-different" }),
         },
-      } as any,
+      } as unknown as OpenCodeClient,
     });
 
     const result = await validateSessionRouteBinding(baseParams);
@@ -131,8 +133,8 @@ describe("validateSessionRouteBinding", () => {
     const getSpy = vi.fn().mockResolvedValue({ id: "ses-12345" });
     vi.spyOn(clientScope, "getClientForServer").mockResolvedValue({
       serverId: "srv-default",
-      server: {} as any,
-      client: { session: { get: getSpy } } as any,
+      server: {} as unknown as ServerConfig,
+      client: { session: { get: getSpy } } as unknown as OpenCodeClient,
     });
 
     const result = await validateSessionRouteBinding(baseParams);
