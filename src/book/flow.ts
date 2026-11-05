@@ -196,6 +196,8 @@ async function handleFlowError(api: Context["api"], bookId: string, err: unknown
   });
   const kb = new InlineKeyboard()
     .text(t("book.button.retry"), `${BOOK_CALLBACK_PREFIX}${book.id}:retry`)
-    .text(t("book.button.skip"), `${BOOK_CALLBACK_PREFIX}${book.id}:skip`);
+    .text(t("book.button.skip"), `${BOOK_CALLBACK_PREFIX}${book.id}:skip`)
+    .row()
+    .text(t("book.button.keys"), `${BOOK_CALLBACK_PREFIX}${book.id}:keys`);
   await api.sendMessage(book.chatId, text, { message_thread_id: book.threadId, reply_markup: kb });
 }

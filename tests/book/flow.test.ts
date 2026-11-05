@@ -247,7 +247,7 @@ describe("book flow", () => {
     expect(synthesizeSubChunk).toHaveBeenCalledTimes(1);
   });
 
-  it("handles BookSynthesisError and prompts retry / skip", async () => {
+  it("includes a keys action when a chapter synthesis fails", async () => {
     saveSingleChapterBook({
       title: "Failing Book",
       chapters: [{ index: 0, title: "Failed Chapter", charCount: 10, status: "pending" }],
@@ -265,6 +265,13 @@ describe("book flow", () => {
       -100,
       expect.stringContaining("Gemini quota exceeded"),
       expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+    const failureMessage = api.sendMessage.mock.calls.find((call) =>
+      String(call[1]).includes("Gemini quota exceeded"),
+    );
+    const keyboard = failureMessage?.[2].reply_markup.inline_keyboard;
+    expect(keyboard?.flat().map((button) => button.callback_data)).toContain(
+      `book:${bookId}:keys`,
     );
   });
 
