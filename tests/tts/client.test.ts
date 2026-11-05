@@ -474,6 +474,29 @@ describe("wizard selection overrides", () => {
     );
   });
 
+  it("retains retry-after timing from both Gemini HTTP APIs without changing default auth", async () => {
+    mockTts.provider = "gemini";
+    mockTts.geminiApiKey = "fabricated-primary";
+    for (const model of ["gemini-2.5-pro-preview-tts", "gemini-3.8-flash-tts"]) {
+      mockSelection.value = { geminiModel: model };
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ error: { message: "retry in 21h29m54s" } }), {
+          status: 429,
+          headers: { "Retry-After": "77394" },
+        }),
+      );
+      await expect(synthesizeSpeech("Hello")).rejects.toMatchObject({
+        status: 429,
+        retryAfterSec: 77394,
+        retryAfterDate: undefined,
+        retryHint: "retry in 21h29m54s",
+      });
+      expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("x-goog-api-key"))
+        .toBe("fabricated-primary");
+      fetchMock.mockRestore();
+    }
+  });
+
   it("uses the Interactions API for Gemini 3.x models", async () => {
     mockTts.provider = "gemini";
     mockSelection.value = { geminiModel: "gemini-3.8-flash-tts", geminiVoice: "Kore" };
