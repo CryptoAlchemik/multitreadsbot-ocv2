@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import { removeEmptyEnvVars } from "./runtime/env.js";
 import { getRuntimePaths } from "./runtime/paths.js";
 import { normalizeLocale, type Locale } from "./i18n/index.js";
+import { resolveTimezone } from "./runtime/timezone.js";
 
 const runtimePaths = getRuntimePaths();
 removeEmptyEnvVars([
@@ -210,6 +211,7 @@ function resolveUploadStorage(value: string): {
 const uploadStorage = resolveUploadStorage(getEnvVar("TELEGRAM_UPLOAD_STORAGE", false));
 
 export const config = {
+  timezone: resolveTimezone(getEnvVar("TIMEZONE", false)),
   telegram: {
     token: getEnvVar("TELEGRAM_BOT_TOKEN"),
     allowedUserId: parseInt(getEnvVar("TELEGRAM_ALLOWED_USER_ID"), 10),

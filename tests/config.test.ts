@@ -26,6 +26,25 @@ describe("config boolean env parsing", () => {
     fs.rmSync(homeDir, { recursive: true, force: true });
   });
 
+  it("uses visible UTC behavior when TIMEZONE is absent", async () => {
+    vi.stubEnv("TIMEZONE", "");
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    const config = await loadConfig();
+    expect(config.timezone).toBe("UTC");
+  });
+
+  it("loads a valid shared TIMEZONE from process environment", async () => {
+    vi.stubEnv("TIMEZONE", "Asia/Ho_Chi_Minh");
+    const config = await loadConfig();
+    expect(config.timezone).toBe("Asia/Ho_Chi_Minh");
+  });
+
+  it("falls back to UTC for invalid TIMEZONE rather than host-local time", async () => {
+    vi.stubEnv("TIMEZONE", "Not/A_Zone");
+    const config = await loadConfig();
+    expect(config.timezone).toBe("UTC");
+  });
+
   it("fills an empty inherited env var from the .env file", async () => {
     // Given: an empty OPENCODE_SERVER_PASSWORD inherited from the launcher and a .env file with a real value
     fs.writeFileSync(path.join(homeDir, ".env"), "OPENCODE_SERVER_PASSWORD=from-dotenv\n");

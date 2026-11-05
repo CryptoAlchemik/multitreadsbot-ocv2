@@ -4,6 +4,7 @@ import type { SynthesizeOptions } from "../book/types.js";
 import { ensurePiperService, isPiperAutostartEnabled } from "./piper-service.js";
 import { assertNotTruncated, collectInlineAudio } from "./gemini-audio.js";
 import { pcmToWav } from "./wav.js";
+import { extractRateLimitRetryHint, getRetryAfterSeconds } from "./provider-retry.js";
 import {
   getEffectiveGeminiModel,
   getEffectiveGeminiVoice,
@@ -23,14 +24,21 @@ export interface TtsResult {
 
 /** Error returned by a TTS provider; `status` is the HTTP status when known. */
 export class TtsProviderError extends Error {
+  readonly retryHint?: string;
+  readonly retryAfterDate?: string;
+
   constructor(
     message: string,
     readonly status?: number,
     readonly providerMessage?: string,
     readonly retryAfterSec?: number,
+    readonly retryAfter?: string,
+    retryAfterDate?: string,
   ) {
     super(message);
     this.name = "TtsProviderError";
+    this.retryHint = extractRateLimitRetryHint(providerMessage);
+    this.retryAfterDate = retryAfterDate;
   }
 }
 
@@ -185,12 +193,13 @@ async function synthesizeWithGemini(
       if (!response.ok) {
         const providerMessage = await readErrorBody(response);
         const retryHeader = response.headers.get("retry-after");
-        const retryAfterSec = retryHeader ? Number(retryHeader) : undefined;
+        const retryAfterSec = getRetryAfterSeconds(retryHeader);
         throw new TtsProviderError(
           `Gemini TTS API returned HTTP ${response.status}: ${providerMessage}`,
           response.status,
           providerMessage,
           Number.isFinite(retryAfterSec) ? retryAfterSec : undefined,
+          retryAfterSec === undefined && retryHeader ? retryHeader : undefined,
         );
       }
 
@@ -282,12 +291,14 @@ async function synthesizeWithGeminiInteractions(
       if (!response.ok) {
         const providerMessage = await readErrorBody(response);
         const retryHeader = response.headers.get("retry-after");
-        const retryAfterSec = retryHeader ? Number(retryHeader) : undefined;
+        const retryAfterSec = getRetryAfterSeconds(retryHeader);
         throw new TtsProviderError(
           `Gemini Interactions API returned HTTP ${response.status}: ${providerMessage}`,
           response.status,
           providerMessage,
           Number.isFinite(retryAfterSec) ? retryAfterSec : undefined,
+          undefined,
+          retryAfterSec === undefined ? retryHeader ?? undefined : undefined,
         );
       }
 
