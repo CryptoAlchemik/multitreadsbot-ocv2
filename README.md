@@ -267,6 +267,7 @@ Installed-mode config paths:
 | `TTS_MODEL`                        | TTS model name passed to `/audio/speech`                                             |    No    | `gpt-4o-mini-tts`        |
 | `TTS_VOICE`                        | OpenAI-compatible TTS voice name                                                     |    No    | `alloy`                  |
 | `TTS_PROVIDER`                     | `openai`, `gemini`, `gcloud` or `piper` (local, offline)                             |    No    | `openai`                 |
+| `TTS_GEMINI_KEYS_DIR`              | Directory with extra Gemini key files for the book key pool; blank disables the pool. Relative paths resolve against the project root | No | - |
 | `TTS_PIPER_API_URL`                | Local Piper service URL (`TTS_PROVIDER=piper`, see `tts-local/README.md`)            |    No    | `http://127.0.0.1:5005`  |
 | `TTS_PIPER_VOICE`                  | Piper voice name, e.g. `ru_RU-irina-medium`                                          |    No    | `ru_RU-irina-medium`     |
 | `LOG_LEVEL`                        | Log level (`debug`, `info`, `warn`, `error`)                                         |    No    | `info`                   |

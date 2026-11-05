@@ -3,6 +3,7 @@ import { removeEmptyEnvVars } from "./runtime/env.js";
 import { getRuntimePaths } from "./runtime/paths.js";
 import { normalizeLocale, type Locale } from "./i18n/index.js";
 import { resolveTimezone } from "./runtime/timezone.js";
+import { resolveGeminiKeysDir } from "./runtime/gemini-keys-dir.js";
 
 const runtimePaths = getRuntimePaths();
 removeEmptyEnvVars([
@@ -284,6 +285,7 @@ export const config = {
     geminiApiKey: getEnvVar("TTS_GEMINI_API_KEY", false),
     geminiModel: getEnvVar("TTS_GEMINI_MODEL", false) || "gemini-2.5-flash-preview-tts",
     geminiVoice: getEnvVar("TTS_GEMINI_VOICE", false) || "Kore",
+    geminiKeysDir: resolveGeminiKeysDir(getEnvVar("TTS_GEMINI_KEYS_DIR", false), runtimePaths.appHome),
     gcloudApiUrl: getEnvVar("TTS_GCLOUD_API_URL", false),
     gcloudApiKey: getEnvVar("TTS_GCLOUD_API_KEY", false),
     gcloudVoice: getEnvVar("TTS_GCLOUD_VOICE", false) || "ru-RU-Wavenet-A",
