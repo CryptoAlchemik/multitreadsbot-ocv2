@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.48.3] - 2026-11-05
+
+### Fixed
+
+- Handle raw Telegram 429 responses and retry question delivery
+
 ## [0.48.2] - 2026-11-05
 
 Commits: `7994d13`, `2dfa4e6`
@@ -531,7 +537,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.3...HEAD
+[0.48.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.2...v0.48.3
 [0.48.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.1...v0.48.2
 [0.48.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.2...v0.48.0
