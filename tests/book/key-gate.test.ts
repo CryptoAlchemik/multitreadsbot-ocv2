@@ -8,9 +8,10 @@ import {
   BookGeminiKeyUnavailableError,
   recordKeyRateLimit,
   resolveBookKeyLease,
+  resetKeyGateStateForTests,
 } from "../../src/book/key-gate.js";
 import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
-import { digestKey } from "../../src/book/key-pool.js";
+import { keyIdFor } from "../helpers/key-id.js";
 import { TtsProviderError } from "../../src/tts/client.js";
 
 const POOL_KEY = "AIza-fake-gate-pool-333333333333333";
@@ -30,6 +31,8 @@ describe("book key gate", () => {
     storePath = path.join(dir, "store", "cooldowns.json");
     savedPrimary = config.tts.geminiApiKey;
     savedKeysDir = config.tts.geminiKeysDir;
+    resetKeyGateStateForTests();
+    process.env.OPENCODE_TELEGRAM_HOME = dir;
     config.tts.geminiApiKey = PRIMARY_A;
     config.tts.geminiKeysDir = dir;
   });
@@ -37,6 +40,7 @@ describe("book key gate", () => {
   afterEach(async () => {
     config.tts.geminiApiKey = savedPrimary;
     config.tts.geminiKeysDir = savedKeysDir;
+    delete process.env.OPENCODE_TELEGRAM_HOME;
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -44,7 +48,7 @@ describe("book key gate", () => {
     const filePath = path.join(dir, "pool.json");
     await writeFile(filePath, JSON.stringify({ gemini_api_key: POOL_KEY }));
     await chmod(filePath, 0o600);
-    return digestKey(POOL_KEY);
+    return keyIdFor(dir, PRIMARY_A, POOL_KEY, dir);
   }
 
   it("fails with a typed error when the selected pool key is missing", async () => {
@@ -87,7 +91,7 @@ describe("book key gate", () => {
 
   it("follows primary rotation and does not carry the old primary's cooldown over", async () => {
     const store = new KeyCooldownStore(storePath);
-    await store.recordCooldown(digestKey(PRIMARY_A), {
+    await store.recordCooldown(await keyIdFor(dir, PRIMARY_A, PRIMARY_A, dir), {
       cooldownUntil: new Date(NOW + 60_000).toISOString(),
       source: "estimated",
     });
@@ -99,7 +103,7 @@ describe("book key gate", () => {
     config.tts.geminiApiKey = PRIMARY_B;
     const lease = await resolveBookKeyLease(undefined, store, NOW);
     expect(lease.apiKey).toBe(PRIMARY_B);
-    expect(lease.keyId).toBe(digestKey(PRIMARY_B));
+    expect(lease.keyId).toBe(await keyIdFor(dir, PRIMARY_B, PRIMARY_B, dir));
   });
 
   it("records a 429 cooldown durably before returning the typed error", async () => {
@@ -121,6 +125,17 @@ describe("book key gate", () => {
     const keyId = await writePoolKey();
     const store = new KeyCooldownStore(storePath);
     const rateLimit = new TtsProviderError("Gemini TTS API returned HTTP 429", 429);
+
+    const error = await recordKeyRateLimit(keyId, rateLimit, new Date(NOW), store);
+
+    expect(error.cooldown.source).toBe("estimated");
+    expect(Date.parse(error.cooldown.cooldownUntil)).toBe(NOW + 60 * 60 * 1000);
+  });
+
+  it("falls back to the 60-minute ESTIMATED cooldown when Retry-After is out of Date range", async () => {
+    const keyId = await writePoolKey();
+    const store = new KeyCooldownStore(storePath);
+    const rateLimit = new TtsProviderError("Gemini TTS API returned HTTP 429", 429, undefined, 1e20);
 
     const error = await recordKeyRateLimit(keyId, rateLimit, new Date(NOW), store);
 

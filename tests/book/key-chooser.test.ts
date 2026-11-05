@@ -8,10 +8,11 @@ import { buildKeyChooserKeyboard, formatKeyLabel, keyCallbackData } from "../../
 import { handleBookCallback } from "../../src/book/callbacks.js";
 import { resetBookProgressState, saveBook, getBook } from "../../src/book/progress.js";
 import type { BookState } from "../../src/book/types.js";
-import { digestKey } from "../../src/book/key-pool.js";
+import { keyIdFor } from "../helpers/key-id.js";
 import {
   BookGeminiKeyUnavailableError,
   keyStore,
+  resetKeyGateStateForTests,
   resolveBookKeyLease,
 } from "../../src/book/key-gate.js";
 
@@ -49,6 +50,8 @@ describe("key chooser", () => {
     savedPrimary = config.tts.geminiApiKey;
     savedKeysDir = config.tts.geminiKeysDir;
     savedTimezone = config.timezone;
+    resetKeyGateStateForTests();
+    process.env.OPENCODE_TELEGRAM_HOME = dir;
     config.tts.geminiApiKey = PRIMARY;
     config.tts.geminiKeysDir = "";
     config.timezone = "UTC";
@@ -59,6 +62,7 @@ describe("key chooser", () => {
     config.tts.geminiApiKey = savedPrimary;
     config.tts.geminiKeysDir = savedKeysDir;
     config.timezone = savedTimezone;
+    delete process.env.OPENCODE_TELEGRAM_HOME;
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -120,7 +124,7 @@ describe("key chooser", () => {
 
     expect(await handleBookCallback(ctx)).toBe(true);
 
-    expect(getBook("b1")?.geminiKeyId).toBe(digestKey(POOL_KEY));
+    expect(getBook("b1")?.geminiKeyId).toBe(await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir));
   });
 
   it("refreshes the menu instead of selecting when the index is stale", async () => {
