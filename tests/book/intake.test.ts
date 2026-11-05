@@ -68,13 +68,13 @@ describe("book intake", () => {
           update: vi.fn().mockResolvedValue(true),
         },
       },
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof getClientForServer>>);
   });
 
   function makeContext(params: {
     chatId?: number;
     threadId?: number;
-    document?: any;
+    document?: Record<string, unknown>;
     text?: string;
   }) {
     return {
@@ -93,7 +93,7 @@ describe("book intake", () => {
         deleteMessage: vi.fn().mockResolvedValue(true),
       },
       reply: vi.fn().mockResolvedValue({ message_id: 11 }),
-    } as any;
+    } as unknown as Parameters<typeof handleBookTopicMessage>[0];
   }
 
   it("returns false for non-book topics", async () => {
@@ -420,7 +420,7 @@ describe("book intake", () => {
     const sessionUpdate = vi.fn().mockResolvedValue(true);
     vi.mocked(getClientForServer).mockResolvedValue({
       client: { session: { update: sessionUpdate } },
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof getClientForServer>>);
     vi.mocked(detectBookFormat).mockReturnValue("epub");
     vi.mocked(parseBook).mockResolvedValue({
       format: "epub",

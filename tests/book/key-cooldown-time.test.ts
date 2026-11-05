@@ -22,6 +22,10 @@ describe("Gemini cooldown time", () => {
     expect(parseGeminiCooldown(new TtsProviderError("limited", 429, "retry in -4s"), receivedAt))
       .toMatchObject({ cooldownUntil: "2026-11-05T13:00:00.000Z", source: "estimated" });
     expect(parseGeminiCooldown(new TtsProviderError("unauthorized", 401, "retry in 10h"), receivedAt)).toBeUndefined();
+    expect(parseGeminiCooldown(new TtsProviderError("limited", 429, undefined, 1e20), receivedAt))
+      .toMatchObject({ source: "estimated", cooldownUntil: "2026-11-05T13:00:00.000Z" });
+    expect(parseGeminiCooldown(new TtsProviderError("limited", 429, "retry in 1e20s"), receivedAt))
+      .toMatchObject({ source: "estimated", cooldownUntil: "2026-11-05T13:00:00.000Z" });
     expect(parseGeminiCooldown(new TtsProviderError("limited", 429, undefined, Number.MAX_VALUE), receivedAt))
       .toMatchObject({ source: "estimated", cooldownUntil: "2026-11-05T13:00:00.000Z" });
   });
