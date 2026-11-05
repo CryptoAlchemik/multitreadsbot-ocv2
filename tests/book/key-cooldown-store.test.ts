@@ -1,0 +1,82 @@
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
+
+const UNTIL = "2026-11-05T12:00:00.000Z";
+const UNTIL_MS = Date.parse(UNTIL);
+const RECORD = { cooldownUntil: UNTIL, source: "retry-after" as const };
+
+describe("KeyCooldownStore", () => {
+  let dir: string;
+  let filePath: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(process.env.TMPDIR ?? os.tmpdir(), "kcs-"));
+    filePath = path.join(dir, "cooldowns", "book-key-cooldowns.json");
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("treats a key as eligible again at exactly its expiry", async () => {
+    const store = new KeyCooldownStore(filePath);
+    await store.recordCooldown("k1", RECORD);
+
+    expect((await store.getAvailability("k1", UNTIL_MS - 1)).available).toBe(false);
+    expect((await store.getAvailability("k1", UNTIL_MS)).available).toBe(true);
+    expect((await store.getAvailability("unknown", UNTIL_MS - 1)).available).toBe(true);
+  });
+
+  it("persists records atomically with restrictive modes and no key values", async () => {
+    const store = new KeyCooldownStore(filePath);
+    const result = await store.recordCooldown("k1", RECORD);
+
+    expect(result.durable).toBe(true);
+    const raw = await readFile(filePath, "utf8");
+    expect(JSON.parse(raw)).toEqual({ version: 1, cooldowns: { k1: RECORD } });
+    expect((await stat(filePath)).mode & 0o777).toBe(0o600);
+    expect((await stat(path.dirname(filePath))).mode & 0o777).toBe(0o700);
+    expect((await readdir(path.dirname(filePath))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("serializes concurrent writes so no record is lost", async () => {
+    const store = new KeyCooldownStore(filePath);
+    const results = await Promise.all(
+      Array.from({ length: 20 }, (_, index) => store.recordCooldown(`k${index}`, RECORD)),
+    );
+
+    expect(results.every((result) => result.durable)).toBe(true);
+    const persisted = JSON.parse(await readFile(filePath, "utf8")) as { cooldowns: Record<string, unknown> };
+    expect(Object.keys(persisted.cooldowns)).toHaveLength(20);
+  });
+
+  it("restores cooldowns after a restart", async () => {
+    await new KeyCooldownStore(filePath).recordCooldown("k1", RECORD);
+
+    const restarted = new KeyCooldownStore(filePath);
+    expect((await restarted.getAvailability("k1", UNTIL_MS - 1)).available).toBe(false);
+    expect((await restarted.getAvailability("k1", UNTIL_MS)).available).toBe(true);
+  });
+
+  it("ignores a corrupt file instead of trusting or echoing it", async () => {
+    await new KeyCooldownStore(filePath).recordCooldown("k1", RECORD);
+    await writeFile(filePath, "not json SECRET-EXCERPT", "utf8");
+
+    const store = new KeyCooldownStore(filePath);
+    expect((await store.getAvailability("k1", UNTIL_MS - 1)).available).toBe(true);
+  });
+
+  it("keeps the key blocked in process and reports non-durable when the write fails", async () => {
+    const blockedParent = path.join(dir, "not-a-directory");
+    await writeFile(blockedParent, "file", "utf8");
+    const store = new KeyCooldownStore(path.join(blockedParent, "store.json"));
+
+    const result = await store.recordCooldown("k1", RECORD);
+
+    expect(result.durable).toBe(false);
+    expect((await store.getAvailability("k1", UNTIL_MS - 1)).available).toBe(false);
+  });
+});

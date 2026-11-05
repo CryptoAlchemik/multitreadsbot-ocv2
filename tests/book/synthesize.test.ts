@@ -10,6 +10,18 @@ vi.mock("../../src/book/chunk.js", () => ({
   }),
 }));
 
+// Keep 429 cooldown writes in a per-run temp directory, never the app-home file.
+vi.mock("../../src/book/key-gate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/key-gate.js")>();
+  const { KeyCooldownStore } = await import("../../src/book/key-cooldown-store.js");
+  const { mkdtempSync } = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "synth-cooldowns-"));
+  const store = new KeyCooldownStore(path.join(dir, "book-key-cooldowns.json"));
+  return { ...actual, keyStore: () => store };
+});
+
 // Mock synthesizeGeminiSpeech from tts/client.js
 vi.mock("../../src/tts/client.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/tts/client.js")>();
@@ -22,7 +34,7 @@ vi.mock("../../src/tts/client.js", async (importOriginal) => {
 import { splitInHalf } from "../../src/book/chunk.js";
 import { synthesizeGeminiSpeech, TtsProviderError } from "../../src/tts/client.js";
 import { BookSynthesisError, synthesizeSubChunk } from "../../src/book/synthesize.js";
-import { RATE_LIMIT_MAX_ATTEMPTS } from "../../src/book/rate-limit.js";
+import { BookGeminiKeyCoolingError } from "../../src/book/key-gate.js";
 
 function makeWavOfDuration(seconds: number): Buffer {
   const sampleRate = 24000;
@@ -81,27 +93,26 @@ describe("synthesizeSubChunk", () => {
     expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(2);
   });
 
-  it("waits for the advertised retry delay on 429 and retries the same request", async () => {
+  it("stops at the first 429 with no same-key retry, split, or fallback", async () => {
     const text = "A".repeat(300);
-    const validWav = makeWavOfDuration(20);
     const sleepCalls: number[] = [];
     const fakeSleep = vi.fn(async (ms: number) => {
       sleepCalls.push(ms);
     });
 
-    vi.mocked(synthesizeGeminiSpeech)
-      .mockRejectedValueOnce(new TtsProviderError("Gemini TTS API returned HTTP 429", 429, "quota", 17))
-      .mockResolvedValueOnce(validWav);
+    vi.mocked(synthesizeGeminiSpeech).mockRejectedValue(
+      new TtsProviderError("Gemini TTS API returned HTTP 429", 429, "quota", 17),
+    );
 
-    const result = await synthesizeSubChunk(text, {
+    const error = await synthesizeSubChunk(text, {
       model: "gemini-3.8-flash-tts",
       voice: "Puck",
       sleepFn: fakeSleep,
-    });
+    }).catch((caught: unknown) => caught);
 
-    expect(sleepCalls).toEqual([17_000]);
-    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(2);
-    expect(result.wav).toBe(validWav);
+    expect(error).toBeInstanceOf(BookGeminiKeyCoolingError);
+    expect(sleepCalls).toEqual([]);
+    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(1);
   });
 
   it("allows short fragments (headings, roman numerals) without false truncation", async () => {
@@ -222,10 +233,9 @@ describe("synthesizeSubChunk", () => {
       sleepFn: fakeSleep,
     }).catch((err: unknown) => err);
 
-    expect(error).toBeInstanceOf(BookSynthesisError);
-    expect((error as BookSynthesisError).code).toBe("RATE_LIMIT");
-    // Only the bounded 429 attempts ran: no 3-attempt ladder, no split, no fallback model.
-    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(RATE_LIMIT_MAX_ATTEMPTS);
+    expect(error).toBeInstanceOf(BookGeminiKeyCoolingError);
+    // A 429 is quota: one request only, no retry ladder, no split, no fallback model.
+    expect(synthesizeGeminiSpeech).toHaveBeenCalledTimes(1);
     expect(vi.mocked(synthesizeGeminiSpeech).mock.calls.every(([, opts]) => opts.model === "gemini-3.8-flash-tts")).toBe(true);
     expect(splitInHalf).not.toHaveBeenCalled();
   });

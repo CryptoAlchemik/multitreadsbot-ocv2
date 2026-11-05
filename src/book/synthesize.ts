@@ -5,7 +5,8 @@ import type { SynthesizeOptions } from "./types.js";
 import { BOOK_AUDIO_SAMPLE_RATE, BOOK_CHARS_PER_SECOND } from "./types.js";
 import { splitInHalf } from "./chunk.js";
 import { concatWavToPcm, parseWavInfo } from "./audio-join.js";
-import { isTtsRateLimitError, withTtsRateLimitRetry } from "./rate-limit.js";
+import { isTtsRateLimitError } from "./rate-limit.js";
+import { keyStore, recordKeyRateLimit, resolveBookKeyLease } from "./key-gate.js";
 import {
   BookSynthesisError,
   type BookSynthesisErrorCode,
@@ -40,6 +41,9 @@ export interface SubChunkAudio {
 export interface SynthesizeChapterOptions extends SynthesizeOptions {
   charsPerSecond?: number;
   sleepFn?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Book-selected pool key ID; undefined uses the primary key. Never switches keys on failure. */
+  keyId?: string;
+  apiKeyOverride?: string;
 }
 
 interface PieceResult {
@@ -86,16 +90,13 @@ async function synthesizePiece(
     }
 
     try {
-      const wav = await withTtsRateLimitRetry(
-        () =>
-          synthesizeGeminiSpeech(text, {
-            model: options.model,
-            voice: options.voice,
-            timeoutMs: CHAPTER_REQUEST_TIMEOUT_MS,
-            signal: options.signal,
-          }),
-        (ms) => sleep(ms, options.signal),
-      );
+      const wav = await synthesizeGeminiSpeech(text, {
+        model: options.model,
+        voice: options.voice,
+        timeoutMs: CHAPTER_REQUEST_TIMEOUT_MS,
+        signal: options.signal,
+        apiKeyOverride: options.apiKeyOverride,
+      });
 
       if (!wav || wav.length === 0) {
         throw new BookSynthesisError("Empty audio response", "INVALID_AUDIO", { text });
@@ -119,7 +120,7 @@ async function synthesizePiece(
       if (options.signal?.aborted) {
         throw new BookSynthesisError("Synthesis aborted", "ABORTED", { text }, err);
       }
-      // The bounded 429 wait already ran; more attempts, splits or fallback would only burn quota.
+      // A 429 is quota, not transient: more attempts, splits or fallback would only burn quota.
       if (isTtsRateLimitError(err)) {
         throw new BookSynthesisError("TTS provider rate limit exhausted", "RATE_LIMIT", { text }, err);
       }
@@ -147,6 +148,7 @@ async function synthesizePiece(
         voice: options.voice,
         timeoutMs: CHAPTER_REQUEST_TIMEOUT_MS,
         signal: options.signal,
+        apiKeyOverride: options.apiKeyOverride,
       });
       const info = parseWavInfo(fallbackWav);
       const charsPerSec = options.charsPerSecond ?? DEFAULT_CHARS_PER_SECOND;
@@ -183,7 +185,15 @@ export async function synthesizeSubChunk(
     throw new BookSynthesisError("Empty sub-chunk text", "INVALID_AUDIO");
   }
 
-  const piece = await synthesizePiece(trimmed, options);
+  const lease = await resolveBookKeyLease(options.keyId, keyStore(), Date.now());
+  const piece = await synthesizePiece(trimmed, { ...options, apiKeyOverride: lease.apiKey }).catch(
+    async (err: unknown) => {
+      if (err instanceof BookSynthesisError && err.code === "RATE_LIMIT" && err.cause instanceof TtsProviderError) {
+        throw await recordKeyRateLimit(lease.keyId, err.cause, new Date(), keyStore());
+      }
+      throw err;
+    },
+  );
   const wav =
     piece.wavBuffers.length === 1
       ? piece.wavBuffers[0]
