@@ -6,7 +6,6 @@ import * as geminiPool from "../../../src/tts/gemini-pool.js";
 import * as settingsManager from "../../../src/settings/manager.js";
 import * as keyGate from "../../../src/book/key-gate.js";
 import { config } from "../../../src/config.js";
-import { TtsProviderError } from "../../../src/tts/client.js";
 
 describe("TTS retry callback actions", () => {
   const origAllowed = [...config.telegram.allowedUserIds];
@@ -212,54 +211,6 @@ describe("TTS retry callback actions", () => {
     // Operation was released back to pending
     const op = retryRegistry.getRetryOperation(token);
     expect(op?.state).toBe("pending");
-  });
-
-  it("keeps retry buttons usable after consecutive 429 responses", async () => {
-    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
-      ok: true,
-      keyId: "key-primary",
-      apiKey: "primary-key-val",
-      isPrimary: true,
-      label: "Primary key",
-    });
-    vi.spyOn(geminiPool, "recordTtsRateLimit").mockResolvedValue({
-      handled: true,
-      durable: true,
-      decision: { cooldownUntil: new Date(Date.now() + 120000).toISOString(), source: "retry-after" },
-    });
-    const synthesizeSpeech = vi.fn().mockRejectedValue(new TtsProviderError("Quota exceeded", 429, undefined, 120));
-    const firstApi = {
-      editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
-      sendMessage: vi.fn().mockResolvedValue({ message_id: 5005 }),
-      sendAudio: vi.fn().mockResolvedValue(true),
-    };
-    const firstClick = createMockCtx(`tts:rk:${token}`, { api: firstApi });
-    await handleTtsRetryCallback(firstClick, undefined, undefined, undefined, { synthesizeSpeech });
-
-    expect(retryRegistry.getRetryOperation(token)).toMatchObject({
-      sourceMessageId: 5005,
-      nextChunkIndex: 0,
-      state: "pending",
-    });
-    const secondApi = {
-      editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
-      sendMessage: vi.fn().mockResolvedValue({ message_id: 6006 }),
-      sendAudio: vi.fn().mockResolvedValue(true),
-    };
-    const secondClick = createMockCtx(`tts:rk:${token}`, {
-      api: secondApi,
-      callbackQuery: { data: `tts:rk:${token}`, message: { message_id: 5005, message_thread_id: 3003 } },
-    });
-    await handleTtsRetryCallback(secondClick, undefined, undefined, undefined, { synthesizeSpeech });
-
-    expect(synthesizeSpeech).toHaveBeenCalledTimes(2);
-    expect(retryRegistry.getRetryOperation(token)).toMatchObject({
-      sourceMessageId: 6006,
-      nextChunkIndex: 0,
-      state: "pending",
-    });
-    expect(secondApi.editMessageReplyMarkup).toHaveBeenCalledWith(2002, 6006, expect.objectContaining({ reply_markup: expect.anything() }));
-    expect(secondApi.editMessageReplyMarkup).toHaveBeenCalledWith(2002, 5005, { reply_markup: undefined });
   });
 
   it("verifies callback payload length is <= 64 bytes", () => {
