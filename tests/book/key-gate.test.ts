@@ -16,7 +16,7 @@ import { TtsProviderError } from "../../src/tts/client.js";
 const POOL_KEY = "AIza-fake-gate-pool-333333333333333";
 const PRIMARY_A = "AIza-fake-gate-primary-A-44444444";
 const PRIMARY_B = "AIza-fake-gate-primary-B-55555555";
-const NOW = Date.parse("2026-11-05T10:00:00.000Z");
+const NOW = Date.now();
 
 describe("book key gate", () => {
   let dir: string;
