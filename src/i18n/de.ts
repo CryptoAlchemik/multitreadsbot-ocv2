@@ -751,6 +751,7 @@ export const de: I18nDictionary = {
     "⚠️ Nur der Benutzer, der dieses Hörbuch gestartet hat, kann es steuern.",
   "book.project_not_selected": "⚠️ Kein OpenCode-Projekt ausgewählt. Wählen Sie zuerst ein Projekt.",
   "book.part_caption": "🔊 {chapter} - Teil {part}/{total} ({duration})",
+  "book.part_file_label": "Teil",
   "book.full_caption": "🔊 {chapter} - ganzes Kapitel ({duration})",
   "book.error.detail": "Fehler: {code}\nDetails: {detail}",
   "book.error.retry_after": "erneut in {seconds} s",

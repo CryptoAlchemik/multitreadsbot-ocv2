@@ -105,6 +105,7 @@ describe("book flow", () => {
 
   it("sends the part and the full chapter, then pauses for continue confirmation", async () => {
     saveSingleChapterBook({
+      sendIntermediateParts: true,
       chapters: [
         { index: 0, title: "Chapter 1", charCount: 18, status: "pending" },
         { index: 1, title: "Chapter 2", charCount: 19, status: "pending" },
@@ -140,7 +141,7 @@ describe("book flow", () => {
   it("sends each part once and the full chapter once for a multi-part chapter", async () => {
     const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
-    saveSingleChapterBook();
+    saveSingleChapterBook({ sendIntermediateParts: true });
 
     const api = makeApi();
     await runBookFlow(api, bookId);
@@ -159,7 +160,7 @@ describe("book flow", () => {
   it("reuses persisted sub-chunk WAVs and skips parts already sent on resume", async () => {
     const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
-    saveSingleChapterBook();
+    saveSingleChapterBook({ sendIntermediateParts: true });
 
     // First run: the first part succeeds, the second fails after it was persisted.
     vi.mocked(synthesizeSubChunk).mockImplementation(async (chunk) => {
@@ -386,7 +387,7 @@ describe("book flow", () => {
   it("fails the chapter when a part cannot be sent, then retry sends only the missing parts", async () => {
     const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
-    saveSingleChapterBook();
+    saveSingleChapterBook({ sendIntermediateParts: true });
 
     const failingApi = makeApi();
     failingApi.sendAudio
@@ -419,7 +420,7 @@ describe("book flow", () => {
   it("keeps delivered parts recorded when the chapter length check fails, so retry does not resend them", async () => {
     const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
-    saveSingleChapterBook();
+    saveSingleChapterBook({ sendIntermediateParts: true });
 
     // Each part is 1 s long, far shorter than its text: the whole-chapter check fails after the parts were sent.
     vi.mocked(synthesizeSubChunk).mockResolvedValue({

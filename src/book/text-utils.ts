@@ -37,6 +37,31 @@ export function toAudioFileName(name: string): string {
   return `${slug || "audio"}.ogg`;
 }
 
+export type ChapterAudioFileNameInput = {
+  readonly chapterNumber: number;
+  readonly chapterTitle: string;
+  readonly bookTitle: string;
+  readonly part?: { readonly label: string; readonly number: number };
+};
+
+/** Formats a safe Unicode chapter filename while preserving its identifying prefix and extension. */
+export function formatChapterAudioFileName(input: ChapterAudioFileNameInput): string {
+  const chapter = String(input.chapterNumber).padStart(2, "0");
+  const part = input.part ? ` - ${input.part.label} ${input.part.number}` : "";
+  const prefix = `${chapter} `;
+  const suffix = `${part} - ${sanitizeFilenameText(input.bookTitle)}.ogg`;
+  const title = sanitizeFilenameText(input.chapterTitle);
+  const budget = Math.max(0, 180 - Array.from(prefix + suffix).length);
+  return `${prefix}${truncateCodePoints(title, budget).trim()}${suffix}`;
+}
+
+function sanitizeFilenameText(value: string): string {
+  return value
+    .replace(/[\u0000-\u001F\u007F/\\<>:"|?*]/g, " ")
+    .replace(/[\s\u200B]+/g, " ")
+    .trim() || "Untitled";
+}
+
 export function sanitizeSourceFileName(rawName: string | undefined, ext: string): string {
   const fallback = `source.${ext}`;
   if (!rawName) return fallback;
@@ -72,4 +97,3 @@ export async function sendAudioFileWithRetry(
     }
   }
 }
-

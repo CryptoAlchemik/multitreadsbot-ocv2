@@ -98,15 +98,10 @@ OpenCode Server
     current `main`, bumped, changelogged and tagged in one step at the moment the work lands on
     `main` (`release.sh` from the worktree, or `--direct` on `main`). Never run `npm version`,
     create release tags or write changelog sections by hand on a branch.
-  - **Fix of an already released feature (user rule, 2026-10-20):** if the change set fixes a
-    feature that already shipped in a minor version `N` (`0.N.0`), the fix does not get a plain
-    patch bump alone: the patch is still incremented (no patch number is lost) and `N` is
-    recorded in a SemVer pre-release suffix: `0.37.0` + fix of a feature from `0.25` →
-    `0.37.1-25`; another fix of a feature from `0.23` → `0.37.1-25.23`. A version that already
-    has a suffix keeps its patch and only grows the suffix. A plain `patch` drops the suffix
-    (`0.37.1-25.23` → `0.37.2`); a new minor release resets it (`0.38.0`). Use
-    `release.sh patch --fix-of N ...` (`N` = minor of the release that introduced the feature,
-    no leading zeros);
+  - **Plain numeric patch rule (user correction, 2026-11-05):** fixes and performance-only
+    changes use an ordinary numeric patch increment, regardless of which feature release they
+    affect. Example: `0.37.0` → `0.37.1`; the next patch is `0.37.2`. Do not append feature-minor
+    identifiers to prerelease suffixes. Use `release.sh patch ...`; there is no `--fix-of` mode.
   - the bump updates `package.json` + `package-lock.json`;
   - the running bot reports the version from `dist/build-info.json`, written by `npm run build`, so
     always run `npm run build` after the bump and before deploying/restarting; never deploy a
