@@ -57,18 +57,23 @@ async function handleKeySelection(
   book: StoredBookState,
   keyId: string | undefined,
 ): Promise<void> {
-  const entry = await loadCatalogEntry(keyId);
-  if (entry === "unavailable") {
+  try {
+    const entry = await loadCatalogEntry(keyId);
+    if (entry === "unavailable") {
+      await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
+      return;
+    }
+    if (!entry) {
+      await ctx.answerCallbackQuery({ text: t("book.key.stale"), show_alert: true }).catch(() => {});
+      return;
+    }
+    book.geminiKeyId = entry.isPrimary ? undefined : entry.id;
+    saveBook(book);
+    await updateBookMenu(ctx, book);
+  } catch (error) {
+    logger.warn("[BookCallback] Key selection failed", error);
     await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
-    return;
   }
-  if (!entry) {
-    await ctx.answerCallbackQuery({ text: t("book.key.stale"), show_alert: true }).catch(() => {});
-    return;
-  }
-  book.geminiKeyId = entry.isPrimary ? undefined : entry.id;
-  saveBook(book);
-  await updateBookMenu(ctx, book);
 }
 
 export async function handleBookCallback(ctx: Context): Promise<boolean> {
@@ -90,7 +95,8 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     return true;
   }
 
-  if (ctx.from?.id !== book.userId) {
+  const fromId = ctx.from?.id;
+  if (typeof fromId !== "number" || fromId !== book.userId) {
     await ctx
       .answerCallbackQuery({
         text: t("book.not_your_book"),
@@ -147,7 +153,12 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "k": {
-      await handleKeySelection(ctx, book, arg);
+      try {
+        await handleKeySelection(ctx, book, arg);
+      } catch (err) {
+        logger.warn("[BookCallback] Key selection failed", err);
+        await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
+      }
       break;
     }
     case "p": {
@@ -157,7 +168,12 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "keys": {
-      await renderKeyChooser(ctx, book);
+      try {
+        await renderKeyChooser(ctx, book);
+      } catch (err) {
+        logger.warn("[BookCallback] Rendering key chooser failed", err);
+        await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
+      }
       break;
     }
     case "back": {

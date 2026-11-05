@@ -188,7 +188,7 @@ describe("chapter delivery with a newline title", () => {
       sendAudio: vi.fn().mockResolvedValue({ message_id: 200 }),
       editMessageText: vi.fn().mockResolvedValue(true),
       deleteMessage: vi.fn().mockResolvedValue(true),
-    } as any;
+    } as unknown as Parameters<typeof runBookFlow>[0];
 
     await runBookFlow(api, bookId);
 

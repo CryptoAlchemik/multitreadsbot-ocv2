@@ -199,6 +199,47 @@ describe("key chooser", () => {
     await handleBookCallback(ctx);
 
     expect(getBook("b1")?.geminiKeyId).toBeUndefined();
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(
+      expect.objectContaining({ text: t("book.not_your_book"), show_alert: true }),
+    );
+  });
+
+  it("refuses a chooser callback when from or from.id is missing or invalid", async () => {
+    saveBook(makeBook());
+    const ctx = {
+      callbackQuery: { data: keyCallbackData("b1", "ffffffffffffffff"), message: { message_id: 10 } },
+      from: undefined,
+      answerCallbackQuery: vi.fn().mockResolvedValue(true),
+    } as unknown as Context;
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).toBeUndefined();
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(
+      expect.objectContaining({ text: t("book.not_your_book"), show_alert: true }),
+    );
+  });
+
+  it("answers with a localized alert when an unexpected error happens during key selection", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    saveBook(makeBook());
+    const poolId = await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir);
+    const ctx = makeContext(keyCallbackData("b1", poolId));
+    // Simulate unexpected error during key selection (e.g. state persistence failure)
+    const originalSave = await import("../../src/book/progress.js");
+    const saveSpy = vi.spyOn(originalSave, "saveBook").mockImplementationOnce(() => {
+      throw new Error("unexpected state failure");
+    });
+
+    try {
+      await expect(handleBookCallback(ctx)).resolves.toBe(true);
+
+      expect(ctx.answerCallbackQuery).toHaveBeenLastCalledWith(
+        expect.objectContaining({ show_alert: true, text: t("book.key.unavailable") }),
+      );
+    } finally {
+      saveSpy.mockRestore();
+    }
   });
 
   function makeContext(data: string, fromId = 42) {

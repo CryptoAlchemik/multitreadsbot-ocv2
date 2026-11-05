@@ -68,7 +68,7 @@ describe("book flow", () => {
       sendAudio: vi.fn().mockResolvedValue({ message_id: 200 }),
       editMessageText: vi.fn().mockResolvedValue(true),
       deleteMessage: vi.fn().mockResolvedValue(true),
-    } as any;
+    } as unknown as Parameters<typeof runBookFlow>[0];
   }
 
   function saveSingleChapterBook(overrides: Partial<Parameters<typeof saveBook>[0]> = {}) {
@@ -151,6 +151,20 @@ describe("book flow", () => {
     });
     expect(fullCaptions).toHaveLength(1);
     expect(synthesizeSubChunk).toHaveBeenCalledTimes(partCaptions.length);
+  });
+
+  it("skips intermediate parts and sends only full chapter audio when sendIntermediateParts is omitted or false", async () => {
+    const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
+    saveSingleChapterBook(); // sendIntermediateParts is undefined (default false)
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    const captions = audioCaptions(api);
+    expect(captions.some((c) => c.includes(" - part "))).toBe(false);
+    expect(captions.filter((c) => c.includes(" - full chapter"))).toHaveLength(1);
+    expect(synthesizeSubChunk).toHaveBeenCalledTimes(2);
   });
 
   it("reuses persisted sub-chunk WAVs and skips parts already sent on resume", async () => {
