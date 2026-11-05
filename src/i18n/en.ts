@@ -1003,6 +1003,8 @@ export const en = {
   "book.status.full_too_large":
     "⚠️ The full audio of «{title}» exceeds Telegram's 50 MB limit. The parts above are the complete chapter.",
   "book.busy_hint": "🔊 Audiobook in progress. Use the control buttons below to manage playback.",
+  "book.button.parts_on": "📦 Parts: on",
+  "book.button.parts_off": "📦 Parts: off",
   "book.button.keys": "🔑 Gemini key",
   "book.button.back": "⬅️ Back",
   "book.error.sentence_key": "The Gemini key selected for this book is unavailable.",

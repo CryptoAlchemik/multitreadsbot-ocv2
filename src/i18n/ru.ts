@@ -953,6 +953,8 @@ export const ru: I18nDictionary = {
   "book.status.full_too_large":
     "⚠️ Полный аудиофайл «{title}» превышает лимит Telegram в 50 МБ. Части, отправленные выше, составляют полную главу.",
   "book.busy_hint": "🔊 Аудиокнига уже обрабатывается. Используйте кнопки управления ниже.",
+  "book.button.parts_on": "📦 Части: вкл",
+  "book.button.parts_off": "📦 Части: выкл",
   "book.button.keys": "🔑 Ключ Gemini",
   "book.button.back": "⬅️ Назад",
   "book.error.sentence_key": "Ключ Gemini, выбранный для этой книги, недоступен.",

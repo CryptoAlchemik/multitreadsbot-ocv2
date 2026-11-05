@@ -125,6 +125,12 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       await handleKeySelection(ctx, book, Number(arg));
       break;
     }
+    case "p": {
+      book.sendIntermediateParts = !book.sendIntermediateParts;
+      saveBook(book);
+      await updateBookMenu(ctx, book);
+      break;
+    }
     case "keys": {
       await renderKeyChooser(ctx, book);
       break;
