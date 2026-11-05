@@ -222,7 +222,7 @@ describe("TTS Gemini orchestrator", () => {
     expect(synthSpy).toHaveBeenCalledWith("Chunk 1", expect.any(Object));
   });
 
-  it("renews retry controls after a second 429", async () => {
+  it("invalidates a claimed retry token after a terminal provider failure", async () => {
     vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
       ok: true,
       keyId: "key-1",
@@ -230,46 +230,29 @@ describe("TTS Gemini orchestrator", () => {
       isPrimary: true,
       label: "Primary key",
     });
-    vi.spyOn(geminiPool, "recordTtsRateLimit").mockResolvedValue({
-      handled: true,
-      durable: true,
-      decision: { cooldownUntil: new Date(Date.now() + 120000).toISOString(), source: "retry-after" },
-    });
     const token = retryRegistry.registerRetryOperation({
       actorId: 42,
       chatId: 100,
       threadId: null,
       sourceMessageId: 222,
       sessionRoute,
-      text: "Retry this chunk",
+      text: "Fail permanently",
       nextChunkIndex: 0,
     });
     expect(token).not.toBeNull();
     if (token === null) throw new Error("Expected retry token");
     retryRegistry.claimRetryOperation(token);
 
-    const result = await orchestrateGeminiTts({
-      api: { ...fakeApi, sendMessage: vi.fn().mockResolvedValue({ message_id: 333 }) },
+    await orchestrateGeminiTts({
+      api: fakeApi,
       sessionRoute,
       chatId: 100,
       threadId: null,
-      actorId: 42,
-      chunks: ["Retry this chunk"],
+      chunks: ["Fail permanently"],
       retryToken: token,
-      synthesizeSpeech: vi.fn().mockRejectedValue(new TtsProviderError("Quota exceeded", 429, undefined, 120)),
+      synthesizeSpeech: vi.fn().mockRejectedValue(new TtsProviderError("Bad request", 400)),
     });
 
-    expect(result.outcome).toBe("rate_limited");
-    expect(retryRegistry.getRetryOperation(token)).toMatchObject({
-      sourceMessageId: 333,
-      nextChunkIndex: 0,
-      state: "pending",
-    });
-    expect(fakeApi.editMessageReplyMarkup).toHaveBeenCalledWith(100, 222, { reply_markup: undefined });
-    expect(fakeApi.editMessageReplyMarkup).toHaveBeenCalledWith(
-      100,
-      333,
-      expect.objectContaining({ reply_markup: expect.anything() }),
-    );
+    expect(retryRegistry.getRetryOperation(token)).toBeUndefined();
   });
 });
