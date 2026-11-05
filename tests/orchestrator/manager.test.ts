@@ -30,6 +30,8 @@ function resetState(): void {
 vi.mock("../../src/settings/manager.js", () => ({
   TOPIC_SESSION_STATUS: { ACTIVE: "active" },
   getOrchestratorSettings: () => ({ ...mocked.state }),
+  getOrchestrationSettings: () => undefined,
+  hasScopeSettings: () => true,
   setOrchestratorSettings: vi.fn(async (partial: Record<string, unknown>) => {
     for (const [key, value] of Object.entries(partial)) {
       if (value === undefined) {
@@ -181,7 +183,7 @@ describe("OrchestratorManager", () => {
   });
 
   it("creates and binds the session once with its own instruction key", async () => {
-    const { manager, ensureEventSubscription } = makeManager();
+    const { api, manager, ensureEventSubscription } = makeManager();
     const first = await manager.ensureSession();
     const second = await manager.ensureSession();
     expect(first).toEqual({ sessionId: "ses_orch", serverId: "local" });
@@ -197,6 +199,14 @@ describe("OrchestratorManager", () => {
     expect(ensureEventSubscription).toHaveBeenCalledTimes(1);
     expect(mocked.setSession).toHaveBeenCalledWith({ serverId: "local", sessionId: "ses_orch" });
     expect(mocked.state.sessionId).toBe("ses_orch");
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      -1001,
+      expect.stringContaining("Orchestrator"),
+      expect.objectContaining({
+        message_thread_id: 77,
+        reply_markup: expect.anything(),
+      }),
+    );
   });
 
   it("returns null when session creation fails", async () => {

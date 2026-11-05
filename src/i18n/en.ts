@@ -1113,6 +1113,7 @@ export const en = {
   "devops.refresh.done": "♻️ Dashboard refreshed.",
   "devops.refresh.failed": "❌ Failed to refresh dashboard.",
   "orchestrator.topic_name": "🧭 Orchestrator",
+  "orchestrator.topic_ready": "🧭 Orchestrator topic is ready. Use controls below or ask anything.",
   "orchestrator.card.header":
     "🧭 Orchestrator · mode: {mode} · autonomy: {autonomy} · every {interval} min · pressure: {pressure}",
   "orchestrator.alert.critical": "🚨 Orchestrator: critical pressure\n{alerts}",

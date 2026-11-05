@@ -23,6 +23,7 @@ import {
   getScopeKeyFromContext,
   getThreadSendOptions,
 } from "../scope.js";
+import { replyWithBoundedRetry } from "../utils/send-with-markdown-fallback.js";
 
 /**
  * Handle agent selection callback
@@ -92,7 +93,7 @@ export async function handleAgentSelect(ctx: Context): Promise<boolean> {
 
     // Send confirmation message with updated keyboard
     await ctx.answerCallbackQuery({ text: t("agent.changed_callback", { name: displayName }) });
-    await ctx.reply(t("agent.changed_message", { name: displayName }), {
+    await replyWithBoundedRetry(ctx, t("agent.changed_message", { name: displayName }), {
       reply_markup: keyboard,
       ...getThreadSendOptions(threadId),
     });

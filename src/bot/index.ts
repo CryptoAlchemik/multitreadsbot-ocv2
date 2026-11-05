@@ -189,7 +189,9 @@ import {
   remoteServerAvailabilityMonitor,
   setRemoteServerAvailabilityRecoveryNotifier,
 } from "../server/availability-monitor.js";
-import { getStoredModel } from "../model/manager.js";
+import { getStoredModel, selectModel } from "../model/manager.js";
+import { selectAgent } from "../agent/manager.js";
+import type { ModelInfo } from "../model/types.js";
 import {
   DEFAULT_TOOL_OUTPUT_MODE,
   getCurrentProject,
@@ -911,6 +913,8 @@ async function deliverAssistantCompletion(
 
     for (let index = 0; index < finalParts.length; index++) {
       const isLastPart = index === finalParts.length - 1;
+      let attempt = 0;
+      const MAX_ATTEMPTS = 3;
 
       while (true) {
         try {
@@ -930,13 +934,14 @@ async function deliverAssistantCompletion(
           });
           break;
         } catch (error) {
+          attempt++;
           const retryAfterMs = getTelegramRetryAfterMs(error);
-          if (!retryAfterMs) {
+          if (!retryAfterMs || attempt > MAX_ATTEMPTS) {
             throw error;
           }
 
           logger.info(
-            `[Bot] Telegram rate limit; retrying final message send in ${retryAfterMs}ms`,
+            `[Bot] Telegram rate limit; retrying final message send in ${retryAfterMs}ms (attempt ${attempt}/${MAX_ATTEMPTS})`,
             {
               sessionRoute: route,
             },
@@ -1105,6 +1110,9 @@ async function sendSessionDocumentMessage(
     `[Bot] Sending code file: ${fileData.filename} (${fileData.buffer.length} bytes, session=${typeof sessionRoute === "string" ? sessionRoute : sessionRoute.sessionId})`,
   );
 
+  let attempt = 0;
+  const MAX_ATTEMPTS = 3;
+
   while (true) {
     try {
       await activeBot.api.sendDocument(
@@ -1118,15 +1126,19 @@ async function sendSessionDocumentMessage(
       );
       return;
     } catch (error) {
+      attempt++;
       const retryAfterMs = getTelegramRetryAfterMs(error);
-      if (!retryAfterMs) {
+      if (!retryAfterMs || attempt > MAX_ATTEMPTS) {
         throw error;
       }
 
-      logger.info(`[Bot] Telegram rate limit; retrying document send in ${retryAfterMs}ms`, {
-        sessionRoute,
-        filename: fileData.filename,
-      });
+      logger.info(
+        `[Bot] Telegram rate limit; retrying document send in ${retryAfterMs}ms (attempt ${attempt}/${MAX_ATTEMPTS})`,
+        {
+          sessionRoute,
+          filename: fileData.filename,
+        },
+      );
       await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
     }
   }
@@ -1459,9 +1471,29 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
             modelID: observation.modelID,
             providerID: observation.providerID,
           });
+          if (sessionId === route.sessionId) {
+            const target = getTargetBySessionRoute(route);
+            if (target?.scopeKey) {
+              const currentModel = getStoredModel(target.scopeKey);
+              const updatedModel: ModelInfo = {
+                ...currentModel,
+                providerID: observation.providerID,
+                modelID: observation.modelID,
+              };
+              selectModel(updatedModel, target.scopeKey);
+              keyboardManager.updateModel(updatedModel, target.scopeKey);
+            }
+          }
           break;
         case "agent.selected":
           assistantRunState.setObservedAgent(route, observation.agent, sessionId);
+          if (sessionId === route.sessionId) {
+            const target = getTargetBySessionRoute(route);
+            if (target?.scopeKey) {
+              selectAgent(observation.agent, target.scopeKey);
+              keyboardManager.updateAgent(observation.agent, target.scopeKey);
+            }
+          }
           break;
       }
     } catch (error) {

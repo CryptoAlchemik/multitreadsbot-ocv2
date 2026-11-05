@@ -21,6 +21,7 @@ import {
 import { interactionManager } from "../../interaction/manager.js";
 import { t } from "../../i18n/index.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
+import { replyWithBoundedRetry } from "../utils/send-with-markdown-fallback.js";
 
 const MODEL_SEARCH_CALLBACK = "model:search";
 const MODEL_SEARCH_AGAIN_CALLBACK = "model:search:again";
@@ -113,7 +114,7 @@ async function applyModelSelectionAndNotify(
   const threadId = getScopeFromContext(ctx)?.threadId ?? null;
 
   await ctx.answerCallbackQuery({ text: t("model.changed_callback", { name: displayName }) });
-  await ctx.reply(t("model.changed_message", { name: displayName }), {
+  await replyWithBoundedRetry(ctx, t("model.changed_message", { name: displayName }), {
     reply_markup: keyboard,
     ...getThreadSendOptions(threadId),
   });

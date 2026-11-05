@@ -297,4 +297,60 @@ describe("bot/telegram-rate-limiter", () => {
 
     vi.useRealTimers();
   });
+
+  it("rejects queued job after exceeding MAX_429_RETRIES instead of hanging indefinitely", async () => {
+    vi.useFakeTimers();
+
+    const limiter = new TelegramRateLimiter();
+    let attempts = 0;
+
+    const job = limiter.enqueue(
+      "sendMessage",
+      {
+        chat_id: -1001,
+        message_thread_id: 77,
+      },
+      async () => {
+        attempts += 1;
+        throw createRetryAfterError(1);
+      },
+    );
+
+    const jobExpectation = expect(job).rejects.toEqual(createRetryAfterError(1));
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await jobExpectation;
+
+    expect(attempts).toBe(4); // 1 initial + 3 retries
+
+    vi.useRealTimers();
+  });
+
+  it("rethrows error for non-queued methods after exceeding MAX_429_RETRIES", async () => {
+    vi.useFakeTimers();
+
+    const limiter = new TelegramRateLimiter();
+    let attempts = 0;
+
+    const job = limiter.enqueue(
+      "deleteMessage",
+      {
+        chat_id: -1001,
+        message_id: 99,
+      },
+      async () => {
+        attempts += 1;
+        throw createRetryAfterError(1);
+      },
+    );
+
+    // Fast forward enough for all retries
+    const promise = vi.runAllTimersAsync();
+    await expect(job).rejects.toEqual(createRetryAfterError(1));
+    await promise;
+
+    expect(attempts).toBe(4); // 1 initial + 3 retries
+
+    vi.useRealTimers();
+  });
 });

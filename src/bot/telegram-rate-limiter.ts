@@ -19,6 +19,8 @@ const RATE_LIMITED_METHODS = new Set<string>([
   "sendMediaGroup",
 ]);
 
+export const MAX_429_RETRIES = 3;
+
 interface QueueJob {
   method: string;
   payload: unknown;
@@ -29,6 +31,7 @@ interface QueueJob {
   run: () => Promise<unknown>;
   resolves: Array<(value: unknown) => void>;
   rejects: Array<(error: unknown) => void>;
+  retries?: number;
 }
 
 function isEditMessageJob(job: QueueJob): boolean {
@@ -171,17 +174,21 @@ export class TelegramRateLimiter {
   }
 
   private async executeWithRetryAfter<T>(method: string, run: () => Promise<T>): Promise<T> {
+    let attempt = 0;
     while (true) {
       try {
         return await run();
       } catch (error) {
+        attempt++;
         const retryAfterMs = getRetryAfterMs(error);
-        if (!retryAfterMs) {
+        if (!retryAfterMs || attempt > MAX_429_RETRIES) {
           throw error;
         }
 
         const delayMs = retryAfterMs + 100;
-        logger.info(`[RateLimiter] Telegram rate limit for ${method}; retry in ${delayMs}ms`);
+        logger.info(
+          `[RateLimiter] Telegram rate limit for ${method} (attempt ${attempt}/${MAX_429_RETRIES}); retry in ${delayMs}ms`,
+        );
         await sleep(delayMs);
       }
     }
@@ -350,7 +357,10 @@ export class TelegramRateLimiter {
       return "done";
     } catch (error) {
       const retryAfterMs = getRetryAfterMs(error);
-      if (!retryAfterMs) {
+      const retries = (job.retries ?? 0) + 1;
+      job.retries = retries;
+
+      if (!retryAfterMs || retries > MAX_429_RETRIES) {
         for (const reject of job.rejects) {
           reject(error);
         }
@@ -359,7 +369,9 @@ export class TelegramRateLimiter {
 
       const delayMs = retryAfterMs + 100;
       job.notBefore = Date.now() + delayMs;
-      logger.info(`[RateLimiter] Telegram rate limit for ${job.method}; retry in ${delayMs}ms`);
+      logger.info(
+        `[RateLimiter] Telegram rate limit for ${job.method} (attempt ${retries}/${MAX_429_RETRIES}); retry in ${delayMs}ms`,
+      );
       return "retry";
     }
   }
