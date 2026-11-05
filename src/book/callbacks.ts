@@ -33,10 +33,10 @@ async function renderKeyChooser(ctx: Context, book: StoredBookState): Promise<vo
 async function handleKeySelection(
   ctx: Context,
   book: StoredBookState,
-  index: number,
+  keyId: string | undefined,
 ): Promise<void> {
   const catalog = await loadCatalogForConfig();
-  const entry = Number.isInteger(index) ? catalog.entries[index] : undefined;
+  const entry = catalog.entries.find((candidate) => candidate.id === keyId);
   if (!entry) {
     await ctx.answerCallbackQuery({ text: t("book.key.stale"), show_alert: true }).catch(() => {});
     return;
@@ -122,7 +122,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "k": {
-      await handleKeySelection(ctx, book, Number(arg));
+      await handleKeySelection(ctx, book, arg);
       break;
     }
     case "p": {
