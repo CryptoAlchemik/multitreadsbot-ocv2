@@ -10,6 +10,9 @@ import {
   type StoredBookState,
 } from "./progress.js";
 import { BookSynthesisError } from "./synthesize.js";
+import { BookGeminiKeyCoolingError } from "./key-gate.js";
+import { formatCooldownAvailability } from "./key-cooldown-time.js";
+import { config } from "../config.js";
 import { deliverChapter } from "./chapter-delivery.js";
 import { formatDuration } from "./text-utils.js";
 import { formatBookError } from "./error-format.js";
@@ -134,6 +137,13 @@ async function promptContinue(api: Context["api"], book: StoredBookState): Promi
 
 /** Shows the localized cause with its error code; rate limits also get the quota hint. */
 function describeFlowError(err: unknown): string {
+  if (err instanceof BookGeminiKeyCoolingError) {
+    const until = formatCooldownAvailability(err.cooldown.cooldownUntil, config.timezone);
+    const key =
+      err.cooldown.source === "estimated" ? "book.key.cooling_error_estimated" : "book.key.cooling_error_exact";
+    const note = err.durable ? "" : `\n${t("book.key.not_durable")}`;
+    return `${t(key, { until })}${note}`;
+  }
   const description = formatBookError(t, err);
   if (err instanceof BookSynthesisError && err.code === "RATE_LIMIT") {
     return `${description}\n${t("tts.failed.hint_quota")}`;
