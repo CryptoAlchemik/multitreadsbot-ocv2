@@ -5,12 +5,14 @@ import { TtsProviderError } from "../tts/client.js";
 import { logger } from "../utils/logger.js";
 import { KeyCooldownStore, type RecordResult } from "./key-cooldown-store.js";
 import { loadGeminiKeyCatalog, type GeminiKeyCatalog, type GeminiKeyEntry } from "./key-pool.js";
+import { loadOrCreateKeyIdSecret } from "./key-id-secret.js";
 import { parseGeminiCooldown, type CooldownDecision } from "./key-cooldown-time.js";
 
 /** Shared cooldown file, next to book-state.json; `/tts` can reuse the same store. */
 export const KEY_COOLDOWN_FILE_NAME = "book-key-cooldowns.json";
 
 let sharedStore: KeyCooldownStore | undefined;
+let sharedIdSecret: Promise<string> | undefined;
 
 export function keyStore(): KeyCooldownStore {
   sharedStore ??= new KeyCooldownStore(path.join(getRuntimePaths().appHome, KEY_COOLDOWN_FILE_NAME));
@@ -45,10 +47,18 @@ export interface BookKeyLease {
  * primary key. A selected key that is absent from the pool, or still cooling,
  * fails before any HTTP request; the gate never switches keys silently.
  */
-export function loadCatalogForConfig(): Promise<GeminiKeyCatalog> {
+/** Clears the cached secret and store so tests can point the app home elsewhere. */
+export function resetKeyGateStateForTests(): void {
+  sharedIdSecret = undefined;
+  sharedStore = undefined;
+}
+
+export async function loadCatalogForConfig(): Promise<GeminiKeyCatalog> {
+  sharedIdSecret ??= loadOrCreateKeyIdSecret(getRuntimePaths().appHome);
   return loadGeminiKeyCatalog({
     keysDir: config.tts.geminiKeysDir,
     primaryKey: config.tts.geminiApiKey,
+    idSecret: await sharedIdSecret,
   });
 }
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import {
 const PRIMARY = "AIza-fake-primary-0000000000000000";
 const POOL_ONE = "AIza-fake-pool-one-111111111111111";
 const POOL_TWO = "AIza-fake-pool-two-222222222222222";
+const ID_SECRET = "test-install-secret-0123456789abcdef";
 
 function record(apiKey: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({ gemini_api_key: apiKey, key_name: "fixture", ...extra });
@@ -34,7 +36,7 @@ describe("loadGeminiKeyCatalog", () => {
   }
 
   it("disables the pool when the directory is unset and keeps only the primary key", async () => {
-    const catalog = await loadGeminiKeyCatalog({ keysDir: "", primaryKey: PRIMARY });
+    const catalog = await loadGeminiKeyCatalog({ keysDir: "", primaryKey: PRIMARY, idSecret: ID_SECRET });
 
     expect(catalog.entries.map((entry) => entry.label)).toEqual(["Primary key"]);
     expect(catalog.entries[0].apiKey).toBe(PRIMARY);
@@ -45,7 +47,7 @@ describe("loadGeminiKeyCatalog", () => {
     await writeKeyFile("zeta.json", record(POOL_TWO));
     await writeKeyFile("alpha.json", record(POOL_ONE));
 
-    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY });
+    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
 
     expect(catalog.entries.map((entry) => entry.label)).toEqual([
       "Primary key",
@@ -62,7 +64,7 @@ describe("loadGeminiKeyCatalog", () => {
     await writeKeyFile("b.json", record(POOL_ONE));
     await writeKeyFile("c.json", record(POOL_ONE));
 
-    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY });
+    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
 
     expect(catalog.entries.map((entry) => entry.apiKey)).toEqual([PRIMARY, POOL_ONE]);
     expect(catalog.skipped.map((skip) => skip.reason)).toEqual(["duplicate", "duplicate"]);
@@ -77,7 +79,7 @@ describe("loadGeminiKeyCatalog", () => {
     await writeKeyFile("f-broken.json", "{ not json SECRET-EXCERPT");
     await writeKeyFile("g-bom.json", `\uFEFF${record(POOL_TWO)}`);
 
-    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY });
+    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
 
     expect(catalog.entries.map((entry) => entry.apiKey)).toEqual([PRIMARY, POOL_ONE, POOL_TWO]);
     expect(catalog.skipped).toEqual([
@@ -96,7 +98,7 @@ describe("loadGeminiKeyCatalog", () => {
     await writeKeyFile("real.json", record(POOL_TWO));
     await symlink(path.join(dir, "real.json"), path.join(dir, "c-link.json"));
 
-    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY });
+    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
 
     expect(catalog.entries.map((entry) => entry.apiKey)).toEqual([PRIMARY, POOL_TWO]);
     expect(catalog.skipped.map((skip) => skip.reason)).toEqual([
@@ -110,7 +112,7 @@ describe("loadGeminiKeyCatalog", () => {
   it("fails safely with a typed error when the directory is missing", async () => {
     const missing = path.join(dir, "does-not-exist");
 
-    const error = await loadGeminiKeyCatalog({ keysDir: missing, primaryKey: PRIMARY }).catch(
+    const error = await loadGeminiKeyCatalog({ keysDir: missing, primaryKey: PRIMARY, idSecret: ID_SECRET }).catch(
       (caught: unknown) => caught,
     );
 
@@ -126,13 +128,13 @@ describe("loadGeminiKeyCatalog", () => {
     await mkdir(real, { mode: 0o700 });
     await symlink(real, link);
 
-    const linkError = await loadGeminiKeyCatalog({ keysDir: link, primaryKey: PRIMARY }).catch(
+    const linkError = await loadGeminiKeyCatalog({ keysDir: link, primaryKey: PRIMARY, idSecret: ID_SECRET }).catch(
       (caught: unknown) => caught,
     );
     expect((linkError as GeminiKeyPoolConfigError).reason).toBe("dir-unsafe");
 
     await chmod(real, 0o770);
-    const writableError = await loadGeminiKeyCatalog({ keysDir: real, primaryKey: PRIMARY }).catch(
+    const writableError = await loadGeminiKeyCatalog({ keysDir: real, primaryKey: PRIMARY, idSecret: ID_SECRET }).catch(
       (caught: unknown) => caught,
     );
     expect((writableError as GeminiKeyPoolConfigError).reason).toBe("dir-unsafe");
@@ -141,8 +143,8 @@ describe("loadGeminiKeyCatalog", () => {
   it("rebuilds the catalog when the primary key rotates", async () => {
     await writeKeyFile("a.json", record(POOL_ONE));
 
-    const before = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY });
-    const after = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: POOL_TWO });
+    const before = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+    const after = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: POOL_TWO, idSecret: ID_SECRET });
 
     expect(before.entries[0].apiKey).toBe(PRIMARY);
     expect(after.entries[0].apiKey).toBe(POOL_TWO);
@@ -152,11 +154,47 @@ describe("loadGeminiKeyCatalog", () => {
   it("gives stable opaque IDs that do not expose the key value", async () => {
     await writeKeyFile("a.json", record(POOL_ONE));
 
-    const first = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY });
-    const second = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY });
+    const first = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+    const second = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
 
     expect(first.entries[1].id).toBe(second.entries[1].id);
     expect(first.entries[1].id).not.toContain(POOL_ONE);
     expect(first.entries[1].id).not.toBe(first.entries[0].id);
+  });
+
+  it("derives IDs from a secret so they cannot be recomputed from the key alone", async () => {
+    await writeKeyFile("a.json", record(POOL_ONE));
+    const unsalted = createHash("sha256").update(POOL_ONE).digest("hex").slice(0, 16);
+
+    const withSecret = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+    const otherSecret = await loadGeminiKeyCatalog({
+      keysDir: dir,
+      primaryKey: PRIMARY,
+      idSecret: "another-install-secret",
+    });
+
+    expect(withSecret.entries[1].id).not.toBe(unsalted);
+    expect(withSecret.entries[1].id).not.toBe(otherSecret.entries[1].id);
+  });
+
+  it("drops a key whose file was removed without a restart", async () => {
+    await writeKeyFile("a.json", record(POOL_ONE));
+    const before = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+    await rm(path.join(dir, "a.json"));
+
+    const after = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+
+    expect(before.entries.map((entry) => entry.apiKey)).toContain(POOL_ONE);
+    expect(after.entries.map((entry) => entry.apiKey)).toEqual([PRIMARY]);
+  });
+
+  it("picks up a changed key file without a restart", async () => {
+    await writeKeyFile("a.json", record(POOL_ONE));
+    await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+    await writeKeyFile("a.json", record(POOL_TWO));
+
+    const after = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+
+    expect(after.entries.map((entry) => entry.apiKey)).toEqual([PRIMARY, POOL_TWO]);
   });
 });

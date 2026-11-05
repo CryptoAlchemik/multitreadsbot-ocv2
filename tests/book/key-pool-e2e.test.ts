@@ -8,8 +8,9 @@ import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
 import { handleBookCallback } from "../../src/book/callbacks.js";
 import { buildKeyChooserKeyboard, keyCallbackData } from "../../src/book/key-menu.js";
 import { runBookFlow } from "../../src/book/flow.js";
+import { resetKeyGateStateForTests } from "../../src/book/key-gate.js";
 import { getBook, getBookDataDir, resetBookProgressState, saveBook } from "../../src/book/progress.js";
-import { digestKey } from "../../src/book/key-pool.js";
+import { keyIdFor } from "../helpers/key-id.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import type { BookState } from "../../src/book/types.js";
 import { pcmToWav } from "../../src/tts/client.js";
@@ -113,6 +114,8 @@ describe("book key pool end to end", () => {
     savedPrimary = config.tts.geminiApiKey;
     savedKeysDir = config.tts.geminiKeysDir;
     savedTimezone = config.timezone;
+    resetKeyGateStateForTests();
+    process.env.OPENCODE_TELEGRAM_HOME = dir;
     config.tts.geminiApiKey = PRIMARY;
     config.tts.geminiKeysDir = await writePoolDir();
     config.timezone = "UTC";
@@ -132,6 +135,7 @@ describe("book key pool end to end", () => {
   afterEach(async () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    delete process.env.OPENCODE_TELEGRAM_HOME;
     config.tts.geminiApiKey = savedPrimary;
     config.tts.geminiKeysDir = savedKeysDir;
     config.timezone = savedTimezone;
@@ -172,7 +176,7 @@ describe("book key pool end to end", () => {
 
     // The cooldown reached disk before the UI message was produced.
     expect(cooldownSeenByFirstMessage).toBeDefined();
-    expect(readCooldowns()[digestKey(PRIMARY)]).toEqual({ cooldownUntil: RETRY_AFTER_UNTIL, source: "retry-after" });
+    expect(readCooldowns()[await keyIdFor(config.tts.geminiKeysDir, PRIMARY, PRIMARY, dir)]).toEqual({ cooldownUntil: RETRY_AFTER_UNTIL, source: "retry-after" });
     expect(failureTexts(api).join("\n")).toContain(RETRY_AFTER_LABEL);
 
     // Chooser: exact time in TIMEZONE on the cooling primary, and a "Key 1" button.
@@ -183,7 +187,7 @@ describe("book key pool end to end", () => {
 
     // Manual selection is stored on this book only.
     expect(await handleBookCallback(makeCallbackContext(keyCallbackData(BOOK_ID, 1)))).toBe(true);
-    expect(getBook(BOOK_ID)?.geminiKeyId).toBe(digestKey(POOL_KEY));
+    expect(getBook(BOOK_ID)?.geminiKeyId).toBe(await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir));
     expect(getBook(OTHER_BOOK_ID)?.geminiKeyId).toBeUndefined();
 
     // Next synthesis goes out with the selected pool key; the cooling primary is not used.
@@ -214,7 +218,7 @@ describe("book key pool end to end", () => {
     await runBookFlow(api, BOOK_ID);
 
     expect(cooldownSeenByFirstMessage).toBeDefined();
-    expect(readCooldowns()[digestKey(PRIMARY)]).toEqual({ cooldownUntil: ESTIMATED_UNTIL, source: "estimated" });
+    expect(readCooldowns()[await keyIdFor(config.tts.geminiKeysDir, PRIMARY, PRIMARY, dir)]).toEqual({ cooldownUntil: ESTIMATED_UNTIL, source: "estimated" });
     expect(failureTexts(api).join("\n")).toContain(ESTIMATED_LABEL);
 
     const keyboard = await buildKeyChooserKeyboard(getBook(BOOK_ID)!, stores.current!, NOW);
@@ -240,6 +244,6 @@ describe("book key pool end to end", () => {
     // No chooser: the failure message carries only the retry/skip actions, never key-selection callbacks.
     expect(JSON.stringify(api.sendMessage.mock.calls)).not.toContain(":k:");
     // The cooldown still blocks the key in this process, before any further network request.
-    expect((await stores.current.getAvailability(digestKey(PRIMARY), NOW)).available).toBe(false);
+    expect((await stores.current.getAvailability(await keyIdFor(config.tts.geminiKeysDir, PRIMARY, PRIMARY, dir), NOW)).available).toBe(false);
   });
 });

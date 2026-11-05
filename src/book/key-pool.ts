@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { logger } from "../utils/logger.js";
@@ -62,12 +62,27 @@ type ParsedRecord = { ok: true; apiKey: string } | { ok: false; reason: GeminiKe
 interface CatalogInput {
   keysDir: string;
   primaryKey: string;
+  /** Per-install secret; IDs are HMACs so they cannot be recomputed from a key value. */
+  idSecret: string;
 }
 
 let cached: { cacheKey: string; catalog: GeminiKeyCatalog } | undefined;
 
-export function digestKey(apiKey: string): string {
-  return createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
+export function digestKey(idSecret: string, apiKey: string): string {
+  return createHmac("sha256", idSecret).update(apiKey).digest("hex").slice(0, 16);
+}
+
+/** Names, sizes and mtimes of the candidate files; any change invalidates the cache. */
+async function directorySignature(keysDir: string): Promise<string> {
+  if (!keysDir) return "";
+  const names = (await readdir(keysDir)).filter((name) => name.endsWith(".json")).sort();
+  const parts = await Promise.all(
+    names.map(async (name) => {
+      const stats = await lstat(path.join(keysDir, name)).catch(() => undefined);
+      return `${name}:${stats?.size ?? -1}:${stats?.mtimeMs ?? -1}:${stats?.ino ?? -1}`;
+    }),
+  );
+  return parts.join("|");
 }
 
 function parseRecord(raw: string): ParsedRecord {
@@ -133,14 +148,14 @@ async function readCandidate(filePath: string): Promise<ParsedRecord> {
   return parseRecord(await readFile(filePath, "utf8"));
 }
 
-async function buildCatalog({ keysDir, primaryKey }: CatalogInput): Promise<GeminiKeyCatalog> {
+async function buildCatalog({ keysDir, primaryKey, idSecret }: CatalogInput): Promise<GeminiKeyCatalog> {
   const entries: GeminiKeyEntry[] = [];
   const skipped: GeminiKeySkip[] = [];
   const seen = new Set<string>();
   const primary = primaryKey.trim();
   if (primary) {
     seen.add(primary);
-    entries.push({ id: digestKey(primary), label: "Primary key", isPrimary: true, apiKey: primary });
+    entries.push({ id: digestKey(idSecret, primary), label: "Primary key", isPrimary: true, apiKey: primary });
   }
   if (!keysDir) {
     return { entries, skipped };
@@ -164,7 +179,7 @@ async function buildCatalog({ keysDir, primaryKey }: CatalogInput): Promise<Gemi
     seen.add(result.apiKey);
     const poolNumber = entries.length - (primary ? 1 : 0) + 1;
     entries.push({
-      id: digestKey(result.apiKey),
+      id: digestKey(idSecret, result.apiKey),
       label: `Key ${poolNumber}`,
       isPrimary: false,
       apiKey: result.apiKey,
@@ -176,10 +191,17 @@ async function buildCatalog({ keysDir, primaryKey }: CatalogInput): Promise<Gemi
 
 /**
  * Loads the Gemini key catalog. An empty `keysDir` disables the pool and yields
- * only the primary key. Results are cached per directory and primary-key digest.
+ * only the primary key. The cache is keyed by the directory signature and the
+ * primary key, so removed or changed files apply without a restart.
  */
 export async function loadGeminiKeyCatalog(input: CatalogInput): Promise<GeminiKeyCatalog> {
-  const cacheKey = `${input.keysDir}\0${digestKey(input.primaryKey.trim())}`;
+  const signature = await directorySignature(input.keysDir).catch(() => "unavailable");
+  const identity = createHash("sha256")
+    .update(input.primaryKey.trim())
+    .update("\0")
+    .update(input.idSecret)
+    .digest("hex");
+  const cacheKey = `${input.keysDir}\0${identity}\0${signature}`;
   if (cached?.cacheKey === cacheKey) {
     return cached.catalog;
   }

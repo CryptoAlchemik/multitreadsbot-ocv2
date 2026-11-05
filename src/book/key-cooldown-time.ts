@@ -10,6 +10,8 @@ export type CooldownDecision = {
 };
 
 const ESTIMATED_COOLDOWN_MS = 60 * 60 * 1000;
+/** Largest instant `Date` represents (ECMAScript time value limit). */
+const MAX_DATE_MS = 8.64e15;
 
 export function parseGeminiCooldown(
   error: unknown,
@@ -17,10 +19,10 @@ export function parseGeminiCooldown(
 ): CooldownDecision | undefined {
   if (!(error instanceof TtsProviderError) || error.status !== 429) return undefined;
   const header = parseRetryAfter(error.retryAfterSec, error.retryAfter, error.retryAfterDate, receivedAt);
-  if (header) return decision(header, "retry-after");
+  if (header) return decision(header, "retry-after", receivedAt);
   const bodyDuration = parseProviderDuration(error.retryHint);
-  if (bodyDuration) return decision(receivedAt.getTime() + bodyDuration, "provider-hint");
-  return decision(receivedAt.getTime() + ESTIMATED_COOLDOWN_MS, "estimated");
+  if (bodyDuration) return decision(receivedAt.getTime() + bodyDuration, "provider-hint", receivedAt);
+  return decision(receivedAt.getTime() + ESTIMATED_COOLDOWN_MS, "estimated", receivedAt);
 }
 
 export function formatCooldownAvailability(until: string, timezone: string): string {
@@ -59,8 +61,13 @@ function parseRetryAfter(
   return Number.isFinite(timestamp) && timestamp > receivedAt.getTime() ? timestamp : undefined;
 }
 
-function decision(timestamp: number, source: CooldownSource): CooldownDecision {
-  return { cooldownUntil: new Date(timestamp).toISOString(), source };
+/** Falls back to ESTIMATED from `receivedAt` when the instant is outside the range `Date` can represent. */
+function decision(timestamp: number, source: CooldownSource, receivedAt: Date): CooldownDecision {
+  if (Number.isFinite(timestamp) && Math.abs(timestamp) <= MAX_DATE_MS) {
+    return { cooldownUntil: new Date(timestamp).toISOString(), source };
+  }
+  const fallback = receivedAt.getTime() + ESTIMATED_COOLDOWN_MS;
+  return { cooldownUntil: new Date(fallback).toISOString(), source: "estimated" };
 }
 
 function isTimezoneValid(timezone: string): boolean {
