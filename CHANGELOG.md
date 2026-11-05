@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.48.1] - 2026-11-05
 
+Commits: `b941f57`, `1f01f9a`
+
 ### Fixed
 
 - Add Keys button to chapter failure message and validate configured TIMEZONE
