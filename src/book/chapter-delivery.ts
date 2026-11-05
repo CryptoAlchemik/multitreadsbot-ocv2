@@ -15,9 +15,9 @@ import {
 } from "./chapter-audio.js";
 import {
   formatDuration,
+  formatChapterAudioFileName,
   normalizeTitle,
   sendAudioFileWithRetry,
-  toAudioFileName,
   truncateCodePoints,
 } from "./text-utils.js";
 import { t } from "../i18n/index.js";
@@ -58,8 +58,8 @@ export async function deliverChapter(
       const wav = await loadOrSynthesize(book, bookDir, chapterIndex, i, subChunks[i], signal);
       wavs.push(wav);
 
-      if (i >= progress.sentParts) {
-        await sendPart(api, book, chapterTitle, i, subChunks.length, wav);
+      if (book.sendIntermediateParts && i >= progress.sentParts) {
+        await sendPart(api, book, chapterIndex, chapterTitle, i, subChunks.length, wav);
         progress.sentParts = i + 1;
         saveBook(book);
       }
@@ -79,7 +79,7 @@ export async function deliverChapter(
     assertChapterDuration(pcmDurationSec(pcm), text);
 
     if (!progress.fullSent) {
-      await sendFullChapter(api, book, chapterTitle, pcm);
+      await sendFullChapter(api, book, chapterIndex, chapterTitle, pcm);
       progress.fullSent = true;
       saveBook(book);
     }
@@ -137,6 +137,7 @@ async function loadOrSynthesize(
 async function sendPart(
   api: Context["api"],
   book: StoredBookState,
+  chapterIndex: number,
   chapterTitle: string,
   partIndex: number,
   partTotal: number,
@@ -152,12 +153,24 @@ async function sendPart(
     duration: formatDuration(durationSec),
   });
   const name = `${chapterTitle} (${partIndex + 1}/${partTotal})`;
-  await sendChapterAudio(api, book, name, ogg, durationSec, caption);
+  await sendChapterAudio(api, book, {
+    name,
+    fileName: formatChapterAudioFileName({
+      chapterNumber: chapterIndex + 1,
+      chapterTitle,
+      bookTitle: book.title,
+      part: { label: t("book.part_file_label"), number: partIndex + 1 },
+    }),
+    ogg,
+    durationSec,
+    rawCaption: caption,
+  });
 }
 
 async function sendFullChapter(
   api: Context["api"],
   book: StoredBookState,
+  chapterIndex: number,
   chapterTitle: string,
   pcm: Buffer,
 ): Promise<void> {
@@ -177,28 +190,39 @@ async function sendFullChapter(
     chapter: chapterTitle,
     duration: formatDuration(durationSec),
   });
-  await sendChapterAudio(api, book, `${chapterTitle} (full)`, ogg, durationSec, caption);
+  await sendChapterAudio(api, book, {
+    name: `${chapterTitle} (full)`,
+    fileName: formatChapterAudioFileName({ chapterNumber: chapterIndex + 1, chapterTitle, bookTitle: book.title }),
+    ogg,
+    durationSec,
+    rawCaption: caption,
+  });
 }
+
+type ChapterAudio = {
+  readonly name: string;
+  readonly fileName: string;
+  readonly ogg: Buffer;
+  readonly durationSec: number;
+  readonly rawCaption: string;
+};
 
 async function sendChapterAudio(
   api: Context["api"],
   book: StoredBookState,
-  name: string,
-  ogg: Buffer,
-  durationSec: number,
-  rawCaption: string,
+  audio: ChapterAudio,
 ): Promise<void> {
   try {
-    await sendAudioFileWithRetry(api, book.chatId, new InputFile(ogg, toAudioFileName(name)), {
+    await sendAudioFileWithRetry(api, book.chatId, new InputFile(audio.ogg, audio.fileName), {
       message_thread_id: book.threadId,
-      title: truncateCodePoints(name, 64),
+      title: truncateCodePoints(audio.name, 64),
       performer: truncateCodePoints(book.title, 64),
-      caption: truncateCodePoints(rawCaption, 1024, "…"),
-      duration: Math.round(durationSec),
+      caption: truncateCodePoints(audio.rawCaption, 1024, "…"),
+      duration: Math.round(audio.durationSec),
     });
   } catch (err) {
-    logger.error(`[BookDelivery] Failed to send "${name}"`, err);
-    throw new BookSynthesisError(`Telegram send failed for "${name}"`, "TELEGRAM_SEND", undefined, err);
+    logger.error(`[BookDelivery] Failed to send "${audio.name}"`, err);
+    throw new BookSynthesisError(`Telegram send failed for "${audio.name}"`, "TELEGRAM_SEND", undefined, err);
   }
 }
 

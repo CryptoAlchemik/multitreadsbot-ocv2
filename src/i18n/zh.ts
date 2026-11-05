@@ -664,6 +664,7 @@ export const zh: I18nDictionary = {
   "book.not_your_book": "⚠️ 仅发起此有声书的用户可以控制它。",
   "book.project_not_selected": "⚠️ 未选择 OpenCode 项目。请先选择一个项目。",
   "book.part_caption": "🔊 {chapter} - 第 {part}/{total} 部分（{duration}）",
+  "book.part_file_label": "部分",
   "book.full_caption": "🔊 {chapter} - 整章（{duration}）",
   "book.error.detail": "错误：{code}\n详情：{detail}",
   "book.error.retry_after": "{seconds} 秒后重试",

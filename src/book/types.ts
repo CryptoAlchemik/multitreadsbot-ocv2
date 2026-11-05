@@ -54,6 +54,7 @@ export interface BookState {
   nextChapterIndex: number;
   awaitingContinue: boolean;
   chapterProgress?: BookChapterProgress;
+  sendIntermediateParts?: boolean;
   menuMessageId?: number;
   updatedAt: number;
 }

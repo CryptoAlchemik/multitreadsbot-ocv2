@@ -940,6 +940,7 @@ export const ru: I18nDictionary = {
   "book.not_your_book": "⚠️ Управлять озвучиванием может только пользователь, запустивший его.",
   "book.project_not_selected": "⚠️ Проект OpenCode не выбран. Сначала выберите проект.",
   "book.part_caption": "🔊 {chapter} - часть {part}/{total} ({duration})",
+  "book.part_file_label": "часть",
   "book.full_caption": "🔊 {chapter} - вся глава ({duration})",
   "book.error.detail": "Ошибка: {code}\nПодробности: {detail}",
   "book.error.retry_after": "повтор через {seconds} с",

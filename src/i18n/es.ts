@@ -748,6 +748,7 @@ export const es: I18nDictionary = {
   "book.project_not_selected":
     "⚠️ Ningún proyecto OpenCode seleccionado. Seleccione un proyecto primero.",
   "book.part_caption": "🔊 {chapter} - parte {part}/{total} ({duration})",
+  "book.part_file_label": "parte",
   "book.full_caption": "🔊 {chapter} - capítulo completo ({duration})",
   "book.error.detail": "Error: {code}\nDetalles: {detail}",
   "book.error.retry_after": "reintentar en {seconds} s",

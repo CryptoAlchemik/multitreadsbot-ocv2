@@ -990,6 +990,7 @@ export const en = {
   "book.not_your_book": "⚠️ Only the user who initiated this audiobook can control it.",
   "book.project_not_selected": "⚠️ No OpenCode project selected. Select a project first.",
   "book.part_caption": "🔊 {chapter} - part {part}/{total} ({duration})",
+  "book.part_file_label": "part",
   "book.full_caption": "🔊 {chapter} - full chapter ({duration})",
   "book.error.detail": "Error: {code}\nDetails: {detail}",
   "book.error.retry_after": "retry in {seconds} s",

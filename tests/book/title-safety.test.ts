@@ -168,7 +168,7 @@ describe("chapter delivery with a newline title", () => {
     fs.rmSync(bookDir, { recursive: true, force: true });
   });
 
-  it("sends audio with a single-line caption and an ASCII-only upload filename", async () => {
+  it("sends audio with a safe Unicode chapter filename and single-line metadata", async () => {
     saveBook({
       id: bookId,
       chatId: -100,
@@ -178,6 +178,7 @@ describe("chapter delivery with a newline title", () => {
       format: "txt",
       sourcePath: "",
       voice: { provider: "gemini", model: "gemini-3.8-flash-tts", voice: "Kore" },
+      sendIntermediateParts: true,
       chapters: [{ index: 0, title: NEWLINE_TITLE, charCount: 18, status: "pending" }],
       nextChapterIndex: 0,
       awaitingContinue: false,
@@ -198,7 +199,7 @@ describe("chapter delivery with a newline title", () => {
       const input = call[1] as { filename?: string };
       expect(input.filename).toBeDefined();
       expect(input.filename).not.toMatch(/[\r\n]/);
-      expect(input.filename).toMatch(/^[A-Za-z0-9_]+\.ogg$/);
+      expect(input.filename).toMatch(/^01 .+ - Book\.ogg$/);
       expect(call[2].title).not.toMatch(/[\r\n]/);
       expect(call[2].caption).not.toMatch(/[\r\n]/);
     }

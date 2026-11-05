@@ -1,11 +1,32 @@
 import { describe, it, expect } from "vitest";
 import {
   formatDuration,
+  formatChapterAudioFileName,
   sanitizeSourceFileName,
   truncateCodePoints,
 } from "../../src/book/text-utils.js";
 
 describe("text-utils", () => {
+  describe("formatChapterAudioFileName", () => {
+    it("formats the chapter and optional localized part in a Unicode filename", () => {
+      expect(formatChapterAudioFileName({ chapterNumber: 3, chapterTitle: "The Long Road", bookTitle: "My Book" })).toBe("03 The Long Road - My Book.ogg");
+      expect(formatChapterAudioFileName({ chapterNumber: 3, chapterTitle: "The Long Road", bookTitle: "My Book", part: { label: "part", number: 2 } })).toBe("03 The Long Road - part 2 - My Book.ogg");
+      expect(formatChapterAudioFileName({ chapterNumber: 3, chapterTitle: "読みたい本", bookTitle: "旅" })).toBe("03 読みたい本 - 旅.ogg");
+    });
+
+    it("sanitizes unsafe characters and preserves identifiers under the Unicode cap", () => {
+      const name = formatChapterAudioFileName({
+        chapterNumber: 3,
+        chapterTitle: `A/${"章".repeat(240)}\n`,
+        bookTitle: "My:Book",
+        part: { label: "part", number: 12 },
+      });
+      expect(name).toContain("03 A");
+      expect(name).toContain(" - part 12 - My Book.ogg");
+      expect(Array.from(name).length).toBeLessThanOrEqual(180);
+      expect(name).not.toMatch(/[\/\\\n:]/);
+    });
+  });
   describe("sanitizeSourceFileName", () => {
     it("strips path traversal and replaces non-alphanumeric characters", () => {
       expect(sanitizeSourceFileName("../../etc/passwd", "txt")).toBe("passwd");
