@@ -51,3 +51,12 @@ export async function buildKeyChooserKeyboard(
   keyboard.text(t("book.button.back"), `${BOOK_CALLBACK_PREFIX}${book.id}:back`);
   return keyboard;
 }
+
+export async function formatKeyRotationLabel(store: KeyCooldownStore, now: number): Promise<string> {
+  const catalog = await loadCatalogForConfig();
+  const statuses = await Promise.all(catalog.entries.map((entry) => store.getAvailability(entry.id, now)));
+  return t("book.button.keys", {
+    available: statuses.filter((status) => status.available).length,
+    total: catalog.entries.length,
+  });
+}

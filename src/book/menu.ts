@@ -10,6 +10,8 @@ import { saveBook, type StoredBookState } from "./progress.js";
 import { getSamplesStatus, ensureVoiceSamplesSent } from "./samples.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
+import { keyStore } from "./key-gate.js";
+import { formatKeyRotationLabel } from "./key-menu.js";
 
 export interface BookMenuOptions {
   dmBlocked?: boolean;
@@ -42,7 +44,11 @@ export function formatModelLabel(model: string, isSelected: boolean): string {
   return isSelected ? `✅ ${short}` : short;
 }
 
-export function buildBookMenuKeyboard(book: StoredBookState, options: BookMenuOptions = {}): InlineKeyboard {
+export async function getBookKeyButtonLabel(): Promise<string> {
+  return formatKeyRotationLabel(keyStore(), Date.now());
+}
+
+export async function buildBookMenuKeyboard(book: StoredBookState, options: BookMenuOptions = {}): Promise<InlineKeyboard> {
   const keyboard = new InlineKeyboard();
   const currentModel = book.voice?.model ?? getDefaultModel();
   const currentVoice = book.voice?.voice ?? getDefaultVoice();
@@ -78,7 +84,8 @@ export function buildBookMenuKeyboard(book: StoredBookState, options: BookMenuOp
   const partsLabel = book.sendIntermediateParts ? t("book.button.parts_on") : t("book.button.parts_off");
   keyboard.text(partsLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:p`);
   keyboard.row();
-  keyboard.text(t("book.button.keys"), `${BOOK_CALLBACK_PREFIX}${book.id}:keys`);
+  const keyLabel = await getBookKeyButtonLabel().catch(() => t("book.button.keys", { available: 0, total: 0 }));
+  keyboard.text(keyLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:rotate`);
   keyboard.row();
   keyboard.text(t("book.button.start"), `${BOOK_CALLBACK_PREFIX}${book.id}:start`);
   return keyboard;
@@ -135,7 +142,7 @@ export function startSamplesRun(
   void checkAndSendSamples(api, book.userId, model).then(async (summary) => {
     if (!menuMessageId) return;
     const text = buildBookMenuText(book, { dmBlocked: summary.dmBlocked, delivered: summary.delivered });
-    const keyboard = buildBookMenuKeyboard(book, { dmBlocked: summary.dmBlocked });
+    const keyboard = await buildBookMenuKeyboard(book, { dmBlocked: summary.dmBlocked });
     await api
       .editMessageText(book.chatId, menuMessageId, text, {
         reply_markup: keyboard,
@@ -160,7 +167,7 @@ export async function sendBookMenu(ctx: Context, book: StoredBookState): Promise
 
   const status = await getSamplesStatus(book.userId);
   const options: BookMenuOptions = { samplesPending: true, delivered: status.sentVoices.length };
-  const keyboard = buildBookMenuKeyboard(book, options);
+  const keyboard = await buildBookMenuKeyboard(book, options);
   const text = buildBookMenuText(book, options);
 
   const sent = await ctx.api.sendMessage(book.chatId, text, {
@@ -184,7 +191,7 @@ export async function updateBookMenu(
   const messageId = book.menuMessageId ?? ctx.callbackQuery?.message?.message_id;
   if (!messageId) return;
 
-  const keyboard = buildBookMenuKeyboard(book, options);
+  const keyboard = await buildBookMenuKeyboard(book, options);
   const text = buildBookMenuText(book, options);
 
   await ctx.api
