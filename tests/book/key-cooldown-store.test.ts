@@ -72,6 +72,42 @@ describe("KeyCooldownStore", () => {
     expect(await readFile(filePath, "utf8")).toBe("not json SECRET-EXCERPT");
   });
 
+  it("fails closed when cooldowns contain a corrupt record and never overwrites it", async () => {
+    await mkdir(path.dirname(filePath), { recursive: true });
+    const corruptContent = JSON.stringify({
+      version: 1,
+      cooldowns: { valid: RECORD, invalid: { cooldownUntil: "invalid-date", source: "unknown" } },
+    });
+    await writeFile(filePath, corruptContent, "utf8");
+
+    const store = new KeyCooldownStore(filePath);
+    await expect(store.getAvailability("valid", UNTIL_MS - 1)).rejects.toMatchObject({ reason: "corrupt" });
+    await expect(store.recordCooldown("k3", RECORD)).rejects.toBeInstanceOf(KeyCooldownStoreError);
+    expect(await readFile(filePath, "utf8")).toBe(corruptContent);
+  });
+
+  it("fails closed for all concurrent queries and writes when the file is corrupt", async () => {
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(filePath, "invalid json content", "utf8");
+
+    const store = new KeyCooldownStore(filePath);
+    const results = await Promise.allSettled([
+      store.getAvailability("k1", UNTIL_MS - 1),
+      store.getAvailability("k2", UNTIL_MS - 1),
+      store.recordCooldown("k3", RECORD),
+      store.recordCooldown("k4", RECORD),
+    ]);
+
+    expect(results.every((r) => r.status === "rejected")).toBe(true);
+    for (const r of results) {
+      if (r.status === "rejected") {
+        expect(r.reason).toBeInstanceOf(KeyCooldownStoreError);
+        expect((r.reason as KeyCooldownStoreError).reason).toBe("corrupt");
+      }
+    }
+    expect(await readFile(filePath, "utf8")).toBe("invalid json content");
+  });
+
   it("fails closed when the state file is unreadable instead of treating it as empty", async () => {
     await mkdir(filePath, { recursive: true });
     const store = new KeyCooldownStore(filePath);

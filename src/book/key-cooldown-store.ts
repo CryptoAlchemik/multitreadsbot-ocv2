@@ -121,7 +121,11 @@ export class KeyCooldownStore {
     }
     const cooldowns: Cooldowns = new Map();
     for (const [keyId, record] of Object.entries(parsed.cooldowns)) {
-      if (isRecord(record)) cooldowns.set(keyId, record);
+      if (!isRecord(record)) {
+        logger.warn("[BookKeyCooldown] Cooldown state has corrupt records; keys stay unavailable until restart");
+        throw new KeyCooldownStoreError("corrupt");
+      }
+      cooldowns.set(keyId, record);
     }
     return cooldowns;
   }
