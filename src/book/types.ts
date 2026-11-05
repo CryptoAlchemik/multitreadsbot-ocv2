@@ -45,6 +45,8 @@ export interface BookState {
   format: BookFormat;
   sourcePath: string;
   voice: VoiceChoice | null;
+  /** Opaque pool key ID chosen for this book; undefined means the primary key. */
+  geminiKeyId?: string;
   chapters: Array<{
     index: number;
     title: string;

@@ -129,6 +129,7 @@ async function loadOrSynthesize(
     model: book.voice?.model ?? "gemini-3.8-flash-tts",
     voice: book.voice?.voice ?? "Kore",
     signal,
+    keyId: book.geminiKeyId,
   });
   await writeSubChunkWav(wavPath, result.wav);
   return result.wav;
