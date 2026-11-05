@@ -83,7 +83,7 @@ async function rotateBookKey(ctx: Context, book: StoredBookState): Promise<void>
   for (const entry of catalog.entries) {
     if ((await keyStore().getAvailability(entry.id, now)).available) eligible.push(entry);
   }
-  const selectedId = book.geminiKeyId ?? catalog.entries.find((entry) => entry.isPrimary)?.id;
+  const selectedId = book.geminiKeyId ?? catalog.entries.find((entry) => entry.isPrimary)?.id ?? catalog.entries[0]?.id;
   if (book.geminiKeyId && !catalog.entries.some((entry) => entry.id === book.geminiKeyId)) {
     await ctx.answerCallbackQuery({ text: t("book.key.stale"), show_alert: true }).catch(() => {});
     return;
