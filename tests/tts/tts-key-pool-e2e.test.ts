@@ -26,6 +26,10 @@ import { handleTtsRetryCallback } from "../../src/bot/handlers/tts-retry-actions
 import { orchestrateGeminiTts } from "../../src/bot/utils/tts-gemini-orchestrator.js";
 import { TtsProviderError } from "../../src/tts/client.js";
 import * as routeValidator from "../../src/session/route-validator.js";
+import type { Context } from "grammy";
+import type { TelegramAudioApi } from "../../src/bot/utils/tts-gemini-orchestrator.js";
+import { synthesizeSpeech } from "../../src/tts/client.js";
+import { convertAudio } from "../../src/tts/audio-converter.js";
 
 describe("TTS shared key pool E2E integration", () => {
   let tmpAppHome: string;
@@ -142,7 +146,7 @@ describe("TTS shared key pool E2E integration", () => {
 
     // Step 1: Synthesis returns 429 on primary key
     let synthCalls = 0;
-    const synthSpeech = vi.fn().mockImplementation(async (_text, opts) => {
+    const synthSpeech = vi.fn<typeof synthesizeSpeech>(async (_text, opts) => {
       synthCalls += 1;
       if (opts?.apiKeyOverride === "primary-gemini-api-key-value") {
         throw new TtsProviderError("Quota exceeded", 429, undefined, 120);
@@ -153,21 +157,27 @@ describe("TTS shared key pool E2E integration", () => {
         mimeType: "audio/wav",
       };
     });
+    const convertAudioMock: typeof convertAudio = async (input) => ({
+      buffer: input,
+      filename: "audio.wav",
+      mimeType: "audio/wav",
+    });
 
     const route = { serverId: "srv1", sessionId: "ses1" };
     const orchestrateResult = await orchestrateGeminiTts({
-      api: fakeApi as any,
+      api: fakeApi as unknown as TelegramAudioApi,
       sessionRoute: route,
       chatId: 100,
       threadId: null,
       actorId: 777,
       chunks: ["Please read this important message aloud"],
-      synthesizeSpeech: synthSpeech as any,
-      convertAudio: ((s: any) => s) as any,
+      synthesizeSpeech: synthSpeech,
+      convertAudio: convertAudioMock,
     });
 
     expect(orchestrateResult.outcome).toBe("rate_limited");
-    const retryToken = (orchestrateResult as any).retryToken;
+    if (orchestrateResult.outcome !== "rate_limited") throw new Error("Expected rate-limited outcome");
+    const retryToken = orchestrateResult.retryToken;
     expect(retryToken).toBeTruthy();
 
     // Verify error message was sent with Choose key & Retry keyboard
@@ -186,7 +196,7 @@ describe("TTS shared key pool E2E integration", () => {
       api: fakeApi,
       answerCallbackQuery: vi.fn().mockResolvedValue(true),
       editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
-    } as any;
+    } as unknown as Context;
     const handledChoose = await handleTtsRetryCallback(chooseCtx);
     expect(handledChoose).toBe(true);
     expect(chooseCtx.editMessageReplyMarkup).toHaveBeenCalled();
@@ -199,7 +209,7 @@ describe("TTS shared key pool E2E integration", () => {
       api: fakeApi,
       answerCallbackQuery: vi.fn().mockResolvedValue(true),
       editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
-    } as any;
+    } as unknown as Context;
     const handledSetKey = await handleTtsRetryCallback(setKeyCtx);
     expect(handledSetKey).toBe(true);
     expect(getGlobalTtsGeminiKeyId()).toBe(secondaryEntry.id);
@@ -214,13 +224,13 @@ describe("TTS shared key pool E2E integration", () => {
       answerCallbackQuery: vi.fn().mockResolvedValue(true),
       editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
       editMessageText: vi.fn().mockResolvedValue(true),
-    } as any;
+    } as unknown as Context;
     const handledRetry = await handleTtsRetryCallback(
       retryCtx,
       undefined,
       undefined,
       undefined,
-      { synthesizeSpeech: synthSpeech as any, convertAudio: ((s: any) => s) as any },
+      { synthesizeSpeech: synthSpeech, convertAudio: convertAudioMock },
     );
     expect(handledRetry).toBe(true);
 
