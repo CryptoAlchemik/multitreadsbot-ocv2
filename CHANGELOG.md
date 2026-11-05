@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.48.1] - 2026-11-05
+
+### Fixed
+
+- Add Keys button to chapter failure message and validate configured TIMEZONE
+
 ## [0.48.0] - 2026-11-05
 
 Commits: `f9946fe`, `edb6a5a`, `6255506`, `5507f26`, `d309c4f`, `07b8bdc`, `37c9a4c`, `c4bca22`, `72c1959`, `d2add1c`, `9e2590a`, `3ef1fba`, `0703aad`, `2c1ac33`, `a38f140`, `48b590d`, `b9befc6`, `1f70b50`, `1c1a01e`, `86b812c`, `e53f2ea`, `bca81d8`, `777f976`, `514e10d`, `e18b23f`, `29d3b3a`, `8567f2c`, `18f0b7e`, `90c5843`, `3957861`
@@ -509,7 +515,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.1...HEAD
+[0.48.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.2...v0.48.0
 [0.47.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.1-47...v0.47.2
 [0.47.1-47]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.0...v0.47.1-47
