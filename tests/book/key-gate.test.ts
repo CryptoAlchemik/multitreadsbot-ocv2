@@ -1,7 +1,7 @@
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../../src/config.js";
 import {
   BookGeminiKeyCoolingError,
@@ -153,5 +153,29 @@ describe("book key gate", () => {
 
     expect(error.durable).toBe(false);
     expect((await store.getAvailability(keyId, NOW + 1000)).available).toBe(false);
+  });
+
+  it("fails with typed BookGeminiKeyUnavailableError when a selected pool key file is deleted, making zero HTTP calls", async () => {
+    const keyId = await writePoolKey();
+    const store = new KeyCooldownStore(storePath);
+
+    // Initial lease resolution succeeds with pool key
+    const lease = await resolveBookKeyLease(keyId, store, NOW);
+    expect(lease.apiKey).toBe(POOL_KEY);
+
+    // Delete the pool key file
+    await rm(path.join(dir, "pool.json"));
+
+    // Track any network calls
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      await expect(resolveBookKeyLease(keyId, store, NOW)).rejects.toBeInstanceOf(
+        BookGeminiKeyUnavailableError,
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

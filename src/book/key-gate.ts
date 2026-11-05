@@ -105,7 +105,7 @@ export async function recordKeyRateLimit(
     source: cooldown.source,
   });
   if (!result.durable) {
-    logger.warn(`[BookKeyGate] Cooldown for key ${keyId} is not durable`);
+    logger.warn("[BookKeyGate] Key cooldown write failed; cooldown is not durable");
   }
   return new BookGeminiKeyCoolingError(keyId, cooldown, result.durable);
 }
