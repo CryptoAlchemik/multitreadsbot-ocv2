@@ -1,7 +1,7 @@
 import type { Context, InlineKeyboard } from "grammy";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../tts/selection.js";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
-import { getBook, saveBook, type StoredBookState } from "./progress.js";
+import { flushBookProgressState, getBook, saveBook, type StoredBookState } from "./progress.js";
 import { keyStore, loadCatalogForConfig } from "./key-gate.js";
 import type { GeminiKeyEntry } from "./key-pool.js";
 import { buildKeyChooserKeyboard } from "./key-menu.js";
@@ -76,6 +76,32 @@ async function handleKeySelection(
   }
 }
 
+async function rotateBookKey(ctx: Context, book: StoredBookState): Promise<void> {
+  const catalog = await loadCatalogForConfig();
+  const now = Date.now();
+  const eligible: GeminiKeyEntry[] = [];
+  for (const entry of catalog.entries) {
+    if ((await keyStore().getAvailability(entry.id, now)).available) eligible.push(entry);
+  }
+  const selectedId = book.geminiKeyId ?? catalog.entries.find((entry) => entry.isPrimary)?.id;
+  if (book.geminiKeyId && !catalog.entries.some((entry) => entry.id === book.geminiKeyId)) {
+    await ctx.answerCallbackQuery({ text: t("book.key.stale"), show_alert: true }).catch(() => {});
+    return;
+  }
+  const currentIndex = catalog.entries.findIndex((entry) => entry.id === selectedId);
+  const next = eligible.find((entry) => catalog.entries.indexOf(entry) > currentIndex) ??
+    eligible.find((entry) => catalog.entries.indexOf(entry) < currentIndex);
+  if (!next) {
+    await ctx.answerCallbackQuery({ text: t("book.key.no_alternative"), show_alert: true }).catch(() => {});
+    return;
+  }
+  book.geminiKeyId = next.isPrimary ? undefined : next.id;
+  saveBook(book);
+  flushBookProgressState();
+  await updateBookMenu(ctx, book);
+  await ctx.answerCallbackQuery({ text: t("book.key.rotated") }).catch(() => {});
+}
+
 export async function handleBookCallback(ctx: Context): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
   if (!data || !data.startsWith(BOOK_CALLBACK_PREFIX)) {
@@ -106,7 +132,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     return true;
   }
 
-  await ctx.answerCallbackQuery().catch(() => {});
+  if (action !== "rotate") await ctx.answerCallbackQuery().catch(() => {});
 
   switch (action) {
     case "m": {
@@ -172,6 +198,15 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         await renderKeyChooser(ctx, book);
       } catch (err) {
         logger.warn("[BookCallback] Rendering key chooser failed", err);
+        await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
+      }
+      break;
+    }
+    case "rotate": {
+      try {
+        await rotateBookKey(ctx, book);
+      } catch (error) {
+        logger.warn("[BookCallback] Key rotation failed", error);
         await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
       }
       break;

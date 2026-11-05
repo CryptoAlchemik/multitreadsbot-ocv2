@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { config } from "../../src/config.js";
+import { BookGeminiKeyCoolingError } from "../../src/book/key-gate.js";
+import { describeBookFlowError } from "../../src/book/flow.js";
 import { TtsProviderError } from "../../src/tts/client.js";
 import {
   formatCooldownAvailability,
@@ -9,6 +11,21 @@ import {
 const receivedAt = new Date("2026-11-05T12:00:00.000Z");
 
 describe("Gemini cooldown time", () => {
+  const originalTimezone = config.timezone;
+  afterEach(() => {
+    config.timezone = originalTimezone;
+  });
+
+  it("formats actual chapter-flow cooldown errors using configured TIMEZONE", () => {
+    config.timezone = "Asia/Ho_Chi_Minh";
+    const error = new BookGeminiKeyCoolingError(
+      "opaque-id",
+      { cooldownUntil: "2026-11-06T09:29:54.000Z", source: "retry-after" },
+      true,
+    );
+
+    expect(describeBookFlowError(error)).toContain("16:29:54 GMT+7");
+  });
   it("uses provider duration hints without truncating complete units", () => {
     expect(parseGeminiCooldown(new TtsProviderError("limited", 429, "quota notice; retry in 77394s; request rejected"), receivedAt))
       .toEqual({ cooldownUntil: "2026-11-06T09:29:54.000Z", source: "provider-hint" });

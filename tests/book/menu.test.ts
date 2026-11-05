@@ -57,8 +57,8 @@ describe("book menu", () => {
     expect(formatModelLabel("gemini-3.8-flash-tts", false)).not.toContain("✅");
   });
 
-  it("builds keyboard where EVERY callback data string is <= 64 bytes", () => {
-    const kb = buildBookMenuKeyboard(sampleBook);
+  it("builds keyboard where EVERY callback data string is <= 64 bytes", async () => {
+    const kb = await buildBookMenuKeyboard(sampleBook);
     const rows = kb.inline_keyboard;
 
     let totalButtons = 0;
@@ -75,16 +75,16 @@ describe("book menu", () => {
     expect(totalButtons).toBeGreaterThan(10);
   });
 
-  it("shows the intermediate-parts toggle in the first setup menu, default off", () => {
-    const kb = buildBookMenuKeyboard(sampleBook);
+  it("shows the intermediate-parts toggle in the first setup menu, default off", async () => {
+    const kb = await buildBookMenuKeyboard(sampleBook);
     const callbacks = kb.inline_keyboard.flat().map((btn) => ("callback_data" in btn ? btn.callback_data : ""));
     expect(callbacks).toContain("book:testbook123:p");
     const labels = kb.inline_keyboard.flat().map((btn) => btn.text);
     expect(labels).toContain("📦 Parts: off");
   });
 
-  it("shows the parts toggle as on when intermediate parts are enabled", () => {
-    const kb = buildBookMenuKeyboard({ ...sampleBook, sendIntermediateParts: true });
+  it("shows the parts toggle as on when intermediate parts are enabled", async () => {
+    const kb = await buildBookMenuKeyboard({ ...sampleBook, sendIntermediateParts: true });
     const labels = kb.inline_keyboard.flat().map((btn) => btn.text);
     expect(labels).toContain("📦 Parts: on");
   });

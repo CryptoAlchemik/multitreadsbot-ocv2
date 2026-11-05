@@ -7,7 +7,8 @@ import { config } from "../../src/config.js";
 import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
 import { buildKeyChooserKeyboard, formatKeyLabel, keyCallbackData } from "../../src/book/key-menu.js";
 import { handleBookCallback } from "../../src/book/callbacks.js";
-import { t } from "../../src/i18n/index.js";
+import { getBookKeyButtonLabel } from "../../src/book/menu.js";
+import { SUPPORTED_LOCALES, t } from "../../src/i18n/index.js";
 import { resetBookProgressState, saveBook, getBook } from "../../src/book/progress.js";
 import type { BookState } from "../../src/book/types.js";
 import { keyIdFor } from "../helpers/key-id.js";
@@ -129,6 +130,69 @@ describe("key chooser", () => {
     expect(await handleBookCallback(ctx)).toBe(true);
 
     expect(getBook("b1")?.geminiKeyId).toBe(poolId);
+  });
+
+  it("rotates to another eligible key and persists the per-book selection", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    const poolId = await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir);
+    saveBook(makeBook());
+    const ctx = makeContext("book:b1:rotate");
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).toBe(poolId);
+    expect(ctx.api.editMessageText).toHaveBeenCalled();
+  });
+
+  it("reports unavailable without changing selection when there is no alternate key", async () => {
+    saveBook(makeBook());
+    const ctx = makeContext("book:b1:rotate");
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).toBeUndefined();
+    expect(ctx.answerCallbackQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ show_alert: true, text: t("book.key.no_alternative") }),
+    );
+  });
+
+  it("does not rotate to a cooling alternative", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    const poolId = await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir);
+    await keyStore().recordCooldown(poolId, { cooldownUntil: new Date(Date.now() + 60_000).toISOString(), source: "retry-after" });
+    saveBook(makeBook());
+    const ctx = makeContext("book:b1:rotate");
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).toBeUndefined();
+    expect(ctx.answerCallbackQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ show_alert: true, text: t("book.key.no_alternative") }),
+    );
+  });
+
+  it("reports stale selected ids without rotating", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    saveBook(makeBook({ geminiKeyId: "ffffffffffffffff" }));
+    const ctx = makeContext("book:b1:rotate");
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).toBe("ffffffffffffffff");
+    expect(ctx.answerCallbackQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ show_alert: true, text: t("book.key.stale") }),
+    );
+  });
+
+  it("shows eligible key count over the catalog total", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    expect(await getBookKeyButtonLabel()).toBe(t("book.button.keys", { available: 2, total: 2 }));
+  });
+
+  it("provides the automatic rotation label in every supported locale", () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      expect(t("book.button.keys", { available: 8, total: 9 }, locale)).toContain("8/9");
+    }
   });
 
   it("refreshes the menu instead of selecting when the index is stale", async () => {

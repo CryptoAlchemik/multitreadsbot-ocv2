@@ -154,6 +154,10 @@ function describeFlowError(err: unknown): string {
   return description;
 }
 
+export function describeBookFlowError(err: unknown): string {
+  return describeFlowError(err);
+}
+
 async function handleFlowError(api: Context["api"], bookId: string, err: unknown): Promise<void> {
   const book = getBook(bookId);
   if (!book) return;
