@@ -15,10 +15,15 @@ import {
   isTtsEnabled,
   setTtsEnabled,
   updateTtsSelection,
+  getGlobalTtsGeminiKeyId,
+  setGlobalTtsGeminiKeyId,
   type TtsProviderId,
 } from "../../settings/manager.js";
 import { t } from "../../i18n/index.js";
 import { getThreadSendOptions } from "../scope.js";
+import { loadCatalogForConfig, keyStore } from "../../book/key-gate.js";
+import type { KeyAvailability } from "../../book/key-cooldown-store.js";
+import { formatKeyRowLabel } from "../../tts/gemini-pool.js";
 
 const CALLBACK_PREFIX = "ttscfg:";
 const VOICES_PER_ROW = 2;
@@ -60,6 +65,13 @@ async function buildCard(): Promise<Card> {
   ];
   if (provider === "gemini") {
     lines.push(t("tts.card.model", { model: getEffectiveGeminiModel() }));
+    const catalog = await loadCatalogForConfig().catch(() => undefined);
+    const selectedId = getGlobalTtsGeminiKeyId();
+    const active = catalog?.entries.find((e) =>
+      selectedId !== undefined ? e.id === selectedId : e.isPrimary,
+    );
+    const keyLabel = active ? active.label : t("book.key.primary_label");
+    lines.push(t("tts.card.gemini_key", { key: keyLabel }));
   }
   if (voice) {
     lines.push(t("tts.card.voice", { voice }));
@@ -86,6 +98,7 @@ async function buildCard(): Promise<Card> {
     GEMINI_TTS_MODELS.forEach((model, index) => {
       keyboard.row().text(mark(model, model === current), `${CALLBACK_PREFIX}m:${index}`);
     });
+    keyboard.row().text(t("tts.card.button.choose_key"), `${CALLBACK_PREFIX}gk:menu`);
   }
 
   const voices = await getVoiceOptions(provider);
@@ -164,13 +177,62 @@ async function applyAction(action: string): Promise<string | null> {
   return null;
 }
 
+async function buildGeminiKeyCard(): Promise<Card> {
+  const catalog = await loadCatalogForConfig().catch(() => undefined);
+  const store = keyStore();
+  const selectedId = getGlobalTtsGeminiKeyId();
+  const keyboard = new InlineKeyboard();
+  const now = Date.now();
+
+  for (const entry of catalog?.entries ?? []) {
+    const availability = await store
+      .getAvailability(entry.id, now)
+      .catch((): KeyAvailability => ({ available: true }));
+    const cooling = !availability.available ? availability.record : undefined;
+    const isSelected = selectedId !== undefined ? entry.id === selectedId : entry.isPrimary;
+    const label = formatKeyRowLabel(entry.label, isSelected, cooling);
+    keyboard.text(label, `${CALLBACK_PREFIX}gk:set:${entry.id}`).row();
+  }
+
+  keyboard.text(t("book.button.back"), `${CALLBACK_PREFIX}gk:back`);
+  return { text: t("book.key.menu_header"), keyboard };
+}
+
 export async function handleTtsConfigCallback(ctx: Context): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
   if (!data?.startsWith(CALLBACK_PREFIX)) {
     return false;
   }
 
-  const answer = await applyAction(data.slice(CALLBACK_PREFIX.length));
+  const action = data.slice(CALLBACK_PREFIX.length);
+  if (action === "gk:menu") {
+    const keyCard = await buildGeminiKeyCard();
+    await ctx.answerCallbackQuery();
+    await ctx.editMessageText(keyCard.text, { reply_markup: keyCard.keyboard }).catch(() => undefined);
+    return true;
+  }
+  if (action === "gk:back") {
+    const card = await buildCard();
+    await ctx.answerCallbackQuery();
+    await ctx.editMessageText(card.text, { reply_markup: card.keyboard }).catch(() => undefined);
+    return true;
+  }
+  if (action.startsWith("gk:set:")) {
+    const keyId = action.slice("gk:set:".length);
+    const catalog = await loadCatalogForConfig().catch(() => undefined);
+    const entry = catalog?.entries.find((candidate) => candidate.id === keyId);
+    if (!entry) {
+      await ctx.answerCallbackQuery({ text: t("tts.key.missing"), show_alert: true });
+      return true;
+    }
+    await setGlobalTtsGeminiKeyId(keyId);
+    await ctx.answerCallbackQuery({ text: t("tts.key.selected", { name: entry.label }) });
+    const keyCard = await buildGeminiKeyCard();
+    await ctx.editMessageText(keyCard.text, { reply_markup: keyCard.keyboard }).catch(() => undefined);
+    return true;
+  }
+
+  const answer = await applyAction(action);
   await ctx.answerCallbackQuery({ text: answer ?? t("tts.card.unknown_action") });
 
   if (answer) {

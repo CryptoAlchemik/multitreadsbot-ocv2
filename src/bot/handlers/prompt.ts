@@ -98,6 +98,7 @@ interface QueuedPromptRequest {
   sessionId: string;
   chatId: number;
   threadId: number | null;
+  actorId?: number;
   responseMode: PromptResponseMode;
   promptOptions: PromptRequestOptions;
   promptErrorLogContext: PromptErrorLogContext;
@@ -306,10 +307,36 @@ export function activatePromptResponseMode(
   );
 }
 
+const activePromptActors = new Map<string, number>();
+
+export function setActivePromptActor(sessionRoute: SessionRoute | string, actorId: number): void {
+  const routeKey = sessionRouteKey(
+    typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute,
+  );
+  activePromptActors.set(routeKey, actorId);
+}
+
+export function clearPromptActor(sessionRoute: SessionRoute | string): void {
+  const routeKey = sessionRouteKey(
+    typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute,
+  );
+  activePromptActors.delete(routeKey);
+}
+
+export function consumePromptActor(sessionRoute: SessionRoute | string): number | undefined {
+  const routeKey = sessionRouteKey(
+    typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute,
+  );
+  const actorId = activePromptActors.get(routeKey);
+  activePromptActors.delete(routeKey);
+  return actorId;
+}
+
 export function clearPromptResponseMode(sessionRoute: SessionRoute | string): void {
   activePromptResponseModes.delete(
     sessionRouteKey(typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute),
   );
+  clearPromptActor(sessionRoute);
 }
 
 export function consumePromptResponseMode(sessionRoute: SessionRoute | string): PromptResponseMode | null {
@@ -341,6 +368,9 @@ async function runBeforeDispatch(request: QueuedPromptRequest): Promise<void> {
 
 function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): void {
   setActivePromptResponseMode(request.sessionRoute, request.responseMode);
+  if (request.actorId) {
+    setActivePromptActor(request.sessionRoute, request.actorId);
+  }
   logger.info(
     `[Bot] Calling session.prompt (fire-and-forget) with agent=${request.promptOptions.agent}, fileCount=${request.promptErrorLogContext.fileCount}...`,
   );
@@ -820,6 +850,7 @@ export async function processUserPrompt(
       sessionId: activeSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
+      actorId: ctx.from?.id,
       responseMode,
       promptOptions: queuedRequest.promptOptions,
       promptErrorLogContext: queuedRequest.promptErrorLogContext,
@@ -863,6 +894,7 @@ export async function processUserPrompt(
       sessionId: activeSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
+      actorId: ctx.from?.id,
       responseMode,
       promptOptions: request.promptOptions,
       promptErrorLogContext: request.promptErrorLogContext,
