@@ -1,7 +1,9 @@
 import type { Context } from "grammy";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../tts/selection.js";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
-import { getBook, saveBook } from "./progress.js";
+import { getBook, saveBook, type StoredBookState } from "./progress.js";
+import { keyStore, loadCatalogForConfig } from "./key-gate.js";
+import { buildKeyChooserKeyboard } from "./key-menu.js";
 import {
   checkAndSendSamples,
   getDefaultModel,
@@ -11,6 +13,38 @@ import {
 import { abortBookFlow, isBookFlowRunning, runBookFlow } from "./flow.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
+
+/**
+ * Selects the pool key at `index` for this book. Only the chooser's own list is
+ * trusted: an index that no longer exists refreshes the menu instead of selecting.
+ */
+async function renderKeyChooser(ctx: Context, book: StoredBookState): Promise<void> {
+  const messageId = book.menuMessageId ?? ctx.callbackQuery?.message?.message_id;
+  if (!messageId) return;
+  const keyboard = await buildKeyChooserKeyboard(book, keyStore(), Date.now());
+  await ctx.api
+    .editMessageText(book.chatId, messageId, t("book.key.menu_header"), {
+      reply_markup: keyboard,
+      parse_mode: "HTML",
+    })
+    .catch((err) => logger.debug("[BookCallback] Key chooser not rendered", err));
+}
+
+async function handleKeySelection(
+  ctx: Context,
+  book: StoredBookState,
+  index: number,
+): Promise<void> {
+  const catalog = await loadCatalogForConfig();
+  const entry = Number.isInteger(index) ? catalog.entries[index] : undefined;
+  if (!entry) {
+    await ctx.answerCallbackQuery({ text: t("book.key.stale"), show_alert: true }).catch(() => {});
+    return;
+  }
+  book.geminiKeyId = entry.isPrimary ? undefined : entry.id;
+  saveBook(book);
+  await updateBookMenu(ctx, book);
+}
 
 export async function handleBookCallback(ctx: Context): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
@@ -85,6 +119,18 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         logger.warn("[BookCallback] Error sending samples", err);
         await updateBookMenu(ctx, book);
       }
+      break;
+    }
+    case "k": {
+      await handleKeySelection(ctx, book, Number(arg));
+      break;
+    }
+    case "keys": {
+      await renderKeyChooser(ctx, book);
+      break;
+    }
+    case "back": {
+      await updateBookMenu(ctx, book);
       break;
     }
     case "start":

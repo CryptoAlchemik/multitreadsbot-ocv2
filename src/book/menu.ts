@@ -74,7 +74,9 @@ export function buildBookMenuKeyboard(book: StoredBookState, options: BookMenuOp
   keyboard.text(samplesLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:s`);
   keyboard.row();
 
-  // Start button
+  // Key chooser and start button
+  keyboard.text(t("book.button.keys"), `${BOOK_CALLBACK_PREFIX}${book.id}:keys`);
+  keyboard.row();
   keyboard.text(t("book.button.start"), `${BOOK_CALLBACK_PREFIX}${book.id}:start`);
   return keyboard;
 }

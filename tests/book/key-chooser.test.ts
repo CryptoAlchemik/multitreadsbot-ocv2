@@ -1,0 +1,160 @@
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { config } from "../../src/config.js";
+import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
+import { buildKeyChooserKeyboard, formatKeyLabel, keyCallbackData } from "../../src/book/key-menu.js";
+import { handleBookCallback } from "../../src/book/callbacks.js";
+import { resetBookProgressState, saveBook, getBook } from "../../src/book/progress.js";
+import type { BookState } from "../../src/book/types.js";
+import { digestKey } from "../../src/book/key-pool.js";
+
+// Selection writes the cooldown/store only on 429, never here; keep the shared store off the app home.
+vi.mock("../../src/book/key-gate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/key-gate.js")>();
+  const { mkdtempSync } = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { KeyCooldownStore: Store } = await import("../../src/book/key-cooldown-store.js");
+  const store = new Store(path.join(mkdtempSync(path.join(os.tmpdir(), "chooser-keys-")), "cooldowns.json"));
+  return { ...actual, keyStore: () => store };
+});
+
+vi.mock("../../src/book/flow.js", () => ({
+  runBookFlow: vi.fn(),
+  abortBookFlow: vi.fn(),
+  isBookFlowRunning: vi.fn().mockReturnValue(false),
+}));
+
+const PRIMARY = "AIza-fake-chooser-primary-11111111";
+const POOL_KEY = "AIza-fake-chooser-pool-22222222";
+const NOW = Date.parse("2026-11-05T10:00:00.000Z");
+
+describe("key chooser", () => {
+  let dir: string;
+  let store: KeyCooldownStore;
+  let savedPrimary: string;
+  let savedKeysDir: string;
+  let savedTimezone: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(process.env.TMPDIR ?? os.tmpdir(), "chooser-"));
+    store = new KeyCooldownStore(path.join(dir, "cooldowns.json"));
+    savedPrimary = config.tts.geminiApiKey;
+    savedKeysDir = config.tts.geminiKeysDir;
+    savedTimezone = config.timezone;
+    config.tts.geminiApiKey = PRIMARY;
+    config.tts.geminiKeysDir = "";
+    config.timezone = "UTC";
+    resetBookProgressState();
+  });
+
+  afterEach(async () => {
+    config.tts.geminiApiKey = savedPrimary;
+    config.tts.geminiKeysDir = savedKeysDir;
+    config.timezone = savedTimezone;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  function makeBook(overrides: Partial<BookState> = {}): BookState {
+    return {
+      id: "b1",
+      chatId: 100,
+      threadId: 200,
+      userId: 42,
+      title: "Book",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      updatedAt: NOW,
+      ...overrides,
+    };
+  }
+
+  it("builds the callback payload from a list index, never a key value", () => {
+    expect(keyCallbackData("b1", 2)).toBe("book:b1:k:2");
+    expect(keyCallbackData("b1", 2)).not.toContain("AIza");
+  });
+
+  it("labels a cooling key with its exact time in the configured timezone", () => {
+    config.timezone = "UTC";
+    const label = formatKeyLabel("Key 1", false, {
+      cooldownUntil: "2026-11-05T12:30:00.000Z",
+      source: "retry-after",
+    });
+
+    expect(label).toContain("Key 1");
+    expect(label).toContain("12:30:00");
+    expect(label).not.toContain("ESTIMATED");
+  });
+
+  it("marks the 60-minute fallback as ESTIMATED", () => {
+    const label = formatKeyLabel("Key 1", false, {
+      cooldownUntil: "2026-11-05T11:00:00.000Z",
+      source: "estimated",
+    });
+
+    expect(label).toContain("ESTIMATED");
+  });
+
+  it("shows the primary key and marks the book's selection", async () => {
+    const keyboard = await buildKeyChooserKeyboard(makeBook(), store, NOW);
+    const labels = keyboard.inline_keyboard.flat().map((button) => button.text);
+
+    expect(labels.some((text) => text.includes("✅"))).toBe(true);
+  });
+
+  it("selects a pool key for the book through its callback", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    saveBook(makeBook());
+    const ctx = makeContext("book:b1:k:1");
+
+    expect(await handleBookCallback(ctx)).toBe(true);
+
+    expect(getBook("b1")?.geminiKeyId).toBe(digestKey(POOL_KEY));
+  });
+
+  it("refreshes the menu instead of selecting when the index is stale", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    saveBook(makeBook());
+    const ctx = makeContext("book:b1:k:9");
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).toBeUndefined();
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(
+      expect.objectContaining({ show_alert: true }),
+    );
+  });
+
+  it("refuses a chooser callback from another user", async () => {
+    saveBook(makeBook());
+    const ctx = makeContext("book:b1:k:0", 999);
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).toBeUndefined();
+  });
+
+  function makeContext(data: string, fromId = 42) {
+    return {
+      callbackQuery: { data, message: { message_id: 10 } },
+      from: { id: fromId },
+      answerCallbackQuery: vi.fn().mockResolvedValue(true),
+      api: { editMessageText: vi.fn().mockResolvedValue(true) },
+    } as any;
+  }
+
+  async function writePoolDir(): Promise<string> {
+    const keysDir = path.join(dir, "pool");
+    await mkdir(keysDir, { recursive: true, mode: 0o700 });
+    const file = path.join(keysDir, "key.json");
+    await writeFile(file, JSON.stringify({ gemini_api_key: POOL_KEY }));
+    await chmod(file, 0o600);
+    return keysDir;
+  }
+});

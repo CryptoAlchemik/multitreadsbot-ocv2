@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { de } from "../../src/i18n/de.js";
+import { en } from "../../src/i18n/en.js";
+import { es } from "../../src/i18n/es.js";
+import { fr } from "../../src/i18n/fr.js";
+import { ru } from "../../src/i18n/ru.js";
+import { zh } from "../../src/i18n/zh.js";
+
+const LOCALES = { de, es, fr, ru, zh } as const;
+const KEY_PREFIX = "book.key.";
+const EXTRA_KEYS = ["book.button.keys", "book.button.back", "book.error.sentence_key"] as const;
+
+function bookKeyNames(): string[] {
+  return Object.keys(en).filter((key) => key.startsWith(KEY_PREFIX));
+}
+
+function placeholders(text: string): string[] {
+  return [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+}
+
+describe("book key locale parity", () => {
+  it("defines every book.key.* and chooser key in each locale", () => {
+    const required = [...bookKeyNames(), ...EXTRA_KEYS];
+    for (const [code, dictionary] of Object.entries(LOCALES)) {
+      for (const key of required) {
+        expect(dictionary, `${code} is missing ${key}`).toHaveProperty(key);
+        expect(String(dictionary[key as keyof typeof dictionary]).trim(), `${code} ${key}`).not.toBe("");
+      }
+    }
+  });
+
+  it("keeps the same placeholders as English in every locale", () => {
+    const required = [...bookKeyNames(), ...EXTRA_KEYS];
+    for (const [code, dictionary] of Object.entries(LOCALES)) {
+      for (const key of required) {
+        const expected = placeholders(en[key as keyof typeof en]);
+        const actual = placeholders(dictionary[key as keyof typeof dictionary]);
+        expect(actual, `${code} ${key}`).toEqual(expected);
+      }
+    }
+  });
+});
