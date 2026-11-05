@@ -1,3 +1,4 @@
+import type { Context } from "grammy";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { handleBookCallback } from "../../src/book/callbacks.js";
 import { saveBook, resetBookProgressState, getBook } from "../../src/book/progress.js";
@@ -38,7 +39,7 @@ describe("book callbacks", () => {
       api: {
         editMessageText: vi.fn().mockResolvedValue(true),
       },
-    } as any;
+    } as unknown as Context;
   }
 
   it("ignores non-book callbacks", async () => {

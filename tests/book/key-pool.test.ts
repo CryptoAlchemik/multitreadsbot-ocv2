@@ -177,6 +177,14 @@ describe("loadGeminiKeyCatalog", () => {
     expect(withSecret.entries[1].id).not.toBe(otherSecret.entries[1].id);
   });
 
+  it("labels a directory entry that is not a regular file as too-large, not as a schema error", async () => {
+    await mkdir(path.join(dir, "dir-as-key.json"), { mode: 0o700 });
+
+    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+
+    expect(catalog.skipped).toEqual([{ index: 0, reason: "too-large" }]);
+  });
+
   it("drops a key whose file was removed without a restart", async () => {
     await writeKeyFile("a.json", record(POOL_ONE));
     const before = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });

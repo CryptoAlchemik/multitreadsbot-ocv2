@@ -1,6 +1,7 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { Context } from "grammy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../../src/config.js";
 import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
@@ -206,7 +207,7 @@ describe("key chooser", () => {
       from: { id: fromId },
       answerCallbackQuery: vi.fn().mockResolvedValue(true),
       api: { editMessageText: vi.fn().mockResolvedValue(true) },
-    } as any;
+    } as unknown as Context;
   }
 
   async function writePoolDir(): Promise<string> {
