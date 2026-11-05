@@ -676,6 +676,8 @@ export const zh: I18nDictionary = {
   "book.status.full_too_large":
     "⚠️《{title}》的完整音频超过 Telegram 50 MB 限制。以上已发送的各部分即为完整章节。",
   "book.busy_hint": "🔊 有声书正在处理中。请使用下方的控制按钮。",
+  "book.button.parts_on": "📦 分段：开",
+  "book.button.parts_off": "📦 分段：关",
   "book.button.keys": "🔑 Gemini 密钥",
   "book.button.back": "⬅️ 返回",
   "book.error.sentence_key": "为本书选择的 Gemini 密钥不可用。",

@@ -95,6 +95,8 @@ export const fr: I18nDictionary = {
   "book.status.full_too_large":
     "⚠️ L'audio complet de «{title}» dépasse la limite de 50 Mo de Telegram. Les parties envoyées ci-dessus forment le chapitre complet.",
   "book.busy_hint": "🔊 Livre audio en cours. Utilisez les boutons de contrôle ci-dessous.",
+  "book.button.parts_on": "📦 Parties : oui",
+  "book.button.parts_off": "📦 Parties : non",
   "book.button.keys": "🔑 Clé Gemini",
   "book.button.back": "⬅️ Retour",
   "book.error.sentence_key": "La clé Gemini choisie pour ce livre n'est pas disponible.",

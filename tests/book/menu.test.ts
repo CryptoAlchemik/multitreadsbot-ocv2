@@ -75,6 +75,20 @@ describe("book menu", () => {
     expect(totalButtons).toBeGreaterThan(10);
   });
 
+  it("shows the intermediate-parts toggle in the first setup menu, default off", () => {
+    const kb = buildBookMenuKeyboard(sampleBook);
+    const callbacks = kb.inline_keyboard.flat().map((btn) => ("callback_data" in btn ? btn.callback_data : ""));
+    expect(callbacks).toContain("book:testbook123:p");
+    const labels = kb.inline_keyboard.flat().map((btn) => btn.text);
+    expect(labels).toContain("📦 Parts: off");
+  });
+
+  it("shows the parts toggle as on when intermediate parts are enabled", () => {
+    const kb = buildBookMenuKeyboard({ ...sampleBook, sendIntermediateParts: true });
+    const labels = kb.inline_keyboard.flat().map((btn) => btn.text);
+    expect(labels).toContain("📦 Parts: on");
+  });
+
   it("builds menu text with different samples status", () => {
     const textChecking = buildBookMenuText(sampleBook, { samplesPending: true });
     expect(textChecking).toContain("War and Peace");

@@ -187,6 +187,30 @@ describe("book callbacks", () => {
     expect(updated?.voice?.voice).toBe(GEMINI_TTS_VOICES[2]);
   });
 
+  it("toggles intermediate-part sending and persists it", async () => {
+    saveBook({
+      id: "b1",
+      chatId: 100,
+      threadId: 200,
+      userId: 42,
+      title: "My Book",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      menuMessageId: 10,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      updatedAt: Date.now(),
+    });
+
+    await handleBookCallback(makeContext("book:b1:p", 42));
+    expect(getBook("b1")?.sendIntermediateParts).toBe(true);
+
+    await handleBookCallback(makeContext("book:b1:p", 42));
+    expect(getBook("b1")?.sendIntermediateParts).toBe(false);
+  });
+
   it("handles start, next, stop, auto, skip actions", async () => {
     saveBook({
       id: "b1",

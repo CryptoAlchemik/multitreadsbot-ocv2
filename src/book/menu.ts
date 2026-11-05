@@ -74,7 +74,10 @@ export function buildBookMenuKeyboard(book: StoredBookState, options: BookMenuOp
   keyboard.text(samplesLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:s`);
   keyboard.row();
 
-  // Key chooser and start button
+  // Intermediate-part toggle (default off), key chooser and start button
+  const partsLabel = book.sendIntermediateParts ? t("book.button.parts_on") : t("book.button.parts_off");
+  keyboard.text(partsLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:p`);
+  keyboard.row();
   keyboard.text(t("book.button.keys"), `${BOOK_CALLBACK_PREFIX}${book.id}:keys`);
   keyboard.row();
   keyboard.text(t("book.button.start"), `${BOOK_CALLBACK_PREFIX}${book.id}:start`);
