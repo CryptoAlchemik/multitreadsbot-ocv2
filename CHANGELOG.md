@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.48.2] - 2026-11-05
 
+Commits: `7994d13`, `2dfa4e6`
+
 ### Added
 
 - attach reply keyboard when creating Orchestrator forum topic
