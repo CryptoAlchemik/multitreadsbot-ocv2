@@ -178,6 +178,7 @@ export interface Settings {
   projectTags?: Record<string, string>;
   /** Tool output mode set from the General topic; applies to every topic of the project. */
   projectToolOutputModes?: Record<string, ToolOutputMode>;
+  globalTtsGeminiKeyId?: string;
 }
 
 interface LegacySettings {
@@ -229,7 +230,7 @@ function createEmptyIndexes(): SettingsIndexes {
   };
 }
 
-function getSettingsFilePath(): string {
+export function getSettingsFilePath(): string {
   return getRuntimePaths().settingsFilePath;
 }
 
@@ -1086,6 +1087,19 @@ function sanitizeUserIds(value: unknown): number[] | undefined {
   return ids.length > 0 ? [...new Set(ids)] : undefined;
 }
 
+export const MAX_TTS_KEY_ID_LENGTH = 64;
+
+function sanitizeTtsGeminiKeyId(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_TTS_KEY_ID_LENGTH) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 function sanitizeSettingsV2(value: unknown): Settings {
   if (!isObject(value)) {
     return createEmptySettings();
@@ -1151,6 +1165,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
     orchestrator: sanitizeOrchestratorSettings(value.orchestrator),
     projectTags: sanitizeProjectTags(value.projectTags),
     projectToolOutputModes: sanitizeProjectToolOutputModes(value.projectToolOutputModes),
+    globalTtsGeminiKeyId: sanitizeTtsGeminiKeyId(value.globalTtsGeminiKeyId),
   };
 }
 
@@ -1254,6 +1269,9 @@ function pruneEmptySettings(settings: Settings, scopeKey?: string): void {
       if (Object.keys(settings.groups).length === 0) {
         settings.groups = undefined;
       }
+    }
+    if (settings.globalTtsGeminiKeyId === undefined) {
+      delete settings.globalTtsGeminiKeyId;
     }
     return;
   }
@@ -1743,6 +1761,23 @@ export function updateTtsSelection(
 ): void {
   const next: TtsSelection = { ...getTtsSelection(scopeKey), ...patch };
   updateScopeState(scopeKey, "ttsSelection", sanitizeTtsSelection(next));
+}
+
+export function getGlobalTtsGeminiKeyId(): string | undefined {
+  return currentSettings.globalTtsGeminiKeyId;
+}
+
+export function setGlobalTtsGeminiKeyId(id: string | undefined): Promise<void> {
+  if (!guardWritableSettings("global TTS Gemini key update")) {
+    return Promise.resolve();
+  }
+  const sanitized = sanitizeTtsGeminiKeyId(id);
+  if (sanitized === undefined) {
+    delete currentSettings.globalTtsGeminiKeyId;
+  } else {
+    currentSettings.globalTtsGeminiKeyId = sanitized;
+  }
+  return writeSettingsFile(currentSettings);
 }
 
 /** Mode explicitly chosen for this scope (topic/DM/General); undefined means "inherit". */
