@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { config } from "../../src/config.js";
+import { getRuntimePaths } from "../../src/runtime/paths.js";
 import { BookGeminiKeyCoolingError } from "../../src/book/key-gate.js";
 import { describeBookFlowError } from "../../src/book/flow.js";
 import { TtsProviderError } from "../../src/tts/client.js";
@@ -25,6 +26,11 @@ describe("Gemini cooldown time", () => {
     );
 
     expect(describeBookFlowError(error)).toContain("16:29:54 GMT+7");
+  });
+
+  it("loads TIMEZONE from the installed app home used by the production process", () => {
+    vi.stubEnv("OPENCODE_TELEGRAM_HOME", "/root/.config/multitreadsbot-ocv2");
+    expect(getRuntimePaths().envFilePath).toBe("/root/.config/multitreadsbot-ocv2/.env");
   });
   it("uses provider duration hints without truncating complete units", () => {
     expect(parseGeminiCooldown(new TtsProviderError("limited", 429, "quota notice; retry in 77394s; request rejected"), receivedAt))

@@ -156,6 +156,24 @@ describe("key chooser", () => {
     );
   });
 
+  it("does not rotate a single configured primary without an explicit catalog primary marker", async () => {
+    config.tts.geminiApiKey = "";
+    config.tts.geminiKeysDir = path.join(dir, "only-pool");
+    await mkdir(config.tts.geminiKeysDir, { recursive: true, mode: 0o700 });
+    const onlyKeyFile = path.join(config.tts.geminiKeysDir, "only.json");
+    await writeFile(onlyKeyFile, JSON.stringify({ gemini_api_key: PRIMARY }));
+    await chmod(onlyKeyFile, 0o600);
+    saveBook(makeBook());
+    const ctx = makeContext("book:b1:rotate");
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).toBeUndefined();
+    expect(ctx.answerCallbackQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ show_alert: true, text: t("book.key.no_alternative") }),
+    );
+  });
+
   it("does not rotate to a cooling alternative", async () => {
     config.tts.geminiKeysDir = await writePoolDir();
     const poolId = await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir);
@@ -187,6 +205,14 @@ describe("key chooser", () => {
   it("shows eligible key count over the catalog total", async () => {
     config.tts.geminiKeysDir = await writePoolDir();
     expect(await getBookKeyButtonLabel()).toBe(t("book.button.keys", { available: 2, total: 2 }));
+  });
+
+  it("excludes cooling entries from the available count but includes them in total", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    const poolId = await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir);
+    await keyStore().recordCooldown(poolId, { cooldownUntil: new Date(Date.now() + 60_000).toISOString(), source: "retry-after" });
+
+    expect(await getBookKeyButtonLabel()).toBe(t("book.button.keys", { available: 1, total: 2 }));
   });
 
   it("provides the automatic rotation label in every supported locale", () => {
