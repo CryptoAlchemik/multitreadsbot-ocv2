@@ -10,7 +10,7 @@ import {
   type StoredBookState,
 } from "./progress.js";
 import { BookSynthesisError } from "./synthesize.js";
-import { BookGeminiKeyCoolingError } from "./key-gate.js";
+import { BookGeminiKeyCoolingError, BookGeminiKeyUnavailableError } from "./key-gate.js";
 import { formatCooldownAvailability } from "./key-cooldown-time.js";
 import { config } from "../config.js";
 import { deliverChapter } from "./chapter-delivery.js";
@@ -137,6 +137,9 @@ async function promptContinue(api: Context["api"], book: StoredBookState): Promi
 
 /** Shows the localized cause with its error code; rate limits also get the quota hint. */
 function describeFlowError(err: unknown): string {
+  if (err instanceof BookGeminiKeyUnavailableError) {
+    return `${t("book.key.unavailable")}\n${t("book.error.sentence_key")}`;
+  }
   if (err instanceof BookGeminiKeyCoolingError) {
     const until = formatCooldownAvailability(err.cooldown.cooldownUntil, config.timezone);
     const key =

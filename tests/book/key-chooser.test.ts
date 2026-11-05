@@ -9,6 +9,11 @@ import { handleBookCallback } from "../../src/book/callbacks.js";
 import { resetBookProgressState, saveBook, getBook } from "../../src/book/progress.js";
 import type { BookState } from "../../src/book/types.js";
 import { digestKey } from "../../src/book/key-pool.js";
+import {
+  BookGeminiKeyUnavailableError,
+  keyStore,
+  resolveBookKeyLease,
+} from "../../src/book/key-gate.js";
 
 // Selection writes the cooldown/store only on 429, never here; keep the shared store off the app home.
 vi.mock("../../src/book/key-gate.js", async (importOriginal) => {
@@ -129,6 +134,16 @@ describe("key chooser", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(
       expect.objectContaining({ show_alert: true }),
     );
+  });
+
+  it("reports a removed pool key as unavailable instead of selecting it", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    saveBook(makeBook({ geminiKeyId: "0000000000000000" }));
+    const error = await resolveBookKeyLease("0000000000000000", keyStore(), NOW).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(BookGeminiKeyUnavailableError);
   });
 
   it("refuses a chooser callback from another user", async () => {
