@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { runBookFlow, abortBookFlow, isBookFlowRunning, formatDuration } from "../../src/book/flow.js";
 import { saveBook, resetBookProgressState, getBook, getBookDataDir } from "../../src/book/progress.js";
 import { pcmToWav } from "../../src/tts/client.js";
+import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
 vi.mock("../../src/book/synthesize.js", () => {
   class BookSynthesisError extends Error {
@@ -45,6 +46,7 @@ function okSubChunk(text: string) {
 
 describe("book flow", () => {
   const bookId = "flow_test_book";
+  useIsolatedScratchDir();
   let bookDir: string;
 
   beforeEach(async () => {
@@ -58,12 +60,6 @@ describe("book flow", () => {
 
     vi.mocked(synthesizeSubChunk).mockImplementation(async (text) => okSubChunk(text));
     vi.mocked(encodePcmToOgg).mockResolvedValue(Buffer.from("OggS-test"));
-  });
-
-  afterEach(async () => {
-    try {
-      await fs.rm(bookDir, { recursive: true, force: true });
-    } catch {}
   });
 
   function makeApi() {

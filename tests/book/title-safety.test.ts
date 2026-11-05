@@ -18,6 +18,7 @@ import { runBookFlow } from "../../src/book/flow.js";
 import { synthesizeSubChunk } from "../../src/book/synthesize.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import { pcmToWav } from "../../src/tts/client.js";
+import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
 vi.mock("../../src/book/synthesize.js", () => {
   class BookSynthesisError extends Error {
@@ -149,6 +150,7 @@ describe("persisted title healing", () => {
 
 describe("chapter delivery with a newline title", () => {
   const bookId = "title_safety_book";
+  useIsolatedScratchDir();
   let bookDir: string;
 
   beforeEach(async () => {
@@ -162,10 +164,6 @@ describe("chapter delivery with a newline title", () => {
       return { wav, durationSec, retries, fallbackUsed };
     });
     vi.mocked(encodePcmToOgg).mockResolvedValue(Buffer.from("OggS-test"));
-  });
-
-  afterEach(() => {
-    fs.rmSync(bookDir, { recursive: true, force: true });
   });
 
   it("sends audio with a safe Unicode chapter filename and single-line metadata", async () => {

@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs/promises";
 import { handleBookTopicMessage } from "../../src/book/intake.js";
 import { saveBook, resetBookProgressState, getBook, getBookDataDir } from "../../src/book/progress.js";
 import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../../src/bot/scope.js";
 import { getCurrentSession, setCurrentSession } from "../../src/session/manager.js";
+import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
 vi.mock("../../src/book/parse/index.js", () => ({
   parseBook: vi.fn(),
@@ -46,6 +47,7 @@ import { ensureVoiceSamplesSent, getSamplesStatus } from "../../src/book/samples
 
 describe("book intake", () => {
   const bookId = "intake_test_book";
+  useIsolatedScratchDir();
 
   beforeEach(() => {
     vi.mocked(getSamplesStatus).mockResolvedValue({ userId: 42, sentVoices: [], missingVoices: [] });
@@ -67,12 +69,6 @@ describe("book intake", () => {
         },
       },
     } as any);
-  });
-
-  afterEach(async () => {
-    try {
-      await fs.rm(getBookDataDir(bookId), { recursive: true, force: true });
-    } catch {}
   });
 
   function makeContext(params: {
