@@ -58,6 +58,25 @@ describe("bot/telegram-rate-limiter", () => {
     vi.useRealTimers();
   });
 
+  it("retries raw Telegram 429 responses returned by the API transformer", async () => {
+    vi.useFakeTimers();
+
+    const limiter = new TelegramRateLimiter();
+    let attempts = 0;
+    const job = limiter.enqueue("sendMessage", { chat_id: -1001, message_thread_id: 9018 }, async () => {
+      attempts += 1;
+      return attempts === 1
+        ? { ok: false, error_code: 429, parameters: { retry_after: 2 } }
+        : { ok: true, result: { message_id: 1 } };
+    });
+
+    await vi.advanceTimersByTimeAsync(2_500);
+    await expect(job).resolves.toEqual({ ok: true, result: { message_id: 1 } });
+    expect(attempts).toBe(2);
+
+    vi.useRealTimers();
+  });
+
   it("coalesces queued edits for the same message without changing queue order", async () => {
     vi.useFakeTimers();
 

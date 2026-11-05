@@ -132,6 +132,19 @@ function getRetryAfterMs(error: unknown): number | null {
   return retryAfter * 1000;
 }
 
+function getRawRetryAfterMs(response: unknown): number | null {
+  if (
+    !response ||
+    typeof response !== "object" ||
+    Reflect.get(response, "ok") !== false ||
+    Reflect.get(response, "error_code") !== 429
+  ) {
+    return null;
+  }
+
+  return getRetryAfterMs(response);
+}
+
 function sleep(ms: number): Promise<void> {
   if (ms <= 0) {
     return Promise.resolve();
@@ -177,7 +190,17 @@ export class TelegramRateLimiter {
     let attempt = 0;
     while (true) {
       try {
-        return await run();
+        const result = await run();
+        const retryAfterMs = getRawRetryAfterMs(result);
+        if (retryAfterMs === null) return result;
+        attempt++;
+        if (attempt > MAX_429_RETRIES) return result;
+
+        const delayMs = retryAfterMs + 100;
+        logger.info(
+          `[RateLimiter] Telegram rate limit for ${method} (attempt ${attempt}/${MAX_429_RETRIES}); retry in ${delayMs}ms`,
+        );
+        await sleep(delayMs);
       } catch (error) {
         attempt++;
         const retryAfterMs = getRetryAfterMs(error);
@@ -350,6 +373,22 @@ export class TelegramRateLimiter {
   private async executeJob(job: QueueJob): Promise<"done" | "retry"> {
     try {
       const result = await job.run();
+      const retryAfterMs = getRawRetryAfterMs(result);
+      if (retryAfterMs !== null) {
+        const retries = (job.retries ?? 0) + 1;
+        job.retries = retries;
+        if (retries <= MAX_429_RETRIES) {
+          const delayMs = retryAfterMs + 100;
+          job.notBefore = Date.now() + delayMs;
+          logger.info(
+            `[RateLimiter] Telegram rate limit for ${job.method} (attempt ${retries}/${MAX_429_RETRIES}); retry in ${delayMs}ms`,
+          );
+          return "retry";
+        }
+
+        for (const resolve of job.resolves) resolve(result);
+        return "done";
+      }
       this.markSent(job);
       for (const resolve of job.resolves) {
         resolve(result);

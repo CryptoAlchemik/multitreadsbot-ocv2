@@ -187,6 +187,23 @@ describe("bot/handlers/question", () => {
     expect(state?.metadata.questionIndex).toBe(0);
   });
 
+  it("retries sending a question after Telegram 429", async () => {
+    vi.useFakeTimers();
+    const api = createApi([101]);
+    vi.mocked(api.sendMessage)
+      .mockRejectedValueOnce({ parameters: { retry_after: 2 } })
+      .mockResolvedValueOnce({ message_id: 101 } as never);
+    questionManager.startQuestions([QUESTION_ONE], "req-429");
+
+    const showing = showCurrentQuestion(api, 123, "global", null);
+    await vi.advanceTimersByTimeAsync(2_500);
+    await showing;
+
+    expect(api.sendMessage).toHaveBeenCalledTimes(2);
+    expect(questionManager.getActiveMessageId()).toBe(101);
+    vi.useRealTimers();
+  });
+
   it("switches to mixed mode on custom callback and accepts custom text", async () => {
     const api = createApi([101, 102]);
 
