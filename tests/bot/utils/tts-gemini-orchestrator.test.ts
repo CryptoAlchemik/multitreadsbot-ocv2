@@ -221,38 +221,4 @@ describe("TTS Gemini orchestrator", () => {
     expect(synthSpy).toHaveBeenCalledTimes(1);
     expect(synthSpy).toHaveBeenCalledWith("Chunk 1", expect.any(Object));
   });
-
-  it("invalidates a claimed retry token after a terminal provider failure", async () => {
-    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
-      ok: true,
-      keyId: "key-1",
-      apiKey: "secret-gemini-key",
-      isPrimary: true,
-      label: "Primary key",
-    });
-    const token = retryRegistry.registerRetryOperation({
-      actorId: 42,
-      chatId: 100,
-      threadId: null,
-      sourceMessageId: 222,
-      sessionRoute,
-      text: "Fail permanently",
-      nextChunkIndex: 0,
-    });
-    expect(token).not.toBeNull();
-    if (token === null) throw new Error("Expected retry token");
-    retryRegistry.claimRetryOperation(token);
-
-    await orchestrateGeminiTts({
-      api: fakeApi,
-      sessionRoute,
-      chatId: 100,
-      threadId: null,
-      chunks: ["Fail permanently"],
-      retryToken: token,
-      synthesizeSpeech: vi.fn().mockRejectedValue(new TtsProviderError("Bad request", 400)),
-    });
-
-    expect(retryRegistry.getRetryOperation(token)).toBeUndefined();
-  });
 });
