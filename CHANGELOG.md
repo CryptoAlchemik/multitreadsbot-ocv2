@@ -9,6 +9,18 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.48.2] - 2026-11-05
+
+### Added
+
+- attach reply keyboard when creating Orchestrator forum topic
+
+### Fixed
+
+- hydrate keyboard manager state from settings across restarts, preventing missing reply keyboard
+- bound Telegram 429 retries and prevent dropped keyboard on model/agent/variant selection
+- sync keyboard manager on OpenCode SSE model/agent selection events
+
 ## [0.48.1] - 2026-11-05
 
 Commits: `b941f57`, `1f01f9a`
@@ -517,7 +529,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.2...HEAD
+[0.48.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.1...v0.48.2
 [0.48.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.2...v0.48.0
 [0.47.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.47.1-47...v0.47.2
