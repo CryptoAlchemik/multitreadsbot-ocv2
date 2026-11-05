@@ -236,7 +236,6 @@ async function speakChunks({
       chatId,
       threadId,
       actorId,
-      text: chunks.join("\n\n"),
       chunks,
       synthesizeSpeech: synthesizeSpeechImpl,
       audioFormat,

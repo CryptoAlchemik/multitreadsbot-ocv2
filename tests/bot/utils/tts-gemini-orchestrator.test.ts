@@ -43,7 +43,6 @@ describe("TTS Gemini orchestrator", () => {
       chatId: 100,
       threadId: null,
       actorId: 42,
-      text: "Hello world",
       chunks: ["Hello world"],
       synthesizeSpeech: synthSpy,
       convertAudio: ((speech: any) => speech) as any,
@@ -69,7 +68,6 @@ describe("TTS Gemini orchestrator", () => {
       chatId: 100,
       threadId: null,
       actorId: 42,
-      text: "Hello world",
       chunks: ["Hello world"],
       synthesizeSpeech: synthSpy,
     });
@@ -101,7 +99,6 @@ describe("TTS Gemini orchestrator", () => {
       chatId: 100,
       threadId: null,
       actorId: 42,
-      text: "Hello world",
       chunks: ["Hello world"],
       synthesizeSpeech: synthSpy,
     });
@@ -138,7 +135,6 @@ describe("TTS Gemini orchestrator", () => {
       chatId: 100,
       threadId: null,
       actorId: 42,
-      text: "Hello world chunk 1",
       chunks: ["Hello world chunk 1"],
       synthesizeSpeech: synthSpy,
     });
@@ -183,7 +179,6 @@ describe("TTS Gemini orchestrator", () => {
       chatId: 100,
       threadId: null,
       actorId: 42,
-      text: "Hello world",
       chunks: ["Hello world"],
       synthesizeSpeech: synthSpy,
     });
@@ -215,7 +210,6 @@ describe("TTS Gemini orchestrator", () => {
       chatId: 100,
       threadId: null,
       actorId: 42,
-      text: "Full text",
       chunks: ["Chunk 0", "Chunk 1"],
       startingChunkIndex: 1,
       synthesizeSpeech: synthSpy,
@@ -226,5 +220,56 @@ describe("TTS Gemini orchestrator", () => {
     // Only Chunk 1 synthesized
     expect(synthSpy).toHaveBeenCalledTimes(1);
     expect(synthSpy).toHaveBeenCalledWith("Chunk 1", expect.any(Object));
+  });
+
+  it("renews retry controls after a second 429", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    vi.spyOn(geminiPool, "recordTtsRateLimit").mockResolvedValue({
+      handled: true,
+      durable: true,
+      decision: { cooldownUntil: new Date(Date.now() + 120000).toISOString(), source: "retry-after" },
+    });
+    const token = retryRegistry.registerRetryOperation({
+      actorId: 42,
+      chatId: 100,
+      threadId: null,
+      sourceMessageId: 222,
+      sessionRoute,
+      text: "Retry this chunk",
+      nextChunkIndex: 0,
+    });
+    expect(token).not.toBeNull();
+    if (token === null) throw new Error("Expected retry token");
+    retryRegistry.claimRetryOperation(token);
+
+    const result = await orchestrateGeminiTts({
+      api: { ...fakeApi, sendMessage: vi.fn().mockResolvedValue({ message_id: 333 }) },
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Retry this chunk"],
+      retryToken: token,
+      synthesizeSpeech: vi.fn().mockRejectedValue(new TtsProviderError("Quota exceeded", 429, undefined, 120)),
+    });
+
+    expect(result.outcome).toBe("rate_limited");
+    expect(retryRegistry.getRetryOperation(token)).toMatchObject({
+      sourceMessageId: 333,
+      nextChunkIndex: 0,
+      state: "pending",
+    });
+    expect(fakeApi.editMessageReplyMarkup).toHaveBeenCalledWith(100, 222, { reply_markup: undefined });
+    expect(fakeApi.editMessageReplyMarkup).toHaveBeenCalledWith(
+      100,
+      333,
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
   });
 });

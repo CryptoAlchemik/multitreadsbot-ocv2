@@ -144,9 +144,14 @@ export async function handleTtsRetryCallback(
 
   // 7. Action dispatch
   if (action === TTS_ACTION_CHOOSE) {
-    const keyboard = await buildTtsKeyChooserKeyboard(token, getGlobalTtsGeminiKeyId(), Date.now());
-    await ctx.answerCallbackQuery();
-    await ctx.editMessageReplyMarkup({ reply_markup: keyboard }).catch(() => undefined);
+    try {
+      const keyboard = await buildTtsKeyChooserKeyboard(token, getGlobalTtsGeminiKeyId(), Date.now());
+      await ctx.answerCallbackQuery();
+      await ctx.editMessageReplyMarkup({ reply_markup: keyboard }).catch(() => undefined);
+    } catch (error) {
+      logger.warn("[TtsRetry] Failed to load key chooser catalog", error);
+      await ctx.answerCallbackQuery({ text: t("tts.key.catalog_unavailable"), show_alert: true });
+    }
     return true;
   }
 
@@ -159,16 +164,21 @@ export async function handleTtsRetryCallback(
 
   if (action === TTS_ACTION_SET_KEY) {
     if (!keyId) return true;
-    const catalog = await loadCatalogForConfig();
-    const entry = catalog.entries.find((candidate) => candidate.id === keyId);
-    if (!entry) {
-      await ctx.answerCallbackQuery({ text: t("tts.key.missing"), show_alert: true });
-      return true;
+    try {
+      const catalog = await loadCatalogForConfig();
+      const entry = catalog.entries.find((candidate) => candidate.id === keyId);
+      if (!entry) {
+        await ctx.answerCallbackQuery({ text: t("tts.key.missing"), show_alert: true });
+        return true;
+      }
+      await setGlobalTtsGeminiKeyId(keyId);
+      const keyboard = await buildTtsKeyChooserKeyboard(token, keyId, Date.now());
+      await ctx.answerCallbackQuery({ text: t("tts.key.selected", { name: entry.label }) });
+      await ctx.editMessageReplyMarkup({ reply_markup: keyboard }).catch(() => undefined);
+    } catch (error) {
+      logger.warn("[TtsRetry] Failed to load key catalog or refresh chooser", error);
+      await ctx.answerCallbackQuery({ text: t("tts.key.catalog_unavailable"), show_alert: true });
     }
-    await setGlobalTtsGeminiKeyId(keyId);
-    await ctx.answerCallbackQuery({ text: t("tts.key.selected", { name: entry.label }) });
-    const keyboard = await buildTtsKeyChooserKeyboard(token, keyId, Date.now());
-    await ctx.editMessageReplyMarkup({ reply_markup: keyboard }).catch(() => undefined);
     return true;
   }
 
@@ -207,7 +217,6 @@ export async function handleTtsRetryCallback(
       chatId: op.chatId,
       threadId: op.threadId,
       actorId: op.actorId,
-      text: op.text,
       chunks,
       startingChunkIndex: op.nextChunkIndex,
       retryToken: token,
@@ -215,7 +224,7 @@ export async function handleTtsRetryCallback(
       convertAudio: deps?.convertAudio,
     });
 
-    if (outcome.outcome === "success") {
+    if (outcome.outcome !== "rate_limited") {
       await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => undefined);
     }
     return true;

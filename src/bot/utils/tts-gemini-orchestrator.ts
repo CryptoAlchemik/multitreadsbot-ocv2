@@ -24,6 +24,7 @@ import {
 import {
   registerRetryOperation,
   releaseRetryOperation,
+  renewRetryOperation,
   consumeRetryOperation,
   invalidateRetryOperation,
   getRetryOperation,
@@ -54,7 +55,6 @@ export interface OrchestrateGeminiTtsParams {
   chatId: number;
   threadId: number | null;
   actorId?: number;
-  text: string;
   chunks: string[];
   startingChunkIndex?: number;
   retryToken?: string;
@@ -76,7 +76,6 @@ export async function orchestrateGeminiTts({
   chatId,
   threadId,
   actorId,
-  text: _text,
   chunks,
   startingChunkIndex = 0,
   retryToken,
@@ -90,18 +89,22 @@ export async function orchestrateGeminiTts({
 
   if (!lease.ok) {
     if (lease.reason === "selected_key_missing") {
+      if (retryToken) invalidateRetryOperation(retryToken);
       await api.sendMessage(chatId, t("tts.key.missing"), threadOptions).catch(() => undefined);
       return { outcome: "selected_key_missing", keyId: lease.keyId };
     }
     if (lease.reason === "catalog_unavailable") {
+      if (retryToken) invalidateRetryOperation(retryToken);
       await api.sendMessage(chatId, t("tts.key.catalog_unavailable"), threadOptions).catch(() => undefined);
       return { outcome: "catalog_unavailable" };
     }
     if (lease.reason === "cooldown_store_unavailable") {
+      if (retryToken) invalidateRetryOperation(retryToken);
       await api.sendMessage(chatId, t("tts.key.store_unavailable"), threadOptions).catch(() => undefined);
       return { outcome: "cooldown_store_unavailable" };
     }
     if (lease.reason === "cooling") {
+      if (retryToken) releaseRetryOperation(retryToken, startingChunkIndex, now);
       const until = formatCooldownAvailability(lease.cooldownUntil, config.timezone);
       const msgKey =
         lease.source === "estimated"
@@ -176,8 +179,14 @@ export async function orchestrateGeminiTts({
             );
             activeToken = registered ?? undefined;
           } else {
-            const existing = getRetryOperation(activeToken, now);
-            if (existing) existing.nextChunkIndex = i;
+            const oldRecord = getRetryOperation(activeToken, now);
+            const oldMsgId = oldRecord?.sourceMessageId;
+            if (api.editMessageReplyMarkup && oldMsgId && oldMsgId !== sent.message_id) {
+              await api
+                .editMessageReplyMarkup(chatId, oldMsgId, { reply_markup: undefined })
+                .catch(() => undefined);
+            }
+            renewRetryOperation(activeToken, sent.message_id, i, now);
           }
 
           if (activeToken && api.editMessageReplyMarkup) {
@@ -187,10 +196,13 @@ export async function orchestrateGeminiTts({
               });
             } catch (editError) {
               logger.warn("[TTS] Failed to attach retry keyboard", editError);
-              if (activeToken && !retryToken) invalidateRetryOperation(activeToken);
+              invalidateRetryOperation(activeToken);
               activeToken = undefined;
             }
           }
+        } else if (activeToken) {
+          invalidateRetryOperation(activeToken);
+          activeToken = undefined;
         }
 
         return {
@@ -202,6 +214,9 @@ export async function orchestrateGeminiTts({
         };
       }
 
+      if (retryToken) {
+        invalidateRetryOperation(retryToken);
+      }
       await api
         .sendMessage(chatId, t("tts.failed"), threadOptions)
         .catch(() => undefined);

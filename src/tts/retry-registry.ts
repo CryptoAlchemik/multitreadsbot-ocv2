@@ -10,7 +10,7 @@ export interface RetryOperationParams {
   actorId: number;
   chatId: number;
   threadId: number | null;
-  sourceMessageId: number;
+  readonly sourceMessageId: number;
   sessionRoute: SessionRoute;
   text: string;
   nextChunkIndex: number;
@@ -23,7 +23,7 @@ export interface RetryOperationRecord {
   readonly actorId: number;
   readonly chatId: number;
   readonly threadId: number | null;
-  readonly sourceMessageId: number;
+  sourceMessageId: number;
   readonly sessionRoute: SessionRoute;
   readonly text: string;
   readonly textBytes: number;
@@ -124,6 +124,22 @@ export function releaseRetryOperation(
     record.state = "pending";
     record.nextChunkIndex = nextChunkIndex;
   }
+}
+
+export function renewRetryOperation(
+  token: string,
+  sourceMessageId: number,
+  nextChunkIndex: number,
+  now = Date.now(),
+): boolean {
+  const record = getRetryOperation(token, now);
+  if (!record || record.state !== "claimed") {
+    return false;
+  }
+  record.sourceMessageId = sourceMessageId;
+  record.nextChunkIndex = nextChunkIndex;
+  record.state = "pending";
+  return true;
 }
 
 export function consumeRetryOperation(token: string): void {

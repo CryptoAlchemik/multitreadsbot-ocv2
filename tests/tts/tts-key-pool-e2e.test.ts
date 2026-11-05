@@ -163,7 +163,6 @@ describe("TTS shared key pool E2E integration", () => {
       chatId: 100,
       threadId: null,
       actorId: 777,
-      text: "Please read this important message aloud",
       chunks: ["Please read this important message aloud"],
       synthesizeSpeech: synthSpeech as any,
       convertAudio: ((s: any) => s) as any,
