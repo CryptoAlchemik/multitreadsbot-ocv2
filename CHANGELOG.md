@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.49.2] - 2026-11-06
+
+### Fixed
+
+- Question/permission recovery no longer loops on sessions whose project directory was deleted; warns once and skips
+
 ## [0.49.1] - 2026-11-06
 
 Commits: `7b37cc8`, `1c485a5`, `2d8b702`, `3da440c`, `d330bc5`
@@ -555,7 +561,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.2...HEAD
+[0.49.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.1...v0.49.2
 [0.49.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.3...v0.49.0
 [0.48.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.2...v0.48.3
