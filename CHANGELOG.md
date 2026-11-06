@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.50.0] - 2026-11-06
 
+Commits: `57e100e`, `93d73c5`
+
 ### Added
 
 - Add manual-first quota triage model-selection buttons
