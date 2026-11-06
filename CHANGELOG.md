@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.49.0] - 2026-11-06
 
+Commits: `704ac9a`, `db8e194`
+
 ### Added
 
 - Default /quotas to the local calendar day with DST-aware TIMEZONE cutoffs and UTC fallback
