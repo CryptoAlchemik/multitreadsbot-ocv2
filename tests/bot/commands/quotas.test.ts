@@ -9,8 +9,10 @@ const mocked = vi.hoisted(() => ({
   readUsageMock: vi.fn(),
   loadCliproxySectionMock: vi.fn(),
   loadProviderQuotasMock: vi.fn(),
+  timezone: "UTC",
   quotasConfig: {
     opencodeDbPath: "/nonexistent/opencode.db",
+    timezone: "UTC",
     cliproxyManagementUrl: "http://cliproxy.test:8317",
     cliproxyManagementKey: "",
   },
@@ -36,6 +38,9 @@ vi.mock("../../../src/config.js", async (importOriginal) => {
     ...actual,
     config: {
       ...actual.config,
+      get timezone() {
+        return mocked.timezone;
+      },
       quotas: mocked.quotasConfig,
     },
   };
@@ -81,6 +86,8 @@ function makeCallbackCtx(data: string): Context {
 describe("quotas command", () => {
   beforeEach(() => {
     setRuntimeLocale("en");
+    vi.stubEnv("TIMEZONE", "UTC");
+    mocked.timezone = "UTC";
     mocked.readUsageMock.mockReturnValue(emptyReport());
     mocked.quotasConfig.cliproxyManagementKey = "";
     mocked.loadCliproxySectionMock.mockResolvedValue({ status: "disabled" });
@@ -92,6 +99,8 @@ describe("quotas command", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     resetRuntimeLocale();
   });
 
@@ -117,14 +126,18 @@ describe("quotas command", () => {
     expect(mocked.loadProviderQuotasMock).toHaveBeenCalledWith(null);
   });
 
-  it("replies with the 24h report and window buttons by default", async () => {
+  it("starts the default report at local midnight and offers calendar today", async () => {
     const ctx = makeCommandCtx("");
+    const now = new Date("2026-11-05T15:25:17.274Z").getTime();
+    vi.stubEnv("TIMEZONE", "Europe/Berlin");
+    mocked.timezone = "Europe/Berlin";
+    vi.spyOn(Date, "now").mockReturnValue(now);
 
     await handleQuotasCommand(ctx);
 
     expect(mocked.readUsageMock).toHaveBeenCalledTimes(1);
     const [, sinceMs] = mocked.readUsageMock.mock.calls[0] as [string, number];
-    expect(Date.now() - sinceMs).toBeGreaterThanOrEqual(24 * 60 * 60 * 1000 - 1000);
+    expect(sinceMs).toBe(new Date("2026-11-04T23:00:00.000Z").getTime());
     const [html, options] = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0] as [
       string,
       {
@@ -132,10 +145,53 @@ describe("quotas command", () => {
         reply_markup: { inline_keyboard: Array<Array<{ callback_data: string }>> };
       },
     ];
-    expect(html).toContain("· 24h");
+    expect(html).toContain("· today");
     expect(options.parse_mode).toBe("HTML");
     const callbacks = options.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
-    expect(callbacks).toEqual(["quotas:1h", "quotas:24h", "quotas:7d", "quotas:refresh:24h"]);
+    expect(callbacks).toEqual(["quotas:today", "quotas:1h", "quotas:24h", "quotas:7d", "quotas:refresh:today"]);
+  });
+
+  it("uses local midnight for the today selector", async () => {
+    vi.stubEnv("TIMEZONE", "Europe/Berlin");
+    mocked.timezone = "Europe/Berlin";
+    vi.spyOn(Date, "now").mockReturnValue(new Date("2026-11-05T15:25:17.274Z").getTime());
+    await handleQuotasCommand(makeCommandCtx("today"));
+    expect(mocked.readUsageMock.mock.calls[0]?.[1]).toBe(new Date("2026-11-04T23:00:00.000Z").getTime());
+  });
+
+  it("warns and uses UTC when TIMEZONE is missing", async () => {
+    vi.stubEnv("TIMEZONE", "");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logger = await import("../../../src/utils/logger.js");
+    const loggerWarn = vi.spyOn(logger.logger, "warn").mockImplementation(() => {});
+    vi.spyOn(Date, "now").mockReturnValue(new Date("2026-11-05T15:25:17.274Z").getTime());
+
+    await handleQuotasCommand(makeCommandCtx(""));
+
+    expect(mocked.readUsageMock.mock.calls[0]?.[1]).toBe(
+      new Date("2026-11-05T00:00:00.000Z").getTime(),
+    );
+    expect(loggerWarn).toHaveBeenCalledWith(
+      "[QuotasCommand] TIMEZONE is missing; using UTC for today's quota window",
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns and uses UTC when TIMEZONE is invalid", async () => {
+    vi.stubEnv("TIMEZONE", "Not/A_Timezone");
+    mocked.timezone = "UTC";
+    const logger = await import("../../../src/utils/logger.js");
+    const loggerWarn = vi.spyOn(logger.logger, "warn").mockImplementation(() => {});
+    vi.spyOn(Date, "now").mockReturnValue(new Date("2026-11-05T15:25:17.274Z").getTime());
+
+    await handleQuotasCommand(makeCommandCtx(""));
+
+    expect(mocked.readUsageMock.mock.calls[0]?.[1]).toBe(
+      new Date("2026-11-05T00:00:00.000Z").getTime(),
+    );
+    expect(loggerWarn).toHaveBeenCalledWith(
+      "[QuotasCommand] TIMEZONE is invalid; using UTC for today's quota window",
+    );
   });
 
   it("rejects an invalid window without touching the DB", async () => {

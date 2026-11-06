@@ -3,7 +3,7 @@ import { t } from "../i18n/index.js";
 
 export const QUOTAS_CALLBACK_PREFIX = "quotas:";
 export const QUOTAS_REFRESH_PREFIX = `${QUOTAS_CALLBACK_PREFIX}refresh:`;
-export const QUOTAS_WINDOWS = ["1h", "24h", "7d"] as const;
+export const QUOTAS_WINDOWS = ["today", "1h", "24h", "7d"] as const;
 
 /** Window buttons (`quotas:<window>`) and refresh (`quotas:refresh:<window>`) for the active window. */
 export function buildQuotasKeyboard(activeWindow: string): InlineKeyboard {

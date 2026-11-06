@@ -1244,7 +1244,7 @@ export const en = {
   "quotas.duration_now": "now",
   "quotas.empty": "No token usage in this window.",
   "quotas.truncated": "...[truncated]",
-  "quotas.invalid_window": "Usage: /quotas [30m | 1h | 24h | 7d]",
+  "quotas.invalid_window": "Usage: /quotas [today | 30m | 1h | 24h | 7d]",
   "quotas.failed": "❌ Could not build the quota report. Details are in the bot log.",
   "quotas.button.window": "{window}",
   "quotas.button.refresh": "♻️ Refresh",

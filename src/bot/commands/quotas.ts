@@ -10,14 +10,14 @@ import {
   QUOTAS_REFRESH_PREFIX,
   buildQuotasKeyboard,
 } from "../../quotas/keyboard.js";
-import { parseWindow, readUsage } from "../../quotas/usage.js";
+import { parseWindow, readUsage, startOfToday } from "../../quotas/usage.js";
 import type {
   CliproxySection,
   ProviderQuotasSection,
   UsageReport,
 } from "../../quotas/types.js";
 
-const DEFAULT_WINDOW_LABEL = "24h";
+const DEFAULT_WINDOW_LABEL = "today";
 
 let cliproxyClient: CliproxyManagementClient | null = null;
 let cliproxyClientKey = "";
@@ -37,7 +37,27 @@ export function getCliproxyClient(): CliproxyManagementClient | null {
 }
 
 async function buildReport(windowLabel: string): Promise<{ html: string; keyboardWindow: string }> {
-  const sinceMs = Date.now() - parseWindow(windowLabel);
+  const now = Date.now();
+  let sinceMs: number;
+  if (windowLabel === "today") {
+    const rawTimezone = process.env.TIMEZONE?.trim();
+    let timezone = config.timezone;
+    if (!rawTimezone) {
+      logger.warn("[QuotasCommand] TIMEZONE is missing; using UTC for today's quota window");
+      timezone = "UTC";
+    } else {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: rawTimezone });
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        logger.warn("[QuotasCommand] TIMEZONE is invalid; using UTC for today's quota window");
+        timezone = "UTC";
+      }
+    }
+    sinceMs = startOfToday(now, timezone);
+  } else {
+    sinceMs = now - parseWindow(windowLabel);
+  }
   const report: UsageReport = readUsage(config.quotas.opencodeDbPath, sinceMs);
   const client = getCliproxyClient();
   const cliproxy: CliproxySection = await loadCliproxySection(client);
@@ -50,13 +70,14 @@ async function buildReport(windowLabel: string): Promise<{ html: string; keyboar
 
 function normalizeWindowArg(arg: string | undefined): string {
   const trimmed = arg?.trim().toLowerCase() ?? "";
-  return trimmed || DEFAULT_WINDOW_LABEL;
+  if (!trimmed || trimmed === "today") return DEFAULT_WINDOW_LABEL;
+  return trimmed;
 }
 
 export async function handleQuotasCommand(ctx: CommandContext<Context>): Promise<void> {
   const windowLabel = normalizeWindowArg(typeof ctx.match === "string" ? ctx.match : "");
   try {
-    parseWindow(windowLabel);
+    if (windowLabel !== "today") parseWindow(windowLabel);
   } catch {
     await ctx.reply(t("quotas.invalid_window"));
     return;
@@ -92,7 +113,7 @@ export async function handleQuotasCallback(ctx: Context): Promise<boolean> {
       : data.slice(QUOTAS_CALLBACK_PREFIX.length),
   );
   try {
-    parseWindow(windowLabel);
+    if (windowLabel !== "today") parseWindow(windowLabel);
   } catch {
     logger.debug(`[QuotasCallback] Ignoring invalid window in callback: ${data}`);
     return true;
