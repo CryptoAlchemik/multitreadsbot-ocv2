@@ -3,7 +3,7 @@ import Database from "better-sqlite3";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { aggregateUsage, parseWindow, readUsage } from "../../src/quotas/usage.js";
+import { aggregateUsage, parseWindow, readUsage, startOfToday } from "../../src/quotas/usage.js";
 import type { UsageRow } from "../../src/quotas/types.js";
 
 const HOUR = 60 * 60 * 1000;
@@ -42,6 +42,39 @@ describe("parseWindow", () => {
 
   it.each(["0h", "-1h", "abc", "1w", "1.5h", "h", "10"])("rejects invalid window %s", (value) => {
     expect(() => parseWindow(value)).toThrow(/Invalid quota window/);
+  });
+});
+
+describe("startOfToday", () => {
+  it("uses midnight in the configured timezone rather than a rolling 24-hour window", () => {
+    const now = new Date("2026-11-05T15:25:17.274Z").getTime();
+
+    expect(startOfToday(now, "Europe/Berlin")).toBe(
+      new Date("2026-11-04T23:00:00.000Z").getTime(),
+    );
+  });
+
+  it("uses the correct midnight offset across a daylight-saving transition", () => {
+    const now = new Date("2026-03-29T12:00:00.000Z").getTime();
+
+    expect(startOfToday(now, "Europe/Berlin")).toBe(
+      new Date("2026-03-28T23:00:00.000Z").getTime(),
+    );
+  });
+
+  it("returns a 25-hour day across the autumn DST transition", () => {
+    const now = new Date("2026-10-25T12:00:00.000Z").getTime();
+
+    expect(startOfToday(now, "Europe/Berlin")).toBe(
+      new Date("2026-10-24T22:00:00.000Z").getTime(),
+    );
+  });
+
+  it("falls back to UTC for a missing or invalid timezone", () => {
+    const now = new Date("2026-03-29T12:00:00.000Z").getTime();
+
+    expect(startOfToday(now, undefined)).toBe(new Date("2026-03-29T00:00:00.000Z").getTime());
+    expect(startOfToday(now, "Not/AZone")).toBe(new Date("2026-03-29T00:00:00.000Z").getTime());
   });
 });
 

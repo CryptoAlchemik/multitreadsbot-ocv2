@@ -32,6 +32,63 @@ export function parseWindow(arg?: string): number {
   return amount * UNIT_MS[unit]!;
 }
 
+/** UTC timestamp for midnight at the start of the local calendar day. */
+export function startOfToday(now: number, timezone?: string): number {
+  const timeZone = timezone?.trim() || "UTC";
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+  }
+  const localEpoch = (timestamp: number): number => {
+    const parts = formatter.formatToParts(new Date(timestamp));
+    const value = (type: Intl.DateTimeFormatPartTypes): number =>
+      Number(parts.find((part) => part.type === type)?.value);
+    return Date.UTC(
+      value("year"),
+      value("month") - 1,
+      value("day"),
+      value("hour"),
+      value("minute"),
+      value("second"),
+    );
+  };
+  const currentParts = formatter.formatToParts(new Date(now));
+  const currentValue = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(currentParts.find((part) => part.type === type)?.value);
+  const target = Date.UTC(
+    currentValue("year"),
+    currentValue("month") - 1,
+    currentValue("day"),
+  );
+  let candidate = target;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const offset = localEpoch(candidate) - candidate;
+    candidate = target - offset;
+  }
+  return candidate;
+}
+
 interface UsageQueryRow {
   provider: string | null;
   model: string | null;

@@ -1253,7 +1253,7 @@ export const ru: I18nDictionary = {
   "quotas.duration_now": "сейчас",
   "quotas.empty": "Использования токенов в этом окне нет.",
   "quotas.truncated": "...[обрезано]",
-  "quotas.invalid_window": "Использование: /quotas [30m | 1h | 24h | 7d]",
+  "quotas.invalid_window": "Использование: /quotas [today | 30m | 1h | 24h | 7d]",
   "quotas.failed": "❌ Не удалось собрать отчёт по квотам. Подробности в логе бота.",
   "quotas.button.window": "{window}",
   "quotas.button.refresh": "♻️ Обновить",
