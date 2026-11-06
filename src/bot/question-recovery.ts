@@ -5,6 +5,7 @@ import { isScheduledTaskSessionIgnored } from "../scheduled-task/session-ignore.
 import { getClientForServer } from "../server/client-scope.js";
 import type { SessionRoute } from "../session/route.js";
 import { TOPIC_SESSION_STATUS } from "../settings/manager.js";
+import { isLocationGone } from "../opencode/prompt-submit-error.js";
 import { listAllTopicBindings } from "../topic/manager.js";
 import { logger } from "../utils/logger.js";
 import { withTimeout } from "../utils/with-timeout.js";
@@ -41,6 +42,7 @@ let queuedRerun: QuestionRecoveryOptions | null = null;
 let intervalId: ReturnType<typeof setInterval> | null = null;
 let showForm: RecoveredFormHandler | null = null;
 const unreachableServers = new Set<string>();
+const goneSessionIds = new Set<string>();
 
 function serverIdOf(serverId: string | undefined): string {
   return serverId || "default";
@@ -50,6 +52,7 @@ export function resetQuestionRecoveryState(): void {
   activeRun = null;
   queuedRerun = null;
   unreachableServers.clear();
+  goneSessionIds.clear();
 }
 
 function reportServerProblem(serverId: string, message: string, details: object): void {
@@ -101,6 +104,10 @@ async function recoverServer(serverId: string, sessions: ReadonlyArray<BoundSess
   let complete = true;
   await Promise.all(
     sessions.map(async (session) => {
+      if (goneSessionIds.has(session.sessionId)) {
+        return;
+      }
+
       try {
         const forms = await withTimeout(
           (signal) => client.session.form.list({ sessionID: session.sessionId }, { signal }),
@@ -123,6 +130,16 @@ async function recoverServer(serverId: string, sessions: ReadonlyArray<BoundSess
           form,
         });
       } catch (error) {
+        if (isLocationGone(error)) {
+          goneSessionIds.add(session.sessionId);
+          logger.warn("[QuestionRecovery] Session project directory no longer exists, skipping session", {
+            sessionId: session.sessionId,
+            directory: session.directory,
+            serverId,
+          });
+          return;
+        }
+
         complete = false;
         reportServerProblem(serverId, "[QuestionRecovery] Failed to recover session forms", {
           sessionId: session.sessionId,

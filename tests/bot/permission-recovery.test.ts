@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Api } from "grammy";
+import { ClientError } from "@opencode/client/promise";
 import { permissionManager } from "../../src/permission/manager.js";
 import type { PermissionRequest } from "../../src/permission/types.js";
+import { logger } from "../../src/utils/logger.js";
 
 const mocked = vi.hoisted(() => ({
   listMock: vi.fn(),
@@ -224,6 +226,68 @@ describe("bot/permission-recovery", () => {
 
     expect(mocked.sessionGetMock).not.toHaveBeenCalled();
     expect(mocked.dismissMock).not.toHaveBeenCalled();
+  });
+
+  it("warns once and stops listing a directory that no longer exists", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    mocked.listMock.mockRejectedValue(
+      new ClientError("UnexpectedStatus", { cause: { status: 404 }, detail: "404" }),
+    );
+    const { recoverPendingPermissions } = await loadRecovery();
+
+    await recoverPendingPermissions(api);
+    await recoverPendingPermissions(api);
+
+    const goneWarnings = warn.mock.calls.filter(([message]) => String(message).includes("no longer exists"));
+    expect(goneWarnings).toHaveLength(1);
+    expect(goneWarnings[0][1]).toEqual(expect.objectContaining({ directory: "/repo", serverId: "default" }));
+    expect(mocked.listMock.mock.calls.filter(([input]) => input?.location?.directory === "/repo")).toHaveLength(1);
+    expect(mocked.showMock).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("keeps other directories listed when one directory is gone", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    mocked.bindings.push({
+      serverId: "default",
+      sessionId: "ses-other",
+      chatId: -100,
+      threadId: 3,
+      scopeKey: "-100:3",
+      projectWorktree: "/other",
+    });
+    mocked.listMock.mockImplementation(async (input?: { location?: { directory: string } }) => {
+      if (input?.location?.directory === "/repo") {
+        throw new ClientError("UnexpectedStatus", { cause: { status: 404 }, detail: "404" });
+      }
+      return { data: [pending("perm-other", "ses-other")] };
+    });
+    const { recoverPendingPermissions } = await loadRecovery();
+
+    await recoverPendingPermissions(api);
+
+    expect(mocked.showMock).toHaveBeenCalledWith(
+      api,
+      -100,
+      expect.objectContaining({ id: "perm-other" }),
+      "-100:3",
+      3,
+      expect.anything(),
+    );
+    warn.mockRestore();
+  });
+
+  it("keeps ordinary list errors on the regular path", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    mocked.listMock.mockRejectedValue(new ClientError("UnexpectedStatus", { cause: { status: 500 }, detail: "500" }));
+    const { recoverPendingPermissions } = await loadRecovery();
+
+    await recoverPendingPermissions(api);
+    await recoverPendingPermissions(api);
+
+    expect(mocked.listMock.mock.calls.filter(([input]) => input?.location?.directory === "/repo")).toHaveLength(2);
+    expect(warn.mock.calls.filter(([message]) => String(message).includes("Failed to list pending permissions"))).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it("times out a hung server without stalling the others", async () => {

@@ -126,3 +126,22 @@ export function classifyPromptSubmitError(error: unknown): PromptSubmitErrorType
 
   return "other";
 }
+
+/**
+ * True when the server reports that a session's project directory no longer exists: either the
+ * declared `LocationNotFoundError` body, or the bare 404 of a directory-scoped request
+ * (`ClientError` with reason `UnexpectedStatus` and cause `{ status: 404 }`).
+ */
+export function isLocationGone(error: unknown): boolean {
+  const root = asObject(error);
+  if (!root) {
+    return false;
+  }
+
+  if (root._tag === "LocationNotFoundError") {
+    return true;
+  }
+
+  const cause = asObject(root.cause);
+  return root.reason === "UnexpectedStatus" && cause?.status === 404;
+}
