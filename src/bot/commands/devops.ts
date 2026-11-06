@@ -11,6 +11,20 @@ import {
 import { esc, renderWatchdogFinding } from "../../devops/formatter.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
+import { getDevopsSettings, findTopicSessionBindingByServerAndSessionId } from "../../settings/manager.js";
+import { getClientForServer } from "../../server/client-scope.js";
+import { applySessionSelection } from "../../opencode/session/selection.js";
+import {
+  handleTriageCallbackAction,
+  parseTriageCallback,
+  quotaContinuationText,
+  TRIAGE_ACTOR_ENV,
+  TriageActionStore,
+  isTriageActorAllowed,
+  isTriageCallbackScopeAllowed,
+  isTriageCallbackDataWellFormed,
+  triageCallbackNonce,
+} from "../../devops/triage-actions.js";
 
 const MAX_LISTED_LINES = 10;
 const MAX_REPLY_LENGTH = 4000;
@@ -19,6 +33,7 @@ export interface DevopsHandlerDeps {
   client: DevopsCliClient;
   topicManager: DevopsTopicManager;
   scheduler: DevopsScheduler;
+  triageStore?: TriageActionStore;
 }
 
 function errorText(err: unknown): string {
@@ -272,6 +287,10 @@ export async function handleDevopsCallback(ctx: Context, deps: DevopsHandlerDeps
     return false;
   }
 
+  if (data.startsWith("devops:triage:")) {
+    return handleQuotaTriageCallback(ctx, data, deps);
+  }
+
   try {
     await ctx.answerCallbackQuery();
   } catch (err) {
@@ -321,4 +340,79 @@ export async function handleDevopsCallback(ctx: Context, deps: DevopsHandlerDeps
     default:
       return false;
   }
+}
+
+async function handleQuotaTriageCallback(
+  ctx: Context,
+  data: string,
+  deps: DevopsHandlerDeps,
+): Promise<boolean> {
+  const callbackNonce = triageCallbackNonce(data);
+  if (!callbackNonce) return true;
+  const from = ctx.from?.id;
+  const chatId = ctx.chat?.id;
+  const threadId = ctx.callbackQuery?.message?.message_thread_id;
+  const messageId = ctx.callbackQuery?.message?.message_id;
+  const expected = getDevopsSettings();
+  const configuredActor = process.env[TRIAGE_ACTOR_ENV];
+  const authorized = from !== undefined && isTriageActorAllowed(configuredActor, from);
+  if (!isTriageCallbackScopeAllowed({ authorized, chatId, threadId, messageId,
+    expectedChatId: expected.chatId, expectedThreadId: expected.threadId, chatType: ctx.chat?.type })) {
+    await ctx.answerCallbackQuery({ text: "This model-selection action is not authorized or is out of scope." });
+    return true;
+  }
+  if (from === undefined || chatId === undefined || threadId === undefined || messageId === undefined) return true;
+  if (!isTriageCallbackDataWellFormed(data)) return true;
+  const callback = parseTriageCallback(data);
+  if (!callback) {
+    const pending = deps.triageStore ?? deps.scheduler.triageStore;
+    const action = pending.getPending(callbackNonce);
+    if (action) pending.setState(callbackNonce, "failed");
+    await ctx.answerCallbackQuery({ text: "This model selection is not in the approved allowlist." });
+    return true;
+  }
+  const store = deps.triageStore ?? deps.scheduler.triageStore;
+  let outcome: "unmatched" | "rejected" | "applied" | "partial";
+  try {
+    outcome = await handleTriageCallbackAction({
+    data,
+      scope: { actorId: from, chatId, threadId, messageId, now: Date.now() },
+    store,
+    isBindingCurrent: (action) => {
+      const binding = findTopicSessionBindingByServerAndSessionId(action.serverId, action.sessionId);
+      return binding?.scopeKey === action.scopeKey && binding.chatId === chatId &&
+        binding.threadId === threadId && binding.status === "active";
+    },
+    switchModel: async (action, model) => {
+      const currentBinding = findTopicSessionBindingByServerAndSessionId(action.serverId, action.sessionId);
+      if (!currentBinding || currentBinding.scopeKey !== action.scopeKey || currentBinding.chatId !== chatId ||
+          currentBinding.threadId !== threadId || currentBinding.status !== "active") {
+        throw new Error("The target session is no longer bound to this topic");
+      }
+      const { client } = await getClientForServer(action.serverId);
+      await applySessionSelection(client, action.sessionId, { providerID: model.providerId, modelID: model.modelId });
+    },
+    continueSession: async (action, model) => {
+      const binding = findTopicSessionBindingByServerAndSessionId(action.serverId, action.sessionId);
+      if (!binding || binding.scopeKey !== action.scopeKey || binding.chatId !== chatId ||
+          binding.threadId !== threadId || binding.status !== "active") {
+        throw new Error("The target session is no longer bound to this topic");
+      }
+      const { client } = await getClientForServer(action.serverId);
+      await client.session.prompt({ sessionID: action.sessionId, text: quotaContinuationText(model.modelId) });
+    },
+    });
+  } catch (error) {
+    logger.error("[DevopsTriage] Failed applying selected model", error);
+    await ctx.answerCallbackQuery({ text: "Model switch failed; no continuation was queued." });
+    return true;
+  }
+  const message = outcome === "applied"
+    ? "Selected model applied; continuation queued."
+    : outcome === "rejected"
+      ? "This action expired, was already used, or does not match this message."
+      : "The action could not be applied.";
+  await ctx.answerCallbackQuery({ text: message });
+  if (outcome === "partial") await ctx.reply("Model selection may be partially applied; inspect the session before retrying.");
+  return true;
 }

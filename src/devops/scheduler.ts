@@ -4,6 +4,15 @@ import type { DevopsSettings, WatchdogCheckResult } from "./types.js";
 import { renderWatchdogFinding } from "./formatter.js";
 import { logger } from "../utils/logger.js";
 import { t } from "../i18n/index.js";
+import {
+  buildTriageModelKeyboard,
+  buildQuotaTriageAlert,
+  newTriageNonce,
+  quotaTriageActionSignature,
+  TriageActionStore,
+  TRIAGE_ACTOR_ENV,
+} from "./triage-actions.js";
+import { getDevopsSettings, findTopicSessionBindingBySessionId } from "../settings/manager.js";
 
 function eventsSignature(result: WatchdogCheckResult): string {
   return result.events
@@ -16,12 +25,16 @@ export class DevopsScheduler {
   private timer: NodeJS.Timeout | null = null;
   private isRunningCheck = false;
   private lastAlertSignature = "";
+  private readonly issuedTriageActions = new Set<string>();
+  readonly triageStore: TriageActionStore;
 
   constructor(
     private readonly client: DevopsCliClient,
     private readonly topicManager: DevopsTopicManager,
     private readonly settings: Partial<DevopsSettings> = {},
-  ) {}
+  ) {
+    this.triageStore = new TriageActionStore();
+  }
 
   start(): void {
     if (this.timer) {
@@ -48,6 +61,7 @@ export class DevopsScheduler {
       this.timer = null;
       logger.info("[DevopsScheduler] Stopped watchdog timer");
     }
+    this.triageStore.close();
   }
 
   async triggerCheckNow(): Promise<WatchdogCheckResult | undefined> {
@@ -58,6 +72,7 @@ export class DevopsScheduler {
 
     try {
       const checkResult = await this.client.watchdogCheck();
+      await this.createQuotaTriageActions(checkResult);
       const status = await this.client.status();
       await this.topicManager.updatePinnedDashboard(status, checkResult);
 
@@ -76,6 +91,64 @@ export class DevopsScheduler {
       return checkResult;
     } finally {
       this.isRunningCheck = false;
+    }
+  }
+
+  private async createQuotaTriageActions(_result: WatchdogCheckResult): Promise<void> {
+    if (!this.client.triageCandidates) return;
+    let detections: Awaited<ReturnType<NonNullable<DevopsCliClient["triageCandidates"]>>>;
+    try {
+      detections = await this.client.triageCandidates();
+    } catch (error) {
+      logger.warn("[DevopsScheduler] Failed loading quota candidates", error);
+      return;
+    }
+    const settings = getDevopsSettings();
+    const targetChatId = settings.chatId;
+    const targetThreadId = settings.threadId;
+    if (targetChatId === undefined || targetThreadId === undefined) return;
+    const now = Date.now();
+    const pending = new Set(this.triageStore.listPending()
+      .filter((action) => action.expiresAt > now)
+      .map((action) => action.sessionId));
+    for (const expired of this.triageStore.listPending().filter((action) => action.expiresAt <= now)) {
+      this.triageStore.setState(expired.nonce, "failed");
+    }
+    const allowedActorId = process.env[TRIAGE_ACTOR_ENV];
+    const actorId = allowedActorId && /^\d+$/.test(allowedActorId) ? Number(allowedActorId) : null;
+    if (actorId === null) return;
+    for (const candidate of detections) {
+      const signature = quotaTriageActionSignature(candidate.sessionId, candidate.sinceMs);
+      if (this.issuedTriageActions.has(signature)) continue;
+      const binding = findTopicSessionBindingBySessionId(candidate.sessionId);
+      if (!binding || binding.status !== "active" || binding.serverId === undefined ||
+          binding.chatId !== targetChatId || binding.threadId !== targetThreadId || pending.has(candidate.sessionId)) continue;
+      const nonce = newTriageNonce();
+      const expiry = Date.now() + 15 * 60 * 1000;
+      let analysis = "Structured provider quota/rate-limit failure detected; human review required.";
+      if (this.client.triageAnalyze) {
+        try {
+          analysis = await this.client.triageAnalyze(candidate.sessionId, "cliproxy/gpt-6-luna", candidate.model ?? "unknown");
+        } catch (error) {
+          logger.warn("[DevopsScheduler] Triage analysis failed; manual review required", error);
+          analysis = "Triage analysis failed; manual review required.";
+        }
+      }
+      this.triageStore.issue({ nonce, chatId: targetChatId, threadId: binding.threadId,
+        sessionId: candidate.sessionId, modelIndex: -1, expiresAt: expiry, title: "Quota exhausted",
+        analysis, serverId: binding.serverId, scopeKey: binding.scopeKey });
+      const detail = buildQuotaTriageAlert(candidate, analysis);
+      try {
+        this.issuedTriageActions.add(signature);
+        await this.topicManager.sendAlert(detail, buildTriageModelKeyboard(nonce), async (message) => {
+          this.triageStore.bindDeliveryAction(nonce, actorId, message.messageId, -1);
+        });
+      } catch (error) {
+        logger.warn("[DevopsScheduler] Quota alert delivery failed", error);
+        this.triageStore.setState(nonce, "failed");
+        this.issuedTriageActions.delete(signature);
+        continue;
+      }
     }
   }
 }

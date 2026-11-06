@@ -2,6 +2,7 @@ import type { DevopsStatusResult, WatchdogCheckResult } from "./types.js";
 import { renderStatusCard, esc } from "./formatter.js";
 import { logger } from "../utils/logger.js";
 import { t } from "../i18n/index.js";
+import type { InlineKeyboard } from "grammy";
 
 const TOPIC_ICON_COLOR = 0x6fb9f0;
 const MAX_MESSAGE_LENGTH = 4000;
@@ -22,8 +23,13 @@ export interface DevopsApi {
   sendMessage(
     chatId: number,
     text: string,
-    extra?: { message_thread_id?: number; parse_mode?: string },
+    extra?: { message_thread_id?: number; parse_mode?: string; reply_markup?: unknown },
   ): Promise<{ message_id: number }>;
+  editMessageReplyMarkup(
+    chatId: number,
+    messageId: number,
+    extra: { message_thread_id?: number; reply_markup?: InlineKeyboard },
+  ): Promise<unknown>;
   pinChatMessage(chatId: number, messageId: number): Promise<unknown>;
   editMessageText(
     chatId: number,
@@ -163,7 +169,7 @@ export class DevopsTopicManager {
   }
 
   /** Sends an alert to the DevOps topic. `html` must already have dynamic parts escaped. */
-  async sendAlert(html: string): Promise<void> {
+  async sendAlert(html: string, keyboard?: InlineKeyboard, beforeKeyboard?: (message: { readonly messageId: number; readonly threadId: number }) => Promise<void>): Promise<{ messageId: number; threadId: number }> {
     const threadId = await this.ensureTopicExists();
     // Truncating HTML can break tags, so oversized alerts fall back to escaped plain text.
     const safeText =
@@ -172,10 +178,18 @@ export class DevopsTopicManager {
         : html;
 
     try {
-      await this.api.sendMessage(this.chatId, safeText, {
+      const sent = await this.api.sendMessage(this.chatId, safeText, {
         message_thread_id: threadId,
         parse_mode: "HTML",
       });
+      if (keyboard) {
+        await beforeKeyboard?.({ messageId: sent.message_id, threadId });
+        await this.api.editMessageReplyMarkup(this.chatId, sent.message_id, {
+          message_thread_id: threadId,
+          reply_markup: keyboard,
+        });
+      }
+      return { messageId: sent.message_id, threadId };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       if (
@@ -184,11 +198,18 @@ export class DevopsTopicManager {
         msg.includes("thread not found")
       ) {
         const newThreadId = await this.recoverTopic();
-        await this.api.sendMessage(this.chatId, safeText, {
+        const sent = await this.api.sendMessage(this.chatId, safeText, {
           message_thread_id: newThreadId,
           parse_mode: "HTML",
         });
-        return;
+        if (keyboard) {
+          await beforeKeyboard?.({ messageId: sent.message_id, threadId: newThreadId });
+          await this.api.editMessageReplyMarkup(this.chatId, sent.message_id, {
+            message_thread_id: newThreadId,
+            reply_markup: keyboard,
+          });
+        }
+        return { messageId: sent.message_id, threadId: newThreadId };
       }
       throw err;
     }
