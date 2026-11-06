@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.49.2] - 2026-11-06
 
+Commits: `ec5c562`, `1af553c`
+
 ### Fixed
 
 - Question/permission recovery no longer loops on sessions whose project directory was deleted; warns once and skips
