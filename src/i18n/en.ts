@@ -995,7 +995,8 @@ export const en = {
   "book.button.auto": "⏭ Auto-continue",
   "book.button.retry": "🔁 Retry",
   "book.button.skip": "⏭ Skip chapter",
-  "book.status.progress": "🔊 Chapter {current}/{total} «{title}»: part {done}/{subChunks}…",
+  "book.status.progress": "🔊 Fragment {current}/{total} — {title}: subchunk {done}/{subChunks}…",
+  "book.status.source_part": "chapter part {part}/{total}",
   "book.status.chapter_ready":
     "✅ Chapter {current}/{total} «{title}» is ready.\nProceed to next chapter «{nextTitle}»?",
   "book.status.completed": "🎉 All chapters of «{title}» have been synthesized!",

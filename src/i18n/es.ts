@@ -752,7 +752,8 @@ export const es: I18nDictionary = {
   "book.button.auto": "⏭ Continuar todo",
   "book.button.retry": "🔁 Reintentar",
   "book.button.skip": "⏭ Omitir capítulo",
-  "book.status.progress": "🔊 Capítulo {current}/{total} «{title}»: parte {done}/{subChunks}…",
+  "book.status.progress": "🔊 Fragmento {current}/{total} — {title}: subfragmento {done}/{subChunks}…",
+  "book.status.source_part": "parte {part}/{total}",
   "book.status.chapter_ready":
     "✅ Capítulo {current}/{total} «{title}» listo.\n¿Continuar con el siguiente capítulo «{nextTitle}»?",
   "book.status.completed": "🎉 ¡Todos los capítulos de «{title}» han sido sintetizados!",

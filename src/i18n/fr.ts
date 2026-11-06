@@ -70,7 +70,8 @@ export const fr: I18nDictionary = {
   "book.button.auto": "⏭ Tout continuer",
   "book.button.retry": "🔁 Réessayer",
   "book.button.skip": "⏭ Passer le chapitre",
-  "book.status.progress": "🔊 Chapitre {current}/{total} «{title}»: partie {done}/{subChunks}…",
+  "book.status.progress": "🔊 Fragment {current}/{total} — {title} : sous-fragment {done}/{subChunks}…",
+  "book.status.source_part": "partie {part}/{total}",
   "book.status.chapter_ready":
     "✅ Chapitre {current}/{total} «{title}» prêt.\nContinuer avec le chapitre suivant «{nextTitle}»?",
   "book.status.completed": "🎉 Tous les chapitres de «{title}» ont été synthétisés!",

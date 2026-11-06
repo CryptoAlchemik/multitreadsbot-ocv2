@@ -16,7 +16,7 @@ import {
 } from "./chapter-audio.js";
 import { createStatusReporter, sendFullChapter, sendPart } from "./chapter-send.js";
 import { normalizeTitle } from "./text-utils.js";
-import { t } from "../i18n/index.js";
+import { formatBookProgressLabel } from "./progress-label.js";
 
 const PART_SILENCE_MS = 400;
 
@@ -111,7 +111,7 @@ export async function deliverChapter(
       }
 
       await status.update(
-        t("book.status.progress", {
+        formatBookProgressLabel({
           current: chapterIndex + 1,
           total: book.chapters.length,
           title: chapter.title,
