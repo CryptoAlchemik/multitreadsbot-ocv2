@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-11-06
+
+### Added
+
+- Add manual-first quota triage model-selection buttons
+
 ## [0.49.2] - 2026-11-06
 
 Commits: `ec5c562`, `1af553c`
@@ -563,7 +569,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.2...v0.50.0
 [0.49.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.1...v0.49.2
 [0.49.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.48.3...v0.49.0
