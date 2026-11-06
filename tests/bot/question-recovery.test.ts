@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { questionManager } from "../../src/question/manager.js";
+import { logger } from "../../src/utils/logger.js";
 
 const mocked = vi.hoisted(() => ({
   formListMock: vi.fn(),
@@ -135,6 +136,49 @@ describe("bot/question-recovery", () => {
     stopQuestionRecovery();
 
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns once and stops querying a session whose project directory is gone", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    mocked.formListMock.mockImplementation(async ({ sessionID }: { sessionID: string }) => {
+      if (sessionID === "ses-bound") {
+        throw Object.assign(new Error("Location not found: /repo"), {
+          _tag: "LocationNotFoundError",
+          location: { directory: "/repo" },
+        });
+      }
+      return [form("form-2", sessionID)];
+    });
+    mocked.bindings.push({ serverId: "default", sessionId: "ses-other", scopeKey: "-100:3", status: "active", projectWorktree: "/other" });
+    const { recoverPendingQuestions, startQuestionRecovery, stopQuestionRecovery } = await loadRecovery();
+    startQuestionRecovery(() => null, handler);
+
+    await recoverPendingQuestions();
+    await recoverPendingQuestions();
+    stopQuestionRecovery();
+
+    const goneWarnings = warn.mock.calls.filter(([message]) => String(message).includes("no longer exists"));
+    expect(goneWarnings).toHaveLength(1);
+    expect(goneWarnings[0][1]).toEqual(expect.objectContaining({ sessionId: "ses-bound", directory: "/repo" }));
+    expect(mocked.formListMock.mock.calls.filter(([input]) => input.sessionID === "ses-bound")).toHaveLength(1);
+    expect(mocked.formListMock.mock.calls.filter(([input]) => input.sessionID === "ses-other")).toHaveLength(2);
+    expect(handler).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it("keeps ordinary list errors on the regular path", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    mocked.formListMock.mockRejectedValue(new Error("down"));
+    const { recoverPendingQuestions, startQuestionRecovery, stopQuestionRecovery } = await loadRecovery();
+    startQuestionRecovery(() => null, handler);
+
+    await recoverPendingQuestions();
+    await recoverPendingQuestions();
+    stopQuestionRecovery();
+
+    expect(mocked.formListMock).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls.filter(([message]) => String(message).includes("Failed to recover session forms"))).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it("survives a client lookup failure and a list timeout", async () => {

@@ -3,6 +3,7 @@ import { permissionManager } from "../permission/manager.js";
 import { fromV2PermissionRequest } from "../permission/types.js";
 import { getClientForServer } from "../server/client-scope.js";
 import type { SessionRoute } from "../session/route.js";
+import { isLocationGone } from "../opencode/prompt-submit-error.js";
 import { getSessionRouteTarget, getTopicBindingBySessionId, listAllTopicBindings } from "../topic/manager.js";
 import { logger } from "../utils/logger.js";
 import { withTimeout as withRequestTimeout } from "../utils/with-timeout.js";
@@ -37,9 +38,14 @@ let intervalId: ReturnType<typeof setInterval> | null = null;
 const eventDirectoriesByServer = new Map<string, Set<string>>();
 const missesByRequestId = new Map<string, number>();
 const unreachableServers = new Set<string>();
+const goneDirectoryKeys = new Set<string>();
 
 function serverIdOf(serverId: string | undefined): string {
   return serverId || "default";
+}
+
+function goneDirectoryKey(serverId: string, directory: string): string {
+  return `${serverId}\n${directory}`;
 }
 
 function normalizeDirectory(directory: string): string {
@@ -72,6 +78,7 @@ export function resetPermissionRecoveryState(): void {
   eventDirectoriesByServer.clear();
   missesByRequestId.clear();
   unreachableServers.clear();
+  goneDirectoryKeys.clear();
 }
 
 function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -266,6 +273,10 @@ async function recoverServer(
   const queriedDirectories = new Set<string>();
   await Promise.all(
     [undefined, ...directories].map(async (directory) => {
+      if (directory && goneDirectoryKeys.has(goneDirectoryKey(serverId, directory))) {
+        return;
+      }
+
       try {
         const result = await withTimeout((signal) =>
           directory
@@ -279,6 +290,14 @@ async function recoverServer(
           queriedDirectories.add(directory);
         }
       } catch (error) {
+        if (directory && isLocationGone(error)) {
+          goneDirectoryKeys.add(goneDirectoryKey(serverId, directory));
+          logger.warn("[PermissionRecovery] Session project directory no longer exists, skipping directory", {
+            directory,
+            serverId,
+          });
+          return;
+        }
         fail("[PermissionRecovery] Failed to list pending permissions", { directory, error });
       }
     }),
