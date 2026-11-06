@@ -112,7 +112,7 @@ async function processChapter(
   const chapterPath = path.join(getBookDataDir(book.id), "chapters", `chapter-${chapter.index}.txt`);
   const fullText = await fs.readFile(chapterPath, "utf8");
 
-  await deliverChapter(api, book, chapterIndex, fullText, signal);
+  await deliverChapter(api, book, { chapterIndex, text: fullText, signal });
 
   chapter.status = "done";
   saveBook(book);

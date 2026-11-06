@@ -7,7 +7,7 @@ import { config } from "../../src/config.js";
 import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
 import { buildKeyChooserKeyboard, formatKeyLabel, keyCallbackData } from "../../src/book/key-menu.js";
 import { handleBookCallback } from "../../src/book/callbacks.js";
-import { getBookKeyButtonLabel } from "../../src/book/menu.js";
+import { buildBookMenuKeyboard, getBookKeyButtonLabel } from "../../src/book/menu.js";
 import { SUPPORTED_LOCALES, t } from "../../src/i18n/index.js";
 import { resetBookProgressState, saveBook, getBook } from "../../src/book/progress.js";
 import type { BookState } from "../../src/book/types.js";
@@ -228,6 +228,16 @@ describe("key chooser", () => {
   it("shows eligible key count over the catalog total", async () => {
     config.tts.geminiKeysDir = await writePoolDir();
     expect(await getBookKeyButtonLabel()).toBe(t("book.button.keys", { available: 2, total: 2 }));
+  });
+
+  it("renders the key-switch button with the same available/total count as its label source", async () => {
+    config.tts.geminiKeysDir = await writePoolDir();
+    const label = await getBookKeyButtonLabel();
+    const keyboard = await buildBookMenuKeyboard(makeBook());
+    const keyButton = keyboard.inline_keyboard.flat().find((button) => button.callback_data === "book:b1:keys");
+
+    expect(keyButton?.text).toBe(label);
+    expect(keyButton?.text).toBe(t("book.button.keys", { available: 2, total: 2 }));
   });
 
   it("excludes cooling entries from the available count but includes them in total", async () => {

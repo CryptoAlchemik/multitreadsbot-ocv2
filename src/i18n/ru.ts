@@ -945,7 +945,8 @@ export const ru: I18nDictionary = {
   "book.button.auto": "⏭ Озвучить всю книгу",
   "book.button.retry": "🔁 Повторить",
   "book.button.skip": "⏭ Пропустить главу",
-  "book.status.progress": "🔊 Глава {current}/{total} «{title}»: часть {done}/{subChunks}…",
+  "book.status.progress": "🔊 Фрагмент {current}/{total} — {title}: подчасть {done}/{subChunks}…",
+  "book.status.source_part": "часть {part}/{total}",
   "book.status.chapter_ready":
     "✅ Глава {current}/{total} «{title}» готова.\nПерейти к следующей главе «{nextTitle}»?",
   "book.status.completed": "🎉 Все главы книги «{title}» успешно озвучены!",
