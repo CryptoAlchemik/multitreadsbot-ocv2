@@ -10,6 +10,7 @@ import type {
   WatchdogCheckResult,
   WatchdogEvent,
 } from "./types.js";
+import { parseTriageCandidateOutput } from "./triage-actions.js";
 
 type CliSettings = Pick<DevopsSettings, "cliPath" | "cwd">;
 
@@ -173,10 +174,14 @@ export function parseSyncOutput(stdout: string): GithubSyncResult {
 export class DevopsCliClient {
   private readonly cliPath: string;
   private readonly cwd: string;
+  private readonly watchdogConfigPath: string;
+  private readonly dbPath: string;
 
   constructor(settings: CliSettings = {}) {
     this.cliPath = settings.cliPath ?? DEFAULT_DEVOPS_CLI_PATH;
     this.cwd = settings.cwd ?? DEFAULT_DEVOPS_ROOT;
+    this.watchdogConfigPath = path.join(this.cwd, "config", "watchdog.json");
+    this.dbPath = "/root/.local/share/opencode/opencode.db";
   }
 
   async isAvailable(): Promise<boolean> {
@@ -196,6 +201,22 @@ export class DevopsCliClient {
   async watchdogCheck(): Promise<WatchdogCheckResult> {
     const stdout = await run(this.cliPath, ["watchdog-check"], this.cwd, WATCHDOG_TIMEOUT);
     return parseWatchdogOutput(stdout);
+  }
+
+  async triageCandidates(): Promise<readonly { readonly sessionId: string; readonly model: string | null; readonly sinceMs: number }[]> {
+    const stdout = await run(this.cliPath, ["triage", "candidates", "--json", "--config", this.watchdogConfigPath, "--db", this.dbPath], this.cwd, DEFAULT_TIMEOUT);
+    return parseTriageCandidateOutput(stdout);
+  }
+
+  async triageAnalyze(sessionId: string, model: string, currentModel: string): Promise<string> {
+    const stdout = await run(this.cliPath, ["triage", "analyze", "--session", sessionId,
+      "--model", model, "--current-model", currentModel, "--config", this.watchdogConfigPath,
+      "--db", this.dbPath], this.cwd, DEFAULT_TIMEOUT);
+    const parsed: unknown = JSON.parse(stdout);
+    const analysis = typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "analysis") : undefined;
+    return typeof analysis === "string" && analysis.trim()
+      ? analysis.slice(0, 1200)
+      : "Analysis unavailable; manual review required.";
   }
 
   async discover(): Promise<DiscoverResult> {

@@ -13,6 +13,8 @@ export const DEVOPS_CALLBACKS = {
   REFRESH: "devops:refresh",
 } as const;
 
+export const TRIAGE_CALLBACK_PREFIX = "devops:triage:";
+
 export function buildDevopsKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
     .text(t("devops.button.check"), DEVOPS_CALLBACKS.CHECK)
