@@ -39,6 +39,15 @@ describe("config boolean env parsing", () => {
     expect(config.timezone).toBe("Asia/Ho_Chi_Minh");
   });
 
+  it("loads TIMEZONE from the runtime-selected env file", async () => {
+    fs.writeFileSync(path.join(homeDir, ".env"), "TIMEZONE=Asia/Ho_Chi_Minh\n");
+    delete process.env.TIMEZONE;
+
+    const config = await loadConfig();
+
+    expect(config.timezone).toBe("Asia/Ho_Chi_Minh");
+  });
+
   it("falls back to UTC for invalid TIMEZONE rather than host-local time", async () => {
     vi.stubEnv("TIMEZONE", "Not/A_Zone");
     const config = await loadConfig();

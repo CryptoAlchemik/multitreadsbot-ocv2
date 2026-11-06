@@ -15,6 +15,7 @@ import { keyIdFor } from "../helpers/key-id.js";
 import {
   BookGeminiKeyUnavailableError,
   keyStore,
+  loadCatalogForConfig,
   resetKeyGateStateForTests,
   resolveBookKeyLease,
 } from "../../src/book/key-gate.js";
@@ -172,6 +173,28 @@ describe("key chooser", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenLastCalledWith(
       expect.objectContaining({ show_alert: true, text: t("book.key.no_alternative") }),
     );
+  });
+
+  it("rotates from the implicit first key to another key without an explicit primary marker", async () => {
+    config.tts.geminiApiKey = "";
+    config.tts.geminiKeysDir = path.join(dir, "multiple-pool");
+    await mkdir(config.tts.geminiKeysDir, { recursive: true, mode: 0o700 });
+    for (const [name, key] of [["first", PRIMARY], ["second", POOL_KEY]] as const) {
+      const keyFile = path.join(config.tts.geminiKeysDir, `${name}.json`);
+      await writeFile(keyFile, JSON.stringify({ gemini_api_key: key }));
+      await chmod(keyFile, 0o600);
+    }
+    const catalog = await loadCatalogForConfig();
+    const implicitCurrent = catalog.entries[0];
+    expect(implicitCurrent).toBeDefined();
+    expect(catalog.entries.some((entry) => entry.isPrimary)).toBe(false);
+    saveBook(makeBook());
+    const ctx = makeContext("book:b1:rotate");
+
+    await handleBookCallback(ctx);
+
+    expect(getBook("b1")?.geminiKeyId).not.toBe(implicitCurrent.id);
+    expect(getBook("b1")?.geminiKeyId).toBe(catalog.entries[1]?.id);
   });
 
   it("does not rotate to a cooling alternative", async () => {
