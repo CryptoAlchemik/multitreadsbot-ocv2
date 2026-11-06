@@ -670,7 +670,8 @@ export const zh: I18nDictionary = {
   "book.button.auto": "⏭ 自动合成整本书",
   "book.button.retry": "🔁 重试",
   "book.button.skip": "⏭ 跳过此章",
-  "book.status.progress": "🔊 章节 {current}/{total}《{title}》：部分 {done}/{subChunks}…",
+  "book.status.progress": "🔊 片段 {current}/{total} — {title}：子片段 {done}/{subChunks}…",
+  "book.status.source_part": "部分 {part}/{total}",
   "book.status.chapter_ready":
     "✅ 章节 {current}/{total}《{title}》已就绪。\n是否继续合成下一章《{nextTitle}》？",
   "book.status.completed": "🎉《{title}》的所有章节均已合成完毕！",

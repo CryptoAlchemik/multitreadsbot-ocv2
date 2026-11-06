@@ -85,7 +85,7 @@ export async function buildBookMenuKeyboard(book: StoredBookState, options: Book
   keyboard.text(partsLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:p`);
   keyboard.row();
   const keyLabel = await getBookKeyButtonLabel().catch(() => t("book.button.keys", { available: 0, total: 0 }));
-  keyboard.text(keyLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:rotate`);
+  keyboard.text(keyLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:keys`);
   keyboard.row();
   keyboard.text(t("book.button.start"), `${BOOK_CALLBACK_PREFIX}${book.id}:start`);
   return keyboard;
