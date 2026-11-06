@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.49.1] - 2026-11-06
 
+Commits: `7b37cc8`, `1c485a5`, `2d8b702`, `3da440c`, `d330bc5`
+
 ### Fixed
 
 - Add audiobook key rotation from the setup button
