@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.51.1] - 2026-11-07
+
+### Fixed
+
+- Book chapters: the change-key button now opens the key list on the pressed failure message, keeps Retry/Skip after choosing a key, persists the choice immediately and answers the callback once
+
 ## [0.51.0] - 2026-11-07
 
 Commits: `7927498`, `dbaaa94`
@@ -579,7 +585,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.1...HEAD
+[0.51.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.2...v0.50.0
 [0.49.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.1...v0.49.2
