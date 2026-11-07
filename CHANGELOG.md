@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.52.0] - 2026-11-07
 
+Commits: `bf3bac3`, `0904569`
+
 ### Added
 
 - /whisper_model command to choose the STT model (small, medium, large-v3-turbo), prewarm toggle and idle TTL (0-1000 minutes)
