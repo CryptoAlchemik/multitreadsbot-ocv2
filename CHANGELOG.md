@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.51.0] - 2026-11-07
 
+Commits: `7927498`, `dbaaa94`
+
 ### Added
 
 - Add manual PTY wake alert driven by the authoritative PTY snapshot (scoped one-shot Telegram button, no auto-restart)
