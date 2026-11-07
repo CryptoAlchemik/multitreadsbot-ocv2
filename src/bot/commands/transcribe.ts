@@ -16,7 +16,11 @@ function isForumSupergroup(ctx: Context): boolean {
   );
 }
 
-function isGeneralTopic(ctx: Context): boolean {
+/** True when the context is the General topic of a forum supergroup. */
+export function isGeneralForumTopic(ctx: Context): boolean {
+  if (!ctx.chat || !isForumSupergroup(ctx)) {
+    return false;
+  }
   const scope = getScopeFromContext(ctx);
   return (
     scope?.context === SCOPE_CONTEXT.GROUP_GENERAL &&
@@ -26,7 +30,7 @@ function isGeneralTopic(ctx: Context): boolean {
 
 /** Creates the transcription topic from the General topic of a forum group. */
 export async function handleTranscribeCommand(ctx: CommandContext<Context>): Promise<void> {
-  if (!ctx.chat || !isForumSupergroup(ctx) || !isGeneralTopic(ctx)) {
+  if (!ctx.chat || !isGeneralForumTopic(ctx)) {
     await ctx.reply(t("transcribe.wrong_place"));
     return;
   }

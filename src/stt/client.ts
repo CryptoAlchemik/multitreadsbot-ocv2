@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { getSttSettings } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
 
 const STT_FALLBACK_TIMEOUT_MS = 120_000;
@@ -55,7 +56,8 @@ export async function transcribeAudio(
 
   const formData = new FormData();
   formData.append("file", new Blob([new Uint8Array(audioBuffer)]), filename);
-  formData.append("model", config.stt.model);
+  const model = getSttSettings().model;
+  formData.append("model", model);
   formData.append("response_format", "json");
 
   if (config.stt.language) {
@@ -63,7 +65,7 @@ export async function transcribeAudio(
   }
 
   logger.debug(
-    `[STT] Sending transcription request: url=${url}, model=${config.stt.model}, filename=${filename}, size=${audioBuffer.length} bytes`,
+    `[STT] Sending transcription request: url=${url}, model=${model}, filename=${filename}, size=${audioBuffer.length} bytes`,
   );
 
   const timeoutMs = options?.timeoutMs ?? computeSttTimeoutMs(options?.durationSeconds);

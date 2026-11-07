@@ -345,6 +345,18 @@ describe("config boolean env parsing", () => {
     expect(config.tts.voice).toBe("alloy");
   });
 
+  it("defaults the STT model to an id the STT service accepts", async () => {
+    // Given: no STT_MODEL override in the environment
+    vi.stubEnv("STT_MODEL", "");
+
+    // When: the config is loaded
+    const config = await loadConfig();
+    const { STT_MODEL_IDS } = await import("../src/stt/model.js");
+
+    // Then: the default model is one of the ids the STT service accepts
+    expect(STT_MODEL_IDS).toContain(config.stt.model);
+  });
+
   it("keeps STT note prompt unset by default", async () => {
     vi.stubEnv("STT_NOTE_PROMPT", "");
 
