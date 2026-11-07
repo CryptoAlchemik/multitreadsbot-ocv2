@@ -9,6 +9,21 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-11-07
+
+### Added
+
+- /whisper_model command to choose the STT model (small, medium, large-v3-turbo), prewarm toggle and idle TTL (0-1000 minutes)
+- typed STT service client and docs/STT_SERVICE_API.md contract (status/download/apply, proposed)
+
+### Changed
+
+- STT requests use the model chosen via /whisper_model (default small); STT_MODEL env is now a deprecated fallback and its default is small
+
+### Fixed
+
+- STT HTTP 400 "model must be one of ..." caused by the old whisper-large-v3-turbo model id
+
 ## [0.51.1] - 2026-11-07
 
 Commits: `9330c62`, `8a269be`, `d074f00`
@@ -587,7 +602,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.52.0...HEAD
+[0.52.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.49.2...v0.50.0
