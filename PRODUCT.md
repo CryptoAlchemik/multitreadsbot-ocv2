@@ -177,6 +177,13 @@ Model picker behavior:
   - GitHub sync preview with an explicit "Push to GitHub" confirmation (issues + `OC: <repo>` and
     `OC: Priorities` project boards); the periodic sync runs from the `opencode-devops-sync` timer
   - Watchdog scheduler starts at boot from the remembered DevOps chat (no `/devops` needed)
+  - Manual quota triage: a quota-exhausted session gets an alert with model buttons; a press (only by
+    the configured actor, in the DevOps topic, on that exact message, once, within 15 minutes) switches
+    the session model and queues a continuation. Nothing is switched automatically
+  - Manual PTY alert: a root session with a running PTY started with `notifyOnExit` (confirmed by the
+    PTY plugin's minimal snapshot via `triage pty-candidates`) gets an alert with one "Wake session"
+    button under the same scope rules; a press queues a wake prompt that forbids duplicates and
+    restarts. No snapshot (stale, missing, malformed) means no alert; no PTY auto-restart
 - [x] Quotas & usage report (`/quotas [30m|1h|24h|7d]`, default 24h):
   - Token usage read-only from the OpenCode DB, by provider/model and by project, with totals
   - Provider quota hits (`provider.quota` errors) per model with last time and message

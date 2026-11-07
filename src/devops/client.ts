@@ -11,6 +11,8 @@ import type {
   WatchdogEvent,
 } from "./types.js";
 import { parseTriageCandidateOutput } from "./triage-actions.js";
+import { parsePtyCandidateOutput } from "./pty-actions.js";
+import type { PtyCandidate } from "./pty-actions.js";
 
 type CliSettings = Pick<DevopsSettings, "cliPath" | "cwd">;
 
@@ -206,6 +208,11 @@ export class DevopsCliClient {
   async triageCandidates(): Promise<readonly { readonly sessionId: string; readonly model: string | null; readonly sinceMs: number }[]> {
     const stdout = await run(this.cliPath, ["triage", "candidates", "--json", "--config", this.watchdogConfigPath, "--db", this.dbPath], this.cwd, DEFAULT_TIMEOUT);
     return parseTriageCandidateOutput(stdout);
+  }
+
+  async triagePtyCandidates(): Promise<readonly PtyCandidate[]> {
+    const stdout = await run(this.cliPath, ["triage", "pty-candidates", "--json", "--config", this.watchdogConfigPath, "--db", this.dbPath], this.cwd, DEFAULT_TIMEOUT);
+    return parsePtyCandidateOutput(stdout);
   }
 
   async triageAnalyze(sessionId: string, model: string, currentModel: string): Promise<string> {
