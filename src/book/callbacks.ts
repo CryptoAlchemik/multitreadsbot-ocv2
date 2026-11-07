@@ -1,4 +1,4 @@
-import type { Context, InlineKeyboard } from "grammy";
+import { GrammyError, type Context } from "grammy";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../tts/selection.js";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
 import { flushBookProgressState, getBook, saveBook, type StoredBookState } from "./progress.js";
@@ -15,27 +15,29 @@ import { abortBookFlow, isBookFlowRunning, runBookFlow } from "./flow.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
+/** Log-safe edit outcome; "message is not modified" is expected when the menu already shows this state. */
+function describeEditOutcome(error: unknown): string {
+  if (error instanceof GrammyError && error.description.includes("message is not modified")) {
+    return "not-modified";
+  }
+  return error instanceof GrammyError ? `error-${error.error_code}` : "error";
+}
+
 /**
- * Selects the pool key at `index` for this book. Only the chooser's own list is
- * trusted: an index that no longer exists refreshes the menu instead of selecting.
+ * Draws the key chooser on the message the user pressed, so the menu they change
+ * is the one they see. Falls back to the setup card when the press has no message.
  */
 async function renderKeyChooser(ctx: Context, book: StoredBookState): Promise<void> {
-  const messageId = book.menuMessageId ?? ctx.callbackQuery?.message?.message_id;
+  const messageId = ctx.callbackQuery?.message?.message_id ?? book.menuMessageId;
   if (!messageId) return;
-  let keyboard: InlineKeyboard;
-  try {
-    keyboard = await buildKeyChooserKeyboard(book, keyStore(), Date.now());
-  } catch (error) {
-    logger.warn("[BookCallback] Key chooser unavailable", error);
-    await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
-    return;
-  }
+  const keyboard = await buildKeyChooserKeyboard(book, keyStore(), Date.now());
   await ctx.api
     .editMessageText(book.chatId, messageId, t("book.key.menu_header"), {
       reply_markup: keyboard,
       parse_mode: "HTML",
     })
-    .catch((err) => logger.debug("[BookCallback] Key chooser not rendered", err));
+    .then(() => logger.debug("[BookCallback] Key chooser edit outcome=ok"))
+    .catch((err) => logger.debug(`[BookCallback] Key chooser edit outcome=${describeEditOutcome(err)}`));
 }
 
 /**
@@ -60,16 +62,20 @@ async function handleKeySelection(
   try {
     const entry = await loadCatalogEntry(keyId);
     if (entry === "unavailable") {
+      logger.debug("[BookCallback] Key selection outcome=catalog-unavailable");
       await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
       return;
     }
     if (!entry) {
+      logger.debug("[BookCallback] Key selection outcome=not-found");
       await ctx.answerCallbackQuery({ text: t("book.key.stale"), show_alert: true }).catch(() => {});
       return;
     }
     book.geminiKeyId = entry.isPrimary ? undefined : entry.id;
     saveBook(book);
-    await updateBookMenu(ctx, book);
+    logger.debug("[BookCallback] Key selection outcome=selected");
+    await renderKeyChooser(ctx, book).catch((error) => logger.warn("[BookCallback] Key chooser refresh failed", error));
+    await ctx.answerCallbackQuery({ text: t("book.key.selected") }).catch(() => {});
   } catch (error) {
     logger.warn("[BookCallback] Key selection failed", error);
     await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});
@@ -110,6 +116,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
 
   const payload = data.slice(BOOK_CALLBACK_PREFIX.length);
   const [bookId, action, arg] = payload.split(":");
+  logger.debug(`[BookCallback] Handling action=${action}`);
   const book = getBook(bookId);
   if (!book) {
     await ctx
@@ -132,7 +139,8 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     return true;
   }
 
-  if (action !== "rotate") await ctx.answerCallbackQuery().catch(() => {});
+  // Telegram accepts one answer per query: actions that answer with their own text must not answer blank first.
+  if (action !== "rotate" && action !== "keys" && action !== "k") await ctx.answerCallbackQuery().catch(() => {});
 
   switch (action) {
     case "m": {
@@ -196,6 +204,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     case "keys": {
       try {
         await renderKeyChooser(ctx, book);
+        await ctx.answerCallbackQuery().catch(() => {});
       } catch (err) {
         logger.warn("[BookCallback] Rendering key chooser failed", err);
         await ctx.answerCallbackQuery({ text: t("book.key.unavailable"), show_alert: true }).catch(() => {});

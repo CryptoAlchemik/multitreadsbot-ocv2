@@ -792,6 +792,7 @@ export const es: I18nDictionary = {
   "book.key.cooling_error_exact": "⏳ La clave de Gemini elegida está en pausa hasta {until}. Elige otra clave para continuar.",
   "book.key.cooling_error_estimated": "⏳ La clave de Gemini elegida está en pausa hasta aproximadamente {until} (ESTIMATED). Elige otra clave para continuar.",
   "book.key.rotated": "Se cambió a otra clave disponible.",
+  "book.key.selected": "Clave elegida para este libro.",
   "book.key.no_alternative": "No hay otra clave disponible ahora.",
   "book.key.stale": "⚠️ Esta clave ya no está disponible. Se actualizó el menú.",
   "book.key.not_durable": "⚠️ No se pudo guardar la pausa en disco; solo dura hasta el reinicio del bot.",

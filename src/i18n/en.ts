@@ -1034,6 +1034,7 @@ export const en = {
   "book.key.cooling_error_exact": "⏳ The selected Gemini key is cooling down until {until}. Choose another key to continue.",
   "book.key.cooling_error_estimated": "⏳ The selected Gemini key is cooling down until about {until} (ESTIMATED). Choose another key to continue.",
   "book.key.rotated": "Switched to another available key.",
+  "book.key.selected": "Key selected for this book.",
   "book.key.no_alternative": "No other key is currently available.",
   "book.key.stale": "⚠️ This key is no longer available. The menu was refreshed.",
   "book.key.not_durable": "⚠️ The cooldown could not be saved to disk; it applies only until the bot restarts.",

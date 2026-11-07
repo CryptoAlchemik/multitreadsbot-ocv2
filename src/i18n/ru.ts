@@ -984,6 +984,7 @@ export const ru: I18nDictionary = {
   "book.key.cooling_error_exact": "⏳ Выбранный ключ Gemini на паузе до {until}. Выберите другой ключ, чтобы продолжить.",
   "book.key.cooling_error_estimated": "⏳ Выбранный ключ Gemini на паузе примерно до {until} (ESTIMATED). Выберите другой ключ, чтобы продолжить.",
   "book.key.rotated": "Выбран другой доступный ключ.",
+  "book.key.selected": "Ключ выбран для этой книги.",
   "book.key.no_alternative": "Сейчас нет другого доступного ключа.",
   "book.key.stale": "⚠️ Этот ключ больше недоступен. Меню обновлено.",
   "book.key.not_durable": "⚠️ Паузу не удалось сохранить на диск; она действует только до перезапуска.",
