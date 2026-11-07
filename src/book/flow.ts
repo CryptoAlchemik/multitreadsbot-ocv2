@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { InlineKeyboard, type Context } from "grammy";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
+import { buildFailureKeyboard } from "./failure-menu.js";
 import {
   getBook,
   saveBook,
@@ -198,10 +199,8 @@ async function handleFlowError(api: Context["api"], bookId: string, err: unknown
     title: chapter?.title ?? "",
     error: errorMsg,
   });
-  const kb = new InlineKeyboard()
-    .text(t("book.button.retry"), `${BOOK_CALLBACK_PREFIX}${book.id}:retry`)
-    .text(t("book.button.skip"), `${BOOK_CALLBACK_PREFIX}${book.id}:skip`)
-    .row()
-    .text(t("book.button.keys"), `${BOOK_CALLBACK_PREFIX}${book.id}:keys`);
-  await api.sendMessage(book.chatId, text, { message_thread_id: book.threadId, reply_markup: kb });
+  await api.sendMessage(book.chatId, text, {
+    message_thread_id: book.threadId,
+    reply_markup: buildFailureKeyboard(book.id),
+  });
 }

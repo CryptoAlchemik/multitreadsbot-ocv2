@@ -5,6 +5,7 @@ import { flushBookProgressState, getBook, saveBook, type StoredBookState } from 
 import { keyStore, loadCatalogForConfig } from "./key-gate.js";
 import type { GeminiKeyEntry } from "./key-pool.js";
 import { buildKeyChooserKeyboard } from "./key-menu.js";
+import { buildFailureKeyboard } from "./failure-menu.js";
 import {
   checkAndSendSamples,
   getDefaultModel,
@@ -15,6 +16,11 @@ import { abortBookFlow, isBookFlowRunning, runBookFlow } from "./flow.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
+/** Actions the router handles; anything else is logged as "unknown" so client data never reaches logs. */
+const KNOWN_ACTIONS = new Set([
+  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip",
+]);
+
 /** Log-safe edit outcome; "message is not modified" is expected when the menu already shows this state. */
 function describeEditOutcome(error: unknown): string {
   if (error instanceof GrammyError && error.description.includes("message is not modified")) {
@@ -24,20 +30,33 @@ function describeEditOutcome(error: unknown): string {
 }
 
 /**
- * Draws the key chooser on the message the user pressed, so the menu they change
- * is the one they see. Falls back to the setup card when the press has no message.
+ * Draws the key chooser on the message the user pressed. Do not align this with
+ * updateBookMenu, which prefers menuMessageId: a failure message is not the setup card,
+ * and editing the setup card here would show the chooser on the wrong message.
+ * On the setup card the header text is replaced; on a failure message only the keyboard
+ * changes, so its original text stays and Back can restore its buttons.
  */
 async function renderKeyChooser(ctx: Context, book: StoredBookState): Promise<void> {
   const messageId = ctx.callbackQuery?.message?.message_id ?? book.menuMessageId;
   if (!messageId) return;
   const keyboard = await buildKeyChooserKeyboard(book, keyStore(), Date.now());
-  await ctx.api
-    .editMessageText(book.chatId, messageId, t("book.key.menu_header"), {
-      reply_markup: keyboard,
-      parse_mode: "HTML",
-    })
+  const edit =
+    messageId === book.menuMessageId
+      ? ctx.api.editMessageText(book.chatId, messageId, t("book.key.menu_header"), {
+          reply_markup: keyboard,
+          parse_mode: "HTML",
+        })
+      : ctx.api.editMessageReplyMarkup(book.chatId, messageId, { reply_markup: keyboard });
+  await edit
     .then(() => logger.debug("[BookCallback] Key chooser edit outcome=ok"))
     .catch((err) => logger.debug(`[BookCallback] Key chooser edit outcome=${describeEditOutcome(err)}`));
+}
+
+/** Restores the failure keyboard on the pressed message, as originally sent. */
+async function restoreFailureKeyboard(ctx: Context, book: StoredBookState, messageId: number): Promise<void> {
+  await ctx.api
+    .editMessageReplyMarkup(book.chatId, messageId, { reply_markup: buildFailureKeyboard(book.id) })
+    .catch((err) => logger.debug(`[BookCallback] Failure keyboard restore outcome=${describeEditOutcome(err)}`));
 }
 
 /**
@@ -73,6 +92,7 @@ async function handleKeySelection(
     }
     book.geminiKeyId = entry.isPrimary ? undefined : entry.id;
     saveBook(book);
+    flushBookProgressState();
     logger.debug("[BookCallback] Key selection outcome=selected");
     await renderKeyChooser(ctx, book).catch((error) => logger.warn("[BookCallback] Key chooser refresh failed", error));
     await ctx.answerCallbackQuery({ text: t("book.key.selected") }).catch(() => {});
@@ -116,7 +136,6 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
 
   const payload = data.slice(BOOK_CALLBACK_PREFIX.length);
   const [bookId, action, arg] = payload.split(":");
-  logger.debug(`[BookCallback] Handling action=${action}`);
   const book = getBook(bookId);
   if (!book) {
     await ctx
@@ -138,6 +157,9 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       .catch(() => {});
     return true;
   }
+
+  const loggedAction = KNOWN_ACTIONS.has(action) ? action : "unknown";
+  logger.debug(`[BookCallback] Handling action=${loggedAction}`);
 
   // Telegram accepts one answer per query: actions that answer with their own text must not answer blank first.
   if (action !== "rotate" && action !== "keys" && action !== "k") await ctx.answerCallbackQuery().catch(() => {});
@@ -221,7 +243,12 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "back": {
-      await updateBookMenu(ctx, book);
+      const pressedMessageId = ctx.callbackQuery?.message?.message_id;
+      if (pressedMessageId !== undefined && pressedMessageId !== book.menuMessageId) {
+        await restoreFailureKeyboard(ctx, book, pressedMessageId);
+      } else {
+        await updateBookMenu(ctx, book);
+      }
       break;
     }
     case "start":
@@ -258,7 +285,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     default:
-      logger.debug(`[BookCallback] Unhandled action: ${action}`);
+      logger.debug(`[BookCallback] Unhandled action=${loggedAction}`);
   }
 
   return true;
