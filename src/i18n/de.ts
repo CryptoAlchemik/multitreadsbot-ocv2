@@ -795,6 +795,7 @@ export const de: I18nDictionary = {
   "book.key.cooling_error_exact": "⏳ Der gewählte Gemini-Schlüssel ist gesperrt bis {until}. Wähle einen anderen Schlüssel, um fortzufahren.",
   "book.key.cooling_error_estimated": "⏳ Der gewählte Gemini-Schlüssel ist ungefähr bis {until} gesperrt (ESTIMATED). Wähle einen anderen Schlüssel, um fortzufahren.",
   "book.key.rotated": "Zu einem anderen verfügbaren Schlüssel gewechselt.",
+  "book.key.selected": "Schlüssel für dieses Buch gewählt.",
   "book.key.no_alternative": "Derzeit ist kein anderer Schlüssel verfügbar.",
   "book.key.stale": "⚠️ Dieser Schlüssel ist nicht mehr verfügbar. Das Menü wurde aktualisiert.",
   "book.key.not_durable": "⚠️ Die Sperre konnte nicht auf der Festplatte gespeichert werden; sie gilt nur bis zum Neustart.",

@@ -110,6 +110,7 @@ export const fr: I18nDictionary = {
   "book.key.cooling_error_exact": "⏳ La clé Gemini choisie est suspendue jusqu'à {until}. Choisissez une autre clé pour continuer.",
   "book.key.cooling_error_estimated": "⏳ La clé Gemini choisie est suspendue environ jusqu'à {until} (ESTIMATED). Choisissez une autre clé pour continuer.",
   "book.key.rotated": "Une autre clé disponible a été sélectionnée.",
+  "book.key.selected": "Clé choisie pour ce livre.",
   "book.key.no_alternative": "Aucune autre clé n’est disponible actuellement.",
   "book.key.stale": "⚠️ Cette clé n'est plus disponible. Le menu a été actualisé.",
   "book.key.not_durable": "⚠️ La suspension n'a pas pu être enregistrée sur le disque ; elle ne vaut que jusqu'au redémarrage.",

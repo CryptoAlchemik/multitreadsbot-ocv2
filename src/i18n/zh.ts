@@ -707,6 +707,7 @@ export const zh: I18nDictionary = {
   "book.key.cooling_error_exact": "⏳ 所选 Gemini 密钥冷却至 {until}。请选择其他密钥继续。",
   "book.key.cooling_error_estimated": "⏳ 所选 Gemini 密钥约冷却至 {until}（ESTIMATED）。请选择其他密钥继续。",
   "book.key.rotated": "已切换到另一个可用密钥。",
+  "book.key.selected": "已为本书选择密钥。",
   "book.key.no_alternative": "目前没有其他可用密钥。",
   "book.key.stale": "⚠️ 该密钥已不可用，菜单已刷新。",
   "book.key.not_durable": "⚠️ 冷却状态无法写入磁盘，仅在机器人重启前有效。",
