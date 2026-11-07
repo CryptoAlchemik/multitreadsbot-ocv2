@@ -8,6 +8,12 @@ import type {
 import type { DevopsSettings } from "../devops/types.js";
 import type { TranscribeSettings } from "../transcribe/types.js";
 import {
+  DEFAULT_STT_SETTINGS,
+  isSttModelId,
+  isValidSttIdleMinutes,
+  type SttSettings,
+} from "../stt/model.js";
+import {
   ORCHESTRATOR_AUTONOMY_LEVELS,
   ORCHESTRATOR_MODES,
   ORCHESTRATOR_PRIORITY_LEVELS,
@@ -174,6 +180,7 @@ export interface Settings {
   unavailableServers?: Record<string, ServerAvailabilityRecord>;
   devops?: DevopsSettings;
   transcribe?: TranscribeSettings;
+  stt?: SttSettings;
   orchestrator?: OrchestratorSettings;
   projectTags?: Record<string, string>;
   /** Tool output mode set from the General topic; applies to every topic of the project. */
@@ -1162,6 +1169,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
         : undefined,
     devops: sanitizeDevopsSettings(value.devops),
     transcribe: sanitizeTranscribeSettings(value.transcribe),
+    stt: sanitizeSttSettings(value.stt),
     orchestrator: sanitizeOrchestratorSettings(value.orchestrator),
     projectTags: sanitizeProjectTags(value.projectTags),
     projectToolOutputModes: sanitizeProjectToolOutputModes(value.projectToolOutputModes),
@@ -2210,6 +2218,20 @@ function sanitizeTranscribeSettings(value: unknown): TranscribeSettings | undefi
   return { chatId, threadId };
 }
 
+function sanitizeSttSettings(value: unknown): SttSettings | undefined {
+  if (!isObject(value) || !isSttModelId(value.model)) {
+    return undefined;
+  }
+
+  return {
+    model: value.model,
+    prewarm: value.prewarm === true,
+    idleMinutes: isValidSttIdleMinutes(value.idleMinutes)
+      ? value.idleMinutes
+      : DEFAULT_STT_SETTINGS.idleMinutes,
+  };
+}
+
 const DEFAULT_ORCHESTRATOR_SETTINGS: OrchestratorSettings = {
   enabled: false,
   mode: "manual",
@@ -2359,6 +2381,16 @@ export function getTranscribeSettings(): TranscribeSettings {
 
 export async function setTranscribeTopic(chatId: number, threadId: number): Promise<void> {
   currentSettings.transcribe = { chatId, threadId };
+  await writeSettingsFile(currentSettings);
+}
+
+/** Applied (not staged) global STT settings used by the voice flow and the transcription topic. */
+export function getSttSettings(): SttSettings {
+  return sanitizeSttSettings(currentSettings.stt) ?? { ...DEFAULT_STT_SETTINGS };
+}
+
+export async function setSttSettings(settings: SttSettings): Promise<void> {
+  currentSettings.stt = { ...settings };
   await writeSettingsFile(currentSettings);
 }
 

@@ -89,7 +89,8 @@ No public inbound ports are required for normal usage.
 - Configurable bot locale
 - Configurable visibility for service messages (thinking/tool calls)
 - Configurable max code file size in KB (default: 100)
-- Optional STT settings for voice transcription (`STT_API_URL`, `STT_API_KEY`, `STT_MODEL`, `STT_LANGUAGE`)
+- Optional STT settings for voice transcription (`STT_API_URL`, `STT_API_KEY`, `STT_LANGUAGE`; `STT_MODEL` is a deprecated fallback, the model is chosen with `/whisper_model`)
+- `/whisper_model` (General topic only): choose the STT model (`small` by default, `medium`, `large-v3-turbo`); defaults are prewarm off and idle TTL 100 minutes. Apply, prewarm and idle TTL are not active yet: the menu says so and Apply is hidden until the whisper-stt service supports it
 - Optional TTS credentials for global audio replies (`TTS_API_URL`, `TTS_API_KEY`, `TTS_MODEL`, `TTS_VOICE`); reply behavior is toggled with `/tts`
 
 ## Current Product Scope

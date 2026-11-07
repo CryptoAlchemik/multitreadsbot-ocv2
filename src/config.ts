@@ -271,7 +271,7 @@ export const config = {
   stt: {
     apiUrl: getEnvVar("STT_API_URL", false),
     apiKey: getEnvVar("STT_API_KEY", false),
-    model: getEnvVar("STT_MODEL", false) || "whisper-large-v3-turbo",
+    model: getEnvVar("STT_MODEL", false) || "small",
     language: getEnvVar("STT_LANGUAGE", false),
     notePrompt: getEnvVar("STT_NOTE_PROMPT", false),
   },

@@ -10,6 +10,8 @@ vi.mock("../../src/utils/logger.js", () => ({
 }));
 
 // vi.hoisted() ensures the variable is declared before vi.mock factories run.
+const getSttSettingsMock = vi.hoisted(() => vi.fn());
+
 const mockStt = vi.hoisted(() => ({
   apiUrl: "",
   apiKey: "",
@@ -41,6 +43,10 @@ vi.mock("../../src/config.js", () => ({
     },
     files: { maxFileSizeKb: 100 },
   },
+}));
+
+vi.mock("../../src/settings/manager.js", () => ({
+  getSttSettings: getSttSettingsMock,
 }));
 
 import { computeSttTimeoutMs, isSttConfigured, transcribeAudio } from "../../src/stt/client.js";
@@ -92,6 +98,7 @@ describe("transcribeAudio", () => {
     mockStt.model = "whisper-large-v3-turbo";
     mockStt.language = "";
     vi.restoreAllMocks();
+    getSttSettingsMock.mockReturnValue({ model: "small", prewarm: false, idleMinutes: 100 });
   });
 
   it("throws when STT is not configured", async () => {
@@ -140,8 +147,23 @@ describe("transcribeAudio", () => {
 
     const formData = fetchSpy.mock.calls[0][1]?.body as FormData;
     expect(formData.get("language")).toBe("en");
-    expect(formData.get("model")).toBe("whisper-large-v3-turbo");
     expect(formData.get("response_format")).toBe("json");
+  });
+
+  it("sends the applied STT model in form data", async () => {
+    getSttSettingsMock.mockReturnValue({ model: "medium", prewarm: false, idleMinutes: 100 });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ text: "Hi" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga");
+
+    const formData = fetchSpy.mock.calls[0][1]?.body as FormData;
+    expect(formData.get("model")).toBe("medium");
   });
 
   it("does not include language when not configured", async () => {

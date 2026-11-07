@@ -157,6 +157,11 @@ import { handleVoiceMessage } from "./handlers/voice.js";
 import { handleTranscribeCommand } from "./commands/transcribe.js";
 import { handleWhisperBookCommand } from "./commands/whisper-book.js";
 import {
+  handleWhisperModelCallback,
+  handleWhisperModelCommand,
+} from "./commands/whisper-model.js";
+import { handleWhisperModelTextInput } from "./commands/whisper-model-text.js";
+import {
   getTranscribeMediaInput,
   handleTranscribeCallback,
   handleTranscribeMedia,
@@ -1954,6 +1959,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.QUOTAS, handleQuotasCommand);
   bot.command(BOT_COMMAND.WHISPER, handleTranscribeCommand);
   bot.command(BOT_COMMAND.WHISPER_BOOK, handleWhisperBookCommand);
+  bot.command(BOT_COMMAND.WHISPER_MODEL, handleWhisperModelCommand);
   bot.command(BOT_COMMAND.ORCHESTRATOR, createOrchestratorCommand(orchestratorCommandDeps));
 
   bot.on("message:text", unknownCommandMiddleware);
@@ -1989,6 +1995,7 @@ export function createBot(): Bot<Context> {
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledTts = (await handleTtsCallback(ctx)) || (await handleTtsConfigCallback(ctx));
       const handledTranscribe = await handleTranscribeCallback(ctx);
+      const handledWhisperModel = await handleWhisperModelCallback(ctx);
       const handledBook = await handleBookCallback(ctx);
       const handledToolview = await handleToolviewCallback(ctx);
       const handledRenameCancel = await handleRenameCancel(ctx);
@@ -2042,6 +2049,7 @@ export function createBot(): Bot<Context> {
         !handledCompactConfirm &&
         !handledTts &&
         !handledTranscribe &&
+        !handledWhisperModel &&
         !handledBook &&
         !handledToolview &&
         !handledRenameCancel &&
@@ -2467,6 +2475,10 @@ export function createBot(): Bot<Context> {
     }
 
     if (await handleBookTopicMessage(ctx)) {
+      return;
+    }
+
+    if (await handleWhisperModelTextInput(ctx)) {
       return;
     }
 

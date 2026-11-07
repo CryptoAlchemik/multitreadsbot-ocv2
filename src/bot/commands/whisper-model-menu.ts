@@ -1,0 +1,76 @@
+import { InlineKeyboard } from "grammy";
+import { t } from "../../i18n/index.js";
+import { STT_APPLY_AVAILABLE } from "../../stt/apply.js";
+import { STT_MODEL_IDS, type SttSettings } from "../../stt/model.js";
+
+export const WHISPER_MODEL_CALLBACK_PREFIX = "wm:";
+
+export const WHISPER_MODEL_CALLBACK = {
+  MODEL_PREFIX: "wm:model:",
+  PREWARM: "wm:prewarm",
+  IDLE: "wm:idle",
+  APPLY: "wm:apply",
+  APPLY_CONFIRM: "wm:apply_ok",
+  DOWNLOAD_CONFIRM: "wm:dl_ok",
+  CANCEL: "wm:cancel",
+} as const;
+
+function formatPrewarm(prewarm: boolean): string {
+  return t(prewarm ? "stt.model.state_on" : "stt.model.state_off");
+}
+
+export function formatSttSettings(settings: SttSettings): string {
+  return t("stt.model.values", {
+    model: settings.model,
+    prewarm: formatPrewarm(settings.prewarm),
+    idle: settings.idleMinutes,
+  });
+}
+
+export function buildWhisperModelText(applied: SttSettings, staged: SttSettings): string {
+  const notes = [t("stt.model.pending_note")];
+  if (!STT_APPLY_AVAILABLE) {
+    notes.push(t("stt.model.apply_unavailable"));
+  }
+  const menu = t("stt.model.menu", {
+    applied: formatSttSettings(applied),
+    staged: formatSttSettings(staged),
+  });
+  return `${menu}\n\n${notes.join("\n")}`;
+}
+
+export function buildWhisperModelKeyboard(staged: SttSettings): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  for (const model of STT_MODEL_IDS) {
+    const label = model === staged.model ? `✅ ${model}` : model;
+    keyboard.text(label, `${WHISPER_MODEL_CALLBACK.MODEL_PREFIX}${model}`);
+  }
+  keyboard
+    .row()
+    .text(
+      t("stt.model.button.prewarm", { state: formatPrewarm(staged.prewarm) }),
+      WHISPER_MODEL_CALLBACK.PREWARM,
+    )
+    .row()
+    .text(
+      t("stt.model.button.idle", { minutes: staged.idleMinutes }),
+      WHISPER_MODEL_CALLBACK.IDLE,
+    )
+    .row();
+  if (STT_APPLY_AVAILABLE) {
+    keyboard.text(t("stt.model.button.apply"), WHISPER_MODEL_CALLBACK.APPLY);
+  }
+  return keyboard.text(t("stt.model.button.cancel"), WHISPER_MODEL_CALLBACK.CANCEL);
+}
+
+export function buildWhisperModelConfirmKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(t("stt.model.button.apply_confirm"), WHISPER_MODEL_CALLBACK.APPLY_CONFIRM)
+    .text(t("stt.model.button.cancel"), WHISPER_MODEL_CALLBACK.CANCEL);
+}
+
+export function buildWhisperModelDownloadKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(t("stt.model.button.download_confirm"), WHISPER_MODEL_CALLBACK.DOWNLOAD_CONFIRM)
+    .text(t("stt.model.button.cancel"), WHISPER_MODEL_CALLBACK.CANCEL);
+}
