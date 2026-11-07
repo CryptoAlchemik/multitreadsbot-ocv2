@@ -12,6 +12,7 @@ export const TRIAGE_MODELS = [
 ] as const;
 
 export const TRIAGE_ACTOR_ENV = "DEVOPS_TRIAGE_ALLOWED_USER_ID";
+export const PTY_ACTION_TITLE = "PTY awaiting";
 
 export function parseQuotaSessionId(reasons: readonly string[]): string | null {
   const ids = reasons
@@ -265,9 +266,9 @@ export class TriageActionStore {
       const chosenModel = TRIAGE_MODELS[scope.modelIndex];
       if (!chosenModel || !ALLOWED_QUOTA_MODELS.has(chosenModel.id)) return null;
       const update = this.db.prepare(`UPDATE triage_actions SET state='claimed', model_index=?
-        WHERE nonce=? AND state='pending' AND model_index=-1 AND expires_at > ?
+        WHERE nonce=? AND state='pending' AND model_index=-1 AND expires_at > ? AND title <> ?
           AND actor_id=? AND chat_id=? AND thread_id=? AND message_id=?`).run(
-        scope.modelIndex, nonce, scope.now, scope.actorId, scope.chatId, scope.threadId, scope.messageId,
+        scope.modelIndex, nonce, scope.now, PTY_ACTION_TITLE, scope.actorId, scope.chatId, scope.threadId, scope.messageId,
       );
       if (update.changes !== 1) return null;
       const row = this.db.prepare(`SELECT nonce, actor_id, chat_id, thread_id, message_id,
@@ -279,6 +280,30 @@ export class TriageActionStore {
       if (!row) return null;
       return {
         nonce: row.nonce, actorId: row.actor_id ?? 0, chatId: row.chat_id, threadId: row.thread_id,
+        messageId: row.message_id, sessionId: row.session_id, modelIndex: row.model_index,
+        expiresAt: row.expires_at, title: row.title, analysis: row.analysis, serverId: row.server_id,
+        scopeKey: row.scope_key, state: "claimed",
+      };
+    })();
+  }
+
+  claimPty(nonce: string, scope: TriageCallbackScope): TriageAction | null {
+    return this.db.transaction((): TriageAction | null => {
+      const update = this.db.prepare(`UPDATE triage_actions SET state='claimed'
+        WHERE nonce=? AND state='pending' AND model_index=-1 AND expires_at > ? AND title = ?
+          AND actor_id=? AND chat_id=? AND thread_id=? AND message_id=?`).run(
+        nonce, scope.now, PTY_ACTION_TITLE, scope.actorId, scope.chatId, scope.threadId, scope.messageId,
+      );
+      if (update.changes !== 1) return null;
+      const row = this.db.prepare(`SELECT nonce, actor_id, chat_id, thread_id, message_id,
+        session_id, model_index, expires_at, title, analysis, server_id, scope_key
+        FROM triage_actions WHERE nonce=?`).get(nonce) as
+        | { nonce: string; actor_id: number; chat_id: number; thread_id: number; message_id: number;
+            session_id: string; model_index: number; expires_at: number; title: string; analysis: string; server_id: string; scope_key: string }
+        | undefined;
+      if (!row) return null;
+      return {
+        nonce: row.nonce, actorId: row.actor_id, chatId: row.chat_id, threadId: row.thread_id,
         messageId: row.message_id, sessionId: row.session_id, modelIndex: row.model_index,
         expiresAt: row.expires_at, title: row.title, analysis: row.analysis, serverId: row.server_id,
         scopeKey: row.scope_key, state: "claimed",

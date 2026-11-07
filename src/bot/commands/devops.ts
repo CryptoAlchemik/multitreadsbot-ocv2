@@ -25,6 +25,12 @@ import {
   isTriageCallbackDataWellFormed,
   triageCallbackNonce,
 } from "../../devops/triage-actions.js";
+import {
+  handlePtyCallbackAction,
+  parsePtyCallback,
+  PTY_CALLBACK_PREFIX,
+  ptyWakeText,
+} from "../../devops/pty-actions.js";
 
 const MAX_LISTED_LINES = 10;
 const MAX_REPLY_LENGTH = 4000;
@@ -291,6 +297,10 @@ export async function handleDevopsCallback(ctx: Context, deps: DevopsHandlerDeps
     return handleQuotaTriageCallback(ctx, data, deps);
   }
 
+  if (data.startsWith(PTY_CALLBACK_PREFIX)) {
+    return handlePtyWakeCallback(ctx, data, deps);
+  }
+
   try {
     await ctx.answerCallbackQuery();
   } catch (err) {
@@ -414,5 +424,58 @@ async function handleQuotaTriageCallback(
       : "The action could not be applied.";
   await ctx.answerCallbackQuery({ text: message });
   if (outcome === "partial") await ctx.reply("Model selection may be partially applied; inspect the session before retrying.");
+  return true;
+}
+
+async function handlePtyWakeCallback(
+  ctx: Context,
+  data: string,
+  deps: DevopsHandlerDeps,
+): Promise<boolean> {
+  const nonce = parsePtyCallback(data);
+  if (!nonce) return true;
+  const from = ctx.from?.id;
+  const chatId = ctx.chat?.id;
+  const threadId = ctx.callbackQuery?.message?.message_thread_id;
+  const messageId = ctx.callbackQuery?.message?.message_id;
+  const expected = getDevopsSettings();
+  const authorized = from !== undefined && isTriageActorAllowed(process.env[TRIAGE_ACTOR_ENV], from);
+  if (!isTriageCallbackScopeAllowed({ authorized, chatId, threadId, messageId,
+    expectedChatId: expected.chatId, expectedThreadId: expected.threadId, chatType: ctx.chat?.type })) {
+    await ctx.answerCallbackQuery({ text: "This wake action is not authorized or is out of scope." });
+    return true;
+  }
+  if (from === undefined || chatId === undefined || threadId === undefined || messageId === undefined) return true;
+  const store = deps.triageStore ?? deps.scheduler.triageStore;
+  const isBound = (serverId: string, sessionId: string, scopeKey: string): boolean => {
+    const binding = findTopicSessionBindingByServerAndSessionId(serverId, sessionId);
+    return binding?.scopeKey === scopeKey && binding.chatId === chatId &&
+      binding.threadId === threadId && binding.status === "active";
+  };
+  let outcome: "rejected" | "applied" | "failed";
+  try {
+    outcome = await handlePtyCallbackAction({
+      nonce,
+      scope: { actorId: from, chatId, threadId, messageId, now: Date.now() },
+      store,
+      isBindingCurrent: (action) => isBound(action.serverId, action.sessionId, action.scopeKey),
+      wake: async (action) => {
+        if (!isBound(action.serverId, action.sessionId, action.scopeKey)) {
+          throw new Error("The target session is no longer bound to this topic");
+        }
+        const { client } = await getClientForServer(action.serverId);
+        await client.session.prompt({ sessionID: action.sessionId, text: ptyWakeText(action.analysis) });
+      },
+    });
+  } catch (error) {
+    logger.error("[DevopsTriage] PTY wake handling failed", error);
+    outcome = "failed";
+  }
+  const message = outcome === "applied"
+    ? "Wake prompt queued."
+    : outcome === "rejected"
+      ? "This action expired, was already used, or does not match this message."
+      : "The wake prompt could not be queued.";
+  await ctx.answerCallbackQuery({ text: message });
   return true;
 }

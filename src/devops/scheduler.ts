@@ -12,6 +12,7 @@ import {
   TriageActionStore,
   TRIAGE_ACTOR_ENV,
 } from "./triage-actions.js";
+import { buildPtyAlert, buildPtyKeyboard, ptyActionSignature, PTY_ACTION_TITLE } from "./pty-actions.js";
 import { getDevopsSettings, findTopicSessionBindingBySessionId } from "../settings/manager.js";
 
 function eventsSignature(result: WatchdogCheckResult): string {
@@ -73,6 +74,7 @@ export class DevopsScheduler {
     try {
       const checkResult = await this.client.watchdogCheck();
       await this.createQuotaTriageActions(checkResult);
+      await this.createPtyTriageActions();
       const status = await this.client.status();
       await this.topicManager.updatePinnedDashboard(status, checkResult);
 
@@ -91,6 +93,50 @@ export class DevopsScheduler {
       return checkResult;
     } finally {
       this.isRunningCheck = false;
+    }
+  }
+
+  private async createPtyTriageActions(): Promise<void> {
+    if (!this.client.triagePtyCandidates) return;
+    let candidates: Awaited<ReturnType<DevopsCliClient["triagePtyCandidates"]>>;
+    try {
+      candidates = await this.client.triagePtyCandidates();
+    } catch (error) {
+      logger.warn("[DevopsScheduler] Failed loading PTY candidates", error);
+      return;
+    }
+    const settings = getDevopsSettings();
+    const targetChatId = settings.chatId;
+    const targetThreadId = settings.threadId;
+    const allowedActorId = process.env[TRIAGE_ACTOR_ENV];
+    const actorId = allowedActorId && /^\d+$/.test(allowedActorId) ? Number(allowedActorId) : null;
+    if (targetChatId === undefined || targetThreadId === undefined || actorId === null) return;
+    const now = Date.now();
+    const live = this.triageStore.listPending().filter((action) => action.expiresAt > now);
+    for (const expired of this.triageStore.listPending().filter((action) => action.expiresAt <= now)) {
+      this.triageStore.setState(expired.nonce, "failed");
+    }
+    const pending = new Set(live.map((action) => action.sessionId));
+    for (const candidate of candidates) {
+      const signature = ptyActionSignature(candidate.sessionId, candidate.ptyId);
+      if (this.issuedTriageActions.has(signature)) continue;
+      const binding = findTopicSessionBindingBySessionId(candidate.sessionId);
+      if (!binding || binding.status !== "active" || binding.serverId === undefined ||
+          binding.chatId !== targetChatId || binding.threadId !== targetThreadId || pending.has(candidate.sessionId)) continue;
+      const nonce = newTriageNonce();
+      this.triageStore.issue({ nonce, chatId: targetChatId, threadId: binding.threadId,
+        sessionId: candidate.sessionId, modelIndex: -1, expiresAt: Date.now() + 15 * 60 * 1000,
+        title: PTY_ACTION_TITLE, analysis: candidate.ptyId, serverId: binding.serverId, scopeKey: binding.scopeKey });
+      try {
+        this.issuedTriageActions.add(signature);
+        await this.topicManager.sendAlert(buildPtyAlert(candidate), buildPtyKeyboard(nonce), async (message) => {
+          this.triageStore.bindDeliveryAction(nonce, actorId, message.messageId, -1);
+        });
+      } catch (error) {
+        logger.warn("[DevopsScheduler] PTY alert delivery failed", error);
+        this.triageStore.setState(nonce, "failed");
+        this.issuedTriageActions.delete(signature);
+      }
     }
   }
 
