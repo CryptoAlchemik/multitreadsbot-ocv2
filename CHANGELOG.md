@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.51.1] - 2026-11-07
 
+Commits: `9330c62`, `8a269be`, `d074f00`
+
 ### Fixed
 
 - Book chapters: the change-key button now opens the key list on the pressed failure message, keeps Retry/Skip after choosing a key, persists the choice immediately and answers the callback once
