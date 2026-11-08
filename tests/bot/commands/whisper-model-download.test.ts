@@ -86,7 +86,10 @@ describe("whisper_model download flow", () => {
     await openWhisperModelMenu(createCommandCtx(), deps);
     await handleWhisperModelCallback(createCallbackCtx("wm:model:medium"), deps);
     await handleWhisperModelCallback(createCallbackCtx("wm:dl"), deps);
-    client.status.mockResolvedValueOnce(DOWNLOADING).mockResolvedValue(INSTALLED);
+    client.status
+      .mockResolvedValueOnce(MEDIUM_NOT_INSTALLED_WITH_DOWNLOAD)
+      .mockResolvedValueOnce(DOWNLOADING)
+      .mockResolvedValue(INSTALLED);
     const confirm = createCallbackCtx("wm:dl_ok");
 
     await handleWhisperModelCallback(confirm, deps);
@@ -106,7 +109,10 @@ describe("whisper_model download flow", () => {
     await openWhisperModelMenu(createCommandCtx(), deps);
     await handleWhisperModelCallback(createCallbackCtx("wm:model:medium"), deps);
     await handleWhisperModelCallback(createCallbackCtx("wm:dl"), deps);
-    client.status.mockResolvedValueOnce(DOWNLOADING).mockResolvedValue(FAILED);
+    client.status
+      .mockResolvedValueOnce(MEDIUM_NOT_INSTALLED_WITH_DOWNLOAD)
+      .mockResolvedValueOnce(DOWNLOADING)
+      .mockResolvedValue(FAILED);
     const confirm = createCallbackCtx("wm:dl_ok");
 
     await handleWhisperModelCallback(confirm, deps);
@@ -129,6 +135,33 @@ describe("whisper_model download flow", () => {
       expect.objectContaining({ show_alert: true }),
     );
     expect(offer.editMessageText).not.toHaveBeenCalled();
+  });
+
+  it("re-checks the state on confirm and does not download an already installed model", async () => {
+    const client = fakeServiceClient(MEDIUM_NOT_INSTALLED_WITH_DOWNLOAD);
+    const deps = { serviceClient: client, downloadTiming: neverEndingTiming() };
+    await openWhisperModelMenu(createCommandCtx(), deps);
+    await handleWhisperModelCallback(createCallbackCtx("wm:model:medium"), deps);
+    client.status.mockResolvedValue(INSTALLED);
+    const replayed = createCallbackCtx("wm:dl_ok");
+
+    await handleWhisperModelCallback(replayed, deps);
+
+    expect(client.download).not.toHaveBeenCalled();
+    expect(replayed.answerCallbackQuery).toHaveBeenCalledWith(
+      expect.objectContaining({ show_alert: true }),
+    );
+  });
+
+  it("re-checks the state on confirm and does not download when the backend cannot download", async () => {
+    const client = fakeServiceClient(statusResult([modelEntry("medium", false)]));
+    const deps = { serviceClient: client, downloadTiming: neverEndingTiming() };
+    await openWhisperModelMenu(createCommandCtx(), deps);
+    await handleWhisperModelCallback(createCallbackCtx("wm:model:medium"), deps);
+
+    await handleWhisperModelCallback(createCallbackCtx("wm:dl_ok"), deps);
+
+    expect(client.download).not.toHaveBeenCalled();
   });
 
   it("does not start a second download while one is still watched", async () => {
