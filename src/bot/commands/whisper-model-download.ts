@@ -146,6 +146,15 @@ export async function confirmDownload(
     await ctx.answerCallbackQuery({ text: t("stt.model.download_running"), show_alert: true });
     return;
   }
+  const current = await readModelStatus(deps.serviceClient, model);
+  if (!canOfferDownload(current.state)) {
+    releaseDownload(model);
+    await ctx.answerCallbackQuery({
+      text: describeBlockedState(current.state),
+      show_alert: true,
+    });
+    return;
+  }
   const result = await deps.serviceClient.download(model);
   if (!result.ok) {
     releaseDownload(model);
