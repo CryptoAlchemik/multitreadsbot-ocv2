@@ -39,8 +39,8 @@ export async function handleWhisperModelTextInput(ctx: Context): Promise<boolean
       .editMessageText(
         ctx.chat.id,
         menu.menuMessageId,
-        buildWhisperModelText(getSttSettings(), staged),
-        { reply_markup: buildWhisperModelKeyboard(staged) },
+        buildWhisperModelText(getSttSettings(), staged, menu.view),
+        { reply_markup: buildWhisperModelKeyboard(staged, menu.view) },
       )
       .catch((err: unknown) => {
         logger.warn("[WhisperModel] Could not refresh the menu after idle input", err);

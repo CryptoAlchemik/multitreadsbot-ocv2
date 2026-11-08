@@ -301,7 +301,7 @@ Whisper-compatible examples:
 
 ### Transcription Topic
 
-Send `/whisper_model` in the General topic to choose the speech-to-text model (`small` by default, `medium`, `large-v3-turbo`). Applying the choice is not available yet: the menu shows the pending choice, and prewarm and idle minutes are marked as not active yet.
+Send `/whisper_model` in the General topic to choose the speech-to-text model (`small` by default, `medium`, `large-v3-turbo`). The menu shows each model as installed, not installed, downloading, or unknown. When the service supports downloads, a not-installed model can be downloaded after you confirm; the menu follows its progress and reports success or failure. Applying the choice is not available yet: the menu shows the pending choice, and prewarm and idle minutes are marked as not active yet unless the service reports prewarm support. Transcription with a model that is not installed asks you to run `/whisper_model`.
 
 Send `/whisper` in the General topic of the forum group. The bot creates a `Transcriptions` topic (once). If it already exists, the bot replies with a link to it: `https://t.me/<username>/<threadId>` when the group has a public username, otherwise `https://t.me/c/<N>/<threadId>` for supergroups with id `-100<N>`. Groups that cannot be linked get a plain notice without a link. The new topic gets the reply keyboard for model, agent, and variant selection.
 

@@ -13,6 +13,26 @@ export interface TranscribeAudioOptions {
   timeoutMs?: number;
 }
 
+/** The service rejected the transcription because the requested model is not installed. */
+export class SttModelNotInstalledError extends Error {
+  constructor(readonly model: string) {
+    super(`STT model is not installed: ${model}`);
+    this.name = "SttModelNotInstalledError";
+  }
+}
+
+const MODEL_NOT_INSTALLED_PATTERN = /^model_not_installed:\s*(\S+)/;
+
+function parseNotInstalledModel(body: string): string | null {
+  try {
+    const detail: unknown = JSON.parse(body).detail;
+    const match = typeof detail === "string" ? MODEL_NOT_INSTALLED_PATTERN.exec(detail) : null;
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Returns the STT request timeout for audio of the given duration: `duration * 2 + 30` seconds.
  * Falls back to 120 s when the duration is unknown or not a finite positive number.
@@ -84,6 +104,12 @@ export async function transcribeAudio(
 
     if (!response.ok) {
       const errorBody = await response.text().catch(() => "");
+      if (response.status === 409) {
+        const missingModel = parseNotInstalledModel(errorBody);
+        if (missingModel) {
+          throw new SttModelNotInstalledError(missingModel);
+        }
+      }
       throw new Error(
         `STT API returned HTTP ${response.status}: ${errorBody || response.statusText}`,
       );

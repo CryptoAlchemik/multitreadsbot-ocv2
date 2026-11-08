@@ -1,6 +1,7 @@
 import type { Context } from "grammy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetRuntimeLocale, setRuntimeLocale } from "../../src/i18n/index.js";
+import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
+import { SttModelNotInstalledError } from "../../src/stt/client.js";
 import {
   getTranscribeMediaInput,
   handleTranscribeCallback,
@@ -141,6 +142,26 @@ describe("handleTranscribeMedia", () => {
         reply_markup: expect.anything(),
       }),
     );
+  });
+
+  it("points the user to /whisper_model when the service reports the model is not installed", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3 } });
+    const transcribe = vi.fn().mockRejectedValue(new SttModelNotInstalledError("medium"));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: transcribe,
+    });
+
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
+      -100123,
+      9,
+      t("stt.model.not_installed_for_transcribe"),
+    );
+    const [, , text] = (ctx.api.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(text).toContain("/whisper_model");
+    expect(text).not.toContain("HTTP");
   });
 
   it("reports an empty transcription", async () => {

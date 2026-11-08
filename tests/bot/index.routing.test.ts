@@ -1,5 +1,5 @@
 import type { Update, UserFromGetMe } from "grammy/types";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantRunState, assistantRunState } from "../../src/bot/assistant-run-state.js";
 
 const mocked = vi.hoisted(() => ({
@@ -213,6 +213,10 @@ function expectNoPromptHandlerWasCalled(): void {
 }
 
 describe("bot prompt routing", () => {
+  beforeAll(async () => {
+    await import("../../src/bot/index.js");
+  }, 60_000);
+
   beforeEach(() => {
     mocked.handleRemoteSeInput.mockResolvedValue(false);
     mocked.remoteSeCommand.mockResolvedValue(undefined);

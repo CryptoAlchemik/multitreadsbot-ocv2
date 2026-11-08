@@ -11,7 +11,9 @@ import {
   createCallbackCtx,
   createCommandCtx,
   fakeServiceClient,
+  modelEntry,
   readyServiceClient,
+  statusResult,
   unavailableAdapter,
 } from "./whisper-model.fixtures.js";
 
@@ -43,7 +45,10 @@ vi.mock("../../../src/utils/logger.js", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { handleWhisperModelCallback, handleWhisperModelCommand } from "../../../src/bot/commands/whisper-model.js";
+import {
+  handleWhisperModelCallback,
+  handleWhisperModelCommand,
+} from "../../../src/bot/commands/whisper-model.js";
 import { SCOPE_CONTEXT } from "../../../src/bot/scope.js";
 
 describe("whisper_model command", () => {
@@ -177,10 +182,7 @@ describe("whisper_model command", () => {
   });
 
   it("does not offer a download when the backend cannot download, and blocks apply with a notice", async () => {
-    const serviceClient = fakeServiceClient({
-      ok: true,
-      value: { models: [{ id: "medium", installed: false }], downloadSupported: false },
-    });
+    const serviceClient = fakeServiceClient(statusResult([modelEntry("medium", false)]));
     const adapter = unavailableAdapter();
     const ctx = createCommandCtx();
     await handleWhisperModelCommand(ctx);

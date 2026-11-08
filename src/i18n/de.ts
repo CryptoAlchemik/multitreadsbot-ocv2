@@ -720,6 +720,35 @@ export const de: I18nDictionary = {
   "stt.model.menu": "🎤 <b>Modell für Spracherkennung</b>\n\nAngewendet: {applied}\nAusstehend: {staged}",
   "stt.model.apply_unavailable": "Änderungen anwenden ist noch nicht verfügbar. Deine Auswahl bleibt vorgemerkt.",
   "stt.model.pending_note": "Vorladen und Leerlauf-Minuten sind noch nicht aktiv: Der Dienst liest sie nicht.",
+  "stt.model.idle_pending_note":
+    "Leerlauf-Minuten sind noch nicht aktiv: Der Dienst liest sie nicht.",
+  "stt.model.state.installed": "Modellstatus: auf dem Spracherkennungsdienst installiert.",
+  "stt.model.state.not_installed":
+    "Modellstatus: auf dem Spracherkennungsdienst nicht installiert.",
+  "stt.model.state.downloading":
+    "Modellstatus: wird auf dem Spracherkennungsdienst heruntergeladen…",
+  "stt.model.state.download_failed": "Modellstatus: der letzte Download ist fehlgeschlagen.",
+  "stt.model.state.unknown": "Modellstatus: der Spracherkennungsdienst meldet ihn nicht.",
+  "stt.model.state.unavailable":
+    "Modellstatus: Status des Spracherkennungsdienstes nicht verfügbar.",
+  "stt.model.explain_no_download":
+    "Download nicht verfügbar: Der Spracherkennungsdienst kann Modelle noch nicht herunterladen.",
+  "stt.model.explain_unknown":
+    "Download und Anwenden sind nicht verfügbar, bis der Dienst den Modellstatus meldet.",
+  "stt.model.explain_unavailable":
+    "Download und Anwenden sind nicht verfügbar: Der Spracherkennungsdienst ist nicht erreichbar oder nicht konfiguriert.",
+  "stt.model.button.download": "Modell herunterladen",
+  "stt.model.button.retry_download": "Download wiederholen",
+  "stt.model.button.prewarm_active": "Vorladen: {state}",
+  "stt.model.download_done":
+    "🎤 Modell <b>{model}</b> ist installiert. Das Menü wird aktualisiert.",
+  "stt.model.download_timeout":
+    "🎤 Der Download von <b>{model}</b> läuft nach 30 Minuten noch. Prüfe es später mit /whisper_model.",
+  "stt.model.download_gone":
+    "🎤 Der Spracherkennungsdienst führt <b>{model}</b> nicht mehr. Prüfe den Dienst.",
+  "stt.model.download_running": "Ein Download dieses Modells läuft bereits.",
+  "stt.model.not_installed_for_transcribe":
+    "🔴 Das Spracherkennungsmodell ist auf dem Dienst nicht installiert. Öffne /whisper_model, um es herunterzuladen.",
   "stt.model.idle_invalid": "🔴 Sende eine ganze Zahl von Minuten zwischen 0 und 1000.",
   "stt.model.busy": "In diesem Chat läuft bereits eine andere Interaktion. Schließe sie ab oder warte, bis sie abläuft, und führe dann /whisper_model erneut aus.",
   "stt.model.values": "{model}, Vorladen {prewarm}, Leerlauf {idle} Min.",
@@ -754,8 +783,7 @@ export const de: I18nDictionary = {
     "📖 Senden Sie Ihre Buchdatei hierher.\nUnterstützte Formate: EPUB, FB2, TXT, PDF (bis 20 MB).",
   "book.expecting_document":
     "📖 Bitte senden Sie eine Buchdatei als Dokument (EPUB, FB2, TXT, PDF).",
-  "book.file_too_large":
-    "⚠️ Datei ist zu groß ({size} MB). Das Telegram-Bot-Limit beträgt 20 MB.",
+  "book.file_too_large": "⚠️ Datei ist zu groß ({size} MB). Das Telegram-Bot-Limit beträgt 20 MB.",
   "book.unsupported_format": "⚠️ Nicht unterstütztes Format. Unterstützt: EPUB, FB2, TXT, PDF.",
   "book.parsing": "📖 Buch wird verarbeitet...",
   "book.error_unsupported_format": "⚠️ Nicht unterstütztes Buchformat.",
@@ -791,8 +819,7 @@ export const de: I18nDictionary = {
   "book.status.failed": "🔴 Fehler bei Synthese von Kapitel {current} «{title}»: {error}",
   "book.status.restarted":
     "🔄 Bot neu gestartet. Drücken Sie ▶️, um «{title}» ab Kapitel {current} fortzusetzen.",
-  "book.not_your_book":
-    "⚠️ Nur der Benutzer, der dieses Hörbuch gestartet hat, kann es steuern.",
+  "book.not_your_book": "⚠️ Nur der Benutzer, der dieses Hörbuch gestartet hat, kann es steuern.",
   "book.project_not_selected": "⚠️ Kein OpenCode-Projekt ausgewählt. Wählen Sie zuerst ein Projekt.",
   "book.part_caption": "🔊 {chapter} - Teil {part}/{total} ({duration})",
   "book.part_file_label": "Teil",

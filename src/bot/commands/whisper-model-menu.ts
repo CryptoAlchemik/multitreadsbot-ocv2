@@ -1,6 +1,7 @@
 import { InlineKeyboard } from "grammy";
 import { t } from "../../i18n/index.js";
 import { STT_APPLY_AVAILABLE } from "../../stt/apply.js";
+import { canOfferDownload, type ModelState, type ModelStatus } from "../../stt/availability.js";
 import { STT_MODEL_IDS, type SttSettings } from "../../stt/model.js";
 
 export const WHISPER_MODEL_CALLBACK_PREFIX = "wm:";
@@ -9,9 +10,10 @@ export const WHISPER_MODEL_CALLBACK = {
   MODEL_PREFIX: "wm:model:",
   PREWARM: "wm:prewarm",
   IDLE: "wm:idle",
+  DOWNLOAD_OFFER: "wm:dl",
+  DOWNLOAD_CONFIRM: "wm:dl_ok",
   APPLY: "wm:apply",
   APPLY_CONFIRM: "wm:apply_ok",
-  DOWNLOAD_CONFIRM: "wm:dl_ok",
   CANCEL: "wm:cancel",
 } as const;
 
@@ -27,8 +29,55 @@ export function formatSttSettings(settings: SttSettings): string {
   });
 }
 
-export function buildWhisperModelText(applied: SttSettings, staged: SttSettings): string {
-  const notes = [t("stt.model.pending_note")];
+interface StateDescription {
+  line: string;
+  /** Why download or apply is unavailable; absent when the state needs no explanation. */
+  explanation?: string;
+}
+
+function describeState(state: ModelState): StateDescription {
+  switch (state.kind) {
+    case "installed":
+      return { line: t("stt.model.state.installed") };
+    case "downloading":
+      return { line: t("stt.model.state.downloading") };
+    case "not_installed":
+      return {
+        line: t(
+          state.downloadError === null
+            ? "stt.model.state.not_installed"
+            : "stt.model.state.download_failed",
+        ),
+        explanation: state.downloadSupported ? undefined : t("stt.model.explain_no_download"),
+      };
+    case "unknown":
+    case "not_listed":
+      return { line: t("stt.model.state.unknown"), explanation: t("stt.model.explain_unknown") };
+    case "unavailable":
+      return {
+        line: t("stt.model.state.unavailable"),
+        explanation: t("stt.model.explain_unavailable"),
+      };
+  }
+}
+
+/** Localized reason shown in an alert when download or apply cannot proceed. */
+export function describeBlockedState(state: ModelState): string {
+  const { line, explanation } = describeState(state);
+  return explanation ?? line;
+}
+
+export function buildWhisperModelText(
+  applied: SttSettings,
+  staged: SttSettings,
+  view: ModelStatus,
+): string {
+  const { line, explanation } = describeState(view.state);
+  const notes = [line];
+  if (explanation) {
+    notes.push(explanation);
+  }
+  notes.push(view.prewarmActive ? t("stt.model.idle_pending_note") : t("stt.model.pending_note"));
   if (!STT_APPLY_AVAILABLE) {
     notes.push(t("stt.model.apply_unavailable"));
   }
@@ -39,7 +88,7 @@ export function buildWhisperModelText(applied: SttSettings, staged: SttSettings)
   return `${menu}\n\n${notes.join("\n")}`;
 }
 
-export function buildWhisperModelKeyboard(staged: SttSettings): InlineKeyboard {
+export function buildWhisperModelKeyboard(staged: SttSettings, view: ModelStatus): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   for (const model of STT_MODEL_IDS) {
     const label = model === staged.model ? `✅ ${model}` : model;
@@ -48,15 +97,23 @@ export function buildWhisperModelKeyboard(staged: SttSettings): InlineKeyboard {
   keyboard
     .row()
     .text(
-      t("stt.model.button.prewarm", { state: formatPrewarm(staged.prewarm) }),
+      t(view.prewarmActive ? "stt.model.button.prewarm_active" : "stt.model.button.prewarm", {
+        state: formatPrewarm(staged.prewarm),
+      }),
       WHISPER_MODEL_CALLBACK.PREWARM,
     )
     .row()
-    .text(
-      t("stt.model.button.idle", { minutes: staged.idleMinutes }),
-      WHISPER_MODEL_CALLBACK.IDLE,
-    )
+    .text(t("stt.model.button.idle", { minutes: staged.idleMinutes }), WHISPER_MODEL_CALLBACK.IDLE)
     .row();
+  if (canOfferDownload(view.state)) {
+    const isRetry = view.state.kind === "not_installed" && view.state.downloadError !== null;
+    keyboard
+      .text(
+        t(isRetry ? "stt.model.button.retry_download" : "stt.model.button.download"),
+        WHISPER_MODEL_CALLBACK.DOWNLOAD_OFFER,
+      )
+      .row();
+  }
   if (STT_APPLY_AVAILABLE) {
     keyboard.text(t("stt.model.button.apply"), WHISPER_MODEL_CALLBACK.APPLY);
   }

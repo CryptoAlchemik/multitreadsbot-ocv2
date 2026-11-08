@@ -1,4 +1,5 @@
 import { interactionManager } from "../../interaction/manager.js";
+import type { ModelStatus } from "../../stt/availability.js";
 import type { SttSettings } from "../../stt/model.js";
 
 export const WHISPER_MODEL_MENU = "whisper_model";
@@ -9,6 +10,8 @@ export interface MenuState {
   userId: number;
   menuMessageId: number;
   staged: SttSettings;
+  /** Backend state of the staged model as last read. */
+  view: ModelStatus;
 }
 
 export function readMenuState(scopeKey: string): MenuState | null {
@@ -20,6 +23,7 @@ export function readMenuState(scopeKey: string): MenuState | null {
     userId: state.metadata.userId as number,
     menuMessageId: state.metadata.menuMessageId as number,
     staged: state.metadata.staged as SttSettings,
+    view: state.metadata.view as ModelStatus,
   };
 }
 
@@ -29,6 +33,7 @@ export function toMetadata(menu: MenuState): Record<string, unknown> {
     userId: menu.userId,
     menuMessageId: menu.menuMessageId,
     staged: menu.staged,
+    view: menu.view,
   };
 }
 

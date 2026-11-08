@@ -35,7 +35,9 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
 
 afterEach(async () => {
   await Promise.all(
-    servers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+    servers
+      .splice(0)
+      .map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
   );
 });
 
@@ -61,10 +63,11 @@ describe("createSttServiceClient status", () => {
       ok: true,
       value: {
         models: [
-          { id: "small", installed: false },
-          { id: "medium", installed: true },
+          { id: "small", installed: false, downloading: false, downloadError: null },
+          { id: "medium", installed: true, downloading: false, downloadError: null },
         ],
         downloadSupported: true,
+        prewarmSupported: null,
       },
     });
   });
@@ -82,8 +85,56 @@ describe("createSttServiceClient status", () => {
 
     expect(result).toEqual({
       ok: true,
-      value: { models: [{ id: "small", installed: null }], downloadSupported: false },
+      value: {
+        models: [{ id: "small", installed: null, downloading: false, downloadError: null }],
+        downloadSupported: false,
+        prewarmSupported: null,
+      },
     });
+  });
+
+  it("reads downloading, download_error and the prewarm capability and ignores unknown fields", async () => {
+    const backend = await startBackend((_request, response) =>
+      sendJson(response, 200, {
+        data: [
+          {
+            id: "medium",
+            installed: false,
+            downloading: true,
+            download_error: null,
+            future_field: { anything: true },
+          },
+          { id: "small", installed: false, download_error: "disk full" },
+        ],
+        capabilities: { download: true, prewarm: true, future: 1 },
+      }),
+    );
+    const client = createSttServiceClient({ baseUrl: backend.baseUrl, apiKey: "key-1" });
+
+    const result = await client.status();
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        models: [
+          { id: "medium", installed: false, downloading: true, downloadError: null },
+          { id: "small", installed: false, downloading: false, downloadError: "disk full" },
+        ],
+        downloadSupported: true,
+        prewarmSupported: true,
+      },
+    });
+  });
+
+  it("reports prewarm capability as null when the backend omits it", async () => {
+    const backend = await startBackend((_request, response) =>
+      sendJson(response, 200, { data: [{ id: "small", installed: true }] }),
+    );
+    const client = createSttServiceClient({ baseUrl: backend.baseUrl, apiKey: "key-1" });
+
+    const result = await client.status();
+
+    expect(result).toMatchObject({ ok: true, value: { prewarmSupported: null } });
   });
 
   it("reports unauthorized when the backend rejects the API key", async () => {
@@ -165,10 +216,10 @@ describe("createSttServiceClient response bodies", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) =>
       init?.method === "POST"
         ? new Response(body, { status: 409 })
-        : new Response(
-            JSON.stringify({ data: [], capabilities: { download: true } }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
+        : new Response(JSON.stringify({ data: [], capabilities: { download: true } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
     );
     const client = createSttServiceClient({ baseUrl: "http://stt.test/v1", apiKey: "key-1" });
 

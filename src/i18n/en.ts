@@ -963,6 +963,30 @@ export const en = {
   "stt.model.menu": "🎤 <b>Speech-to-text model</b>\n\nApplied: {applied}\nStaged: {staged}",
   "stt.model.apply_unavailable": "Applying changes is not available yet. Your choice stays staged.",
   "stt.model.pending_note": "Prewarm and idle minutes are not active yet: the service does not read them.",
+  "stt.model.idle_pending_note": "Idle minutes are not active yet: the service does not read them.",
+  "stt.model.state.installed": "Model state: installed on the speech service.",
+  "stt.model.state.not_installed": "Model state: not installed on the speech service.",
+  "stt.model.state.downloading": "Model state: downloading on the speech service…",
+  "stt.model.state.download_failed": "Model state: last download failed.",
+  "stt.model.state.unknown": "Model state: the speech service does not report it.",
+  "stt.model.state.unavailable": "Model state: speech service status is unavailable.",
+  "stt.model.explain_no_download":
+    "Download is not available: the speech service cannot download models yet.",
+  "stt.model.explain_unknown":
+    "Download and apply are unavailable until the service reports the model state.",
+  "stt.model.explain_unavailable":
+    "Download and apply are unavailable: the speech service cannot be reached or is not configured.",
+  "stt.model.button.download": "Download model",
+  "stt.model.button.retry_download": "Retry download",
+  "stt.model.button.prewarm_active": "Prewarm: {state}",
+  "stt.model.download_done": "🎤 Model <b>{model}</b> is installed. Refreshing the menu.",
+  "stt.model.download_timeout":
+    "🎤 Download of <b>{model}</b> is still running after 30 minutes. Check again later with /whisper_model.",
+  "stt.model.download_gone":
+    "🎤 The speech service no longer lists <b>{model}</b>. Check the service.",
+  "stt.model.download_running": "A download of this model is already running.",
+  "stt.model.not_installed_for_transcribe":
+    "🔴 The speech model is not installed on the service. Open /whisper_model to download it.",
   "stt.model.idle_invalid": "🔴 Send a whole number of minutes from 0 to 1000.",
   "stt.model.busy": "Another interaction is active in this chat. Finish it or wait for it to expire, then run /whisper_model again.",
   "stt.model.values": "{model}, prewarm {prewarm}, idle {idle} min",
@@ -1029,8 +1053,7 @@ export const en = {
   "book.status.completed": "🎉 All chapters of «{title}» have been synthesized!",
   "book.status.stopped": "⏹ Audiobook synthesis stopped.",
   "book.status.failed": "🔴 Error synthesizing chapter {current} «{title}»: {error}",
-  "book.status.restarted":
-    "🔄 Bot restarted. Press ▶️ to resume «{title}» from chapter {current}.",
+  "book.status.restarted": "🔄 Bot restarted. Press ▶️ to resume «{title}» from chapter {current}.",
   "book.not_your_book": "⚠️ Only the user who initiated this audiobook can control it.",
   "book.project_not_selected": "⚠️ No OpenCode project selected. Select a project first.",
   "book.part_caption": "🔊 {chapter} - part {part}/{total} ({duration})",

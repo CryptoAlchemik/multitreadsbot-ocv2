@@ -20,11 +20,16 @@ export interface SttModelState {
   id: SttModelId;
   /** `null` when the backend does not report install state for the model. */
   installed: boolean | null;
+  downloading: boolean;
+  /** Last download error reported by the backend, `null` when there is none. */
+  downloadError: string | null;
 }
 
 export interface SttServiceStatus {
   models: SttModelState[];
   downloadSupported: boolean;
+  /** `null` when the backend does not report the prewarm capability. */
+  prewarmSupported: boolean | null;
 }
 
 export interface SttServiceClient {
@@ -47,7 +52,14 @@ function parseModelEntry(entry: unknown): SttModelState[] {
   if (!isRecord(entry) || !isSttModelId(entry.id)) {
     return [];
   }
-  return [{ id: entry.id, installed: typeof entry.installed === "boolean" ? entry.installed : null }];
+  return [
+    {
+      id: entry.id,
+      installed: typeof entry.installed === "boolean" ? entry.installed : null,
+      downloading: entry.downloading === true,
+      downloadError: typeof entry.download_error === "string" ? entry.download_error : null,
+    },
+  ];
 }
 
 function parseStatus(body: unknown): SttServiceStatus | null {
@@ -58,6 +70,7 @@ function parseStatus(body: unknown): SttServiceStatus | null {
   return {
     models: body.data.flatMap(parseModelEntry),
     downloadSupported: capabilities.download === true,
+    prewarmSupported: typeof capabilities.prewarm === "boolean" ? capabilities.prewarm : null,
   };
 }
 

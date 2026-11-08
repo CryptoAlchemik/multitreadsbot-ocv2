@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import { downloadTelegramFileByUrl } from "../bot/utils/telegram-download.js";
 import { MAX_FILE_SIZE_BYTES } from "../bot/utils/file-download.js";
 import {
+  SttModelNotInstalledError,
   computeSttTimeoutMs,
   isSttConfigured,
   transcribeAudio,
@@ -236,6 +237,17 @@ export async function handleTranscribeMedia(
 
     await sendTranscriptReply(ctx, text);
   } catch (err) {
+    if (err instanceof SttModelNotInstalledError) {
+      logger.warn(`[Transcribe] STT model not installed: ${err.model}`);
+      await ctx.api
+        .editMessageText(
+          ctx.chat!.id,
+          statusMessage.message_id,
+          t("stt.model.not_installed_for_transcribe"),
+        )
+        .catch(() => {});
+      return;
+    }
     const errorMessage = err instanceof Error ? err.message : "unknown error";
     logger.error("[Transcribe] Failed to transcribe media:", err);
     await ctx.api
