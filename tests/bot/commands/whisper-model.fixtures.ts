@@ -1,7 +1,10 @@
 import type { CommandContext, Context, InlineKeyboard } from "grammy";
 import { vi } from "vitest";
 import type { SttApplyAdapter } from "../../../src/stt/apply.js";
+import type { DownloadTiming } from "../../../src/bot/commands/whisper-model-download.js";
+import type { SttModelId } from "../../../src/stt/model.js";
 import type {
+  SttModelState,
   SttServiceClient,
   SttServiceResult,
   SttServiceStatus,
@@ -51,10 +54,37 @@ export function unavailableAdapter(): SttApplyAdapter {
   return { apply: vi.fn().mockResolvedValue({ ok: false, reason: "not approved" }) };
 }
 
+export function modelEntry(
+  id: SttModelId,
+  installed: boolean | null,
+  overrides: Partial<SttModelState> = {},
+): SttModelState {
+  return { id, installed, downloading: false, downloadError: null, ...overrides };
+}
+
+export function statusResult(
+  models: SttModelState[],
+  options: { downloadSupported?: boolean; prewarmSupported?: boolean | null } = {},
+): SttServiceResult<SttServiceStatus> {
+  return {
+    ok: true,
+    value: {
+      models,
+      downloadSupported: options.downloadSupported ?? false,
+      prewarmSupported: options.prewarmSupported ?? null,
+    },
+  };
+}
+
+export type MockedServiceClient = SttServiceClient & {
+  status: ReturnType<typeof vi.fn>;
+  download: ReturnType<typeof vi.fn>;
+};
+
 export function fakeServiceClient(
   status: SttServiceResult<SttServiceStatus>,
   download: SttServiceResult<void> = { ok: true, value: undefined },
-): SttServiceClient & { download: ReturnType<typeof vi.fn> } {
+): MockedServiceClient {
   return {
     status: vi.fn().mockResolvedValue(status),
     download: vi.fn().mockResolvedValue(download),
@@ -63,25 +93,26 @@ export function fakeServiceClient(
 }
 
 export function readyServiceClient(): SttServiceClient & { download: ReturnType<typeof vi.fn> } {
-  return fakeServiceClient({
-    ok: true,
-    value: {
-      models: [
-        { id: "small", installed: true },
-        { id: "medium", installed: true },
-      ],
-      downloadSupported: false,
-    },
-  });
+  return fakeServiceClient(statusResult([modelEntry("small", true), modelEntry("medium", true)]));
 }
 
-export const MEDIUM_NOT_INSTALLED_WITH_DOWNLOAD: SttServiceResult<SttServiceStatus> = {
-  ok: true,
-  value: {
-    models: [
-      { id: "small", installed: true },
-      { id: "medium", installed: false },
-    ],
-    downloadSupported: true,
-  },
-};
+export const MEDIUM_NOT_INSTALLED_WITH_DOWNLOAD: SttServiceResult<SttServiceStatus> = statusResult(
+  [modelEntry("small", true), modelEntry("medium", false)],
+  { downloadSupported: true },
+);
+
+export const DOWNLOADING = statusResult([modelEntry("medium", false, { downloading: true })], {
+  downloadSupported: true,
+});
+export const INSTALLED = statusResult([modelEntry("medium", true)], { downloadSupported: true });
+export const FAILED = statusResult([modelEntry("medium", false, { downloadError: "disk full" })], {
+  downloadSupported: true,
+});
+
+export function instantTiming(): DownloadTiming {
+  return { sleep: async () => {} };
+}
+
+export function neverEndingTiming(): DownloadTiming {
+  return { sleep: () => new Promise<void>(() => {}) };
+}

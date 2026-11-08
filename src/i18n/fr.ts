@@ -35,6 +35,34 @@ export const fr: I18nDictionary = {
   "stt.model.menu": "🎤 <b>Modèle de reconnaissance vocale</b>\n\nAppliqué : {applied}\nEn attente : {staged}",
   "stt.model.apply_unavailable": "L'application des modifications n'est pas encore disponible. Votre choix reste en attente.",
   "stt.model.pending_note": "Le préchargement et les minutes d'inactivité ne sont pas encore actifs : le service ne les lit pas.",
+  "stt.model.idle_pending_note":
+    "Les minutes d'inactivité ne sont pas encore actives : le service ne les lit pas.",
+  "stt.model.state.installed": "État du modèle : installé sur le service de reconnaissance.",
+  "stt.model.state.not_installed":
+    "État du modèle : non installé sur le service de reconnaissance.",
+  "stt.model.state.downloading":
+    "État du modèle : téléchargement en cours sur le service de reconnaissance…",
+  "stt.model.state.download_failed": "État du modèle : le dernier téléchargement a échoué.",
+  "stt.model.state.unknown": "État du modèle : le service de reconnaissance ne le signale pas.",
+  "stt.model.state.unavailable":
+    "État du modèle : statut du service de reconnaissance indisponible.",
+  "stt.model.explain_no_download":
+    "Téléchargement indisponible : le service de reconnaissance ne peut pas encore télécharger de modèles.",
+  "stt.model.explain_unknown":
+    "Téléchargement et application indisponibles tant que le service ne signale pas l'état du modèle.",
+  "stt.model.explain_unavailable":
+    "Téléchargement et application indisponibles : le service de reconnaissance est injoignable ou non configuré.",
+  "stt.model.button.download": "Télécharger le modèle",
+  "stt.model.button.retry_download": "Relancer le téléchargement",
+  "stt.model.button.prewarm_active": "Préchargement : {state}",
+  "stt.model.download_done": "🎤 Le modèle <b>{model}</b> est installé. Mise à jour du menu.",
+  "stt.model.download_timeout":
+    "🎤 Le téléchargement de <b>{model}</b> est toujours en cours après 30 minutes. Vérifiez plus tard avec /whisper_model.",
+  "stt.model.download_gone":
+    "🎤 Le service de reconnaissance ne liste plus <b>{model}</b>. Vérifiez le service.",
+  "stt.model.download_running": "Un téléchargement de ce modèle est déjà en cours.",
+  "stt.model.not_installed_for_transcribe":
+    "🔴 Le modèle de reconnaissance n'est pas installé sur le service. Ouvrez /whisper_model pour le télécharger.",
   "stt.model.idle_invalid": "🔴 Envoyez un nombre entier de minutes entre 0 et 1000.",
   "stt.model.busy": "Une autre interaction est déjà active dans ce chat. Terminez-la ou attendez qu'elle expire, puis relancez /whisper_model.",
   "stt.model.values": "{model}, préchargement {prewarm}, inactivité {idle} min",
@@ -281,12 +309,12 @@ export const fr: I18nDictionary = {
   "status.line.server": "Server: {server}",
   "status.line.version": "Version : {version}",
   "status.line.bot_version": "Version du bot : {version}",
-   "status.stack.header": "🖥 Services du stack",
-   "status.stack.service": "{icon} {name}",
-   "status.stack.icon.running": "🟢",
-   "status.stack.icon.stopped": "🔴",
-   "status.stack.healthy": " (healthy)",
-   "status.stack.unhealthy": " (unhealthy)",
+  "status.stack.header": "🖥 Services du stack",
+  "status.stack.service": "{icon} {name}",
+  "status.stack.icon.running": "🟢",
+  "status.stack.icon.stopped": "🔴",
+  "status.stack.healthy": " (healthy)",
+  "status.stack.unhealthy": " (unhealthy)",
   "status.server_unavailable":
     "🔴 Le serveur OpenCode est indisponible\n\nUtilisez /opencode_start pour démarrer le serveur.",
   "opencode_start.starting": "🔄 Démarrage du serveur OpenCode...",

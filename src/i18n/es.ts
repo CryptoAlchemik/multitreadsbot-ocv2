@@ -717,6 +717,32 @@ export const es: I18nDictionary = {
   "stt.model.menu": "🎤 <b>Modelo de voz a texto</b>\n\nAplicado: {applied}\nPendiente: {staged}",
   "stt.model.apply_unavailable": "Aplicar cambios todavía no está disponible. Tu elección queda solo como pendiente.",
   "stt.model.pending_note": "La precarga y los minutos de inactividad aún no están activos: el servicio no los lee.",
+  "stt.model.idle_pending_note":
+    "Los minutos de inactividad aún no están activos: el servicio no los lee.",
+  "stt.model.state.installed": "Estado del modelo: instalado en el servicio de voz a texto.",
+  "stt.model.state.not_installed": "Estado del modelo: no instalado en el servicio de voz a texto.",
+  "stt.model.state.downloading": "Estado del modelo: descargándose en el servicio de voz a texto…",
+  "stt.model.state.download_failed": "Estado del modelo: la última descarga falló.",
+  "stt.model.state.unknown": "Estado del modelo: el servicio de voz a texto no lo informa.",
+  "stt.model.state.unavailable":
+    "Estado del modelo: estado del servicio de voz a texto no disponible.",
+  "stt.model.explain_no_download":
+    "Descarga no disponible: el servicio de voz a texto aún no puede descargar modelos.",
+  "stt.model.explain_unknown":
+    "Descarga y aplicar no están disponibles hasta que el servicio informe el estado del modelo.",
+  "stt.model.explain_unavailable":
+    "Descarga y aplicar no están disponibles: no se puede acceder al servicio de voz a texto o no está configurado.",
+  "stt.model.button.download": "Descargar modelo",
+  "stt.model.button.retry_download": "Reintentar descarga",
+  "stt.model.button.prewarm_active": "Precarga: {state}",
+  "stt.model.download_done": "🎤 El modelo <b>{model}</b> está instalado. Actualizando el menú.",
+  "stt.model.download_timeout":
+    "🎤 La descarga de <b>{model}</b> sigue en curso tras 30 minutos. Revísala más tarde con /whisper_model.",
+  "stt.model.download_gone":
+    "🎤 El servicio de voz a texto ya no lista <b>{model}</b>. Revisa el servicio.",
+  "stt.model.download_running": "Ya hay una descarga de este modelo en curso.",
+  "stt.model.not_installed_for_transcribe":
+    "🔴 El modelo de voz a texto no está instalado en el servicio. Abre /whisper_model para descargarlo.",
   "stt.model.idle_invalid": "🔴 Envía un número entero de minutos entre 0 y 1000.",
   "stt.model.busy": "Otra interacción está activa en este chat. Termínala o espera a que caduque y ejecuta /whisper_model de nuevo.",
   "stt.model.values": "{model}, precarga {prewarm}, inactividad {idle} min",

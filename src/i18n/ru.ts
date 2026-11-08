@@ -912,6 +912,30 @@ export const ru: I18nDictionary = {
   "stt.model.menu": "🎤 <b>Модель распознавания речи</b>\n\nПрименено: {applied}\nВыбрано: {staged}",
   "stt.model.apply_unavailable": "Применение изменений пока недоступно. Выбор сохраняется только как ожидающий.",
   "stt.model.pending_note": "Предзагрузка и минуты простоя пока не действуют: сервис их не читает.",
+  "stt.model.idle_pending_note": "Минуты простоя пока не действуют: сервис их не читает.",
+  "stt.model.state.installed": "Состояние модели: установлена на сервисе распознавания.",
+  "stt.model.state.not_installed": "Состояние модели: не установлена на сервисе распознавания.",
+  "stt.model.state.downloading": "Состояние модели: загружается на сервисе распознавания…",
+  "stt.model.state.download_failed": "Состояние модели: последняя загрузка завершилась ошибкой.",
+  "stt.model.state.unknown": "Состояние модели: сервис распознавания его не сообщает.",
+  "stt.model.state.unavailable": "Состояние модели: статус сервиса распознавания недоступен.",
+  "stt.model.explain_no_download":
+    "Загрузка недоступна: сервис распознавания пока не умеет загружать модели.",
+  "stt.model.explain_unknown":
+    "Загрузка и применение недоступны, пока сервис не сообщит состояние модели.",
+  "stt.model.explain_unavailable":
+    "Загрузка и применение недоступны: сервис распознавания не отвечает или не настроен.",
+  "stt.model.button.download": "Загрузить модель",
+  "stt.model.button.retry_download": "Повторить загрузку",
+  "stt.model.button.prewarm_active": "Предзагрузка: {state}",
+  "stt.model.download_done": "🎤 Модель <b>{model}</b> установлена. Обновляю меню.",
+  "stt.model.download_timeout":
+    "🎤 Загрузка <b>{model}</b> всё ещё идёт через 30 минут. Проверьте позже командой /whisper_model.",
+  "stt.model.download_gone":
+    "🎤 Сервис распознавания больше не показывает <b>{model}</b>. Проверьте сервис.",
+  "stt.model.download_running": "Загрузка этой модели уже выполняется.",
+  "stt.model.not_installed_for_transcribe":
+    "🔴 Модель распознавания не установлена на сервисе. Откройте /whisper_model, чтобы загрузить её.",
   "stt.model.idle_invalid": "🔴 Отправьте целое число минут от 0 до 1000.",
   "stt.model.busy": "В этом чате уже активно другое действие. Завершите его или дождитесь истечения и выполните /whisper_model снова.",
   "stt.model.values": "{model}, предзагрузка {prewarm}, простой {idle} мин",

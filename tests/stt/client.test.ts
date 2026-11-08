@@ -49,7 +49,12 @@ vi.mock("../../src/settings/manager.js", () => ({
   getSttSettings: getSttSettingsMock,
 }));
 
-import { computeSttTimeoutMs, isSttConfigured, transcribeAudio } from "../../src/stt/client.js";
+import {
+  SttModelNotInstalledError,
+  computeSttTimeoutMs,
+  isSttConfigured,
+  transcribeAudio,
+} from "../../src/stt/client.js";
 
 describe("computeSttTimeoutMs", () => {
   it("scales with duration: duration * 2 + 30 seconds", () => {
@@ -90,6 +95,10 @@ describe("isSttConfigured", () => {
     expect(isSttConfigured()).toBe(true);
   });
 });
+
+function transcribeError(): Promise<unknown> {
+  return transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga").catch((err: unknown) => err);
+}
 
 describe("transcribeAudio", () => {
   beforeEach(() => {
@@ -195,6 +204,28 @@ describe("transcribeAudio", () => {
     await expect(transcribeAudio(audioBuffer, "voice.oga")).rejects.toThrow(
       "STT API returned HTTP 429: Rate limit exceeded",
     );
+  });
+
+  it("throws a typed not-installed error on 409 model_not_installed", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ detail: "model_not_installed: medium" }, { status: 409 }),
+    );
+
+    const error = await transcribeError();
+
+    expect(error).toBeInstanceOf(SttModelNotInstalledError);
+    expect((error as SttModelNotInstalledError).model).toBe("medium");
+  });
+
+  it("keeps a plain error for other 409 responses", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("conflict", { status: 409, statusText: "Conflict" }),
+    );
+
+    const error = await transcribeError();
+
+    expect(error).not.toBeInstanceOf(SttModelNotInstalledError);
+    expect((error as Error).message).toBe("STT API returned HTTP 409: conflict");
   });
 
   it("throws when response has no text field", async () => {

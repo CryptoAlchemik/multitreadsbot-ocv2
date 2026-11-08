@@ -1,9 +1,8 @@
 # whisper-stt Service API Contract (bot side)
 
-Status: **proposed contract**. Only `POST /v1/audio/transcriptions` and `GET /v1/models`
-(without install state) and `GET /health` exist in `/var/opt/whisper-stt/server.py` today.
-The status, download and capability fields below are not implemented on the service yet.
-Until they are, the bot reports download and apply as unavailable and never offers a download.
+This is the contract the bot's typed client (`src/stt/service-client.ts`) expects. Fields the
+service does not send are read as unknown or unsupported, and unknown extra fields are ignored.
+A download is offered only when the service reports `capabilities.download === true`.
 
 ## Base URL and auth
 
@@ -23,19 +22,24 @@ Response `200`:
 {
   "object": "list",
   "data": [
-    { "id": "small", "installed": false },
-    { "id": "medium", "installed": true },
-    { "id": "large-v3-turbo", "installed": false }
+    { "id": "small", "installed": false, "downloading": false, "download_error": null },
+    { "id": "medium", "installed": true, "downloading": false, "download_error": null },
+    { "id": "large-v3-turbo", "installed": false, "downloading": true, "download_error": null }
   ],
-  "capabilities": { "download": true }
+  "capabilities": { "download": true, "prewarm": true }
 }
 ```
 
 - `data[].id` is one of `small`, `medium`, `large-v3-turbo`.
 - `data[].installed` is a boolean. It is `true` only when the model is in the local cache.
   If the service omits it, the bot treats install state as unknown and never offers a download.
+- `data[].downloading` is a boolean and defaults to `false` when omitted.
+- `data[].download_error` is a string or `null`. A non-null value means the last download failed
+  and the menu shows the message with a retry button.
 - `capabilities.download` is `true` only when `POST /v1/models/{id}/download` is implemented.
-  If absent or `false`, the download offer is never shown.
+  If absent or `false`, the download offer is never shown and the menu explains why.
+- `capabilities.prewarm` is `true` when the service honours `WHISPER_STT_PREWARM`. Only when it is
+  not `true` does the menu add the "(not active yet)" note to the prewarm and idle settings.
 
 ### `POST /v1/models/{id}/download` (download)
 
@@ -45,13 +49,21 @@ Response `200`:
 - `404`: unknown model id.
 - `401`: auth failure, see above.
 - Downloads are never started by the service on its own. Each one is triggered by a call.
-- Progress is read from `GET /v1/models` (`installed`, and a future `downloading` boolean).
+- Progress is read from `GET /v1/models` (`installed`, `downloading`, `download_error`).
+  The bot polls every 3 s for at most 30 min, and stops early once the model is installed, a
+  `download_error` appears, or the model is no longer listed.
 
 ### Apply (not an HTTP route)
 
 There is no apply endpoint. Applying settings means writing `stt.env` and restarting
 `whisper-stt.service`. That is a production action outside this contract and needs its own
 explicit approval. The bot adapter returns `apply_unavailable` and never calls the service.
+
+### Transcription on a model that is not installed
+
+`POST /v1/audio/transcriptions` returns `409` with `{"detail": "model_not_installed: <id>"}` when
+the requested model is not in the local cache. The bot throws `SttModelNotInstalledError` and tells
+the user to run `/whisper_model` to download it. Any other `409` stays a plain HTTP error.
 
 ### `GET /health`
 
@@ -81,8 +93,8 @@ The typed client in `src/stt/service-client.ts` maps failures to these reasons:
 2. **Idle TTL `0`.** The reaper runs every 60 s and unloads when idle time exceeds the TTL.
    With `0`, the model is unloaded at the next tick (up to 60 s after the last request),
    not immediately. Documented as the open point in the design spec.
-3. **No prewarm.** `WHISPER_STT_PREWARM` is not read by `server.py`.
-4. **Download and status endpoints** are missing. See the status and download sections above.
+3. **Prewarm** depends on the service reading `WHISPER_STT_PREWARM`. Until
+   `capabilities.prewarm` is `true`, the bot marks prewarm and idle settings "(not active yet)".
 
 ## Per-request model vs resident model
 

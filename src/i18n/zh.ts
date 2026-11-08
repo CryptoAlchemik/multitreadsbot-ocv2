@@ -640,6 +640,26 @@ export const zh: I18nDictionary = {
   "stt.model.menu": "🎤 <b>语音转文字模型</b>\n\n已应用：{applied}\n待应用：{staged}",
   "stt.model.apply_unavailable": "应用更改暂不可用，您的选择仅保存为待应用。",
   "stt.model.pending_note": "预加载和空闲分钟数暂未生效：服务尚未读取它们。",
+  "stt.model.idle_pending_note": "空闲分钟数暂未生效：服务尚未读取它。",
+  "stt.model.state.installed": "模型状态：已安装在语音服务上。",
+  "stt.model.state.not_installed": "模型状态：未安装在语音服务上。",
+  "stt.model.state.downloading": "模型状态：正在语音服务上下载…",
+  "stt.model.state.download_failed": "模型状态：上次下载失败。",
+  "stt.model.state.unknown": "模型状态：语音服务未报告该状态。",
+  "stt.model.state.unavailable": "模型状态：语音服务状态不可用。",
+  "stt.model.explain_no_download": "无法下载：语音服务暂不支持下载模型。",
+  "stt.model.explain_unknown": "在语音服务报告模型状态之前，无法下载或应用。",
+  "stt.model.explain_unavailable": "无法下载或应用：无法连接语音服务或服务未配置。",
+  "stt.model.button.download": "下载模型",
+  "stt.model.button.retry_download": "重试下载",
+  "stt.model.button.prewarm_active": "预加载：{state}",
+  "stt.model.download_done": "🎤 模型 <b>{model}</b> 已安装，正在刷新菜单。",
+  "stt.model.download_timeout":
+    "🎤 <b>{model}</b> 的下载在 30 分钟后仍在进行。请稍后用 /whisper_model 查看。",
+  "stt.model.download_gone": "🎤 语音服务不再列出 <b>{model}</b>，请检查服务。",
+  "stt.model.download_running": "该模型的下载已在进行中。",
+  "stt.model.not_installed_for_transcribe":
+    "🔴 语音服务上未安装该转写模型。请打开 /whisper_model 进行下载。",
   "stt.model.idle_invalid": "🔴 请发送 0 到 1000 之间的整数分钟数。",
   "stt.model.busy": "此聊天中已有其他进行中的操作。请先完成或等待其过期，然后重新执行 /whisper_model。",
   "stt.model.values": "{model}，预加载 {prewarm}，空闲 {idle} 分钟",
@@ -669,8 +689,7 @@ export const zh: I18nDictionary = {
     "📚 已创建有声书话题：{link}\n请将电子书文件（EPUB、FB2、TXT、PDF，20 MB 以内）发送到该话题。",
   "book.topic_created_no_link":
     "📚 已创建有声书话题。请打开它并发送您的电子书文件（EPUB、FB2、TXT、PDF，20 MB 以内）。",
-  "book.send_file_prompt":
-    "📖 请发送电子书文件。\n支持格式：EPUB、FB2、TXT、PDF（最大 20 MB）。",
+  "book.send_file_prompt": "📖 请发送电子书文件。\n支持格式：EPUB、FB2、TXT、PDF（最大 20 MB）。",
   "book.expecting_document": "📖 请以文件形式发送电子书（EPUB、FB2、TXT、PDF）。",
   "book.file_too_large": "⚠️ 文件过大（{size} MB）。Telegram Bot 限制为 20 MB。",
   "book.unsupported_format": "⚠️ 不支持的格式。支持格式：EPUB、FB2、TXT、PDF。",
@@ -680,8 +699,7 @@ export const zh: I18nDictionary = {
   "book.error_parse_failed": "⚠️ 解析电子书文件失败。",
   "book.error_generic": "🔴 处理电子书时出错：{error}",
   "book.toc_header": "📑 <b>目录：</b>",
-  "book.no_toc_split":
-    "📑 未找到目录。本书已拆分为 {count} 个逻辑部分（每部分约 2–3 万字）。",
+  "book.no_toc_split": "📑 未找到目录。本书已拆分为 {count} 个逻辑部分（每部分约 2–3 万字）。",
   "book.menu.title":
     "🔊 <b>有声书设置：</b>{title}\n章节/部分数：{count}\n\n请选择合成所用的模型和音色：",
   "book.menu.samples_checking": "🎧 正在将声音示例发送至您的私聊：已送达 {delivered}/{total}...",
