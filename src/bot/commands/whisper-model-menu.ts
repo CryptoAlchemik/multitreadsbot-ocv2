@@ -3,6 +3,10 @@ import { t } from "../../i18n/index.js";
 import { STT_APPLY_AVAILABLE } from "../../stt/apply.js";
 import { canOfferDownload, type ModelState, type ModelStatus } from "../../stt/availability.js";
 import { STT_MODEL_IDS, type SttSettings } from "../../stt/model.js";
+import {
+  buildGooglePrivacyNote,
+  buildProviderKeyboard,
+} from "./whisper-model-provider-keyboard.js";
 
 export const WHISPER_MODEL_CALLBACK_PREFIX = "wm:";
 
@@ -72,6 +76,13 @@ export function buildWhisperModelText(
   staged: SttSettings,
   view: ModelStatus,
 ): string {
+  const menu = t("stt.model.menu", {
+    applied: formatSttSettings(applied),
+    staged: formatSttSettings(staged),
+  });
+  if (staged.provider === "google") {
+    return `${menu}\n\n${buildGooglePrivacyNote()}${buildApplyNote()}`;
+  }
   const { line, explanation } = describeState(view.state);
   const notes = [line];
   if (explanation) {
@@ -81,15 +92,18 @@ export function buildWhisperModelText(
   if (!STT_APPLY_AVAILABLE) {
     notes.push(t("stt.model.apply_unavailable"));
   }
-  const menu = t("stt.model.menu", {
-    applied: formatSttSettings(applied),
-    staged: formatSttSettings(staged),
-  });
   return `${menu}\n\n${notes.join("\n")}`;
 }
 
+function buildApplyNote(): string {
+  return STT_APPLY_AVAILABLE ? "" : `\n${t("stt.model.apply_unavailable")}`;
+}
+
 export function buildWhisperModelKeyboard(staged: SttSettings, view: ModelStatus): InlineKeyboard {
-  const keyboard = new InlineKeyboard();
+  const keyboard = buildProviderKeyboard(staged);
+  if (staged.provider === "google") {
+    return keyboard.text(t("stt.model.button.cancel"), WHISPER_MODEL_CALLBACK.CANCEL);
+  }
   for (const model of STT_MODEL_IDS) {
     const label = model === staged.model ? `✅ ${model}` : model;
     keyboard.text(label, `${WHISPER_MODEL_CALLBACK.MODEL_PREFIX}${model}`);

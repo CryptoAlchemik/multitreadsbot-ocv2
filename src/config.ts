@@ -274,6 +274,8 @@ export const config = {
     model: getEnvVar("STT_MODEL", false) || "small",
     language: getEnvVar("STT_LANGUAGE", false),
     notePrompt: getEnvVar("STT_NOTE_PROMPT", false),
+    googleApiKey: getEnvVar("STT_GOOGLE_API_KEY", false),
+    googleApiUrl: getEnvVar("STT_GOOGLE_API_URL", false),
   },
   tts: {
     provider: getOptionalTtsProviderEnvVar("TTS_PROVIDER", "openai"),

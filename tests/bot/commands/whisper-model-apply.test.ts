@@ -135,7 +135,13 @@ describe("whisper_model apply (adapter connected)", () => {
       serviceClient: readyServiceClient(),
     });
 
-    const expected: SttSettings = { model: "small", prewarm: true, idleMinutes: 100 };
+    const expected: SttSettings = {
+      model: "small",
+      prewarm: true,
+      idleMinutes: 100,
+      provider: "local",
+      google: { model: "gemini-3.5-transcribe", mode: "verbatim" },
+    };
     expect(adapter.apply).toHaveBeenCalledWith(expected);
     expect(mocked.setSttSettings).toHaveBeenCalledWith(expected);
     expect(interactionManager.isActive(SCOPE_KEY)).toBe(false);

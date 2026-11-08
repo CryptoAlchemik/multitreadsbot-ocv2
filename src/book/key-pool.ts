@@ -14,6 +14,7 @@ const KNOWN_FIELDS = new Set([
   "key_name",
   "project",
   "tts_models",
+  "stt_models",
   "created",
   "project_number",
   "account",
@@ -48,6 +49,8 @@ export interface GeminiKeyListEntry {
 /** Internal entry; `apiKey` stays inside the lease and resolve API. */
 export interface GeminiKeyEntry extends GeminiKeyListEntry {
   apiKey: string;
+  /** STT models this key opted into via `stt_models`; empty means the key is not used for STT. */
+  sttModels: string[];
 }
 
 export interface GeminiKeySkip {
@@ -67,7 +70,9 @@ export class GeminiKeyPoolConfigError extends Error {
   }
 }
 
-type ParsedRecord = { ok: true; apiKey: string } | { ok: false; reason: GeminiKeySkipReason };
+type ParsedRecord =
+  | { ok: true; apiKey: string; sttModels: string[] }
+  | { ok: false; reason: GeminiKeySkipReason };
 
 interface CatalogInput {
   keysDir: string;
@@ -123,7 +128,15 @@ function parseRecord(raw: string): ParsedRecord {
   if (tts !== undefined && (!Array.isArray(tts) || tts.some((m) => typeof m !== "string"))) {
     return { ok: false, reason: "schema" };
   }
-  return { ok: true, apiKey: apiKey.trim() };
+  const stt = fields.stt_models;
+  if (stt !== undefined && (!Array.isArray(stt) || stt.some((m) => typeof m !== "string"))) {
+    return { ok: false, reason: "schema" };
+  }
+  return {
+    ok: true,
+    apiKey: apiKey.trim(),
+    sttModels: Array.isArray(stt) ? (stt as string[]) : [],
+  };
 }
 
 async function assertSafeDirectory(keysDir: string): Promise<void> {
@@ -185,7 +198,13 @@ async function buildCatalog({ keysDir, primaryKey, idSecret }: CatalogInput): Pr
   const primary = primaryKey.trim();
   if (primary) {
     seen.add(primary);
-    entries.push({ id: digestKey(idSecret, primary), label: "Primary key", isPrimary: true, apiKey: primary });
+    entries.push({
+      id: digestKey(idSecret, primary),
+      label: "Primary key",
+      isPrimary: true,
+      apiKey: primary,
+      sttModels: [],
+    });
   }
   if (!keysDir) {
     return { entries, skipped };
@@ -213,6 +232,7 @@ async function buildCatalog({ keysDir, primaryKey, idSecret }: CatalogInput): Pr
       label: `Key ${poolNumber}`,
       isPrimary: false,
       apiKey: result.apiKey,
+      sttModels: result.sttModels,
     });
   }
   logger.debug(`[BookKeyPool] Loaded ${entries.length} entries from ${keysDir}`);

@@ -1,6 +1,7 @@
 import { config } from "../config.js";
 import { getSttSettings } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
+import { transcribeWithGoogle } from "./google-transcribe.js";
 
 const STT_FALLBACK_TIMEOUT_MS = 120_000;
 
@@ -68,6 +69,17 @@ export async function transcribeAudio(
   filename: string,
   options?: TranscribeAudioOptions,
 ): Promise<SttResult> {
+  const settings = getSttSettings();
+  if (settings.provider === "google") {
+    const timeoutMs = options?.timeoutMs ?? computeSttTimeoutMs(options?.durationSeconds);
+    return transcribeWithGoogle(audioBuffer, filename, {
+      model: settings.google.model,
+      mode: settings.google.mode,
+      durationSeconds: options?.durationSeconds,
+      timeoutMs,
+    });
+  }
+
   if (!isSttConfigured()) {
     throw new Error("STT is not configured: STT_API_URL and STT_API_KEY are required");
   }

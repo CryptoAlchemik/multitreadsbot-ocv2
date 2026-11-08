@@ -26,6 +26,17 @@ const DOWNLOAD_KEYS: I18nKey[] = [
   "stt.model.download_gone",
   "stt.model.download_running",
   "stt.model.not_installed_for_transcribe",
+  "stt.google.button.mode",
+  "stt.google.status_no_key",
+  "stt.google.status_ready",
+  "stt.google.status_cooled",
+  "stt.google.privacyNote",
+  "stt.google.noKey",
+  "stt.google.rateLimited",
+  "stt.google.tooLong",
+  "stt.google.badInput",
+  "stt.google.timeout",
+  "stt.google.failed",
 ];
 
 function placeholders(text: string): string[] {

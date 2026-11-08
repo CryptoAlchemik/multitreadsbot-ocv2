@@ -260,6 +260,8 @@ Installed-mode config paths:
 | `STT_API_URL`                      | Whisper-compatible API base URL                                                      |    No    | -                        |
 | `STT_API_KEY`                      | API key for your STT provider                                                        |    No    | -                        |
 | `STT_MODEL`                        | Deprecated fallback for the STT model. Use `/whisper_model` in the General topic instead | No | `small` |
+| `STT_GOOGLE_API_KEY`               | Gemini API key for Google speech-to-text (`gemini-3.5-transcribe`); takes precedence over key-file keys | No | -                        |
+| `STT_GOOGLE_API_URL`               | Gemini API base URL override (testing only)                                          | No | `https://generativelanguage.googleapis.com/v1beta` |
 | `STT_LANGUAGE`                     | Optional language hint                                                               |    No    | -                        |
 | `TRANSCRIBE_DIRECTORY`             | Working directory for temporary OpenCode sessions of the transcription topic         |    No    | `/var/opt/opencode-scratch/transcribe` |
 | `TTS_API_URL`                      | TTS API base URL                                                                     |    No    | -                        |
@@ -300,6 +302,8 @@ Whisper-compatible examples:
 - Together: `https://api.together.xyz/v1`
 
 ### Transcription Topic
+
+Google speech-to-text is an opt-in alternative to the local Whisper service. In `/whisper_model`, choose Provider → Google, then pick the Gemini model and mode (verbatim by default, or smart). Voice audio is sent inline to Google's Gemini API, and the menu shows an approximate price per minute. The provider uses keys from the Gemini key file that list `"stt_models": ["gemini-3.5-transcribe"]` (keys without that field are never used for STT), or `STT_GOOGLE_API_KEY` when it is set. Audio is limited to 10 minutes and 20 MB. Rate-limited keys cool down until the provider's retry time. There is no automatic fallback to local: switch the provider back to Local at any time, and the change takes effect immediately without a restart.
 
 Send `/whisper_model` in the General topic to choose the speech-to-text model (`small` by default, `medium`, `large-v3-turbo`). The menu shows each model as installed, not installed, downloading, or unknown. When the service supports downloads, a not-installed model can be downloaded after you confirm; the menu follows its progress and reports success or failure. Applying the choice is not available yet: the menu shows the pending choice, and prewarm and idle minutes are marked as not active yet unless the service reports prewarm support. Transcription with a model that is not installed asks you to run `/whisper_model`.
 

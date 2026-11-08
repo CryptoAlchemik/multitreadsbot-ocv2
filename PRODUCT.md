@@ -157,6 +157,7 @@ Model picker behavior:
 - [x] Configurable batching of service messages (thinking + tool updates): recommended `>=2` sec for Telegram rate limits; `0` = immediate
 - [x] Configurable service message visibility via env flags (`HIDE_THINKING_MESSAGES`, `HIDE_TOOL_CALL_MESSAGES`)
 - [x] Voice/audio transcription via Whisper-compatible APIs (OpenAI/Groq/Together and compatible providers)
+- [x] Optional Google speech-to-text (`gemini-3.5-transcribe`, inline audio) selectable in `/whisper_model` (Provider → Google); local stays the default
 - [x] Transcription topic (`/whisper`): transcripts posted in a dedicated topic, with clean-up and summary buttons running in temporary OpenCode sessions (`TRANSCRIBE_DIRECTORY`)
 - [x] Optional global audio replies with `/tts` via OpenAI-compatible APIs
 - [x] `/tts` wizard card: on/off, TTS service, Gemini model (incl. 3.x Interactions API) and voice selection stored in `settings.json`

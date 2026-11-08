@@ -233,7 +233,13 @@ describe("createSttServiceClient apply", () => {
     const backend = await startBackend((_request, response) => sendJson(response, 200, {}));
     const client = createSttServiceClient({ baseUrl: backend.baseUrl, apiKey: "key-1" });
 
-    const result = await client.apply({ model: "medium", prewarm: false, idleMinutes: 100 });
+    const result = await client.apply({
+      provider: "local",
+      model: "medium",
+      prewarm: false,
+      idleMinutes: 100,
+      google: { model: "gemini-3.5-transcribe", mode: "verbatim" },
+    });
 
     expect(result).toEqual({ ok: false, reason: "apply_unavailable" });
     expect(backend.requests).toEqual([]);

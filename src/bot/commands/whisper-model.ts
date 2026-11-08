@@ -11,7 +11,6 @@ import {
 import { defaultSttServiceClient, readModelStatus } from "../../stt/availability.js";
 import { isSttModelId } from "../../stt/model.js";
 import type { SttServiceClient } from "../../stt/service-client.js";
-import { logger } from "../../utils/logger.js";
 import { getScopeKeyFromContext } from "../scope.js";
 import { isGeneralForumTopic } from "./transcribe.js";
 import {
@@ -20,6 +19,18 @@ import {
   realDownloadTiming,
   type DownloadTiming,
 } from "./whisper-model-download.js";
+import {
+  applyConfirmed,
+  applyOffer,
+  buildWhisperModelMenuText,
+  editMenu,
+  refreshView,
+  renderStaged,
+} from "./whisper-model-flow.js";
+import {
+  applyProviderCallback,
+  isProviderCallback,
+} from "./whisper-model-provider-keyboard.js";
 import {
   MENU_TIMEOUT_MS,
   readMenuState,
@@ -30,10 +41,7 @@ import {
 import {
   WHISPER_MODEL_CALLBACK,
   WHISPER_MODEL_CALLBACK_PREFIX,
-  buildWhisperModelConfirmKeyboard,
   buildWhisperModelKeyboard,
-  buildWhisperModelText,
-  formatSttSettings,
 } from "./whisper-model-menu.js";
 
 export interface WhisperModelDeps {
@@ -65,7 +73,7 @@ export async function openWhisperModelMenu(
   const applied = getSttSettings();
   const staged = { ...applied };
   const view = await readModelStatus(deps.serviceClient ?? defaultSttServiceClient(), staged.model);
-  const message = await ctx.reply(buildWhisperModelText(applied, staged, view), {
+  const message = await ctx.reply(await buildWhisperModelMenuText(applied, staged, view), {
     reply_markup: buildWhisperModelKeyboard(staged, view),
   });
 
@@ -85,91 +93,21 @@ export async function openWhisperModelMenu(
   );
 }
 
-async function editMenu(
-  ctx: Context,
-  text: string,
-  keyboard?: ReturnType<typeof buildWhisperModelKeyboard>,
-): Promise<void> {
-  await ctx
-    .editMessageText(text, keyboard ? { reply_markup: keyboard } : undefined)
-    .catch((err: unknown) => {
-      logger.warn("[WhisperModel] Could not edit the menu message", err);
-    });
-}
-
-async function renderStaged(ctx: Context, scopeKey: string, menu: MenuState): Promise<void> {
-  await editMenu(
-    ctx,
-    buildWhisperModelText(getSttSettings(), menu.staged, menu.view),
-    buildWhisperModelKeyboard(menu.staged, menu.view),
-  );
-  saveMenu(scopeKey, menu, "callback");
-}
-
-async function applyConfirmed(
+/** Provider, Google model and mode buttons persist at once; they do not go through Apply. */
+async function handleProviderCallback(
   ctx: Context,
   scopeKey: string,
   menu: MenuState,
-  deps: Required<Pick<WhisperModelDeps, "applyAdapter" | "serviceClient">>,
+  data: string,
 ): Promise<void> {
-  const view = await readModelStatus(deps.serviceClient, menu.staged.model);
-  if (view.state.kind !== "installed") {
-    await ctx.answerCallbackQuery({ text: t("stt.model.not_ready"), show_alert: true });
+  const next = applyProviderCallback(getSttSettings(), data);
+  if (next === null) {
+    await ctx.answerCallbackQuery();
     return;
   }
-
-  const result = await deps.applyAdapter.apply(menu.staged).catch((err: unknown) => {
-    logger.error("[WhisperModel] Apply adapter failed:", err);
-    return { ok: false as const, reason: "adapter error" };
-  });
-
-  if (!result.ok) {
-    logger.warn(`[WhisperModel] STT settings not applied: ${result.reason}`);
-    await ctx.answerCallbackQuery({ text: t("stt.model.apply_failed"), show_alert: true });
-    return;
-  }
-
-  await setSttSettings({ ...menu.staged });
-  interactionManager.clear(INTERACTION_CLEAR_REASON.MANUAL, scopeKey);
-  logger.info(`[WhisperModel] Applied STT settings: ${formatSttSettings(menu.staged)}`);
+  await setSttSettings({ ...next });
   await ctx.answerCallbackQuery();
-  await editMenu(ctx, t("stt.model.apply_done", { staged: formatSttSettings(menu.staged) }));
-}
-
-/** Re-reads the staged model's backend state and stores it with the menu. */
-async function refreshView(
-  scopeKey: string,
-  menu: MenuState,
-  client: SttServiceClient,
-): Promise<MenuState> {
-  const refreshed: MenuState = {
-    ...menu,
-    view: await readModelStatus(client, menu.staged.model),
-  };
-  saveMenu(scopeKey, refreshed, "callback");
-  return refreshed;
-}
-
-async function applyOffer(
-  ctx: Context,
-  scopeKey: string,
-  menu: MenuState,
-  client: SttServiceClient,
-): Promise<void> {
-  const refreshed = await refreshView(scopeKey, menu, client);
-  if (refreshed.view.state.kind !== "installed") {
-    await presentDownloadOffer(ctx, refreshed);
-    return;
-  }
-  await ctx.answerCallbackQuery();
-  await editMenu(
-    ctx,
-    t("stt.model.confirm", {
-      applied: formatSttSettings(getSttSettings()),
-      staged: formatSttSettings(menu.staged),
-    }),
-    buildWhisperModelConfirmKeyboard(),
-  );
+  await renderStaged(ctx, scopeKey, { ...menu, staged: next });
 }
 
 /** Handles `wm:` menu buttons. Staging never changes the applied settings; Apply does. */
@@ -193,6 +131,11 @@ export async function handleWhisperModelCallback(
     return true;
   }
   const client = deps.serviceClient ?? defaultSttServiceClient();
+
+  if (isProviderCallback(data)) {
+    await handleProviderCallback(ctx, scopeKey, menu, data);
+    return true;
+  }
 
   if (data.startsWith(WHISPER_MODEL_CALLBACK.MODEL_PREFIX)) {
     const model = data.slice(WHISPER_MODEL_CALLBACK.MODEL_PREFIX.length);
@@ -222,7 +165,7 @@ export async function handleWhisperModelCallback(
       await ctx.answerCallbackQuery();
       await editMenu(
         ctx,
-        `${buildWhisperModelText(getSttSettings(), menu.staged, menu.view)}\n\n${t("stt.model.idle_prompt")}`,
+        `${await buildWhisperModelMenuText(getSttSettings(), menu.staged, menu.view)}\n\n${t("stt.model.idle_prompt")}`,
         buildWhisperModelKeyboard(menu.staged, menu.view),
       );
       saveMenu(scopeKey, menu, "mixed");
