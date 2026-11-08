@@ -110,7 +110,7 @@ describe("transcribeWithGoogle", () => {
         baseUrl: "https://generativelanguage.googleapis.com/v1beta",
         model: "gemini-3.5-transcribe",
         mode: "verbatim",
-        languageCodes: ["ru"],
+        languageCodes: ["ru-RU"],
         durationSeconds: 5,
         timeoutMs: 40_000,
       }),
@@ -159,6 +159,29 @@ describe("transcribeWithGoogle", () => {
     expect(error).toBeInstanceOf(SttGoogleError);
     expect((error as SttGoogleError).kind).toBe("noKey");
     expect(mocks.transcribeWithGoogleClient).not.toHaveBeenCalled();
+  });
+
+  it("rejects audio over 600 seconds as tooLong before leasing a key or sending a request", async () => {
+    const error = await transcribeWithGoogle(AUDIO, "voice.oga", {
+      ...REQUEST,
+      durationSeconds: 601,
+    }).catch((e: unknown) => e);
+
+    expect((error as SttGoogleError).kind).toBe("tooLong");
+    expect(mocks.loadCatalogForConfig).not.toHaveBeenCalled();
+    expect(mocks.transcribeWithGoogleClient).not.toHaveBeenCalled();
+  });
+
+  it("reports tooLong, not noKey, for oversized audio when no key is available", async () => {
+    mocks.loadCatalogForConfig.mockResolvedValue({ entries: [], skipped: [] });
+    const oversized = Buffer.alloc(14 * 1024 * 1024 + 1);
+
+    const error = await transcribeWithGoogle(oversized, "voice.oga", REQUEST).catch(
+      (e: unknown) => e,
+    );
+
+    expect((error as SttGoogleError).kind).toBe("tooLong");
+    expect(mocks.loadCatalogForConfig).not.toHaveBeenCalled();
   });
 
   it("throws noKey when no catalog key opted into STT", async () => {

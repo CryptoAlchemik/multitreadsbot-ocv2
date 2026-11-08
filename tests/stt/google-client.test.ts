@@ -7,6 +7,7 @@ vi.mock("../../src/utils/logger.js", () => ({
 }));
 
 import {
+  GOOGLE_STT_MAX_BYTES,
   SttGoogleError,
   transcribeWithGoogleClient,
   type GoogleTranscribeOptions,
@@ -248,13 +249,28 @@ describe("transcribeWithGoogleClient", () => {
     expect(requests).toHaveLength(0);
   });
 
-  it("rejects audio over 20 MB before any request", async () => {
-    const oversized = Buffer.alloc(20 * 1024 * 1024 + 1);
+  it("accepts audio at the 14 MiB raw limit and sends it inline", async () => {
+    const atLimit = Buffer.alloc(GOOGLE_STT_MAX_BYTES);
+
+    const result = await transcribeWithGoogleClient(atLimit, "voice.oga", options());
+
+    expect(result.text).toBe("Привет, мир");
+    expect(requests).toHaveLength(1);
+  });
+
+  it("rejects audio one byte over the raw limit before any request", async () => {
+    const oversized = Buffer.alloc(GOOGLE_STT_MAX_BYTES + 1);
 
     const error = await transcribeError(oversized);
 
     expect(error.kind).toBe("tooLong");
     expect(requests).toHaveLength(0);
+  });
+
+  it("keeps the base64 request body under 20 MB at the raw limit", () => {
+    const base64Bytes = Math.ceil(GOOGLE_STT_MAX_BYTES / 3) * 4;
+
+    expect(base64Bytes).toBeLessThan(20 * 1000 * 1000);
   });
 
   it("rejects an unsupported file extension before any request", async () => {

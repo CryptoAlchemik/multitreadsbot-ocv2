@@ -3,7 +3,9 @@ import { getRetryAfterSeconds } from "../tts/provider-retry.js";
 import type { GoogleSttMode, GoogleSttModel } from "./google-selection.js";
 
 export const GOOGLE_STT_MAX_SECONDS = 600;
-export const GOOGLE_STT_MAX_BYTES = 20 * 1024 * 1024;
+// Raw audio limit. Base64 expands by 4/3, so 14 MiB raw is 19.6 MB of base64 and keeps the
+// whole inline request under Gemini's 20 MB request limit with JSON overhead.
+export const GOOGLE_STT_MAX_BYTES = 14 * 1024 * 1024;
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   ogg: "audio/ogg",
@@ -96,7 +98,8 @@ function buildTranscriptionConfig(options: GoogleTranscribeOptions): Record<stri
   return config;
 }
 
-function assertAcceptableAudio(
+/** Validates duration, size and format before any key is used; returns the audio MIME type. */
+export function assertAcceptableAudio(
   audio: Buffer,
   filename: string,
   durationSeconds: number | undefined,

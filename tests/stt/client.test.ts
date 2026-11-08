@@ -49,6 +49,12 @@ vi.mock("../../src/settings/manager.js", () => ({
   getSttSettings: getSttSettingsMock,
 }));
 
+const transcribeWithGoogleMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../../src/stt/google-transcribe.js", () => ({
+  transcribeWithGoogle: transcribeWithGoogleMock,
+}));
+
 import {
   SttModelNotInstalledError,
   computeSttTimeoutMs,
@@ -73,6 +79,7 @@ describe("isSttConfigured", () => {
     mockStt.apiKey = "";
     mockStt.model = "whisper-large-v3-turbo";
     mockStt.language = "";
+    getSttSettingsMock.mockReturnValue({ provider: "local", model: "small" });
   });
 
   it("returns false when both apiUrl and apiKey are empty", () => {
@@ -93,6 +100,44 @@ describe("isSttConfigured", () => {
     mockStt.apiUrl = "https://api.groq.com/openai/v1";
     mockStt.apiKey = "sk-test-key";
     expect(isSttConfigured()).toBe(true);
+  });
+
+  it("returns true for the Google provider without any local STT configuration", () => {
+    getSttSettingsMock.mockReturnValue({ provider: "google", model: "small" });
+
+    expect(isSttConfigured()).toBe(true);
+  });
+});
+
+describe("transcribeAudio Google routing", () => {
+  beforeEach(() => {
+    mockStt.apiUrl = "";
+    mockStt.apiKey = "";
+    vi.clearAllMocks();
+    getSttSettingsMock.mockReturnValue({
+      provider: "google",
+      model: "small",
+      google: { model: "gemini-3.5-transcribe", mode: "smart" },
+    });
+    transcribeWithGoogleMock.mockResolvedValue({ text: "привет" });
+  });
+
+  it("routes to Google without local STT_API_URL/STT_API_KEY", async () => {
+    const audio = Buffer.from("OggS");
+
+    const result = await transcribeAudio(audio, "voice.ogg", { durationSeconds: 7 });
+
+    expect(result).toEqual({ text: "привет" });
+    expect(transcribeWithGoogleMock).toHaveBeenCalledWith(
+      audio,
+      "voice.ogg",
+      expect.objectContaining({
+        model: "gemini-3.5-transcribe",
+        mode: "smart",
+        durationSeconds: 7,
+        timeoutMs: 44_000,
+      }),
+    );
   });
 });
 

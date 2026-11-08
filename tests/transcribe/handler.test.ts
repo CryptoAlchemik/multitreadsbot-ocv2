@@ -16,12 +16,17 @@ import {
 
 const mocked = vi.hoisted(() => ({
   getTranscribeSettings: vi.fn(() => ({ chatId: -100123, threadId: 555 })),
+  getSttSettings: vi.fn(() => ({ provider: "local", model: "small" })),
   runOneShotPrompt: vi.fn(),
 }));
 
 vi.mock("../../src/settings/manager.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/settings/manager.js")>();
-  return { ...actual, getTranscribeSettings: mocked.getTranscribeSettings };
+  return {
+    ...actual,
+    getTranscribeSettings: mocked.getTranscribeSettings,
+    getSttSettings: mocked.getSttSettings,
+  };
 });
 
 vi.mock("../../src/opencode/one-shot.js", () => ({
@@ -133,7 +138,10 @@ describe("handleTranscribeMedia", () => {
       transcribeAudio: transcribe,
     });
 
-    expect(transcribe).toHaveBeenCalledWith(expect.any(Buffer), "voice.ogg", { timeoutMs: 36_000 });
+    expect(transcribe).toHaveBeenCalledWith(expect.any(Buffer), "voice.ogg", {
+      durationSeconds: 3,
+      timeoutMs: 36_000,
+    });
     expect(ctx.reply).toHaveBeenLastCalledWith(
       "hello there",
       expect.objectContaining({
@@ -142,6 +150,29 @@ describe("handleTranscribeMedia", () => {
         reply_markup: expect.anything(),
       }),
     );
+  });
+
+  it("returns the localized tooLong message for a Google voice over 600 seconds before any request", async () => {
+    mocked.getSttSettings.mockReturnValue({
+      provider: "google",
+      model: "small",
+      google: { model: "gemini-3.5-transcribe", mode: "verbatim" },
+    } as never);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 601 } });
+
+    try {
+      await handleTranscribeMedia(ctx, {
+        isSttConfigured: () => true,
+        downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      });
+    } finally {
+      mocked.getSttSettings.mockReturnValue({ provider: "local", model: "small" });
+      fetchSpy.mockRestore();
+    }
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(-100123, 9, t("stt.google.tooLong"));
   });
 
   it("points the user to /whisper_model when the service reports the model is not installed", async () => {

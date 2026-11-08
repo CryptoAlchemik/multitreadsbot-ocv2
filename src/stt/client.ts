@@ -47,9 +47,14 @@ export function computeSttTimeoutMs(durationSeconds?: number): number {
 }
 
 /**
- * Returns true if STT is configured (API URL and API key are set).
+ * Returns true if an STT provider can be used. Google is selected in settings and its
+ * key availability is checked per request, so a missing key is reported by the Google
+ * path as `noKey`. Local needs STT_API_URL and STT_API_KEY.
  */
 export function isSttConfigured(): boolean {
+  if (getSttSettings().provider === "google") {
+    return true;
+  }
   return Boolean(config.stt.apiUrl && config.stt.apiKey);
 }
 
