@@ -9,6 +9,17 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-11-08
+
+### Added
+
+- model install state, download confirmation and progress polling in /whisper_model
+- localized 409 model_not_installed message pointing to /whisper_model
+
+### Changed
+
+- prewarm note is shown only when the STT service does not report prewarm capability
+
 ## [0.52.0] - 2026-11-07
 
 Commits: `bf3bac3`, `0904569`
@@ -604,7 +615,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.53.0...HEAD
+[0.53.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.50.0...v0.51.0
