@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-11-08
+
+### Added
+
+- opt-in Google Gemini speech-to-text provider in /whisper_model
+
+### Changed
+
+- local STT remains default; Google input guards and localized errors
+
 ## [0.53.0] - 2026-11-08
 
 Commits: `e1b0244`, `d120f2c`, `a8e632b`
@@ -617,7 +627,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.53.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.0...HEAD
+[0.54.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.51.0...v0.51.1
