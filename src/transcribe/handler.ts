@@ -224,6 +224,7 @@ export async function handleTranscribeMedia(
     const buffer = await download(fileUrl);
 
     const result = await transcribe(buffer, input.filename, {
+      durationSeconds: input.durationSeconds,
       timeoutMs: computeSttTimeoutMs(input.durationSeconds),
     });
     const text = result.text.trim();

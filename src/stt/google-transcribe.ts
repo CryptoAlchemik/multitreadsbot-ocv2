@@ -9,6 +9,8 @@ import {
   type GoogleTranscribeOptions,
 } from "./google-client.js";
 import type { GoogleSttMode, GoogleSttModel } from "./google-selection.js";
+import { toGeminiLanguageCodes } from "./google-language.js";
+import { assertAcceptableAudio } from "./google-client.js";
 
 const GEMINI_DEFAULT_API_URL = "https://generativelanguage.googleapis.com/v1beta";
 const ENV_KEY_ID = "stt-env-key";
@@ -34,6 +36,7 @@ export async function transcribeWithGoogle(
   filename: string,
   request: GoogleSttRequest,
 ): Promise<{ text: string }> {
+  assertAcceptableAudio(audio, filename, request.durationSeconds);
   const store = keyStore();
   const first = await leaseKey(request.model, store, new Set());
   if (!first) {
@@ -78,7 +81,7 @@ function runOnKey(
     baseUrl: config.stt.googleApiUrl || GEMINI_DEFAULT_API_URL,
     model: request.model,
     mode: request.mode,
-    languageCodes: config.stt.language ? [config.stt.language] : [],
+    languageCodes: config.stt.language ? toGeminiLanguageCodes(config.stt.language) : [],
     durationSeconds: request.durationSeconds,
     timeoutMs: request.timeoutMs,
   };

@@ -110,7 +110,8 @@ Prompts: `STT_NOTE_PROMPT` is free-form text for the local model. For Google, it
 ### 5.4 Cost and size guard
 
 - Max duration for Google: 10 min per voice message (config constant `GOOGLE_STT_MAX_SECONDS = 600`). Longer audio is rejected with a localized message before upload.
-- Max file size: 20 MB (conservative; well under the 1 h limit).
+- Max file size: 14 MiB raw audio. Inline base64 expands it by 4/3, so the request stays under Gemini's 20 MB inline request limit.
+- Language: Whisper codes such as `ru`/`en` map to BCP-47 (`ru-RU`/`en-US`) via `src/stt/google-language.ts`; other well-formed BCP-47 tags pass through.
 - Rationale: bounds paid usage per message; Telegram voice rarely exceeds this.
 
 ### 5.5 `/whisper_model` UI
