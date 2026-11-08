@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.54.0] - 2026-11-08
 
+Commits: `67428e3`, `1dd10c1`, `7bba513`, `57b0e36`
+
 ### Added
 
 - opt-in Google Gemini speech-to-text provider in /whisper_model
