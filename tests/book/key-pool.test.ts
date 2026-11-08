@@ -59,6 +59,28 @@ describe("loadGeminiKeyCatalog", () => {
     expect(catalog.entries[1].isPrimary).toBe(false);
   });
 
+  it("exposes stt_models per pool key and leaves keys without it unscoped for STT", async () => {
+    await writeKeyFile("opted.json", record(POOL_ONE, { stt_models: ["gemini-3.5-transcribe"] }));
+    await writeKeyFile("plain.json", record(POOL_TWO, { tts_models: ["gemini-2.5-flash-preview-tts"] }));
+
+    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+
+    expect(catalog.entries.map((entry) => entry.sttModels)).toEqual([
+      [],
+      ["gemini-3.5-transcribe"],
+      [],
+    ]);
+  });
+
+  it("skips a key file whose stt_models is not a string array", async () => {
+    await writeKeyFile("bad.json", record(POOL_ONE, { stt_models: "gemini-3.5-transcribe" }));
+
+    const catalog = await loadGeminiKeyCatalog({ keysDir: dir, primaryKey: PRIMARY, idSecret: ID_SECRET });
+
+    expect(catalog.entries.map((entry) => entry.label)).toEqual(["Primary key"]);
+    expect(catalog.skipped).toEqual([{ index: 0, reason: "schema" }]);
+  });
+
   it("drops pool keys equal to the primary key and duplicate pool keys", async () => {
     await writeKeyFile("a.json", record(PRIMARY));
     await writeKeyFile("b.json", record(POOL_ONE));

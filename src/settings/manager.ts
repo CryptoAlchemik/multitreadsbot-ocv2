@@ -9,8 +9,7 @@ import type { DevopsSettings } from "../devops/types.js";
 import type { TranscribeSettings } from "../transcribe/types.js";
 import {
   DEFAULT_STT_SETTINGS,
-  isSttModelId,
-  isValidSttIdleMinutes,
+  sanitizeSttSettingsValue,
   type SttSettings,
 } from "../stt/model.js";
 import {
@@ -1169,7 +1168,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
         : undefined,
     devops: sanitizeDevopsSettings(value.devops),
     transcribe: sanitizeTranscribeSettings(value.transcribe),
-    stt: sanitizeSttSettings(value.stt),
+    stt: sanitizeSttSettingsValue(value.stt),
     orchestrator: sanitizeOrchestratorSettings(value.orchestrator),
     projectTags: sanitizeProjectTags(value.projectTags),
     projectToolOutputModes: sanitizeProjectToolOutputModes(value.projectToolOutputModes),
@@ -2218,20 +2217,6 @@ function sanitizeTranscribeSettings(value: unknown): TranscribeSettings | undefi
   return { chatId, threadId };
 }
 
-function sanitizeSttSettings(value: unknown): SttSettings | undefined {
-  if (!isObject(value) || !isSttModelId(value.model)) {
-    return undefined;
-  }
-
-  return {
-    model: value.model,
-    prewarm: value.prewarm === true,
-    idleMinutes: isValidSttIdleMinutes(value.idleMinutes)
-      ? value.idleMinutes
-      : DEFAULT_STT_SETTINGS.idleMinutes,
-  };
-}
-
 const DEFAULT_ORCHESTRATOR_SETTINGS: OrchestratorSettings = {
   enabled: false,
   mode: "manual",
@@ -2386,7 +2371,7 @@ export async function setTranscribeTopic(chatId: number, threadId: number): Prom
 
 /** Applied (not staged) global STT settings used by the voice flow and the transcription topic. */
 export function getSttSettings(): SttSettings {
-  return sanitizeSttSettings(currentSettings.stt) ?? { ...DEFAULT_STT_SETTINGS };
+  return sanitizeSttSettingsValue(currentSettings.stt) ?? { ...DEFAULT_STT_SETTINGS };
 }
 
 export async function setSttSettings(settings: SttSettings): Promise<void> {

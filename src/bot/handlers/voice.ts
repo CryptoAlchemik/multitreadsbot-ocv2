@@ -7,6 +7,7 @@ import {
   type SttResult,
   type TranscribeAudioOptions,
 } from "../../stt/client.js";
+import { googleSttUserMessage } from "../../stt/google-user-message.js";
 import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
@@ -166,17 +167,14 @@ export async function handleVoiceMessage(ctx: Context, deps: VoiceMessageDeps): 
     await processPrompt(ctx, promptText, deps);
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : "unknown error";
+    const userMessage = googleSttUserMessage(err) ?? t("stt.error", { error: errorMessage });
     logger.error("[Voice] Error processing voice message:", err);
 
     try {
-      await ctx.api.editMessageText(
-        ctx.chat!.id,
-        statusMessage.message_id,
-        t("stt.error", { error: errorMessage }),
-      );
+      await ctx.api.editMessageText(ctx.chat!.id, statusMessage.message_id, userMessage);
     } catch {
       // If we can't edit the status message, try sending a new one
-      await ctx.reply(t("stt.error", { error: errorMessage })).catch(() => {});
+      await ctx.reply(userMessage).catch(() => {});
     }
   }
 }

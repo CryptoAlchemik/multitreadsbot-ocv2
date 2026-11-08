@@ -17,6 +17,7 @@ import { getCurrentVariant } from "../variant/manager.js";
 import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
+import { googleSttUserMessage } from "../stt/google-user-message.js";
 import { getTranscript, saveTranscript } from "./token-store.js";
 import {
   TRANSCRIPT_FIX_PROMPT,
@@ -250,12 +251,9 @@ export async function handleTranscribeMedia(
     }
     const errorMessage = err instanceof Error ? err.message : "unknown error";
     logger.error("[Transcribe] Failed to transcribe media:", err);
+    const userMessage = googleSttUserMessage(err) ?? t("transcribe.error", { error: errorMessage });
     await ctx.api
-      .editMessageText(
-        ctx.chat!.id,
-        statusMessage.message_id,
-        t("transcribe.error", { error: errorMessage }),
-      )
+      .editMessageText(ctx.chat!.id, statusMessage.message_id, userMessage)
       .catch(() => {});
   }
 }
