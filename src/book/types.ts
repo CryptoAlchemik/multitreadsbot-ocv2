@@ -56,6 +56,9 @@ export interface BookState {
   nextChapterIndex: number;
   awaitingContinue: boolean;
   chapterProgress?: BookChapterProgress;
+  finalAlbumSentGroups?: number[];
+  finalAlbumPhase?: "synthesizing" | "publishing_final_album" | "completed";
+  finalAlbumComplete?: boolean;
   sendIntermediateParts?: boolean;
   menuMessageId?: number;
   updatedAt: number;

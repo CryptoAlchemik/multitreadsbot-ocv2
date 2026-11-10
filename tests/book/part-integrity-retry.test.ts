@@ -29,6 +29,7 @@ vi.mock("../../src/book/synthesize.js", () => {
 
 import { synthesizeSubChunk, BookSynthesisError } from "../../src/book/synthesize.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
+import { spawn } from "node:child_process";
 
 vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/book/audio-join.js")>();
@@ -36,6 +37,14 @@ vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
 });
 
 const CHARS_PER_SECOND = 15;
+const validTestOgg = await new Promise<Buffer>((resolve, reject) => {
+  const encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-f", "ogg", "pipe:1"]);
+  const chunks: Buffer[] = [];
+  encoder.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+  encoder.once("error", reject);
+  encoder.once("close", (code) => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg exited: ${code}`)));
+  encoder.stdin.end(Buffer.alloc(24000 * 2, 0));
+});
 
 function makeValidWavForText(text: string): Buffer {
   const durationSec = Math.max(1, text.length / CHARS_PER_SECOND);
@@ -77,7 +86,7 @@ describe("book part integrity and retry reconciliation", () => {
     );
 
     vi.mocked(synthesizeSubChunk).mockImplementation(async (text) => okSubChunk(text));
-    vi.mocked(encodePcmToOgg).mockResolvedValue(Buffer.from("OggS-test"));
+    vi.mocked(encodePcmToOgg).mockResolvedValue(validTestOgg);
   });
 
   function makeApi() {

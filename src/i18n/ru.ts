@@ -1012,6 +1012,8 @@ export const ru: I18nDictionary = {
   "book.status.chapter_ready":
     "✅ Глава {current}/{total} «{title}» готова.\nПерейти к следующей главе «{nextTitle}»?",
   "book.status.completed": "🎉 Все главы книги «{title}» успешно озвучены!",
+  "book.status.album_failed": "⚠️ Аудио глав готово, но целостность или отправка полного аудиоальбома не удалась. Файлы сохранены; нажмите «Повторить», чтобы продолжить без повторного синтеза.",
+  "book.album_caption": "📚 {title} — аудиоальбом {part}",
   "book.status.stopped": "⏹ Озвучивание книги остановлено.",
   "book.status.failed": "🔴 Ошибка озвучивания главы {current} «{title}»: {error}",
   "book.status.restarted":

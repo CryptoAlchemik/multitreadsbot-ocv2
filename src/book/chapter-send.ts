@@ -1,17 +1,21 @@
 import { InlineKeyboard, InputFile, type Context } from "grammy";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { InputMediaBuilder } from "grammy";
 import { BOOK_CALLBACK_PREFIX, BOOK_AUDIO_SAMPLE_RATE } from "./types.js";
-import type { StoredBookState } from "./progress.js";
+import { getBookDataDir, type StoredBookState } from "./progress.js";
 import { BookSynthesisError } from "./synth-validate.js";
 import { AudioTooLargeError, concatWavToPcm, encodePcmToOgg } from "./audio-join.js";
-import { pcmDurationSec } from "./chapter-audio.js";
+import { fullChapterOggPath, isValidOggAudio, pcmDurationSec } from "./chapter-audio.js";
 import {
-  formatDuration,
   formatChapterAudioFileName,
+  normalizeTitle,
   sendAudioFileWithRetry,
   truncateCodePoints,
 } from "./text-utils.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
+import { formatDuration } from "./text-utils.js";
 
 const STATUS_THROTTLE_MS = 3_000;
 
@@ -48,12 +52,30 @@ export async function sendPart(
   });
 }
 
+export async function sendSavedFullChapter(
+  api: Context["api"],
+  book: StoredBookState,
+  chapterIndex: number,
+  chapterTitle: string,
+  ogg: Buffer,
+  durationSec: number,
+): Promise<void> {
+  await sendChapterAudio(api, book, {
+    name: `${chapterTitle} (full)`,
+    fileName: formatChapterAudioFileName({ chapterNumber: chapterIndex + 1, chapterTitle, bookTitle: book.title }),
+    ogg,
+    durationSec,
+    rawCaption: t("book.full_caption", { chapter: chapterTitle, duration: formatDuration(durationSec) }),
+  });
+}
+
 export async function sendFullChapter(
   api: Context["api"],
   book: StoredBookState,
   chapterIndex: number,
   chapterTitle: string,
   pcm: Buffer,
+  savedPath?: string,
 ): Promise<void> {
   const durationSec = pcmDurationSec(pcm);
   let ogg: Buffer;
@@ -67,6 +89,13 @@ export async function sendFullChapter(
     });
     return;
   }
+  if (savedPath) {
+    if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Encoded chapter OGG is invalid", "INVALID_AUDIO");
+    await fs.mkdir(path.dirname(savedPath), { recursive: true });
+    const tempPath = `${savedPath}.${process.pid}.tmp`;
+    await fs.writeFile(tempPath, ogg);
+    await fs.rename(tempPath, savedPath);
+  }
   const caption = t("book.full_caption", {
     chapter: chapterTitle,
     duration: formatDuration(durationSec),
@@ -78,6 +107,57 @@ export async function sendFullChapter(
     durationSec,
     rawCaption: caption,
   });
+}
+
+export async function sendFinalAlbumGroup(
+  api: Context["api"],
+  book: StoredBookState,
+  chapters: readonly { readonly index: number; readonly title: string; readonly durationSec: number }[],
+  groupIndex: number,
+): Promise<void> {
+  if (chapters.length === 1) {
+    const [chapter] = chapters;
+    if (!chapter) throw new BookSynthesisError("Final album chapter missing", "INVALID_AUDIO");
+    const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
+    if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Saved chapter OGG is invalid", "INVALID_AUDIO");
+    await sendAudioFileWithRetry(api, book.chatId, new InputFile(ogg, formatChapterAudioFileName({
+      chapterNumber: chapter.index + 1,
+      chapterTitle: chapter.title,
+      bookTitle: book.title,
+    })), {
+      message_thread_id: book.threadId,
+      title: truncateCodePoints(normalizeTitle(chapter.title), 64),
+      performer: truncateCodePoints(book.title, 64),
+      caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }),
+      duration: Math.round(chapter.durationSec),
+    });
+    return;
+  }
+  if (chapters.length > 10 || chapters.length < 2) {
+    throw new BookSynthesisError("Final album group size is invalid", "INVALID_AUDIO");
+  }
+  const media = [];
+  for (const [position, chapter] of chapters.entries()) {
+    const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
+    if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Saved chapter OGG is invalid", "INVALID_AUDIO");
+    const fileName = formatChapterAudioFileName({
+      chapterNumber: chapter.index + 1,
+      chapterTitle: chapter.title,
+      bookTitle: book.title,
+    });
+    media.push(InputMediaBuilder.audio(new InputFile(ogg, fileName), {
+      title: truncateCodePoints(normalizeTitle(chapter.title), 64),
+      performer: truncateCodePoints(book.title, 64),
+      ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
+      duration: Math.round(chapter.durationSec),
+    }));
+  }
+  try {
+    await api.sendMediaGroup(book.chatId, media, { message_thread_id: book.threadId });
+  } catch (err) {
+    logger.error("[BookDelivery] Failed to send final audiobook album group", err);
+    throw new BookSynthesisError("Telegram final album send failed", "TELEGRAM_SEND", undefined, err);
+  }
 }
 
 type ChapterAudio = {

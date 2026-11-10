@@ -18,6 +18,7 @@ import { runBookFlow } from "../../src/book/flow.js";
 import { synthesizeSubChunk } from "../../src/book/synthesize.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import { pcmToWav } from "../../src/tts/client.js";
+import { spawn } from "node:child_process";
 import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
 vi.mock("../../src/book/synthesize.js", () => {
@@ -38,6 +39,14 @@ vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
 });
 
 const NEWLINE_TITLE = "Введение\n\n\n\n\nСложные прогнозы и простые прогнозы";
+const validTestOgg = await new Promise<Buffer>((resolve, reject) => {
+  const encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-f", "ogg", "pipe:1"]);
+  const chunks: Buffer[] = [];
+  encoder.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+  encoder.once("error", reject);
+  encoder.once("close", (code) => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg exited: ${code}`)));
+  encoder.stdin.end(Buffer.alloc(24000 * 2, 0));
+});
 
 function wavForText(text: string) {
   const durationSec = text.length / 15;
@@ -163,7 +172,7 @@ describe("chapter delivery with a newline title", () => {
       const { wav, durationSec, retries, fallbackUsed } = wavForText(text);
       return { wav, durationSec, retries, fallbackUsed };
     });
-    vi.mocked(encodePcmToOgg).mockResolvedValue(Buffer.from("OggS-test"));
+    vi.mocked(encodePcmToOgg).mockResolvedValue(validTestOgg);
   });
 
   it("sends audio with a safe Unicode chapter filename and single-line metadata", async () => {

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import path from "node:path";
 import { runBookFlow, abortBookFlow, isBookFlowRunning, formatDuration } from "../../src/book/flow.js";
-import { saveBook, resetBookProgressState, getBook, getBookDataDir } from "../../src/book/progress.js";
+import { saveBook, resetBookProgressState, getBook, getBookDataDir, initBookProgressState, flushBookProgressState } from "../../src/book/progress.js";
 import { pcmToWav } from "../../src/tts/client.js";
 import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
@@ -22,7 +23,18 @@ vi.mock("../../src/book/synthesize.js", () => {
 });
 
 import { synthesizeSubChunk, BookSynthesisError } from "../../src/book/synthesize.js";
+import { BookSynthesisError as ValidatedBookSynthesisError } from "../../src/book/synth-validate.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
+import { spawn } from "node:child_process";
+
+const validTestOgg = await new Promise<Buffer>((resolve, reject) => {
+  const encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-f", "ogg", "pipe:1"]);
+  const chunks: Buffer[] = [];
+  encoder.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+  encoder.once("error", reject);
+  encoder.once("close", (code) => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg exited: ${code}`)));
+  encoder.stdin.end(Buffer.alloc(24000 * 2, 0));
+});
 
 // ffmpeg encoding of minutes of audio is too slow for unit tests; the Opus bytes are not asserted.
 vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
@@ -51,6 +63,7 @@ describe("book flow", () => {
 
   beforeEach(async () => {
     resetBookProgressState();
+    initBookProgressState(path.join(getBookDataDir(bookId), "book-state.json"));
     vi.clearAllMocks();
 
     bookDir = getBookDataDir(bookId);
@@ -59,13 +72,14 @@ describe("book flow", () => {
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-1.txt"), "Second chapter text", "utf8");
 
     vi.mocked(synthesizeSubChunk).mockImplementation(async (text) => okSubChunk(text));
-    vi.mocked(encodePcmToOgg).mockResolvedValue(Buffer.from("OggS-test"));
+    vi.mocked(encodePcmToOgg).mockResolvedValue(validTestOgg);
   });
 
   function makeApi() {
     return {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 100 }),
       sendAudio: vi.fn().mockResolvedValue({ message_id: 200 }),
+      sendMediaGroup: vi.fn().mockResolvedValue([]),
       editMessageText: vi.fn().mockResolvedValue(true),
       deleteMessage: vi.fn().mockResolvedValue(true),
     } as unknown as Parameters<typeof runBookFlow>[0];
@@ -97,6 +111,142 @@ describe("book flow", () => {
     expect(formatDuration(45)).toBe("0:45");
     expect(formatDuration(125)).toBe("2:05");
     expect(formatDuration(3665)).toBe("1:01:05");
+  });
+
+  it("does not resend an already delivered singleton album on retry", async () => {
+    saveSingleChapterBook({
+      nextChapterIndex: 1,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+      finalAlbumSentGroups: [0],
+    });
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(api.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("All chapters"), expect.anything());
+  });
+
+  it("persists successful groups and retries only the failed final album group", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    const statePath = path.join(bookDir, "book-state.json");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`),
+      validTestOgg,
+    )));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    initBookProgressState(statePath);
+    flushBookProgressState();
+
+    const firstApi = makeApi();
+    firstApi.sendMediaGroup
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("album group unavailable"));
+    await runBookFlow(firstApi, bookId);
+
+    expect(firstApi.sendMediaGroup).toHaveBeenCalledTimes(2);
+    expect(getBook(bookId)?.finalAlbumSentGroups).toEqual([0]);
+    const persisted = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+      books: Record<string, { finalAlbumSentGroups?: number[]; finalAlbumPhase?: string }>;
+    };
+    expect(persisted.books[bookId]?.finalAlbumSentGroups).toEqual([0]);
+    expect(persisted.books[bookId]?.finalAlbumPhase).toBe("publishing_final_album");
+
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const retryApi = makeApi();
+    await runBookFlow(retryApi, bookId);
+
+    expect(retryApi.sendMediaGroup).toHaveBeenCalledTimes(1);
+    expect(synthesizeSubChunk).not.toHaveBeenCalled();
+    expect(retryApi.sendAudio).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.finalAlbumSentGroups).toEqual([0, 1]);
+  });
+
+  it("resumes an explicitly publishing album without synthesizing an unfinished chapter", async () => {
+    saveSingleChapterBook({
+      nextChapterIndex: 0,
+      chapters: [
+        { index: 0, title: "Chapter 1", charCount: 18, status: "done" },
+        { index: 1, title: "Chapter 2", charCount: 18, status: "pending" },
+      ],
+      finalAlbumPhase: "publishing_final_album",
+    });
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+    await fs.writeFile(path.join(bookDir, "audio", "ch1-full.ogg"), validTestOgg);
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(synthesizeSubChunk).not.toHaveBeenCalled();
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.status).toBe("paused");
+  });
+
+  it("stops before publishing when the initial album phase checkpoint cannot be written", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg,
+    )));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    const checkpoint = vi.spyOn(fsSync, "writeFileSync");
+    checkpoint.mockImplementationOnce(() => { throw new Error("disk full"); });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    checkpoint.mockRestore();
+  });
+
+  it("keeps chapter audio files when final album validation fails", async () => {
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), Buffer.from("OggS-corrupt"));
+    saveSingleChapterBook({
+      nextChapterIndex: 1,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+    });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.status).toBe("paused");
+    expect(getBook(bookId)?.finalAlbumComplete).not.toBe(true);
+    await expect(fs.readFile(path.join(bookDir, "audio", "ch0-full.ogg"))).resolves.toEqual(Buffer.from("OggS-corrupt"));
+    expect(api.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("complete audiobook album"), expect.anything());
+  });
+
+  it("reuses a valid saved chapter OGG after the chapter send fails", async () => {
+    saveSingleChapterBook({ sendIntermediateParts: false });
+    vi.mocked(encodePcmToOgg).mockResolvedValue(validTestOgg);
+    const failedApi = makeApi();
+    failedApi.sendAudio.mockRejectedValueOnce(new Error("Telegram unavailable"));
+    await runBookFlow(failedApi, bookId);
+    const synthesisCount = vi.mocked(synthesizeSubChunk).mock.calls.length;
+
+    const retryApi = makeApi();
+    await runBookFlow(retryApi, bookId);
+
+    expect(vi.mocked(synthesizeSubChunk)).toHaveBeenCalledTimes(synthesisCount);
+    expect(retryApi.sendAudio).toHaveBeenCalledTimes(2);
   });
 
   it("sends the part and the full chapter, then pauses for continue confirmation", async () => {
@@ -281,8 +431,10 @@ describe("book flow", () => {
       chapters: [{ index: 0, title: "Limited Chapter", charCount: 10, status: "pending" }],
     });
 
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Short chapter text", "utf8");
+
     vi.mocked(synthesizeSubChunk).mockRejectedValueOnce(
-      new BookSynthesisError("TTS provider rate limit exhausted", "RATE_LIMIT"),
+      new ValidatedBookSynthesisError("TTS provider rate limit exhausted", "RATE_LIMIT"),
     );
 
     const api = makeApi();
@@ -323,8 +475,7 @@ describe("book flow", () => {
     expect(failedText).not.toContain("\n    at ");
   });
 
-  it("handles renumbered/skipped chapter indices correctly", async () => {
-    // Non-contiguous chapter index (e.g. 5)
+  it("preserves chapter delivery but rejects non-contiguous indices for the final album", async () => {
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-5.txt"), "Renumbered text", "utf8");
 
     saveSingleChapterBook({
@@ -340,6 +491,8 @@ describe("book flow", () => {
     expect(updated?.nextChapterIndex).toBe(1);
     expect(updated?.chapters[0].status).toBe("done");
     expect(synthesizeSubChunk).toHaveBeenCalledWith("Renumbered text", expect.anything());
+    expect(api.sendAudio).toHaveBeenCalledTimes(1);
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
   });
 
   it("resets running chapter and sets awaitingContinue=true on user Stop", async () => {
@@ -425,7 +578,7 @@ describe("book flow", () => {
     const retryApi = makeApi();
     await runBookFlow(retryApi, bookId);
 
-    expect(audioCaptions(retryApi)).toEqual([
+    expect(audioCaptions(retryApi).slice(0, 2)).toEqual([
       expect.stringContaining("Chapter 1 - part 2/2"),
       expect.stringContaining("Chapter 1 - full chapter"),
     ]);
@@ -457,7 +610,7 @@ describe("book flow", () => {
     const retryApi = makeApi();
     await runBookFlow(retryApi, bookId);
 
-    expect(audioCaptions(retryApi)).toEqual([expect.stringContaining("Chapter 1 - full chapter")]);
+    expect(audioCaptions(retryApi).slice(0, 1)).toEqual([expect.stringContaining("Chapter 1 - full chapter")]);
     expect(getBook(bookId)?.chapters[0].status).toBe("done");
   });
 });

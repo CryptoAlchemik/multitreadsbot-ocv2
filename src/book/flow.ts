@@ -8,9 +8,10 @@ import {
   saveBook,
   getBookDataDir,
   cleanupBookFiles,
+  flushBookProgressState,
   type StoredBookState,
 } from "./progress.js";
-import { BookSynthesisError } from "./synthesize.js";
+import { BookSynthesisError } from "./synth-validate.js";
 import { BookGeminiKeyCoolingError, BookGeminiKeyUnavailableError } from "./key-gate.js";
 import { formatCooldownAvailability } from "./key-cooldown-time.js";
 import { config } from "../config.js";
@@ -19,6 +20,9 @@ import { formatDuration } from "./text-utils.js";
 import { formatBookError } from "./error-format.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
+import { buildAlbumBatches, validateAlbumMetadata } from "./final-album.js";
+import { fullChapterOggPath, isValidOggAudio } from "./chapter-audio.js";
+import { sendFinalAlbumGroup } from "./chapter-send.js";
 
 export { formatDuration };
 
@@ -44,15 +48,14 @@ export async function runBookFlow(api: Context["api"], bookId: string): Promise<
   try {
     while (!controller.signal.aborted) {
       const book = getBook(bookId);
-      if (!book || book.nextChapterIndex >= book.chapters.length) {
-        if (book) {
-          book.status = "done";
-          saveBook(book);
-          await api.sendMessage(book.chatId, t("book.status.completed", { title: book.title }), {
-            message_thread_id: book.threadId,
-          });
-          void cleanupBookFiles(book.id);
-        }
+      if (!book) break;
+      if (book.finalAlbumPhase === "publishing_final_album" || book.nextChapterIndex >= book.chapters.length) {
+        book.finalAlbumPhase = "publishing_final_album";
+        saveBook(book);
+        flushBookProgressState(true);
+        const delivered = await publishFinalAlbum(api, book);
+        if (!delivered) break;
+        await completeBook(api, book);
         break;
       }
 
@@ -72,15 +75,14 @@ export async function runBookFlow(api: Context["api"], bookId: string): Promise<
       const updated = getBook(bookId);
       if (!updated) break;
       updated.nextChapterIndex += 1;
+      if (updated.nextChapterIndex >= updated.chapters.length) updated.finalAlbumPhase = "publishing_final_album";
       saveBook(updated);
 
       if (updated.nextChapterIndex >= updated.chapters.length) {
-        updated.status = "done";
-        saveBook(updated);
-        await api.sendMessage(updated.chatId, t("book.status.completed", { title: updated.title }), {
-          message_thread_id: updated.threadId,
-        });
-        void cleanupBookFiles(updated.id);
+        flushBookProgressState(true);
+        const delivered = await publishFinalAlbum(api, updated);
+        if (!delivered) break;
+        await completeBook(api, updated);
         break;
       }
 
@@ -96,9 +98,81 @@ export async function runBookFlow(api: Context["api"], bookId: string): Promise<
       throw new BookSynthesisError("Synthesis aborted", "ABORTED");
     }
   } catch (err) {
-    await handleFlowError(api, bookId, err);
+    const failedBook = getBook(bookId);
+    if (failedBook && (failedBook.finalAlbumPhase === "publishing_final_album" || failedBook.nextChapterIndex >= failedBook.chapters.length) &&
+      failedBook.chapters.every((chapter) => chapter.status === "done")) {
+      failedBook.status = "paused";
+      failedBook.awaitingContinue = true;
+      failedBook.autoContinue = false;
+      saveBook(failedBook);
+      await api.sendMessage(failedBook.chatId, t("book.status.album_failed"), {
+        message_thread_id: failedBook.threadId,
+        reply_markup: buildFailureKeyboard(failedBook.id),
+      });
+    } else {
+      await handleFlowError(api, bookId, err);
+    }
   } finally {
     activeControllers.delete(bookId);
+  }
+}
+
+async function completeBook(api: Context["api"], book: StoredBookState): Promise<void> {
+  book.status = "done";
+  book.finalAlbumPhase = "completed";
+  book.finalAlbumComplete = true;
+  saveBook(book);
+  flushBookProgressState(true);
+  await api.sendMessage(book.chatId, t("book.status.completed", { title: book.title }), {
+    message_thread_id: book.threadId,
+  });
+  void cleanupBookFiles(book.id);
+}
+
+async function publishFinalAlbum(api: Context["api"], book: StoredBookState): Promise<boolean> {
+  try {
+    const ordered = validateAlbumMetadata(book.chapters, book.chapters.length);
+    const batches = buildAlbumBatches(ordered);
+    const sent = new Set(book.finalAlbumSentGroups ?? []);
+    for (const chapter of ordered) {
+      const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
+      if (!(await isValidOggAudio(ogg))) {
+        throw new BookSynthesisError("Whole-book audio integrity check failed", "INVALID_AUDIO");
+      }
+    }
+    for (const [groupIndex, batch] of batches.entries()) {
+      if (sent.has(groupIndex)) continue;
+      for (const chapter of batch) {
+        const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
+        if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Whole-book audio integrity check failed", "INVALID_AUDIO");
+      }
+      const metadata = batch.map((chapter) => ({
+        index: chapter.index,
+        title: chapter.title,
+        durationSec: chapter.charCount / 15,
+      }));
+      await sendFinalAlbumGroup(api, book, metadata, groupIndex);
+      sent.add(groupIndex);
+      book.finalAlbumSentGroups = [...sent].sort((left, right) => left - right);
+      saveBook(book);
+      flushBookProgressState(true);
+    }
+    return true;
+  } catch (error) {
+    if (error instanceof BookSynthesisError && error.code === "INVALID_AUDIO") {
+      logger.warn("[BookFlow] Final audiobook album failed integrity validation", error);
+      book.status = "paused";
+      book.awaitingContinue = true;
+      book.autoContinue = false;
+      saveBook(book);
+      await api.sendMessage(book.chatId, t("book.status.album_failed"), {
+        message_thread_id: book.threadId,
+        reply_markup: buildFailureKeyboard(book.id),
+      });
+    } else {
+      throw error;
+    }
+    return false;
   }
 }
 
