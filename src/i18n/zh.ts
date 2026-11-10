@@ -731,6 +731,8 @@ export const zh: I18nDictionary = {
   "book.status.chapter_ready":
     "✅ 章节 {current}/{total}《{title}》已就绪。\n是否继续合成下一章《{nextTitle}》？",
   "book.status.completed": "🎉《{title}》的所有章节均已合成完毕！",
+  "book.status.album_failed": "⚠️ 章节音频已生成，但完整有声书专辑未能通过校验或发送。文件已保留；点击重试即可继续，无需重新合成章节。",
+  "book.album_caption": "📚 {title} — 有声书专辑 {part}",
   "book.status.stopped": "⏹ 有声书合成已停止。",
   "book.status.failed": "🔴 合成章节 {current}《{title}》出错：{error}",
   "book.status.restarted": "🔄 Bot 已重启。点击 ▶️ 继续从章节 {current} 合成《{title}》。",

@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import type { Context } from "grammy";
 import type { BookChapterProgress } from "./types.js";
 import { getBookDataDir, saveBook, type StoredBookState } from "./progress.js";
@@ -8,13 +9,15 @@ import { concatWavToPcm } from "./audio-join.js";
 import {
   assertChapterDuration,
   discardChapterAudio,
+  fullChapterOggPath,
+  isValidOggAudio,
   pcmDurationSec,
   reconcileChapterCache,
   subChunkWavPath,
   validateSubChunkWav,
   writeSubChunkWav,
 } from "./chapter-audio.js";
-import { createStatusReporter, sendFullChapter, sendPart } from "./chapter-send.js";
+import { createStatusReporter, sendFullChapter, sendPart, sendSavedFullChapter } from "./chapter-send.js";
 import { normalizeTitle } from "./text-utils.js";
 import { formatBookProgressLabel } from "./progress-label.js";
 
@@ -143,8 +146,16 @@ export async function deliverChapter(
     const pcm = concatWavToPcm(wavs, PART_SILENCE_MS);
     assertChapterDuration(pcmDurationSec(pcm), text);
 
-    if (!progress.fullSent) {
-      await sendFullChapter(api, book, chapterIndex, chapterTitle, pcm);
+    const fullOggPath = fullChapterOggPath(bookDir, chapterIndex);
+    const saved = await readValidFullOgg(fullOggPath);
+    if (saved) {
+      if (!progress.fullSent) {
+        await sendSavedFullChapter(api, book, chapterIndex, chapterTitle, saved, pcmDurationSec(pcm));
+        progress.fullSent = true;
+        saveBook(book);
+      }
+    } else {
+      await sendFullChapter(api, book, chapterIndex, chapterTitle, pcm, fullOggPath);
       progress.fullSent = true;
       saveBook(book);
     }
@@ -158,9 +169,20 @@ export async function deliverChapter(
     await status.clear();
   }
 
-  await discardChapterAudio(bookDir);
+  if (book.finalAlbumComplete) await discardChapterAudio(bookDir);
   delete book.chapterProgress;
   saveBook(book);
+}
+
+
+async function readValidFullOgg(fullOggPath: string): Promise<Buffer | null> {
+  try {
+    const ogg = await fs.readFile(fullOggPath);
+    return await isValidOggAudio(ogg) ? ogg : null;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 /** Keeps progress only for the same chapter and split; otherwise starts over. */

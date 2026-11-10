@@ -821,6 +821,8 @@ export const es: I18nDictionary = {
   "book.status.chapter_ready":
     "✅ Capítulo {current}/{total} «{title}» listo.\n¿Continuar con el siguiente capítulo «{nextTitle}»?",
   "book.status.completed": "🎉 ¡Todos los capítulos de «{title}» han sido sintetizados!",
+  "book.status.album_failed": "⚠️ El audio de los capítulos está listo, pero no se pudo validar o enviar el álbum completo. Los archivos se conservaron; pulsa «Reintentar» para continuar sin volver a sintetizar.",
+  "book.album_caption": "📚 {title} — álbum de audiolibro {part}",
   "book.status.stopped": "⏹ Síntesis de audiolibro detenida.",
   "book.status.failed": "🔴 Error al sintetizar capítulo {current} «{title}»: {error}",
   "book.status.restarted":

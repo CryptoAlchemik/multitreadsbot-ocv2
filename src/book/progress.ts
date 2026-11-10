@@ -34,8 +34,11 @@ function threadKey(chatId: number, threadId: number): string {
   return `${chatId}:${threadId}`;
 }
 
-function writeStateNow(): void {
-  if (!storagePath) return;
+function writeStateNow(critical = false): boolean {
+  if (!storagePath) {
+    if (critical) throw new Error("Book progress storage is not initialized");
+    return false;
+  }
 
   const state: PersistedState = {
     books: Object.fromEntries(booksById),
@@ -46,8 +49,11 @@ function writeStateNow(): void {
     fs.mkdirSync(path.dirname(storagePath), { recursive: true });
     fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
     fs.renameSync(tmpPath, storagePath);
+    return true;
   } catch (error) {
     logger.warn("[BookProgress] Failed to persist book state", error);
+    if (critical) throw error;
+    return false;
   }
 }
 
@@ -100,12 +106,12 @@ export function healStoredTitles(book: StoredBookState): StoredBookState {
   };
 }
 
-export function flushBookProgressState(): void {
+export function flushBookProgressState(critical = false): void {
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
-  writeStateNow();
+  writeStateNow(critical);
 }
 
 export function resetBookProgressState(): void {

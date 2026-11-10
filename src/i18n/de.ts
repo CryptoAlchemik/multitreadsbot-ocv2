@@ -826,6 +826,8 @@ export const de: I18nDictionary = {
   "book.status.chapter_ready":
     "✅ Kapitel {current}/{total} «{title}» ist bereit.\nMit nächstem Kapitel «{nextTitle}» fortfahren?",
   "book.status.completed": "🎉 Alle Kapitel von «{title}» wurden synthetisiert!",
+  "book.status.album_failed": "⚠️ Die Kapitel-Audios sind bereit, aber das vollständige Hörbuchalbum konnte nicht geprüft oder zugestellt werden. Die Dateien bleiben gespeichert; mit „Erneut versuchen“ ohne erneute Synthese fortfahren.",
+  "book.album_caption": "📚 {title} — Hörbuchalbum {part}",
   "book.status.stopped": "⏹ Hörbuch-Synthese angehalten.",
   "book.status.failed": "🔴 Fehler bei Synthese von Kapitel {current} «{title}»: {error}",
   "book.status.restarted":

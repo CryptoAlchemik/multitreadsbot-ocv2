@@ -1062,6 +1062,8 @@ export const en = {
   "book.status.chapter_ready":
     "✅ Chapter {current}/{total} «{title}» is ready.\nProceed to next chapter «{nextTitle}»?",
   "book.status.completed": "🎉 All chapters of «{title}» have been synthesized!",
+  "book.status.album_failed": "⚠️ The chapter audio is ready, but the complete audiobook album could not be validated or delivered. Your audio is saved; use Retry to continue without re-synthesizing chapters.",
+  "book.album_caption": "📚 {title} — audiobook album {part}",
   "book.status.stopped": "⏹ Audiobook synthesis stopped.",
   "book.status.failed": "🔴 Error synthesizing chapter {current} «{title}»: {error}",
   "book.status.restarted": "🔄 Bot restarted. Press ▶️ to resume «{title}» from chapter {current}.",

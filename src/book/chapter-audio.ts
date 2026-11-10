@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
 import { parseWavInfo, type WavInfo } from "./audio-join.js";
 import {
@@ -20,6 +22,47 @@ export interface ReconciledChapterCache {
 
 export function subChunkWavPath(bookDir: string, chapterIndex: number, subIndex: number): string {
   return path.join(bookDir, "audio", `ch${chapterIndex}-sub${subIndex}.wav`);
+}
+
+export function fullChapterOggPath(bookDir: string, chapterIndex: number): string {
+  return path.join(bookDir, "audio", `ch${chapterIndex}-full.ogg`);
+}
+
+export async function isValidOggAudio(ogg: Buffer): Promise<boolean> {
+  if (
+    ogg.length < 28 ||
+    ogg.length > 50 * 1024 * 1024 ||
+    ogg.toString("ascii", 0, 4) !== "OggS" ||
+    ogg[4] !== 0
+  ) return false;
+  const args = ["-hide_banner", "-loglevel", "error", "-xerror", "-i", "pipe:0", "-f", "null", "-"];
+  return new Promise((resolve, reject) => {
+    try {
+      const child = spawn(config.tts.ffmpegPath || "ffmpeg", args, { stdio: ["pipe", "ignore", "pipe"] });
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill("SIGKILL");
+      }, 30_000);
+      child.stderr.resume();
+      child.once("error", (error) => {
+        clearTimeout(timer);
+        reject(new BookSynthesisError("ffmpeg is unavailable for audio validation", "TIMEOUT", undefined, error));
+      });
+      child.once("close", (code) => {
+        clearTimeout(timer);
+        if (timedOut) {
+          reject(new BookSynthesisError("ffmpeg timed out validating audio", "TIMEOUT"));
+          return;
+        }
+        resolve(code === 0);
+      });
+      child.stdin.once("error", () => undefined);
+      child.stdin.end(ogg);
+    } catch {
+      reject(new BookSynthesisError("Unable to start ffmpeg audio validation", "TIMEOUT"));
+    }
+  });
 }
 
 /**

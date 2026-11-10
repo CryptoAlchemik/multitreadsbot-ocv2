@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pcmToWav } from "../../src/tts/client.js";
+import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import {
+  isValidOggAudio,
   readCachedSubChunk,
   reconcileChapterCache,
   validateSubChunkWav,
@@ -16,6 +18,15 @@ function makeWav(durationSec: number, sampleRate = 24000, channels = 1): Buffer 
 }
 
 describe("chapter-audio", () => {
+  describe("isValidOggAudio", () => {
+    it("accepts a fully decodable OGG and rejects truncated OGG payload", async () => {
+      const valid = await encodePcmToOgg(Buffer.alloc(24000 * 2, 0), 24000);
+
+      await expect(isValidOggAudio(valid)).resolves.toBe(true);
+      await expect(isValidOggAudio(valid.subarray(0, Math.floor(valid.length / 2)))).resolves.toBe(false);
+    });
+  });
+
   describe("validateSubChunkWav", () => {
     it("accepts valid WAV with duration matching text", () => {
       // Given: 300 characters, expected duration ~20s
