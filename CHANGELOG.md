@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.54.1] - 2026-11-11
 
+Commits: `6a13c17`, `b3f5bc2`, `e60b1f6`
+
 ### Fixed
 
 - Publish verified full-book audiobook albums with durable manual resume
