@@ -12,7 +12,7 @@ import {
   getDefaultVoice,
   updateBookMenu,
 } from "./menu.js";
-import { abortBookFlow, isBookFlowRunning, runBookFlow } from "./flow.js";
+import { abortBookFlow, isBookFlowRunning, releaseBookFlowReservation, reserveBookFlow, runBookFlow, runReservedBookFlow } from "./flow.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
@@ -263,6 +263,10 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "auto": {
+      if (book.finalAlbumPhase === "album_delivery_ambiguous") {
+        await ctx.answerCallbackQuery({ text: t("book.status.album_checkpoint_ambiguous"), show_alert: true }).catch(() => {});
+        break;
+      }
       book.autoContinue = true;
       saveBook(book);
       if (!isBookFlowRunning(bookId)) {
@@ -271,12 +275,56 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "retry": {
-      if (!isBookFlowRunning(bookId)) {
+      if (book.finalAlbumPhase === "album_delivery_ambiguous") {
+        const reservation = reserveBookFlow(bookId);
+        if (!reservation) break;
+        book.finalAlbumPhase = "manual_album_retry_requested";
+        saveBook(book);
+        try {
+          flushBookProgressState(true);
+        } catch (error) {
+          book.finalAlbumPhase = "album_delivery_ambiguous";
+          book.status = "paused";
+          book.awaitingContinue = true;
+          book.autoContinue = false;
+          saveBook(book);
+          logger.error("[BookCallback] Could not persist explicit final album retry", error);
+          await ctx.answerCallbackQuery({ text: t("book.status.album_checkpoint_ambiguous"), show_alert: true }).catch(() => {});
+          releaseBookFlowReservation(bookId, reservation);
+          break;
+        }
+        book.finalAlbumPhase = "publishing_final_album";
+        saveBook(book);
+        try {
+          flushBookProgressState(true);
+        } catch (error) {
+          book.finalAlbumPhase = "album_delivery_ambiguous";
+          saveBook(book);
+          try {
+            flushBookProgressState(true);
+          } catch (recoveryError) {
+            logger.error("[BookCallback] Could not persist safe final album recovery state", recoveryError);
+            await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch((removeError: unknown) => {
+              logger.warn("[BookCallback] Could not remove unsafe final album retry button", removeError);
+            });
+          }
+          logger.error("[BookCallback] Could not persist final album retry start", error);
+          await ctx.answerCallbackQuery({ text: t("book.status.album_checkpoint_ambiguous"), show_alert: true }).catch(() => {});
+          releaseBookFlowReservation(bookId, reservation);
+          break;
+        }
+        void runReservedBookFlow(ctx.api, bookId, reservation)
+          .finally(() => releaseBookFlowReservation(bookId, reservation));
+      } else if (!isBookFlowRunning(bookId)) {
         void runBookFlow(ctx.api, bookId);
       }
       break;
     }
     case "skip": {
+      if (book.finalAlbumPhase === "publishing_final_album" || book.finalAlbumPhase === "completion_notification_pending" || book.nextChapterIndex >= book.chapters.length) {
+        await ctx.answerCallbackQuery({ text: t("book.status.skip_unavailable"), show_alert: true }).catch(() => {});
+        break;
+      }
       book.nextChapterIndex += 1;
       saveBook(book);
       if (!isBookFlowRunning(bookId)) {

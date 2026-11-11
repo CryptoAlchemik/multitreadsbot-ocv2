@@ -57,7 +57,7 @@ export interface BookState {
   awaitingContinue: boolean;
   chapterProgress?: BookChapterProgress;
   finalAlbumSentGroups?: number[];
-  finalAlbumPhase?: "synthesizing" | "publishing_final_album" | "completed";
+  finalAlbumPhase?: "synthesizing" | "publishing_final_album" | "album_delivery_ambiguous" | "manual_album_retry_requested" | "completion_notification_pending" | "completion_checkpoint_ambiguous" | "completed_checkpoint_ambiguous" | "completed";
   finalAlbumComplete?: boolean;
   sendIntermediateParts?: boolean;
   menuMessageId?: number;

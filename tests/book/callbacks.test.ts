@@ -1,7 +1,8 @@
 import type { Context } from "grammy";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { handleBookCallback } from "../../src/book/callbacks.js";
-import { saveBook, resetBookProgressState, getBook } from "../../src/book/progress.js";
+import { saveBook, resetBookProgressState, getBook, initBookProgressState, flushBookProgressState } from "../../src/book/progress.js";
+import fsSync from "node:fs";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../../src/tts/selection.js";
 
 vi.mock("../../src/book/samples.js", () => ({
@@ -15,13 +16,18 @@ vi.mock("../../src/book/flow.js", () => ({
   runBookFlow: vi.fn(),
   abortBookFlow: vi.fn(),
   isBookFlowRunning: vi.fn().mockReturnValue(false),
+  reserveBookFlow: vi.fn().mockReturnValue(new AbortController()),
+  releaseBookFlowReservation: vi.fn(),
+  runReservedBookFlow: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { runBookFlow, abortBookFlow } from "../../src/book/flow.js";
+import { runBookFlow, abortBookFlow, reserveBookFlow, runReservedBookFlow } from "../../src/book/flow.js";
 
 describe("book callbacks", () => {
   beforeEach(() => {
     resetBookProgressState();
+    vi.mocked(reserveBookFlow).mockReturnValue(new AbortController());
+    vi.mocked(runReservedBookFlow).mockResolvedValue(undefined);
     vi.mocked(getSamplesStatus).mockResolvedValue({ userId: 42, sentVoices: [], missingVoices: [] });
     vi.mocked(ensureVoiceSamplesSent).mockResolvedValue({
       sent: ["Kore"],
@@ -38,6 +44,7 @@ describe("book callbacks", () => {
       answerCallbackQuery: vi.fn().mockResolvedValue(true),
       api: {
         editMessageText: vi.fn().mockResolvedValue(true),
+        editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
       },
     } as unknown as Context;
   }
@@ -108,6 +115,64 @@ describe("book callbacks", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenCalledTimes(1);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
     expect(runBookFlow).toHaveBeenCalled();
+  });
+
+  it("rejects skip while final album groups are being published", async () => {
+    saveBook({
+      id: "b-album",
+      chatId: 100,
+      threadId: 200,
+      userId: 42,
+      title: "My Book",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: Array.from({ length: 11 }, (_, index) => ({
+        index,
+        title: `Chapter ${index + 1}`,
+        charCount: 30,
+        status: index < 9 ? "done" as const : "pending" as const,
+      })),
+      nextChapterIndex: 9,
+      awaitingContinue: true,
+      finalAlbumPhase: "publishing_final_album",
+      finalAlbumSentGroups: [0],
+      updatedAt: Date.now(),
+    });
+
+    await handleBookCallback(makeContext("book:b-album:skip", 42));
+
+    expect(getBook("b-album")?.nextChapterIndex).toBe(9);
+    expect(getBook("b-album")?.finalAlbumSentGroups).toEqual([0]);
+    expect(runBookFlow).not.toHaveBeenCalled();
+  });
+
+  it("does not run a manual album retry unless its explicit request is durably recorded", async () => {
+    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-retry-callback-state-${process.pid}.json`;
+    initBookProgressState(statePath);
+    saveBook({
+      id: "b-retry-ambiguous", chatId: 100, threadId: 200, userId: 42,
+      title: "My Book", format: "txt", sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" }],
+      nextChapterIndex: 1, awaitingContinue: true, status: "paused", autoContinue: false,
+      finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [0], updatedAt: Date.now(),
+    });
+    flushBookProgressState();
+    const renameSync = fsSync.renameSync;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath) === statePath) throw new Error("disk full");
+      return renameSync(oldPath, newPath);
+    });
+
+    const ctx = makeContext("book:b-retry-ambiguous:retry");
+    await handleBookCallback(ctx);
+
+    expect(runReservedBookFlow).not.toHaveBeenCalled();
+    expect(runBookFlow).not.toHaveBeenCalled();
+    expect(getBook("b-retry-ambiguous")?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(getBook("b-retry-ambiguous")?.finalAlbumSentGroups).toEqual([0]);
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+    vi.restoreAllMocks();
   });
 
   it("samples button sends only missing voices and does not force resend", async () => {

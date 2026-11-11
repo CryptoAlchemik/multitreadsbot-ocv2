@@ -9,6 +9,7 @@ import {
   getBookDataDir,
   cleanupBookFiles,
   flushBookProgressState,
+  cancelScheduledBookProgressWrite,
   type StoredBookState,
 } from "./progress.js";
 import { BookSynthesisError } from "./synth-validate.js";
@@ -28,6 +29,17 @@ export { formatDuration };
 
 const activeControllers = new Map<string, AbortController>();
 
+export function reserveBookFlow(bookId: string): AbortController | undefined {
+  if (activeControllers.has(bookId)) return undefined;
+  const controller = new AbortController();
+  activeControllers.set(bookId, controller);
+  return controller;
+}
+
+export function releaseBookFlowReservation(bookId: string, reservation: AbortController): void {
+  if (activeControllers.get(bookId) === reservation) activeControllers.delete(bookId);
+}
+
 export function isBookFlowRunning(bookId: string): boolean {
   return activeControllers.has(bookId);
 }
@@ -40,15 +52,31 @@ export function abortBookFlow(bookId: string): boolean {
 }
 
 export async function runBookFlow(api: Context["api"], bookId: string): Promise<void> {
-  if (isBookFlowRunning(bookId)) return;
+  const controller = reserveBookFlow(bookId);
+  if (!controller) return;
 
-  const controller = new AbortController();
-  activeControllers.set(bookId, controller);
+  try {
+    await runReservedBookFlow(api, bookId, controller);
+  } finally {
+    releaseBookFlowReservation(bookId, controller);
+  }
+}
 
+export async function runReservedBookFlow(api: Context["api"], bookId: string, controller: AbortController): Promise<void> {
+  if (activeControllers.get(bookId) !== controller) return;
   try {
     while (!controller.signal.aborted) {
       const book = getBook(bookId);
       if (!book) break;
+      if (book.finalAlbumPhase === "album_delivery_ambiguous") break;
+      if (book.finalAlbumPhase === "completion_checkpoint_ambiguous" || book.finalAlbumPhase === "completed_checkpoint_ambiguous") {
+        await retryCompletionCheckpoint(api, book);
+        break;
+      }
+      if (book.finalAlbumPhase === "completion_notification_pending") {
+        await notifyBookCompletion(api, book);
+        break;
+      }
       if (book.finalAlbumPhase === "publishing_final_album" || book.nextChapterIndex >= book.chapters.length) {
         book.finalAlbumPhase = "publishing_final_album";
         saveBook(book);
@@ -99,34 +127,140 @@ export async function runBookFlow(api: Context["api"], bookId: string): Promise<
     }
   } catch (err) {
     const failedBook = getBook(bookId);
-    if (failedBook && (failedBook.finalAlbumPhase === "publishing_final_album" || failedBook.nextChapterIndex >= failedBook.chapters.length) &&
-      failedBook.chapters.every((chapter) => chapter.status === "done")) {
-      failedBook.status = "paused";
-      failedBook.awaitingContinue = true;
-      failedBook.autoContinue = false;
-      saveBook(failedBook);
-      await api.sendMessage(failedBook.chatId, t("book.status.album_failed"), {
-        message_thread_id: failedBook.threadId,
-        reply_markup: buildFailureKeyboard(failedBook.id),
-      });
-    } else {
-      await handleFlowError(api, bookId, err);
+    if (err instanceof BookSynthesisError && err.code === "ALBUM_FENCE_CHECKPOINT" && failedBook) {
+      await pauseAmbiguousAlbumDelivery(api, failedBook, err, "book.status.album_checkpoint_ambiguous");
+      return;
     }
-  } finally {
-    activeControllers.delete(bookId);
+    if (err instanceof BookSynthesisError && (err.code === "COMPLETION_CHECKPOINT" || err.code === "COMPLETED_CHECKPOINT") && failedBook) {
+      const pending = err.code === "COMPLETION_CHECKPOINT";
+      failedBook.finalAlbumPhase = pending ? "completion_notification_pending" : "completed_checkpoint_ambiguous";
+      await reportCompletionCheckpointFailure(api, failedBook, pending ? "book.status.completion_checkpoint_ambiguous" : "book.status.completed_checkpoint_ambiguous");
+      return;
+    }
+    if (err instanceof BookSynthesisError && err.code === "ALBUM_CHECKPOINT" && failedBook?.finalAlbumPhase === "album_delivery_ambiguous") {
+      const durable = err.message.includes("safety checkpoint durable=true");
+      await pauseAmbiguousAlbumDelivery(api, failedBook, err, "book.status.album_checkpoint_ambiguous", durable);
+      return;
+    }
+    if (failedBook?.finalAlbumPhase === "album_delivery_ambiguous") {
+      await pauseAmbiguousAlbumDelivery(api, failedBook, err);
+      return;
+    }
+    if (failedBook?.finalAlbumPhase === "publishing_final_album" && failedBook.chapters.every((chapter) => chapter.status === "done") &&
+      !(err instanceof BookSynthesisError && (err.code === "ALBUM_CHECKPOINT" || err.code === "ALBUM_FENCE_CHECKPOINT"))) {
+      await pauseAmbiguousAlbumDelivery(api, failedBook, err);
+      return;
+    }
+    await handleFlowError(api, bookId, err);
   }
 }
 
+async function pauseAmbiguousAlbumDelivery(
+  api: Context["api"],
+  book: StoredBookState,
+  cause: unknown,
+  durableMessageKey: "book.status.album_failed" | "book.status.album_checkpoint_ambiguous" = "book.status.album_failed",
+  checkpointAlreadyDurable?: boolean,
+): Promise<void> {
+  cancelScheduledBookProgressWrite();
+  logger.error("[BookFlow] Final album delivery failed after safety fence", cause);
+  book.finalAlbumPhase = "album_delivery_ambiguous";
+  book.status = "paused";
+  book.awaitingContinue = true;
+  book.autoContinue = false;
+  for (const chapter of book.chapters) chapter.status = "done";
+  saveBook(book);
+  let durable = checkpointAlreadyDurable ?? false;
+  if (!durable) {
+    try {
+      flushBookProgressState(true);
+      durable = true;
+    } catch (checkpointError) {
+      logger.error("[BookFlow] Could not persist ambiguous album delivery after send failure", checkpointError);
+    }
+  }
+  await api.sendMessage(book.chatId, t(durable ? durableMessageKey : "book.status.album_checkpoint_unpersisted"), {
+    message_thread_id: book.threadId,
+    ...(durable ? { reply_markup: buildFailureKeyboard(book.id) } : {}),
+  });
+}
+
 async function completeBook(api: Context["api"], book: StoredBookState): Promise<void> {
+  book.finalAlbumPhase = "completion_notification_pending";
+  saveBook(book);
+  try {
+    flushBookProgressState(true);
+  } catch (error) {
+    book.finalAlbumPhase = "completion_notification_pending";
+    saveBook(book);
+    throw new BookSynthesisError("Album was delivered but completion-pending checkpoint failed", "COMPLETION_CHECKPOINT", undefined, error);
+  }
+  await notifyBookCompletion(api, book);
+}
+
+async function notifyBookCompletion(api: Context["api"], book: StoredBookState): Promise<void> {
+  await api.sendMessage(book.chatId, t("book.status.completed", { title: book.title }), {
+    message_thread_id: book.threadId,
+  });
   book.status = "done";
   book.finalAlbumPhase = "completed";
   book.finalAlbumComplete = true;
   saveBook(book);
-  flushBookProgressState(true);
-  await api.sendMessage(book.chatId, t("book.status.completed", { title: book.title }), {
+  try {
+    flushBookProgressState(true);
+  } catch (error) {
+    book.status = "paused";
+    book.awaitingContinue = true;
+    book.autoContinue = false;
+    book.finalAlbumPhase = "completed_checkpoint_ambiguous";
+    book.finalAlbumComplete = false;
+    saveBook(book);
+    try {
+      flushBookProgressState(true);
+    } catch (checkpointError) {
+      logger.error("[BookFlow] Could not durably record completed-checkpoint recovery", checkpointError);
+    }
+    throw new BookSynthesisError("Completion notification was sent but completed checkpoint failed", "COMPLETED_CHECKPOINT", undefined, error);
+  }
+  await cleanupBookFiles(book.id);
+}
+
+async function retryCompletionCheckpoint(api: Context["api"], book: StoredBookState): Promise<void> {
+  if (book.finalAlbumPhase === "completion_checkpoint_ambiguous") {
+    book.finalAlbumPhase = "completion_notification_pending";
+    cancelScheduledBookProgressWrite();
+    saveBook(book);
+    try {
+      flushBookProgressState(true);
+    } catch (error) {
+      book.finalAlbumPhase = "completion_checkpoint_ambiguous";
+      throw new BookSynthesisError("Could not persist completion retry state", "COMPLETION_CHECKPOINT", undefined, error);
+    }
+  }
+  await notifyBookCompletion(api, book);
+}
+
+async function reportCompletionCheckpointFailure(
+  api: Context["api"],
+  book: StoredBookState,
+  messageKey: "book.status.completion_checkpoint_ambiguous" | "book.status.completed_checkpoint_ambiguous",
+): Promise<void> {
+  book.status = "paused";
+  book.awaitingContinue = true;
+  book.autoContinue = false;
+  cancelScheduledBookProgressWrite();
+  saveBook(book);
+  let durable = true;
+  try {
+    flushBookProgressState(true);
+  } catch (error) {
+    durable = false;
+    logger.error("[BookFlow] Could not durably persist completion checkpoint recovery state", error);
+  }
+  await api.sendMessage(book.chatId, t(durable ? messageKey : "book.status.completion_checkpoint_unpersisted"), {
     message_thread_id: book.threadId,
+    ...(durable ? { reply_markup: buildFailureKeyboard(book.id) } : {}),
   });
-  void cleanupBookFiles(book.id);
 }
 
 async function publishFinalAlbum(api: Context["api"], book: StoredBookState): Promise<boolean> {
@@ -134,6 +268,11 @@ async function publishFinalAlbum(api: Context["api"], book: StoredBookState): Pr
     const ordered = validateAlbumMetadata(book.chapters, book.chapters.length);
     const batches = buildAlbumBatches(ordered);
     const sent = new Set(book.finalAlbumSentGroups ?? []);
+    const expectedGroups = [...sent].filter((index) => index < 0 || index >= batches.length);
+    if (expectedGroups.length > 0) {
+      book.finalAlbumSentGroups = [];
+      sent.clear();
+    }
     for (const chapter of ordered) {
       const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
       if (!(await isValidOggAudio(ogg))) {
@@ -151,11 +290,81 @@ async function publishFinalAlbum(api: Context["api"], book: StoredBookState): Pr
         title: chapter.title,
         durationSec: chapter.charCount / 15,
       }));
-      await sendFinalAlbumGroup(api, book, metadata, groupIndex);
-      sent.add(groupIndex);
-      book.finalAlbumSentGroups = [...sent].sort((left, right) => left - right);
+      const previousSentGroups = book.finalAlbumSentGroups;
+      book.finalAlbumPhase = "publishing_final_album";
+      book.status = "running";
+      book.awaitingContinue = false;
+      cancelScheduledBookProgressWrite();
       saveBook(book);
-      flushBookProgressState(true);
+      book.finalAlbumPhase = "album_delivery_ambiguous";
+      book.status = "paused";
+      book.awaitingContinue = true;
+      book.autoContinue = false;
+      cancelScheduledBookProgressWrite();
+      saveBook(book);
+      try {
+        flushBookProgressState(true);
+      } catch (error) {
+        book.finalAlbumPhase = "album_delivery_ambiguous";
+        book.status = "paused";
+        book.awaitingContinue = true;
+        book.autoContinue = false;
+        book.finalAlbumSentGroups = previousSentGroups;
+        for (const chapter of book.chapters) chapter.status = "done";
+        cancelScheduledBookProgressWrite();
+        saveBook(book);
+        let durable = false;
+        try {
+          flushBookProgressState(true);
+          durable = true;
+        } catch (checkpointError) {
+          logger.error("[BookFlow] Could not persist pre-send album safety state", checkpointError);
+        }
+        throw new BookSynthesisError(
+          `Could not establish safe album delivery checkpoint; durable=${durable}`,
+          "ALBUM_FENCE_CHECKPOINT",
+          undefined,
+          error,
+        );
+      }
+      try {
+        await sendFinalAlbumGroup(api, book, metadata, groupIndex);
+      } catch (error) {
+        const code = error instanceof BookSynthesisError && error.code === "TELEGRAM_SEND" ? "ALBUM_CHECKPOINT" : "ALBUM_DELIVERY_FENCE";
+        throw new BookSynthesisError("Final album group delivery is ambiguous; manual retry required", code, undefined, error);
+      }
+      book.finalAlbumSentGroups = [...sent, groupIndex].sort((left, right) => left - right);
+      book.finalAlbumPhase = "publishing_final_album";
+      book.status = "running";
+      book.awaitingContinue = false;
+      sent.add(groupIndex);
+      saveBook(book);
+      try {
+        flushBookProgressState(true);
+      } catch (error) {
+        const acknowledgedGroups = [...new Set([...(previousSentGroups ?? []), groupIndex])].sort((left, right) => left - right);
+        book.finalAlbumPhase = "album_delivery_ambiguous";
+        book.status = "paused";
+        book.awaitingContinue = true;
+        book.autoContinue = false;
+        book.finalAlbumSentGroups = acknowledgedGroups;
+        for (const chapter of book.chapters) chapter.status = "done";
+        cancelScheduledBookProgressWrite();
+        saveBook(book);
+        let safetyCheckpointDurable = false;
+        try {
+          flushBookProgressState(true);
+          safetyCheckpointDurable = true;
+        } catch (safetyError) {
+          logger.error("[BookFlow] Could not persist ambiguous album safety state", safetyError);
+        }
+        throw new BookSynthesisError(
+          `Telegram accepted an audiobook album group, but progress could not be saved; safety checkpoint durable=${safetyCheckpointDurable}`,
+          "ALBUM_CHECKPOINT",
+          undefined,
+          error,
+        );
+      }
     }
     return true;
   } catch (error) {

@@ -114,6 +114,12 @@ export function flushBookProgressState(critical = false): void {
   writeStateNow(critical);
 }
 
+export function cancelScheduledBookProgressWrite(): void {
+  if (!persistTimer) return;
+  clearTimeout(persistTimer);
+  persistTimer = null;
+}
+
 export function resetBookProgressState(): void {
   booksById.clear();
   booksByThread.clear();
@@ -137,7 +143,7 @@ export function saveBook(state: StoredBookState): void {
   state.updatedAt = Date.now();
   booksById.set(state.id, state);
   booksByThread.set(threadKey(state.chatId, state.threadId), state.id);
-  schedulePersist();
+  if (state.finalAlbumPhase !== "album_delivery_ambiguous" && state.finalAlbumPhase !== "manual_album_retry_requested") schedulePersist();
 }
 
 export function listBooks(): StoredBookState[] {
@@ -204,6 +210,31 @@ export async function resumeRunningBooks(api: {
   let resumedCount = 0;
 
   for (const book of booksById.values()) {
+    if (book.finalAlbumPhase === "publishing_final_album" || book.finalAlbumPhase === "manual_album_retry_requested") {
+      book.finalAlbumPhase = "album_delivery_ambiguous";
+      book.status = "paused";
+      book.awaitingContinue = true;
+      book.autoContinue = false;
+      saveBook(book);
+      flushBookProgressState(true);
+      const retryKeyboard = new InlineKeyboard().text(
+        t("book.button.retry"),
+        `${BOOK_CALLBACK_PREFIX}${book.id}:retry`,
+      );
+      try {
+        await api.sendMessage(
+          book.chatId,
+          t("book.status.album_checkpoint_ambiguous"),
+          {
+            message_thread_id: book.threadId,
+            reply_markup: retryKeyboard,
+          },
+        );
+      } catch (error) {
+        logger.warn(`[BookProgress] Failed to notify topic ${book.threadId} about manual album retry`, error);
+      }
+      continue;
+    }
     const hasRunningChapter = book.chapters?.some((c) => c.status === "running");
     if (book.status === "running" || hasRunningChapter) {
       if (book.chapters) {
