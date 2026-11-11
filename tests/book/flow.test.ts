@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
 import { runBookFlow, abortBookFlow, isBookFlowRunning, formatDuration } from "../../src/book/flow.js";
-import { saveBook, resetBookProgressState, getBook, getBookDataDir, initBookProgressState, flushBookProgressState } from "../../src/book/progress.js";
+import { saveBook, resetBookProgressState, getBook, getBookDataDir, initBookProgressState, flushBookProgressState, resumeRunningBooks } from "../../src/book/progress.js";
+import * as bookProgress from "../../src/book/progress.js";
 import { pcmToWav } from "../../src/tts/client.js";
 import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
@@ -138,9 +139,10 @@ describe("book flow", () => {
     }));
     const statePath = path.join(bookDir, "book-state.json");
     await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    const bookOgg = validTestOgg;
     await Promise.all(chapters.map((chapter) => fs.writeFile(
       path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`),
-      validTestOgg,
+      bookOgg,
     )));
     saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
     initBookProgressState(statePath);
@@ -158,18 +160,65 @@ describe("book flow", () => {
       books: Record<string, { finalAlbumSentGroups?: number[]; finalAlbumPhase?: string }>;
     };
     expect(persisted.books[bookId]?.finalAlbumSentGroups).toEqual([0]);
-    expect(persisted.books[bookId]?.finalAlbumPhase).toBe("publishing_final_album");
+    expect(persisted.books[bookId]?.finalAlbumPhase).toBe("album_delivery_ambiguous");
 
     resetBookProgressState();
     initBookProgressState(statePath);
     const retryApi = makeApi();
     await runBookFlow(retryApi, bookId);
 
-    expect(retryApi.sendMediaGroup).toHaveBeenCalledTimes(1);
+    expect(retryApi.sendMediaGroup).not.toHaveBeenCalled();
     expect(synthesizeSubChunk).not.toHaveBeenCalled();
     expect(retryApi.sendAudio).not.toHaveBeenCalled();
-    expect(getBook(bookId)?.finalAlbumSentGroups).toEqual([0, 1]);
-  });
+    expect(getBook(bookId)?.finalAlbumSentGroups).toEqual([0]);
+  }, 15_000);
+
+  it("durably returns a failed explicit album retry to manual-only recovery", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    const statePath = path.join(bookDir, "book-state.json");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`),
+      validTestOgg,
+    )));
+    saveSingleChapterBook({
+      chapters,
+      nextChapterIndex: chapters.length,
+      status: "running",
+      awaitingContinue: true,
+      finalAlbumPhase: "manual_album_retry_requested",
+    });
+    initBookProgressState(statePath);
+    flushBookProgressState(true);
+    const failedApi = makeApi();
+    failedApi.sendMediaGroup.mockImplementation(async () => {
+      throw new Error("Telegram timeout");
+    });
+    await runBookFlow(failedApi, bookId);
+
+    expect(failedApi.sendMediaGroup).toHaveBeenCalledTimes(1);
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(failedApi.sendMessage.mock.calls.at(-1)?.[2]).toHaveProperty("reply_markup");
+    const persistedAfterFailure = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+      books: Record<string, { status: string; finalAlbumPhase?: string }>;
+    };
+    expect(persistedAfterFailure.books[bookId]?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(persistedAfterFailure.books[bookId]?.status).toBe("paused");
+
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const restartApi = makeApi();
+    expect(await resumeRunningBooks(restartApi)).toBe(0);
+    expect(restartApi.sendMessage).not.toHaveBeenCalled();
+    await runBookFlow(restartApi, bookId);
+
+    expect(restartApi.sendMediaGroup).not.toHaveBeenCalled();
+  }, 15_000);
 
   it("resumes an explicitly publishing album without synthesizing an unfinished chapter", async () => {
     saveSingleChapterBook({
@@ -190,8 +239,44 @@ describe("book flow", () => {
     expect(synthesizeSubChunk).not.toHaveBeenCalled();
     expect(api.sendMediaGroup).not.toHaveBeenCalled();
     expect(api.sendAudio).not.toHaveBeenCalled();
-    expect(getBook(bookId)?.status).toBe("paused");
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("publishing_final_album");
   });
+
+  it("requires explicit user confirmation after restart before resuming a persisted final album", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    const statePath = path.join(bookDir, "book-state.json");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`),
+      validTestOgg,
+    )));
+    saveSingleChapterBook({
+      chapters,
+      nextChapterIndex: chapters.length,
+      status: "running",
+      finalAlbumPhase: "publishing_final_album",
+    });
+    initBookProgressState(statePath);
+    flushBookProgressState(true);
+
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const startupApi = makeApi();
+    expect(await resumeRunningBooks(startupApi)).toBe(0);
+    expect(startupApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(startupApi.sendMessage).toHaveBeenCalledWith(
+      -100,
+      expect.any(String),
+      expect.objectContaining({ reply_markup: expect.anything() }),
+    );
+    await runBookFlow(startupApi, bookId);
+    expect(startupApi.sendMediaGroup).not.toHaveBeenCalled();
+  }, 15_000);
 
   it("stops before publishing when the initial album phase checkpoint cannot be written", async () => {
     const chapters = Array.from({ length: 11 }, (_, index) => ({
@@ -201,9 +286,7 @@ describe("book flow", () => {
       status: "done" as const,
     }));
     await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
-    await Promise.all(chapters.map((chapter) => fs.writeFile(
-      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg,
-    )));
+    await Promise.all(chapters.map((chapter) => fs.writeFile(path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg)));
     saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
     const checkpoint = vi.spyOn(fsSync, "writeFileSync");
     checkpoint.mockImplementationOnce(() => { throw new Error("disk full"); });
@@ -214,6 +297,539 @@ describe("book flow", () => {
     expect(api.sendMediaGroup).not.toHaveBeenCalled();
     checkpoint.mockRestore();
   });
+
+  it("does not send the next album group when its acknowledged group checkpoint fails", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    const bookOgg = validTestOgg;
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), bookOgg,
+    )));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    initBookProgressState(path.join(bookDir, "book-state.json"));
+    flushBookProgressState();
+    const renameSync = fsSync.renameSync;
+    let failNextCheckpoint = true;
+    let acceptedGroupCheckpointFailed = false;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath).endsWith("book-state.json")) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumSentGroups?: number[] }>;
+        };
+        if (failNextCheckpoint && persisted.books[bookId]?.finalAlbumSentGroups?.includes(0)) {
+          failNextCheckpoint = false;
+          acceptedGroupCheckpointFailed = true;
+          throw new Error("disk full");
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+    const checkpoint = vi.spyOn(fsSync, "writeFileSync");
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendMessage).not.toHaveBeenCalledWith(-100, expect.stringContaining("All chapters of"), expect.anything());
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(1);
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(api.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("Telegram accepted an audiobook album group, but progress could not be saved"), expect.anything());
+    expect(acceptedGroupCheckpointFailed).toBe(true);
+    expect(getBook(bookId)?.finalAlbumSentGroups).toEqual([0]);
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(getBook(bookId)?.status).not.toBe("done");
+    await expect(fs.readFile(path.join(bookDir, "audio", "ch0-full.ogg"))).resolves.toEqual(bookOgg);
+    vi.restoreAllMocks();
+    const retryApi = makeApi();
+    await runBookFlow(retryApi, bookId);
+    expect(retryApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.status).toBe("paused");
+    expect(retryApi.sendAudio).not.toHaveBeenCalled();
+    checkpoint.mockRestore();
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("offers Retry when the safety flush persists the ambiguous acknowledged group", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    const statePath = path.join(bookDir, "book-state.json");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg,
+    )));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    initBookProgressState(statePath);
+    flushBookProgressState(true);
+
+    const renameSync = fsSync.renameSync;
+    let failedAcknowledgedCheckpoint = false;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (!failedAcknowledgedCheckpoint && String(oldPath).endsWith(".tmp") && String(newPath).endsWith("book-state.json")) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumSentGroups?: number[]; finalAlbumPhase?: string }>;
+        };
+        const savedBook = persisted.books[bookId];
+        if (savedBook?.finalAlbumSentGroups?.includes(0) && savedBook.finalAlbumPhase === "publishing_final_album") {
+          failedAcknowledgedCheckpoint = true;
+          throw new Error("first checkpoint unavailable");
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(failedAcknowledgedCheckpoint).toBe(true);
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(1);
+    expect(getBook(bookId)).toMatchObject({ finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [0] });
+    const state = api.sendMessage.mock.calls.at(-1)?.[2];
+    const keyboard = state?.reply_markup as { inline_keyboard?: Array<Array<{ callback_data?: string }>> } | undefined;
+    expect(keyboard?.inline_keyboard?.flat().some((button) => button.callback_data === `book:${bookId}:retry`)).toBe(true);
+
+    const persisted = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+      books: Record<string, { finalAlbumPhase?: string; finalAlbumSentGroups?: number[] }>;
+    };
+    expect(persisted.books[bookId]).toMatchObject({ finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [0] });
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("flushes ambiguous state before Retry after a non-Telegram failure past the album fence", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    const statePath = path.join(bookDir, "book-state.json");
+    const audioPath = path.join(bookDir, "audio", "ch0-full.ogg");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg,
+    )));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    initBookProgressState(statePath);
+    flushBookProgressState(true);
+
+    const renameSync = fsSync.renameSync;
+    let fenceWasPersisted = false;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath) === statePath) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumPhase?: string; finalAlbumSentGroups?: number[]; status?: string }>;
+        };
+        const savedBook = persisted.books[bookId];
+        if (savedBook?.finalAlbumPhase === "album_delivery_ambiguous" && !savedBook.finalAlbumSentGroups?.length) {
+          const result = renameSync(oldPath, newPath);
+          if (!fenceWasPersisted) {
+            fenceWasPersisted = true;
+            const book = getBook(bookId);
+            if (book) {
+              book.finalAlbumPhase = "publishing_final_album";
+              book.status = "running";
+              book.awaitingContinue = false;
+              book.autoContinue = true;
+            }
+            const staleState = JSON.parse(fsSync.readFileSync(statePath, "utf8")) as {
+              books: Record<string, { status?: string; awaitingContinue?: boolean; autoContinue?: boolean; finalAlbumPhase?: string }>;
+            };
+            staleState.books[bookId] = {
+              ...staleState.books[bookId],
+              status: "running",
+              awaitingContinue: false,
+              autoContinue: true,
+              finalAlbumPhase: "publishing_final_album",
+            };
+            fsSync.writeFileSync(statePath, JSON.stringify(staleState));
+            fsSync.unlinkSync(audioPath);
+          }
+          return result;
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(fenceWasPersisted).toBe(true);
+    const persisted = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+      books: Record<string, { status?: string; awaitingContinue?: boolean; autoContinue?: boolean; finalAlbumPhase?: string }>;
+    };
+    expect(persisted.books[bookId]).toMatchObject({
+      status: "paused", awaitingContinue: true, autoContinue: false, finalAlbumPhase: "album_delivery_ambiguous",
+    });
+    const keyboard = api.sendMessage.mock.calls.at(-1)?.[2]?.reply_markup as {
+      inline_keyboard?: Array<Array<{ callback_data?: string }>>;
+    } | undefined;
+    expect(keyboard?.inline_keyboard?.flat().some((button) => button.callback_data === `book:${bookId}:retry`)).toBe(true);
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("hides Retry when persisting post-fence failure state fails and restart does not resend", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    const statePath = path.join(bookDir, "book-state.json");
+    const audioPath = path.join(bookDir, "audio", "ch0-full.ogg");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg,
+    )));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    initBookProgressState(statePath);
+    flushBookProgressState(true);
+
+    const renameSync = fsSync.renameSync;
+    let fenceWasPersisted = false;
+    let recoveryWriteFailed = false;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath) === statePath) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumPhase?: string; finalAlbumSentGroups?: number[]; status?: string }>;
+        };
+        const savedBook = persisted.books[bookId];
+        if (savedBook?.finalAlbumPhase === "album_delivery_ambiguous" && !savedBook.finalAlbumSentGroups?.length) {
+          if (fenceWasPersisted && !recoveryWriteFailed && savedBook.status === "paused") {
+            recoveryWriteFailed = true;
+            throw new Error("post-fence recovery write failed");
+          }
+          const result = renameSync(oldPath, newPath);
+          if (!fenceWasPersisted) fenceWasPersisted = true;
+          const book = getBook(bookId);
+          if (book) {
+            book.finalAlbumPhase = "publishing_final_album";
+            book.status = "running";
+            book.awaitingContinue = false;
+            book.autoContinue = true;
+          }
+          const staleState = JSON.parse(fsSync.readFileSync(statePath, "utf8")) as {
+            books: Record<string, { status?: string; awaitingContinue?: boolean; autoContinue?: boolean; finalAlbumPhase?: string }>;
+          };
+          staleState.books[bookId] = {
+            ...staleState.books[bookId],
+            status: "running",
+            awaitingContinue: false,
+            autoContinue: true,
+            finalAlbumPhase: "publishing_final_album",
+          };
+          fsSync.writeFileSync(statePath, JSON.stringify(staleState));
+          if (fsSync.existsSync(audioPath)) fsSync.unlinkSync(audioPath);
+          return result;
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(fenceWasPersisted).toBe(true);
+    const markup = api.sendMessage.mock.calls.at(-1)?.[2]?.reply_markup as {
+      inline_keyboard?: Array<Array<{ callback_data?: string }>>;
+    } | undefined;
+    expect(markup?.inline_keyboard?.flat().some((button) => button.callback_data === `book:${bookId}:retry`)).not.toBe(true);
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const restartApi = makeApi();
+    expect(await resumeRunningBooks(restartApi)).toBe(0);
+    await runBookFlow(restartApi, bookId);
+    expect(restartApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(restartApi.sendAudio).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("retains earlier accepted groups when a later group's checkpoint fails", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg)));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    initBookProgressState(path.join(bookDir, "book-state.json"));
+    flushBookProgressState();
+    const renameSync = fsSync.renameSync;
+    let failedSecond = false;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath).endsWith("book-state.json")) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumSentGroups?: number[] }>;
+        };
+        if (!failedSecond && persisted.books[bookId]?.finalAlbumSentGroups?.includes(1)) {
+          failedSecond = true;
+          throw new Error("disk full");
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(2);
+    expect(getBook(bookId)?.finalAlbumSentGroups).toEqual([0, 1]);
+    const retryApi = makeApi();
+    await runBookFlow(retryApi, bookId);
+    expect(retryApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(retryApi.sendAudio).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("persists ambiguous album delivery as manual-retry-only despite delayed saves", async () => {
+    vi.useFakeTimers();
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    const statePath = path.join(bookDir, "book-state.json");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(
+      path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg,
+    )));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    initBookProgressState(statePath);
+    flushBookProgressState();
+    const renameSync = fsSync.renameSync;
+    let checkpointFailure = true;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (checkpointFailure && String(oldPath).endsWith(".tmp") && String(newPath).endsWith("book-state.json")) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumSentGroups?: number[] }>;
+        };
+        if (persisted.books[bookId]?.finalAlbumSentGroups?.includes(0)) {
+          checkpointFailure = false;
+          throw new Error("disk full");
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+
+    const api = makeApi();
+    api.sendMediaGroup.mockImplementationOnce(async () => {
+      const book = getBook(bookId);
+      if (book) saveBook(book);
+      return [];
+    });
+    await runBookFlow(api, bookId);
+    vi.advanceTimersByTime(1_000);
+
+    expect(getBook(bookId)).toMatchObject({ status: "paused", awaitingContinue: true, autoContinue: false, finalAlbumPhase: "album_delivery_ambiguous" });
+    expect(getBook(bookId)?.finalAlbumSentGroups).toEqual([0]);
+    const persisted = JSON.parse(await fs.readFile(statePath, "utf8")) as {
+      books: Record<string, { status?: string; awaitingContinue: boolean; autoContinue?: boolean; finalAlbumPhase?: string }>;
+    };
+    expect(persisted.books[bookId]).toMatchObject({ status: "paused", awaitingContinue: true, autoContinue: false, finalAlbumPhase: "album_delivery_ambiguous" });
+
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const startupApi = makeApi();
+    await bookProgress.resumeRunningBooks(startupApi);
+    await runBookFlow(startupApi, bookId);
+    expect(startupApi.sendMediaGroup).not.toHaveBeenCalled();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("keeps failed album delivery ambiguous across restart without resending", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index, title: `Chapter ${index + 1}`, charCount: 30, status: "done" as const,
+    }));
+    const statePath = path.join(bookDir, "book-state.json");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg)));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length, finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [] });
+    initBookProgressState(statePath);
+    flushBookProgressState();
+    const api = makeApi();
+    api.sendMediaGroup.mockRejectedValueOnce(new Error("response lost"));
+    await runBookFlow(api, bookId);
+
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const startupApi = makeApi();
+    await bookProgress.resumeRunningBooks(startupApi);
+    await runBookFlow(startupApi, bookId);
+    expect(startupApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("does not offer Retry when ambiguous delivery safety could not be persisted", async () => {
+    const chapters = Array.from({ length: 11 }, (_, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      charCount: 30,
+      status: "done" as const,
+    }));
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await Promise.all(chapters.map((chapter) => fs.writeFile(path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg)));
+    saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
+    initBookProgressState(path.join(bookDir, "book-state.json"));
+    flushBookProgressState();
+    const renameSync = fsSync.renameSync;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath).endsWith("book-state.json")) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumPhase?: string }>;
+        };
+        if (persisted.books[bookId]?.finalAlbumPhase === "album_delivery_ambiguous") {
+          throw new Error("disk full");
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    expect(api.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("progress storage is unavailable"), expect.objectContaining({ message_thread_id: 50 }));
+    expect(api.sendMessage.mock.calls.at(-1)?.[2]).not.toHaveProperty("reply_markup");
+    expect(getBook(bookId)?.status).toBe("paused");
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("handles a failed completion-pending checkpoint without reporting album delivery failure", async () => {
+    saveSingleChapterBook({
+      nextChapterIndex: 1,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+    });
+    const statePath = path.join(bookDir, "book-state.json");
+    initBookProgressState(statePath);
+    flushBookProgressState();
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+    const renameSync = fsSync.renameSync;
+    let failPendingCheckpoint = true;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (failPendingCheckpoint && String(oldPath).endsWith(".tmp") && String(newPath).endsWith("book-state.json")) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumPhase?: string }>;
+        };
+        if (persisted.books[bookId]?.finalAlbumPhase === "completion_notification_pending") {
+          failPendingCheckpoint = false;
+          throw new Error("disk full");
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendAudio).toHaveBeenCalledTimes(1);
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    expect(api.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("completion state could not be saved"), expect.anything());
+    expect(api.sendMessage).not.toHaveBeenCalledWith(-100, expect.stringContaining("complete audiobook album could not"), expect.anything());
+    const retryApi = makeApi();
+    await runBookFlow(retryApi, bookId);
+    expect(retryApi.sendAudio).not.toHaveBeenCalled();
+    expect(retryApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(retryApi.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("All chapters"), expect.anything());
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("does not clean up or resend the album when saving completed state fails", async () => {
+    saveSingleChapterBook({
+      nextChapterIndex: 1,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+    });
+    const statePath = path.join(bookDir, "book-state.json");
+    initBookProgressState(statePath);
+    flushBookProgressState();
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+    const cleanup = vi.spyOn(bookProgress, "cleanupBookFiles").mockResolvedValue();
+    const renameSync = fsSync.renameSync;
+    let failCompletedCheckpoint = true;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (failCompletedCheckpoint && String(oldPath).endsWith(".tmp") && String(newPath).endsWith("book-state.json")) {
+        const persisted = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { finalAlbumPhase?: string }>;
+        };
+        if (persisted.books[bookId]?.finalAlbumPhase === "completed") {
+          failCompletedCheckpoint = false;
+          throw new Error("disk full");
+        }
+      }
+      return renameSync(oldPath, newPath);
+    });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendAudio).toHaveBeenCalledTimes(1);
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    expect(cleanup).not.toHaveBeenCalled();
+    await expect(fs.readFile(path.join(bookDir, "audio", "ch0-full.ogg"))).resolves.toEqual(validTestOgg);
+    expect(api.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("completion notice may repeat"), expect.anything());
+
+    const retryApi = makeApi();
+    await runBookFlow(retryApi, bookId);
+    expect(retryApi.sendAudio).not.toHaveBeenCalled();
+    expect(retryApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(retryApi.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("All chapters"), expect.anything());
+    expect(cleanup).toHaveBeenCalledOnce();
+    cleanup.mockRestore();
+    vi.restoreAllMocks();
+  }, 15_000);
+
+  it("resumes a failed completion notification without resending the album and cleans up after its checkpoint", async () => {
+    saveSingleChapterBook({
+      nextChapterIndex: 1,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+      finalAlbumPhase: "completion_notification_pending",
+      finalAlbumSentGroups: [0],
+    });
+    const statePath = path.join(bookDir, "book-state.json");
+    initBookProgressState(statePath);
+    flushBookProgressState();
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+    const cleanup = vi.spyOn(bookProgress, "cleanupBookFiles").mockResolvedValue();
+
+    const firstApi = makeApi();
+    firstApi.sendMessage.mockRejectedValueOnce(new Error("notification response lost"));
+    await runBookFlow(firstApi, bookId);
+
+    expect(firstApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(firstApi.sendAudio).not.toHaveBeenCalled();
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("completion_notification_pending");
+
+    const events: string[] = [];
+    const retryApi = makeApi();
+    retryApi.sendMessage.mockImplementation(async () => {
+      events.push("notification");
+      return { message_id: 300 };
+    });
+    cleanup.mockImplementation(async () => { events.push("cleanup"); });
+    await runBookFlow(retryApi, bookId);
+
+    expect(retryApi.sendMediaGroup).not.toHaveBeenCalled();
+    expect(retryApi.sendAudio).not.toHaveBeenCalled();
+    expect(events).toEqual(["notification", "cleanup"]);
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("completed");
+    cleanup.mockRestore();
+  }, 15_000);
 
   it("keeps chapter audio files when final album validation fails", async () => {
     await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
@@ -230,6 +846,7 @@ describe("book flow", () => {
     expect(api.sendMediaGroup).not.toHaveBeenCalled();
     expect(getBook(bookId)?.status).toBe("paused");
     expect(getBook(bookId)?.finalAlbumComplete).not.toBe(true);
+    expect(api.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("complete audiobook album"), expect.anything());
     await expect(fs.readFile(path.join(bookDir, "audio", "ch0-full.ogg"))).resolves.toEqual(Buffer.from("OggS-corrupt"));
     expect(api.sendMessage).toHaveBeenCalledWith(-100, expect.stringContaining("complete audiobook album"), expect.anything());
   });

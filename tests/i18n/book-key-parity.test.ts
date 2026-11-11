@@ -42,7 +42,7 @@ describe("book key locale parity", () => {
 
   it("defines the final album messages with matching placeholders in every locale", () => {
     for (const [code, dictionary] of Object.entries(LOCALES)) {
-      for (const key of ["book.status.album_failed", "book.album_caption"] as const) {
+      for (const key of ["book.status.album_failed", "book.status.album_checkpoint_ambiguous", "book.status.completion_checkpoint_ambiguous", "book.status.completed_checkpoint_ambiguous", "book.status.album_checkpoint_unpersisted", "book.status.completion_checkpoint_unpersisted", "book.status.skip_unavailable", "book.album_caption"] as const) {
         expect(dictionary, `${code} is missing ${key}`).toHaveProperty(key);
         expect(placeholders(dictionary[key]), `${code} ${key}`).toEqual(placeholders(en[key]));
       }

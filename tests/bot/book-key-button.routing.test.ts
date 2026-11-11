@@ -24,6 +24,8 @@ vi.mock("../../src/book/flow.js", () => ({
   runBookFlow: vi.fn(),
   abortBookFlow: vi.fn(),
   isBookFlowRunning: vi.fn().mockReturnValue(false),
+  reserveBookFlow: vi.fn().mockReturnValue(new AbortController()),
+  releaseBookFlowReservation: vi.fn(),
 }));
 
 vi.mock("../../src/book/progress.js", async (importOriginal) => ({
