@@ -1067,6 +1067,7 @@ export const en = {
   "book.merge.failed": "⚠️ The chapter audio records are incomplete or invalid, so the audiobook was not merged.",
   "book.merge.unavailable": "⚠️ This merge action is unavailable for this book or topic.",
   "book.merge.too_large": "⚠️ The merged audiobook exceeds Telegram’s 50 MiB upload limit. Nothing was sent.",
+  "book.merge.ambiguous": "⚠️ Telegram may have accepted the merged audiobook, but its response was lost. It was not sent again automatically; check the topic before trying again.",
   "book.status.album_failed": "⚠️ The chapter audio is ready, but the complete audiobook album could not be validated or delivered. Your audio is saved; use Retry to continue without re-synthesizing chapters.",
   "book.status.album_checkpoint_ambiguous": "⚠️ Telegram accepted an audiobook album group, but progress could not be saved. Nothing else was sent and your audio files remain. Retry may send that group again and create a duplicate (at-least-once delivery).",
   "book.status.completion_checkpoint_ambiguous": "⚠️ The audiobook album was sent, but its completion state could not be saved. No more audio was sent; retry will resume completion without resending the album.",

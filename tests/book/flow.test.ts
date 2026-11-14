@@ -79,7 +79,7 @@ describe("book flow", () => {
   function makeApi() {
     return {
       sendMessage: vi.fn().mockResolvedValue({ message_id: 100 }),
-      sendAudio: vi.fn().mockResolvedValue({ message_id: 200 }),
+      sendAudio: vi.fn().mockResolvedValue({ message_id: 200, audio: { file_id: "file-200" } }),
       sendMediaGroup: vi.fn().mockResolvedValue([]),
       editMessageText: vi.fn().mockResolvedValue(true),
       deleteMessage: vi.fn().mockResolvedValue(true),
@@ -877,6 +877,10 @@ describe("book flow", () => {
 
     const api = makeApi();
     await runBookFlow(api, bookId);
+
+    expect(getBook(bookId)?.telegramChapterAudio).toHaveLength(1);
+    expect(getBook(bookId)?.telegramChapterAudio?.[0]?.chapterIndex).toBe(0);
+    expect(getBook(bookId)?.telegramChapterAudio?.[0]?.fileId).toBe("file-200");
 
     expect(synthesizeSubChunk).toHaveBeenCalledTimes(1);
     expect(audioCaptions(api)).toEqual([
