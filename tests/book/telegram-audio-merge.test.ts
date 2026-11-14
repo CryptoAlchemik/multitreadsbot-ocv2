@@ -10,6 +10,7 @@ import { config } from "../../src/config.js";
 import { en } from "../../src/i18n/en.js";
 import { validateOggFile } from "../../src/book/telegram-audio-merge.js";
 import { validateTelegramAudioRecords } from "../../src/book/telegram-audio-records.js";
+import { releaseBookFlowReservation, reserveBookFlow } from "../../src/book/flow.js";
 
 function configuredFfmpegPath(): string {
   return process.env.FFMPEG_PATH || "ffmpeg";
@@ -88,6 +89,51 @@ describe("one-file audiobook callback", () => {
     expect(answerCallbackQuery).toHaveBeenCalledWith();
   });
 
+  it("answers a failed merge once after its localized topic notification succeeds", async () => {
+    saveBook({
+      id: "book1", chatId: -1001, threadId: 88, userId: 7, title: "Test", format: "txt", sourcePath: "",
+      voice: null, chapters: [{ index: 0, title: "One", charCount: 10, status: "done" }], nextChapterIndex: 1,
+      awaitingContinue: false, updatedAt: Date.now(), status: "done", finalAlbumPhase: "completed",
+      telegramChapterAudio: [{ chapterIndex: 0, messageId: 22, fileId: "audio-id" }],
+    });
+    mocks.merge.mockRejectedValueOnce(new Error("download failed"));
+    const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      callbackQuery: { data: "book:book1:merge", message: { message_id: 22, chat: { id: -1001 }, message_thread_id: 88 } },
+      from: { id: 7 }, api: { answerCallbackQuery, sendMessage }, answerCallbackQuery,
+    };
+
+    await handleBookCallback(ctx as never);
+
+    expect(answerCallbackQuery).toHaveBeenCalledTimes(1);
+    expect(answerCallbackQuery).toHaveBeenCalledWith();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(-1001, en["book.merge.failed"], { message_thread_id: 88 });
+  });
+
+  it("answers a failed merge once with its localized alert when topic notification fails", async () => {
+    saveBook({
+      id: "book1", chatId: -1001, threadId: 88, userId: 7, title: "Test", format: "txt", sourcePath: "",
+      voice: null, chapters: [{ index: 0, title: "One", charCount: 10, status: "done" }], nextChapterIndex: 1,
+      awaitingContinue: false, updatedAt: Date.now(), status: "done", finalAlbumPhase: "completed",
+      telegramChapterAudio: [{ chapterIndex: 0, messageId: 22, fileId: "audio-id" }],
+    });
+    mocks.merge.mockRejectedValueOnce(new Error("download failed"));
+    const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = vi.fn().mockRejectedValue(new Error("notification failed"));
+    const ctx = {
+      callbackQuery: { data: "book:book1:merge", message: { message_id: 22, chat: { id: -1001 }, message_thread_id: 88 } },
+      from: { id: 7 }, api: { answerCallbackQuery, sendMessage }, answerCallbackQuery,
+    };
+
+    await handleBookCallback(ctx as never);
+
+    expect(answerCallbackQuery).toHaveBeenCalledTimes(1);
+    expect(answerCallbackQuery).toHaveBeenCalledWith({ text: en["book.merge.failed"], show_alert: true });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("answers a concurrent merge callback once with the localized busy alert", async () => {
     saveBook({
       id: "book1", chatId: -1001, threadId: 88, userId: 7, title: "Test", format: "txt", sourcePath: "",
@@ -114,6 +160,54 @@ describe("one-file audiobook callback", () => {
     expect(firstAnswer).toHaveBeenCalledWith();
     expect(secondAnswer).toHaveBeenCalledTimes(1);
     expect(secondAnswer).toHaveBeenCalledWith({ text: en["book.merge.busy"], show_alert: true });
+  });
+
+  it("answers busy when a regular book flow already owns the reservation", async () => {
+    saveBook({
+      id: "book1", chatId: -1001, threadId: 88, userId: 7, title: "Test", format: "txt", sourcePath: "",
+      voice: null, chapters: [{ index: 0, title: "One", charCount: 10, status: "done" }], nextChapterIndex: 1,
+      awaitingContinue: false, updatedAt: Date.now(), status: "done", finalAlbumPhase: "completed",
+      telegramChapterAudio: [{ chapterIndex: 0, messageId: 22, fileId: "audio-id" }],
+    });
+    const reservation = reserveBookFlow("book1");
+    const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = vi.fn();
+    const ctx = {
+      callbackQuery: { data: "book:book1:merge", message: { message_id: 22, chat: { id: -1001 }, message_thread_id: 88 } },
+      from: { id: 7 }, api: { answerCallbackQuery, sendMessage }, answerCallbackQuery,
+    };
+
+    await handleBookCallback(ctx as never);
+    if (reservation) releaseBookFlowReservation("book1", reservation);
+
+    expect(answerCallbackQuery).toHaveBeenCalledTimes(1);
+    expect(answerCallbackQuery).toHaveBeenCalledWith({ text: en["book.merge.busy"], show_alert: true });
+    expect(mocks.merge).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("answers busy if a book-flow reservation cannot be acquired", async () => {
+    saveBook({
+      id: "book1", chatId: -1001, threadId: 88, userId: 7, title: "Test", format: "txt", sourcePath: "",
+      voice: null, chapters: [{ index: 0, title: "One", charCount: 10, status: "done" }], nextChapterIndex: 1,
+      awaitingContinue: false, updatedAt: Date.now(), status: "done", finalAlbumPhase: "completed",
+      telegramChapterAudio: [{ chapterIndex: 0, messageId: 22, fileId: "audio-id" }],
+    });
+    const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = vi.fn();
+    const ctx = {
+      callbackQuery: { data: "book:book1:merge", message: { message_id: 22, chat: { id: -1001 }, message_thread_id: 88 } },
+      from: { id: 7 }, api: { answerCallbackQuery, sendMessage }, answerCallbackQuery,
+    };
+    const reserveSpy = vi.spyOn(await import("../../src/book/flow.js"), "reserveBookFlow").mockReturnValueOnce(undefined);
+
+    await handleBookCallback(ctx as never);
+    reserveSpy.mockRestore();
+
+    expect(answerCallbackQuery).toHaveBeenCalledTimes(1);
+    expect(answerCallbackQuery).toHaveBeenCalledWith({ text: en["book.merge.busy"], show_alert: true });
+    expect(mocks.merge).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
   it("does not reject when both merge and localized error notification fail", async () => {

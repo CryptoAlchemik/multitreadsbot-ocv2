@@ -349,28 +349,40 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         await ctx.answerCallbackQuery({ text: t("book.merge.busy"), show_alert: true }).catch(() => {});
         break;
       }
-      if (isBookFlowRunning(bookId)) break;
+      if (isBookFlowRunning(bookId)) {
+        await ctx.answerCallbackQuery({ text: t("book.merge.busy"), show_alert: true }).catch(() => {});
+        break;
+      }
       const reservation = reserveBookFlow(bookId);
-      if (!reservation) break;
+      if (!reservation) {
+        await ctx.answerCallbackQuery({ text: t("book.merge.busy"), show_alert: true }).catch(() => {});
+        break;
+      }
       bookMergeActive = true;
       try {
-        await ctx.answerCallbackQuery().catch(() => {});
         await mergeDeliveredBookAudio(ctx.api, book);
+        await ctx.answerCallbackQuery().catch(() => {});
       } catch (error) {
         const outcome = error instanceof BookMergeError && error.kind === "ambiguous" ? "ambiguous" : "failed";
         logger.error(`[BookCallback] One-file audiobook merge ${outcome}`, error);
         const messageKey = error instanceof BookMergeError && error.kind === "too_large"
           ? "book.merge.too_large"
           : outcome === "ambiguous" ? "book.merge.ambiguous" : "book.merge.failed";
+        let notificationFailed = false;
         try {
           await ctx.api.sendMessage(book.chatId, t(messageKey), { message_thread_id: book.threadId });
         } catch (notificationError) {
+          notificationFailed = true;
           logger.warn("[BookCallback] Could not notify topic about audiobook merge outcome", notificationError);
+        }
+        if (notificationFailed) {
           try {
             await ctx.answerCallbackQuery({ text: t(messageKey), show_alert: true });
           } catch (answerError) {
             logger.warn("[BookCallback] Could not show merge outcome in callback alert", answerError);
           }
+        } else {
+          await ctx.answerCallbackQuery().catch(() => {});
         }
       } finally {
         bookMergeActive = false;
