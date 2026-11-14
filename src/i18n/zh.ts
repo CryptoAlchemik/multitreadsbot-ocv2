@@ -731,6 +731,11 @@ export const zh: I18nDictionary = {
   "book.status.chapter_ready":
     "✅ 章节 {current}/{total}《{title}》已就绪。\n是否继续合成下一章《{nextTitle}》？",
   "book.status.completed": "🎉《{title}》的所有章节均已合成完毕！",
+  "book.button.merge_one_file": "合并为一个文件",
+  "book.merge.caption": "📚 {title} — 完整有声书",
+  "book.merge.failed": "⚠️ 章节音频记录不完整或无效，未合并有声书。",
+  "book.merge.unavailable": "⚠️ 此书籍或话题无法执行合并。",
+  "book.merge.too_large": "⚠️ 合并后的有声书超过 Telegram 50 MiB 上传限制，未发送文件。",
   "book.status.album_failed": "⚠️ 章节音频已生成，但完整有声书专辑未能通过校验或发送。文件已保留；点击重试即可继续，无需重新合成章节。",
   "book.status.album_checkpoint_ambiguous": "⚠️ Telegram 已接收一组有声书专辑，但进度无法保存。未发送其他内容，音频文件已保留。重试可能再次发送该组并产生重复（至少一次投递）。",
   "book.status.completion_checkpoint_ambiguous": "⚠️ 有声书专辑已发送，但无法保存完成状态。未发送其他音频；重试将继续完成流程，不会重新发送专辑。",

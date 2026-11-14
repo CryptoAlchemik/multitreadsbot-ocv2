@@ -16,6 +16,7 @@ import {
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { formatDuration } from "./text-utils.js";
+import { flushBookProgressState, saveBook } from "./progress.js";
 
 const STATUS_THROTTLE_MS = 3_000;
 
@@ -38,7 +39,7 @@ export async function sendPart(
     duration: formatDuration(durationSec),
   });
   const name = `${chapterTitle} (${partIndex + 1}/${partTotal})`;
-  await sendChapterAudio(api, book, {
+  await sendChapterAudio(api, book, chapterIndex, {
     name,
     fileName: formatChapterAudioFileName({
       chapterNumber: chapterIndex + 1,
@@ -60,7 +61,7 @@ export async function sendSavedFullChapter(
   ogg: Buffer,
   durationSec: number,
 ): Promise<void> {
-  await sendChapterAudio(api, book, {
+  await sendChapterAudio(api, book, chapterIndex, {
     name: `${chapterTitle} (full)`,
     fileName: formatChapterAudioFileName({ chapterNumber: chapterIndex + 1, chapterTitle, bookTitle: book.title }),
     ogg,
@@ -100,7 +101,7 @@ export async function sendFullChapter(
     chapter: chapterTitle,
     duration: formatDuration(durationSec),
   });
-  await sendChapterAudio(api, book, {
+  await sendChapterAudio(api, book, chapterIndex, {
     name: `${chapterTitle} (full)`,
     fileName: formatChapterAudioFileName({ chapterNumber: chapterIndex + 1, chapterTitle, bookTitle: book.title }),
     ogg,
@@ -171,16 +172,27 @@ type ChapterAudio = {
 async function sendChapterAudio(
   api: Context["api"],
   book: StoredBookState,
+  chapterIndex: number,
   audio: ChapterAudio,
 ): Promise<void> {
   try {
-    await sendAudioFileWithRetry(api, book.chatId, new InputFile(audio.ogg, audio.fileName), {
+    const sent = await sendAudioFileWithRetry(api, book.chatId, new InputFile(audio.ogg, audio.fileName), {
       message_thread_id: book.threadId,
       title: truncateCodePoints(audio.name, 64),
       performer: truncateCodePoints(book.title, 64),
       caption: truncateCodePoints(audio.rawCaption, 1024, "…"),
       duration: Math.round(audio.durationSec),
     });
+    if (!Number.isSafeInteger(sent.message_id) || typeof sent.audio?.file_id !== "string") {
+      logger.warn(`[BookDelivery] Telegram response omitted audio metadata for "${audio.name}"`);
+      return;
+    }
+    book.telegramChapterAudio = [
+      ...(book.telegramChapterAudio ?? []).filter((item) => item.chapterIndex !== chapterIndex),
+      { chapterIndex, messageId: sent.message_id, fileId: sent.audio.file_id },
+    ].sort((left, right) => left.chapterIndex - right.chapterIndex);
+    saveBook(book);
+    flushBookProgressState();
   } catch (err) {
     logger.error(`[BookDelivery] Failed to send "${audio.name}"`, err);
     throw new BookSynthesisError(`Telegram send failed for "${audio.name}"`, "TELEGRAM_SEND", undefined, err);

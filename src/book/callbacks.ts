@@ -15,10 +15,11 @@ import {
 import { abortBookFlow, isBookFlowRunning, releaseBookFlowReservation, reserveBookFlow, runBookFlow, runReservedBookFlow } from "./flow.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
+import { mergeDeliveredBookAudio } from "./telegram-audio-merge.js";
 
 /** Actions the router handles; anything else is logged as "unknown" so client data never reaches logs. */
 const KNOWN_ACTIONS = new Set([
-  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip",
+  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip", "merge",
 ]);
 
 /** Log-safe edit outcome; "message is not modified" is expected when the menu already shows this state. */
@@ -329,6 +330,31 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       saveBook(book);
       if (!isBookFlowRunning(bookId)) {
         void runBookFlow(ctx.api, bookId);
+      }
+      break;
+    }
+    case "merge": {
+      if (book.status !== "done" || book.finalAlbumPhase !== "completed") {
+        await ctx.answerCallbackQuery({ text: t("book.merge.unavailable"), show_alert: true }).catch(() => {});
+        break;
+      }
+      const callbackMessage = ctx.callbackQuery?.message;
+      if (!callbackMessage || callbackMessage.chat.id !== book.chatId ||
+        ("message_thread_id" in callbackMessage && callbackMessage.message_thread_id !== book.threadId)) {
+        await ctx.answerCallbackQuery({ text: t("book.merge.unavailable"), show_alert: true }).catch(() => {});
+        break;
+      }
+      if (isBookFlowRunning(bookId)) break;
+      const reservation = reserveBookFlow(bookId);
+      if (!reservation) break;
+      await ctx.answerCallbackQuery().catch(() => {});
+      try {
+        await mergeDeliveredBookAudio(ctx.api, book);
+      } catch (error) {
+        logger.warn("[BookCallback] One-file audiobook merge failed", error);
+        await ctx.api.sendMessage(book.chatId, t("book.merge.failed"), { message_thread_id: book.threadId });
+      } finally {
+        releaseBookFlowReservation(bookId, reservation);
       }
       break;
     }

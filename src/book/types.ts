@@ -36,6 +36,12 @@ export interface BookChapterProgress {
   fullSent: boolean;
 }
 
+export interface TelegramChapterAudio {
+  readonly chapterIndex: number;
+  readonly messageId: number;
+  readonly fileId: string;
+}
+
 export interface BookState {
   id: string;
   chatId: number;
@@ -59,6 +65,7 @@ export interface BookState {
   finalAlbumSentGroups?: number[];
   finalAlbumPhase?: "synthesizing" | "publishing_final_album" | "album_delivery_ambiguous" | "manual_album_retry_requested" | "completion_notification_pending" | "completion_checkpoint_ambiguous" | "completed_checkpoint_ambiguous" | "completed";
   finalAlbumComplete?: boolean;
+  telegramChapterAudio?: TelegramChapterAudio[];
   sendIntermediateParts?: boolean;
   menuMessageId?: number;
   updatedAt: number;
