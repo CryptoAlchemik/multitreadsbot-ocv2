@@ -77,6 +77,7 @@ No public inbound ports are required for normal usage.
 ### Security
 
 - Whitelist by Telegram user ID (single-user mode)
+- The bot is deployed as a single process; audiobook merge concurrency is guarded in-process and assumes this single-instance runtime.
 - Ignore messages from non-authorized users
 
 ### Configuration

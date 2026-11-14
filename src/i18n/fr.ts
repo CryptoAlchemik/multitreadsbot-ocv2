@@ -147,6 +147,7 @@ export const fr: I18nDictionary = {
   "book.merge.unavailable": "⚠️ Cette fusion n’est pas disponible pour ce livre ou ce sujet.",
   "book.merge.too_large": "⚠️ Le livre audio fusionné dépasse la limite d’envoi Telegram de 50 Mio. Rien n’a été envoyé.",
   "book.merge.ambiguous": "⚠️ Telegram a peut-être accepté le livre audio fusionné, mais sa réponse a été perdue. Aucun nouvel envoi automatique n’a eu lieu; vérifiez le sujet avant de réessayer.",
+  "book.merge.busy": "⚠️ Un autre livre audio est en cours de fusion. Veuillez réessayer plus tard.",
   "book.status.album_failed": "⚠️ L’audio des chapitres est prêt, mais l’album complet n’a pas pu être validé ou envoyé. Les fichiers sont conservés ; réessayez sans nouvelle synthèse.",
   "book.status.album_checkpoint_ambiguous": "⚠️ Telegram a accepté un groupe de l’album, mais la progression n’a pas pu être enregistrée. Rien d’autre n’a été envoyé et les fichiers audio sont conservés. Une nouvelle tentative peut renvoyer le groupe et créer un doublon (livraison au moins une fois).",
   "book.status.completion_checkpoint_ambiguous": "⚠️ L’album audio a été envoyé, mais l’état d’achèvement n’a pas pu être enregistré. Aucun autre audio n’a été envoyé ; une nouvelle tentative reprendra l’achèvement sans renvoyer l’album.",

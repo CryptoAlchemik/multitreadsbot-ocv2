@@ -21,6 +21,7 @@ import { BookMergeError, mergeDeliveredBookAudio } from "./telegram-audio-merge.
 const KNOWN_ACTIONS = new Set([
   "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip", "merge",
 ]);
+let bookMergeActive = false;
 
 /** Log-safe edit outcome; "message is not modified" is expected when the menu already shows this state. */
 function describeEditOutcome(error: unknown): string {
@@ -344,11 +345,16 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         await ctx.answerCallbackQuery({ text: t("book.merge.unavailable"), show_alert: true }).catch(() => {});
         break;
       }
+      if (bookMergeActive) {
+        await ctx.answerCallbackQuery({ text: t("book.merge.busy"), show_alert: true }).catch(() => {});
+        break;
+      }
       if (isBookFlowRunning(bookId)) break;
       const reservation = reserveBookFlow(bookId);
       if (!reservation) break;
-      await ctx.answerCallbackQuery().catch(() => {});
+      bookMergeActive = true;
       try {
+        await ctx.answerCallbackQuery().catch(() => {});
         await mergeDeliveredBookAudio(ctx.api, book);
       } catch (error) {
         const outcome = error instanceof BookMergeError && error.kind === "ambiguous" ? "ambiguous" : "failed";
@@ -367,6 +373,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
           }
         }
       } finally {
+        bookMergeActive = false;
         releaseBookFlowReservation(bookId, reservation);
       }
       break;
