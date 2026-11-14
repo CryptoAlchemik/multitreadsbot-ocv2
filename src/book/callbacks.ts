@@ -164,7 +164,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
   logger.debug(`[BookCallback] Handling action=${loggedAction}`);
 
   // Telegram accepts one answer per query: actions that answer with their own text must not answer blank first.
-  if (action !== "rotate" && action !== "keys" && action !== "k") await ctx.answerCallbackQuery().catch(() => {});
+  if (action !== "rotate" && action !== "keys" && action !== "k" && action !== "merge") await ctx.answerCallbackQuery().catch(() => {});
 
   switch (action) {
     case "m": {
