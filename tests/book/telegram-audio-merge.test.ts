@@ -2,8 +2,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
+import path from "node:path";
+import { InputFile } from "grammy";
+import { spawn } from "node:child_process";
+import { MAX_TELEGRAM_AUDIO_BYTES } from "../../src/book/audio-join.js";
+import { config } from "../../src/config.js";
+import { validateOggFile } from "../../src/book/telegram-audio-merge.js";
 import { validateTelegramAudioRecords } from "../../src/book/telegram-audio-records.js";
 
+function configuredFfmpegPath(): string {
+  return process.env.FFMPEG_PATH || "ffmpeg";
+}
+
+const REAL_OGG_FIXTURE = await fs.readFile(new URL("../fixtures/audiobook-validation.ogg", import.meta.url));
 const mocks = vi.hoisted(() => ({ merge: vi.fn(), loggerError: vi.fn() }));
 
 vi.mock("../../src/book/telegram-audio-merge.js", async (importOriginal) => ({
@@ -291,6 +302,160 @@ describe("one-file audiobook callback", () => {
     expect(api.sendAudio.mock.calls[0]?.[2]).toMatchObject({ message_thread_id: 23 });
     expect((await fs.readdir(os.tmpdir())).filter((name) => name.startsWith("book-merge-"))).toEqual([]);
   });
+
+  it("validates the encoded file without reading the complete output into memory", async () => {
+    const audio = validTestOgg();
+    const api = makeMergeApi();
+    const dependencies = mergeDependencies(audio);
+    dependencies.encode = async (_inputs, output) => fs.writeFile(output, validTestOgg());
+    dependencies.validateAudio = async (buffer) => buffer.length === audio.length;
+    const readSpy = vi.spyOn(fs, "readFile");
+    try {
+      await expect(actualMerge.mergeDeliveredBookAudio(api as never, completeBook() as never, dependencies as never)).resolves.toBeUndefined();
+      expect(dependencies.validateAudioFile).toHaveBeenCalledOnce();
+      expect(readSpy.mock.calls.some(([filePath]) => filePath === dependencies.validateAudioFile.mock.calls[0]?.[0])).toBe(false);
+      expect(api.sendAudio.mock.calls[0]?.[1]).toBeInstanceOf(InputFile);
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  it.each(["payload", "truncation"])("rejects OGG %s damage despite valid-looking page headers", async (damage) => {
+    const audio = REAL_OGG_FIXTURE;
+    const corrupted = damage === "payload" ? Buffer.from(audio) : audio.subarray(0, Math.floor(audio.length / 2));
+    if (damage === "payload") corrupted[Math.floor(corrupted.length / 2)] ^= 0xff;
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ogg-corruption-test-"));
+    const filePath = path.join(directory, "corrupt.ogg");
+    const dependencies = mergeDependencies(validTestOgg());
+    dependencies.spawnProcess = (args) => spawn(configuredFfmpegPath(), [...args], { stdio: ["pipe", "ignore", "pipe"] }) as never;
+    await fs.writeFile(filePath, corrupted);
+    try {
+      await expect(validateOggFile(filePath, dependencies as never)).resolves.toBe(false);
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("uses FFMPEG_PATH for decoding the validation fixture", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ffmpeg-decoder-config-test-"));
+    const realFfmpeg = configuredFfmpegPath();
+    const wrapper = path.join(directory, "configured-ffmpeg");
+    const marker = path.join(directory, "called");
+    await fs.writeFile(wrapper, `#!/usr/bin/env node\nconst { spawnSync } = require("node:child_process");\nrequire("node:fs").appendFileSync(${JSON.stringify(marker)}, "called\\n");\nconst result = spawnSync(${JSON.stringify(realFfmpeg)}, process.argv.slice(2), { stdio: "inherit" });\nprocess.exit(result.status ?? 1);\n`);
+    await fs.chmod(wrapper, 0o755);
+    const filePath = path.join(directory, "valid.ogg");
+    const dependencies = mergeDependencies(validTestOgg());
+    dependencies.spawnProcess = (args) => spawn(configuredFfmpegPath(), [...args], { stdio: ["pipe", "ignore", "pipe"] }) as never;
+    await fs.writeFile(filePath, REAL_OGG_FIXTURE);
+    vi.stubEnv("FFMPEG_PATH", wrapper);
+    try {
+      await expect(validateOggFile(filePath, dependencies as never)).resolves.toBe(true);
+      expect(await fs.readFile(marker, "utf8")).toContain("called");
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("uses configured ffmpeg for production merge encoding and validation", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ffmpeg-production-config-test-"));
+    const realFfmpeg = config.tts.ffmpegPath;
+    const wrapper = path.join(directory, "configured-ffmpeg");
+    const marker = path.join(directory, "calls");
+    await fs.writeFile(wrapper, `#!/usr/bin/env node\nconst { spawnSync } = require("node:child_process");\nconst fs = require("node:fs");\nfs.appendFileSync(${JSON.stringify(marker)}, process.argv.includes("-filter_complex") ? "encode\\n" : "validate\\n");\nconst args = process.argv.slice(2);\nif (args.includes("-filter_complex")) { fs.copyFileSync(${JSON.stringify(new URL("../fixtures/audiobook-validation.ogg", import.meta.url).pathname)}, args[args.length - 1]); process.exit(0); }\nconst result = spawnSync(${JSON.stringify(realFfmpeg)}, args, { stdio: "inherit" });\nprocess.exit(result.status ?? 1);\n`);
+    await fs.chmod(wrapper, 0o755);
+    vi.stubEnv("FFMPEG_PATH", wrapper);
+    config.tts.ffmpegPath = wrapper;
+    const api = makeMergeApi();
+    const dependencies = actualMerge.defaultMergeDependencies();
+    dependencies.requestFile = async () => ({
+      statusCode: 200,
+      headers: { "content-length": String(REAL_OGG_FIXTURE.length) },
+      body: Object.assign({ async *[Symbol.asyncIterator]() { yield REAL_OGG_FIXTURE; } }, { destroy: vi.fn() }),
+    }) as never;
+    dependencies.maxChapters = 1;
+    dependencies.probeDuration = async () => 30;
+    try {
+      await actualMerge.mergeDeliveredBookAudio(api as never, completeBook() as never, dependencies as never);
+      expect((await fs.readFile(marker, "utf8")).trim().split("\n")).toEqual(["encode", "validate"]);
+      expect(api.sendAudio).toHaveBeenCalledOnce();
+    } finally {
+      config.tts.ffmpegPath = realFfmpeg;
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("applies a configured ffmpeg timeout to production probe before Telegram upload", async () => {
+    const api = makeMergeApi();
+    const dependencies = actualMerge.defaultMergeDependencies();
+    const child = fakeChildProcess();
+    dependencies.requestFile = async () => ({
+      statusCode: 200,
+      headers: { "content-length": String(REAL_OGG_FIXTURE.length) },
+      body: Object.assign({ async *[Symbol.asyncIterator]() { yield REAL_OGG_FIXTURE; } }, { destroy: vi.fn() }),
+    }) as never;
+    dependencies.maxChapters = 1;
+    dependencies.ffmpegTimeoutMs = 5;
+    dependencies.validateAudio = async () => true;
+    dependencies.spawnProcess = () => child as never;
+
+    await expect(actualMerge.mergeDeliveredBookAudio(api as never, completeBook() as never, dependencies as never))
+      .rejects.toMatchObject({ kind: "invalid" });
+
+    expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+    expect(api.sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("rejects output larger than the Telegram limit before file validation or upload", async () => {
+    const audio = validTestOgg();
+    const api = makeMergeApi();
+    const dependencies = mergeDependencies(audio);
+    dependencies.encode = async (_inputs, output) => fs.writeFile(output, Buffer.alloc(MAX_TELEGRAM_AUDIO_BYTES + 1));
+
+    await expect(actualMerge.mergeDeliveredBookAudio(api as never, completeBook() as never, dependencies as never))
+      .rejects.toMatchObject({ kind: "too_large" });
+    expect(dependencies.validateAudioFile).not.toHaveBeenCalled();
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect((await fs.readdir(os.tmpdir())).filter((name) => name.startsWith("book-merge-"))).toEqual([]);
+  });
+
+  it("refuses a second book merge while one merge is holding the process-wide slot", async () => {
+    const firstBook = completeBook();
+    const secondBook = { ...completeBook(), id: "merge-test-two", threadId: 24 };
+    saveBook({ ...storedBook(firstBook), status: "done", finalAlbumPhase: "completed" });
+    saveBook({ ...storedBook(secondBook), status: "done", finalAlbumPhase: "completed" });
+    const releaseFirst = deferred<void>();
+    mocks.merge.mockImplementationOnce(async () => releaseFirst.promise);
+    const firstApi = makeCallbackApi(-1001, 23, 5);
+    const secondApi = makeCallbackApi(-1001, 24, 6);
+
+    const firstCallback = handleBookCallback(mergeCallbackContext(firstBook.id, 7, firstApi) as never);
+    await vi.waitFor(() => expect(mocks.merge).toHaveBeenCalledTimes(1));
+    const secondCallback = handleBookCallback(mergeCallbackContext(secondBook.id, 7, secondApi) as never);
+    await vi.waitFor(() => expect(secondApi.answerCallbackQuery).toHaveBeenCalledWith({ text: expect.any(String), show_alert: true }));
+    await secondCallback;
+
+    expect(mocks.merge).toHaveBeenCalledTimes(1);
+    expect(secondApi.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+    releaseFirst.resolve();
+    await firstCallback;
+  });
+
+  it("releases the process-wide merge slot after a failed merge", async () => {
+    const firstBook = completeBook();
+    const secondBook = { ...completeBook(), id: "merge-test-two", threadId: 24 };
+    saveBook({ ...storedBook(firstBook), status: "done", finalAlbumPhase: "completed" });
+    saveBook({ ...storedBook(secondBook), status: "done", finalAlbumPhase: "completed" });
+    mocks.merge.mockRejectedValueOnce(new Error("encoder failed"));
+    const firstApi = makeCallbackApi(-1001, 23, 5);
+    const secondApi = makeCallbackApi(-1001, 24, 6);
+
+    const firstCallback = handleBookCallback(mergeCallbackContext(firstBook.id, 7, firstApi) as never);
+    await vi.waitFor(() => expect(mocks.merge).toHaveBeenCalledTimes(1));
+    await firstCallback;
+    await handleBookCallback(mergeCallbackContext(secondBook.id, 7, secondApi) as never);
+
+    expect(mocks.merge).toHaveBeenCalledTimes(2);
+  });
 });
 
 function fakeChildProcess(): EventEmitter & {
@@ -335,6 +500,7 @@ function completeBook(): {
 }
 
 function mergeDependencies(audio: Buffer): BookMergeDependencies {
+  const validateAudioFile = vi.fn(async () => true);
   return {
     ...BOOK_MERGE_LIMITS,
     requestFile: vi.fn(async () => ({
@@ -345,6 +511,7 @@ function mergeDependencies(audio: Buffer): BookMergeDependencies {
     spawnProcess: vi.fn(() => fakeChildProcess()),
     maxDurationSec: 600,
     validateAudio: async () => true,
+    validateAudioFile,
     ffmpegTimeoutMs: 120_000,
     probeDuration: async () => 60,
     encode: async (_inputs, output) => fs.writeFile(output, validTestOgg()),
@@ -355,5 +522,58 @@ function makeMergeApi() {
   return {
     getFile: vi.fn().mockResolvedValue({ file_path: "audio/test.ogg" }),
     sendAudio: vi.fn().mockResolvedValue({ message_id: 99 }),
+  };
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((accept) => { resolve = accept; });
+  return { promise, resolve };
+}
+
+function storedBook(book: ReturnType<typeof completeBook>) {
+  return {
+    id: book.id,
+    chatId: book.chatId,
+    threadId: book.threadId,
+    userId: 7,
+    title: book.title,
+    format: "txt" as const,
+    sourcePath: "",
+    voice: null,
+    chapters: book.chapters.map((chapter) => ({ ...chapter, charCount: 10, status: "done" as const })),
+    nextChapterIndex: book.chapters.length,
+    awaitingContinue: false,
+    updatedAt: Date.now(),
+    status: "done" as const,
+    finalAlbumPhase: "completed" as const,
+    telegramChapterAudio: book.telegramChapterAudio,
+  };
+}
+
+function makeCallbackApi(chatId: number, threadId: number, messageId: number) {
+  const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
+  return {
+    api: {
+      answerCallbackQuery,
+      sendMessage: vi.fn().mockResolvedValue(undefined),
+    },
+    answerCallbackQuery,
+    callbackQuery: {
+      data: `book:merge-test:merge`,
+      message: { message_id: messageId, chat: { id: chatId }, message_thread_id: threadId },
+    },
+    from: { id: 7 },
+  };
+}
+
+function mergeCallbackContext(bookId: string, userId: number, apiParts: ReturnType<typeof makeCallbackApi>) {
+  return {
+    ...apiParts,
+    callbackQuery: {
+      ...apiParts.callbackQuery,
+      data: `book:${bookId}:merge`,
+    },
+    from: { id: userId },
   };
 }
