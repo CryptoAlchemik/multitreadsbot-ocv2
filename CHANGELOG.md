@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.54.2] - 2026-11-14
+
+### Fixed
+
+- Add Telegram file-ID audiobook merge with bounded integrity validation
+
 ## [0.54.1] - 2026-11-11
 
 Commits: `6a13c17`, `b3f5bc2`, `e60b1f6`
@@ -637,7 +643,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.2...HEAD
+[0.54.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.1...v0.54.2
 [0.54.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.0...v0.54.1
 [0.54.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.52.0...v0.53.0
