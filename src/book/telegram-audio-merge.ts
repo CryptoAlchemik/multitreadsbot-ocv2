@@ -27,42 +27,146 @@ export class BookMergeError extends Error {
 interface FileResponse {
   readonly statusCode: number;
   readonly headers: { readonly [key: string]: string | string[] | undefined };
-  readonly body: AsyncIterable<Uint8Array>;
+  readonly body: AsyncIterable<Uint8Array> & { destroy: (error?: Error) => unknown };
+}
+
+export const BOOK_MERGE_LIMITS = {
+  maxChapterBytes: MAX_TELEGRAM_AUDIO_BYTES,
+  maxInputBytes: MAX_MERGE_INPUT_BYTES,
+  maxChapters: MAX_MERGE_CHAPTERS,
+  maxDurationSec: MAX_MERGE_AUDIO_SECONDS,
+  maxOutputBytes: MAX_TELEGRAM_AUDIO_BYTES,
+} as const;
+
+function defaultMergeDependencies(): BookMergeDependencies {
+  return {
+    ...BOOK_MERGE_LIMITS,
+    requestFile: async (url) => {
+      const { request } = await import("undici");
+      return request(url, { headersTimeout: 60_000, bodyTimeout: 60_000 });
+    },
+    validateAudio: isValidOggAudio,
+    probeDuration: async (audio) => probeAudioDuration(audio, defaultMergeDependencies()),
+    ffmpegTimeoutMs: FFMPEG_TIMEOUT_MS,
+    encode: async (inputs, output) => decodeAndEncode(inputs, output, defaultMergeDependencies()),
+    spawnProcess: (args, input) => {
+      const child = spawn(config.tts.ffmpegPath || "ffmpeg", [...args], {
+        stdio: ["pipe", "ignore", "pipe"],
+      });
+      if (input) child.stdin.end(input);
+      return child;
+    },
+  };
 }
 
 type TelegramFileApi = Pick<Context["api"], "getFile">;
+
+interface FfmpegProcessOptions {
+  readonly spawnProcess: (args: readonly string[]) => FfmpegChild;
+  readonly timeoutMs: number;
+}
+
+interface FfmpegChild extends NodeJS.EventEmitter {
+  readonly stdin: NodeJS.EventEmitter & { end: (input?: Buffer) => void };
+  readonly stderr: NodeJS.EventEmitter;
+  kill: (signal: NodeJS.Signals) => boolean;
+}
+
+export function runFfmpegProcess(args: readonly string[], options: FfmpegProcessOptions): Promise<string> {
+  let child: FfmpegChild;
+  try {
+    child = options.spawnProcess(args);
+  } catch (error) {
+    return Promise.reject(error instanceof Error ? error : new Error("Could not start ffmpeg"));
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let stderr = "";
+    const settle = (error?: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) reject(error);
+      else resolve(stderr);
+    };
+    const timeout = setTimeout(() => {
+      const error = new BookMergeError("invalid", "Audio merge timed out");
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // Timeout must reject even if the child cannot be signalled.
+      }
+      settle(error);
+    }, options.timeoutMs);
+    child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString("utf8")).slice(-4000); });
+    child.once("error", (error: Error) => settle(error));
+    child.once("close", (code: number | null) => {
+      if (code === 0) settle();
+      else settle(new BookMergeError("invalid", `Audio merge failed: ${stderr.trim()}`));
+    });
+  });
+}
+
+interface BookMergeDependencies {
+  readonly requestFile: (url: string) => Promise<FileResponse>;
+  readonly maxChapterBytes: number;
+  readonly maxInputBytes: number;
+  readonly maxChapters: number;
+  readonly maxDurationSec: number;
+  readonly maxOutputBytes: number;
+  readonly validateAudio: (audio: Buffer) => Promise<boolean>;
+  readonly probeDuration: (audio: Buffer) => Promise<number>;
+  readonly ffmpegTimeoutMs: number;
+  readonly encode: (inputs: readonly string[], output: string) => Promise<void>;
+  readonly spawnProcess: (args: readonly string[], input?: Buffer) => FfmpegChild;
+}
 
 export async function downloadTelegramAudio(
   api: TelegramFileApi,
   fileId: string,
   requestFile: (url: string) => Promise<FileResponse>,
   maxBytes = MAX_TELEGRAM_AUDIO_BYTES,
+  maxTotalBytes = maxBytes,
 ): Promise<Buffer> {
   const file = await api.getFile(fileId);
   if (!file.file_path) throw new BookMergeError("invalid", "Telegram file path unavailable");
   const response = await requestFile(`${TELEGRAM_FILE_URL_BASE}${config.telegram.token}/${file.file_path}`);
-  if (response.statusCode < 200 || response.statusCode >= 300) {
-    throw new BookMergeError("invalid", `Telegram file download failed: ${response.statusCode}`);
+  try {
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new BookMergeError("invalid", `Telegram file download failed: ${response.statusCode}`);
+    }
+    const contentLength = Number(response.headers["content-length"]);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      throw new BookMergeError("too_large", "Telegram audio exceeds the merge input limit");
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > maxBytes || size > maxTotalBytes) throw new BookMergeError("too_large", "Telegram audio exceeds the merge input limit");
+      chunks.push(Buffer.from(chunk));
+    }
+    if (size === 0) throw new BookMergeError("invalid", "Telegram audio is empty");
+    return Buffer.concat(chunks, size);
+  } catch (error) {
+    try {
+      response.body.destroy(error instanceof Error ? error : undefined);
+    } catch {
+      // Preserve the request/size error rather than masking it with cleanup failure.
+    }
+    throw error;
   }
-  const contentLength = Number(response.headers["content-length"]);
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    throw new BookMergeError("too_large", "Telegram audio exceeds the merge input limit");
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.byteLength;
-    if (size > maxBytes) throw new BookMergeError("too_large", "Telegram audio exceeds the merge input limit");
-    chunks.push(Buffer.from(chunk));
-  }
-  if (size === 0) throw new BookMergeError("invalid", "Telegram audio is empty");
-  return Buffer.concat(chunks, size);
 }
 
-export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredBookState): Promise<void> {
+export async function mergeDeliveredBookAudio(
+  api: Context["api"],
+  book: StoredBookState,
+  dependencies: BookMergeDependencies = defaultMergeDependencies(),
+): Promise<void> {
   const records = validateTelegramAudioRecords(book.telegramChapterAudio, book.telegramChapterAudioState, book.chapters.length);
   if (!records || book.chapters.some((chapter, index) => chapter.index !== index)) throw new BookMergeError("invalid", "Chapter audio records are incomplete");
-  if (records.length > MAX_MERGE_CHAPTERS) throw new BookMergeError("too_large", "The chapter count exceeds the merge safety limit");
+  if (records.length > dependencies.maxChapters) throw new BookMergeError("too_large", "The chapter count exceeds the merge safety limit");
 
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "book-merge-"));
   try {
@@ -70,15 +174,13 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
     let totalInputBytes = 0;
     let totalDurationSec = 0;
     for (const record of records) {
-      const remainingBytes = MAX_MERGE_INPUT_BYTES - totalInputBytes;
-      const audio = await downloadTelegramAudio(api, record.fileId, async (url) => {
-        const { request } = await import("undici");
-        return request(url, { headersTimeout: 60_000, bodyTimeout: 60_000 });
-      }, Math.min(MAX_TELEGRAM_AUDIO_BYTES, remainingBytes));
+      const remainingBytes = dependencies.maxInputBytes - totalInputBytes;
+      const audio = await downloadTelegramAudio(api, record.fileId, dependencies.requestFile,
+        dependencies.maxChapterBytes, remainingBytes);
       totalInputBytes += audio.length;
-      const durationSec = await probeAudioDuration(audio);
+      const durationSec = await dependencies.probeDuration(audio);
       totalDurationSec += durationSec;
-      if (totalDurationSec > MAX_MERGE_AUDIO_SECONDS) {
+      if (totalDurationSec > dependencies.maxDurationSec) {
         throw new BookMergeError("too_large", "The audiobook duration exceeds the merge safety limit");
       }
       const input = path.join(directory, `chapter-${record.chapterIndex}.ogg`);
@@ -87,12 +189,13 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
     }
 
     const output = path.join(directory, "book.ogg");
-    await decodeAndEncode(inputs, output);
+    await dependencies.encode(inputs, output);
     const outputStat = await fs.stat(output);
-    if (outputStat.size === 0 || outputStat.size > MAX_TELEGRAM_AUDIO_BYTES) {
+    if (outputStat.size === 0 || outputStat.size > dependencies.maxOutputBytes) {
       throw new BookMergeError("too_large", "Merged audiobook exceeds Telegram upload size limit");
     }
-    if (!(await isValidOggAudio(await fs.readFile(output)))) throw new Error("Merged audiobook failed audio validation");
+    const outputAudio = await fs.readFile(output);
+    if (!(await dependencies.validateAudio(outputAudio))) throw new Error("Merged audiobook failed audio validation");
     try {
       await api.sendAudio(book.chatId, new InputFile(output, `${normalizeTitle(book.title) || "Audiobook"}.ogg`), {
         message_thread_id: book.threadId,
@@ -108,21 +211,14 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
   }
 }
 
-async function probeAudioDuration(audio: Buffer): Promise<number> {
-  if (!(await isValidOggAudio(audio))) throw new BookMergeError("invalid", "Telegram chapter audio is corrupt");
-  const child = spawn(config.tts.ffmpegPath || "ffmpeg", ["-hide_banner", "-i", "pipe:0", "-f", "null", "-"], { stdio: ["pipe", "ignore", "pipe"] });
-  let stderr = "";
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => child.kill("SIGKILL"), FFMPEG_TIMEOUT_MS);
-    child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString("utf8")).slice(-4000); });
-    child.once("error", (error) => { clearTimeout(timer); reject(error); });
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve();
-      else reject(new BookMergeError("invalid", "Could not decode chapter audio"));
-    });
-    child.stdin.end(audio);
-  });
+async function probeAudioDuration(audio: Buffer, dependencies: BookMergeDependencies): Promise<number> {
+  if (!(await dependencies.validateAudio(audio))) throw new BookMergeError("invalid", "Telegram chapter audio is corrupt");
+  const child = dependencies.spawnProcess(["-hide_banner", "-i", "pipe:0", "-f", "null", "-"], audio);
+  return probeChildDuration(child, dependencies.ffmpegTimeoutMs);
+}
+
+async function probeChildDuration(child: FfmpegChild, timeoutMs: number): Promise<number> {
+  const stderr = await runFfmpegProcess([], { spawnProcess: () => child, timeoutMs });
   const duration = stderr.match(/Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/);
   if (!duration) throw new BookMergeError("invalid", "Audio duration is unavailable");
   const [, hours, minutes, seconds] = duration;
@@ -131,26 +227,14 @@ async function probeAudioDuration(audio: Buffer): Promise<number> {
   return result;
 }
 
-async function decodeAndEncode(inputs: readonly string[], output: string): Promise<void> {
+async function decodeAndEncode(inputs: readonly string[], output: string, dependencies: BookMergeDependencies): Promise<void> {
   const args = ["-hide_banner", "-loglevel", "error", "-xerror"];
   for (const input of inputs) args.push("-i", input);
   const filters = inputs.map((_, index) => `[${index}:a:0]`).join("") + `concat=n=${inputs.length}:v=0:a=1[out]`;
   args.push("-filter_complex", filters, "-map", "[out]", "-c:a", "libopus", "-b:a", "24k", "-application", "voip", "-f", "ogg", output);
 
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(config.tts.ffmpegPath || "ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
-    let stderr = "";
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGKILL");
-    }, FFMPEG_TIMEOUT_MS);
-    child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString("utf8")).slice(-500); });
-    child.once("error", (error) => { clearTimeout(timer); reject(error); });
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve();
-      else reject(new BookMergeError("invalid", timedOut ? "Audio merge timed out" : `Audio merge failed: ${stderr.trim()}`));
-    });
+  await runFfmpegProcess(args, {
+    spawnProcess: (commandArgs) => dependencies.spawnProcess(commandArgs),
+    timeoutMs: dependencies.ffmpegTimeoutMs,
   });
 }
