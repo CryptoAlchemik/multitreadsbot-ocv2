@@ -77,7 +77,7 @@ No public inbound ports are required for normal usage.
 ### Security
 
 - Whitelist by Telegram user ID (single-user mode)
-- The bot is deployed as a single process; audiobook merge concurrency is guarded in-process and assumes this single-instance runtime.
+- The host stack config `/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf` enables one `ocv2-bot` supervised process (no replica setting); its PID is tracked at `/run/opencode-stack/ocv2-bot.pid`. Audiobook merge concurrency is guarded in-process and assumes this single-instance runtime.
 - Ignore messages from non-authorized users
 
 ### Configuration

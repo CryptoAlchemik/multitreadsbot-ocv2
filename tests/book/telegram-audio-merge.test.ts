@@ -7,6 +7,7 @@ import { InputFile } from "grammy";
 import { spawn } from "node:child_process";
 import { MAX_TELEGRAM_AUDIO_BYTES } from "../../src/book/audio-join.js";
 import { config } from "../../src/config.js";
+import { en } from "../../src/i18n/en.js";
 import { validateOggFile } from "../../src/book/telegram-audio-merge.js";
 import { validateTelegramAudioRecords } from "../../src/book/telegram-audio-records.js";
 
@@ -83,6 +84,36 @@ describe("one-file audiobook callback", () => {
 
     expect(mocks.merge).toHaveBeenCalledTimes(1);
     expect(mocks.merge).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "book1" }));
+    expect(answerCallbackQuery).toHaveBeenCalledTimes(1);
+    expect(answerCallbackQuery).toHaveBeenCalledWith();
+  });
+
+  it("answers a concurrent merge callback once with the localized busy alert", async () => {
+    saveBook({
+      id: "book1", chatId: -1001, threadId: 88, userId: 7, title: "Test", format: "txt", sourcePath: "",
+      voice: null, chapters: [{ index: 0, title: "One", charCount: 10, status: "done" }], nextChapterIndex: 1,
+      awaitingContinue: false, updatedAt: Date.now(), status: "done", finalAlbumPhase: "completed",
+      telegramChapterAudio: [{ chapterIndex: 0, messageId: 22, fileId: "audio-id" }],
+    });
+    let finishFirstMerge: (() => void) | undefined;
+    mocks.merge.mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirstMerge = resolve; }));
+    const firstAnswer = vi.fn().mockResolvedValue(undefined);
+    const secondAnswer = vi.fn().mockResolvedValue(undefined);
+    const makeContext = (answerCallbackQuery: typeof firstAnswer) => ({
+      callbackQuery: { data: "book:book1:merge", message: { message_id: 22, chat: { id: -1001 }, message_thread_id: 88 } },
+      from: { id: 7 }, api: { answerCallbackQuery }, answerCallbackQuery,
+    });
+
+    const firstMerge = handleBookCallback(makeContext(firstAnswer) as never);
+    await vi.waitFor(() => expect(mocks.merge).toHaveBeenCalledTimes(1));
+    await handleBookCallback(makeContext(secondAnswer) as never);
+    finishFirstMerge?.();
+    await firstMerge;
+
+    expect(firstAnswer).toHaveBeenCalledTimes(1);
+    expect(firstAnswer).toHaveBeenCalledWith();
+    expect(secondAnswer).toHaveBeenCalledTimes(1);
+    expect(secondAnswer).toHaveBeenCalledWith({ text: en["book.merge.busy"], show_alert: true });
   });
 
   it("does not reject when both merge and localized error notification fail", async () => {
