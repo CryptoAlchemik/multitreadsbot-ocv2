@@ -94,7 +94,7 @@ export async function sendAudioFileWithRetry(
   chatId: number,
   file: InputFile,
   other: Parameters<Context["api"]["sendAudio"]>[2],
-): Promise<unknown> {
+): Promise<Awaited<ReturnType<Context["api"]["sendAudio"]>>> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       return await api.sendAudio(chatId, file, other);
@@ -104,4 +104,5 @@ export async function sendAudioFileWithRetry(
       await new Promise((r) => setTimeout(r, waitMs + 100));
     }
   }
+  throw new Error("Telegram audio send retries exhausted");
 }

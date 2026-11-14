@@ -141,6 +141,11 @@ export const fr: I18nDictionary = {
   "book.status.chapter_ready":
     "✅ Chapitre {current}/{total} «{title}» prêt.\nContinuer avec le chapitre suivant «{nextTitle}»?",
   "book.status.completed": "🎉 Tous les chapitres de «{title}» ont été synthétisés!",
+  "book.button.merge_one_file": "Fusionner en un seul fichier",
+  "book.merge.caption": "📚 {title} — livre audio complet",
+  "book.merge.failed": "⚠️ Les enregistrements audio des chapitres sont incomplets ou invalides. Le livre audio n’a pas été fusionné.",
+  "book.merge.unavailable": "⚠️ Cette fusion n’est pas disponible pour ce livre ou ce sujet.",
+  "book.merge.too_large": "⚠️ Le livre audio fusionné dépasse la limite d’envoi Telegram de 50 Mio. Rien n’a été envoyé.",
   "book.status.album_failed": "⚠️ L’audio des chapitres est prêt, mais l’album complet n’a pas pu être validé ou envoyé. Les fichiers sont conservés ; réessayez sans nouvelle synthèse.",
   "book.status.album_checkpoint_ambiguous": "⚠️ Telegram a accepté un groupe de l’album, mais la progression n’a pas pu être enregistrée. Rien d’autre n’a été envoyé et les fichiers audio sont conservés. Une nouvelle tentative peut renvoyer le groupe et créer un doublon (livraison au moins une fois).",
   "book.status.completion_checkpoint_ambiguous": "⚠️ L’album audio a été envoyé, mais l’état d’achèvement n’a pas pu être enregistré. Aucun autre audio n’a été envoyé ; une nouvelle tentative reprendra l’achèvement sans renvoyer l’album.",
