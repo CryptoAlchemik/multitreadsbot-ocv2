@@ -38,17 +38,18 @@ export const BOOK_MERGE_LIMITS = {
   maxOutputBytes: MAX_TELEGRAM_AUDIO_BYTES,
 } as const;
 
-function defaultMergeDependencies(): BookMergeDependencies {
-  return {
+export function defaultMergeDependencies(): BookMergeDependencies {
+  const dependencies: BookMergeDependencies = {
     ...BOOK_MERGE_LIMITS,
     requestFile: async (url) => {
       const { request } = await import("undici");
       return request(url, { headersTimeout: 60_000, bodyTimeout: 60_000 });
     },
     validateAudio: isValidOggAudio,
-    probeDuration: async (audio) => probeAudioDuration(audio, defaultMergeDependencies()),
+    validateAudioFile: (filePath) => validateOggFile(filePath, dependencies),
+    probeDuration: async (audio) => probeAudioDuration(audio, dependencies),
     ffmpegTimeoutMs: FFMPEG_TIMEOUT_MS,
-    encode: async (inputs, output) => decodeAndEncode(inputs, output, defaultMergeDependencies()),
+    encode: async (inputs, output) => decodeAndEncode(inputs, output, dependencies),
     spawnProcess: (args, input) => {
       const child = spawn(config.tts.ffmpegPath || "ffmpeg", [...args], {
         stdio: ["pipe", "ignore", "pipe"],
@@ -57,6 +58,7 @@ function defaultMergeDependencies(): BookMergeDependencies {
       return child;
     },
   };
+  return dependencies;
 }
 
 type TelegramFileApi = Pick<Context["api"], "getFile">;
@@ -116,6 +118,7 @@ interface BookMergeDependencies {
   readonly maxDurationSec: number;
   readonly maxOutputBytes: number;
   readonly validateAudio: (audio: Buffer) => Promise<boolean>;
+  readonly validateAudioFile: (filePath: string) => Promise<boolean>;
   readonly probeDuration: (audio: Buffer) => Promise<number>;
   readonly ffmpegTimeoutMs: number;
   readonly encode: (inputs: readonly string[], output: string) => Promise<void>;
@@ -194,8 +197,7 @@ export async function mergeDeliveredBookAudio(
     if (outputStat.size === 0 || outputStat.size > dependencies.maxOutputBytes) {
       throw new BookMergeError("too_large", "Merged audiobook exceeds Telegram upload size limit");
     }
-    const outputAudio = await fs.readFile(output);
-    if (!(await dependencies.validateAudio(outputAudio))) throw new Error("Merged audiobook failed audio validation");
+    if (!(await dependencies.validateAudioFile(output))) throw new Error("Merged audiobook failed audio validation");
     try {
       await api.sendAudio(book.chatId, new InputFile(output, `${normalizeTitle(book.title) || "Audiobook"}.ogg`), {
         message_thread_id: book.threadId,
@@ -237,4 +239,17 @@ async function decodeAndEncode(inputs: readonly string[], output: string, depend
     spawnProcess: (commandArgs) => dependencies.spawnProcess(commandArgs),
     timeoutMs: dependencies.ffmpegTimeoutMs,
   });
+}
+
+export async function validateOggFile(filePath: string, dependencies: BookMergeDependencies): Promise<boolean> {
+  try {
+    await runFfmpegProcess(["-hide_banner", "-loglevel", "error", "-xerror", "-threads", "1", "-i", filePath, "-f", "null", "-"], {
+      spawnProcess: (args) => dependencies.spawnProcess(args),
+      timeoutMs: dependencies.ffmpegTimeoutMs,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof BookMergeError && error.kind === "invalid") return false;
+    throw error;
+  }
 }
