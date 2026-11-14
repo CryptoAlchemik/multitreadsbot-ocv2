@@ -116,6 +116,30 @@ describe("one-file audiobook callback", () => {
     expect(answerCallbackQuery).toHaveBeenCalledTimes(1);
   });
 
+  it("continues the merge and reports the outcome if callback acknowledgement fails", async () => {
+    saveBook({
+      id: "book1", chatId: -1001, threadId: 88, userId: 7, title: "Test", format: "txt", sourcePath: "",
+      voice: null, chapters: [{ index: 0, title: "One", charCount: 10, status: "done" }], nextChapterIndex: 1,
+      awaitingContinue: false, updatedAt: Date.now(), status: "done", finalAlbumPhase: "completed",
+      telegramChapterAudio: [{ chapterIndex: 0, messageId: 22, fileId: "audio-id" }],
+    });
+    const answerCallbackQuery = vi.fn().mockRejectedValue(new Error("callback expired"));
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    mocks.merge.mockRejectedValueOnce(new Error("download failed"));
+    const ctx = {
+      callbackQuery: { data: "book:book1:merge", message: { message_id: 22, chat: { id: -1001 }, message_thread_id: 88 } },
+      from: { id: 7 }, api: { answerCallbackQuery, sendMessage }, answerCallbackQuery,
+    };
+
+    await expect(handleBookCallback(ctx as never)).resolves.toBe(true);
+
+    expect(answerCallbackQuery).toHaveBeenCalledTimes(1);
+    expect(answerCallbackQuery).toHaveBeenCalledWith();
+    expect(mocks.merge).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(sendMessage).toHaveBeenCalledWith(-1001, en["book.merge.failed"], { message_thread_id: 88 });
+  });
+
   it("answers a failed merge once after its localized topic notification succeeds", async () => {
     saveBook({
       id: "book1", chatId: -1001, threadId: 88, userId: 7, title: "Test", format: "txt", sourcePath: "",
