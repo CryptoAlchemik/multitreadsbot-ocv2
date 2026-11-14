@@ -826,6 +826,7 @@ export const es: I18nDictionary = {
   "book.merge.failed": "⚠️ Los registros de audio de los capítulos están incompletos o no son válidos. No se ha unido el audiolibro.",
   "book.merge.unavailable": "⚠️ Esta opción no está disponible para este libro o tema.",
   "book.merge.too_large": "⚠️ El audiolibro unido supera el límite de subida de Telegram de 50 MiB. No se ha enviado.",
+  "book.merge.ambiguous": "⚠️ Es posible que Telegram aceptara el audiolibro unido, pero se perdió la respuesta. No se reenvió automáticamente; revisa el tema antes de volver a intentarlo.",
   "book.status.album_failed": "⚠️ El audio de los capítulos está listo, pero no se pudo validar o enviar el álbum completo. Los archivos se conservaron; pulsa «Reintentar» para continuar sin volver a sintetizar.",
   "book.status.album_checkpoint_ambiguous": "⚠️ Telegram aceptó un grupo del audiolibro, pero no se pudo guardar el progreso. No se envió nada más y los archivos de audio se conservan. Reintentar puede volver a enviar el grupo y crear un duplicado (entrega al menos una vez).",
   "book.status.completion_checkpoint_ambiguous": "⚠️ El álbum del audiolibro se envió, pero no se pudo guardar el estado de finalización. No se envió más audio; al reintentar se continuará la finalización sin volver a enviar el álbum.",

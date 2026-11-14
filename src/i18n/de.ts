@@ -831,6 +831,7 @@ export const de: I18nDictionary = {
   "book.merge.failed": "⚠️ Die Audiodaten der Kapitel sind unvollständig oder ungültig. Das Hörbuch wurde nicht zusammengeführt.",
   "book.merge.unavailable": "⚠️ Diese Zusammenführung ist für dieses Buch oder Thema nicht verfügbar.",
   "book.merge.too_large": "⚠️ Das zusammengeführte Hörbuch überschreitet Telegrams Upload-Limit von 50 MiB. Es wurde nichts gesendet.",
+  "book.merge.ambiguous": "⚠️ Telegram hat das zusammengeführte Hörbuch möglicherweise angenommen, aber die Antwort ging verloren. Es wurde nicht automatisch erneut gesendet; prüfe das Thema vor einem neuen Versuch.",
   "book.status.album_failed": "⚠️ Die Kapitel-Audios sind bereit, aber das vollständige Hörbuchalbum konnte nicht geprüft oder zugestellt werden. Die Dateien bleiben gespeichert; mit „Erneut versuchen“ ohne erneute Synthese fortfahren.",
   "book.status.album_checkpoint_ambiguous": "⚠️ Telegram hat eine Hörbuchgruppe angenommen, aber der Fortschritt konnte nicht gespeichert werden. Es wurde nichts Weiteres gesendet und die Audiodateien bleiben erhalten. Ein erneuter Versuch kann die Gruppe erneut senden und ein Duplikat erzeugen (At-least-once-Zustellung).",
   "book.status.completion_checkpoint_ambiguous": "⚠️ Das Hörbuchalbum wurde gesendet, aber der Abschlussstatus konnte nicht gespeichert werden. Es wurde kein weiteres Audio gesendet; ein erneuter Versuch setzt den Abschluss fort, ohne das Album erneut zu senden.",

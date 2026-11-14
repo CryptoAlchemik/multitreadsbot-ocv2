@@ -17,6 +17,7 @@ import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { formatDuration } from "./text-utils.js";
 import { flushBookProgressState, saveBook } from "./progress.js";
+import type { TelegramChapterAudioState } from "./types.js";
 
 const STATUS_THROTTLE_MS = 3_000;
 
@@ -50,6 +51,7 @@ export async function sendPart(
     ogg,
     durationSec,
     rawCaption: caption,
+    isFullChapter: false,
   });
 }
 
@@ -67,6 +69,7 @@ export async function sendSavedFullChapter(
     ogg,
     durationSec,
     rawCaption: t("book.full_caption", { chapter: chapterTitle, duration: formatDuration(durationSec) }),
+    isFullChapter: true,
   });
 }
 
@@ -107,6 +110,7 @@ export async function sendFullChapter(
     ogg,
     durationSec,
     rawCaption: caption,
+    isFullChapter: true,
   });
 }
 
@@ -167,7 +171,17 @@ type ChapterAudio = {
   readonly ogg: Buffer;
   readonly durationSec: number;
   readonly rawCaption: string;
+  readonly isFullChapter: boolean;
 };
+
+function markChapterAudioIncomplete(book: StoredBookState, chapterIndex: number): void {
+  const registry: Record<number, TelegramChapterAudioState> = { ...(book.telegramChapterAudioState ?? {}) };
+  registry[chapterIndex] = { complete: false };
+  book.telegramChapterAudioState = registry;
+  book.telegramChapterAudio = (book.telegramChapterAudio ?? []).filter((record) => record.chapterIndex !== chapterIndex);
+  saveBook(book);
+  flushBookProgressState();
+}
 
 async function sendChapterAudio(
   api: Context["api"],
@@ -185,14 +199,33 @@ async function sendChapterAudio(
     });
     if (!Number.isSafeInteger(sent.message_id) || typeof sent.audio?.file_id !== "string") {
       logger.warn(`[BookDelivery] Telegram response omitted audio metadata for "${audio.name}"`);
+      if (audio.isFullChapter) markChapterAudioIncomplete(book, chapterIndex);
+      return;
+    }
+    if (!audio.isFullChapter) {
+      if (book.telegramChapterAudioState?.[chapterIndex]?.complete) return;
+      markChapterAudioIncomplete(book, chapterIndex);
       return;
     }
     book.telegramChapterAudio = [
       ...(book.telegramChapterAudio ?? []).filter((item) => item.chapterIndex !== chapterIndex),
       { chapterIndex, messageId: sent.message_id, fileId: sent.audio.file_id },
     ].sort((left, right) => left.chapterIndex - right.chapterIndex);
-    saveBook(book);
-    flushBookProgressState();
+    const registry: Record<number, TelegramChapterAudioState> = { ...(book.telegramChapterAudioState ?? {}) };
+    registry[chapterIndex] = { complete: true, messageId: sent.message_id, fileId: sent.audio.file_id };
+    book.telegramChapterAudioState = registry;
+    try {
+      saveBook(book);
+      flushBookProgressState(true);
+    } catch (persistError) {
+      try {
+        markChapterAudioIncomplete(book, chapterIndex);
+      } catch (recoveryError) {
+        logger.error("[BookDelivery] Could not persist incomplete merge readiness after Telegram delivery", recoveryError);
+      }
+      logger.error("[BookDelivery] Chapter audio was sent but merge readiness could not be persisted", persistError);
+      throw new BookSynthesisError("Chapter audio was sent but its merge record could not be persisted", "TELEGRAM_SEND", undefined, persistError);
+    }
   } catch (err) {
     logger.error(`[BookDelivery] Failed to send "${audio.name}"`, err);
     throw new BookSynthesisError(`Telegram send failed for "${audio.name}"`, "TELEGRAM_SEND", undefined, err);

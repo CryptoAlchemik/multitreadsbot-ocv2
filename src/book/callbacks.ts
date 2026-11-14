@@ -15,7 +15,7 @@ import {
 import { abortBookFlow, isBookFlowRunning, releaseBookFlowReservation, reserveBookFlow, runBookFlow, runReservedBookFlow } from "./flow.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
-import { mergeDeliveredBookAudio } from "./telegram-audio-merge.js";
+import { BookMergeError, mergeDeliveredBookAudio } from "./telegram-audio-merge.js";
 
 /** Actions the router handles; anything else is logged as "unknown" so client data never reaches logs. */
 const KNOWN_ACTIONS = new Set([
@@ -351,8 +351,21 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       try {
         await mergeDeliveredBookAudio(ctx.api, book);
       } catch (error) {
-        logger.warn("[BookCallback] One-file audiobook merge failed", error);
-        await ctx.api.sendMessage(book.chatId, t("book.merge.failed"), { message_thread_id: book.threadId });
+        const outcome = error instanceof BookMergeError && error.kind === "ambiguous" ? "ambiguous" : "failed";
+        logger.error(`[BookCallback] One-file audiobook merge ${outcome}`, error);
+        const messageKey = error instanceof BookMergeError && error.kind === "too_large"
+          ? "book.merge.too_large"
+          : outcome === "ambiguous" ? "book.merge.ambiguous" : "book.merge.failed";
+        try {
+          await ctx.api.sendMessage(book.chatId, t(messageKey), { message_thread_id: book.threadId });
+        } catch (notificationError) {
+          logger.warn("[BookCallback] Could not notify topic about audiobook merge outcome", notificationError);
+          try {
+            await ctx.answerCallbackQuery({ text: t(messageKey), show_alert: true });
+          } catch (answerError) {
+            logger.warn("[BookCallback] Could not show merge outcome in callback alert", answerError);
+          }
+        }
       } finally {
         releaseBookFlowReservation(bookId, reservation);
       }
