@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.54.2] - 2026-11-14
 
+Commits: `b4cf3a2`, `c7fa489`, `32f951d`, `dfbaccf`, `f2198c7`, `d218038`, `23113aa`, `884cce5`, `dcf858b`, `10de7cc`
+
 ### Fixed
 
 - Add Telegram file-ID audiobook merge with bounded integrity validation
