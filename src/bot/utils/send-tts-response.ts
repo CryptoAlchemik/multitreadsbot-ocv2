@@ -16,6 +16,7 @@ import { logger } from "../../utils/logger.js";
 import { getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
 import { getEffectiveTtsProvider } from "../../tts/selection.js";
 import { orchestrateGeminiTts } from "./tts-gemini-orchestrator.js";
+import { sanitizeMarkdownForTts } from "./tts-markdown-sanitizer.js";
 
 const MAX_TTS_INPUT_CHARS = 4_000;
 // Gemini TTS synthesizes roughly 30 chars/s, so long chunks risk hitting the request timeout.
@@ -75,7 +76,7 @@ export async function sendTtsResponseForSession({
     return false;
   }
 
-  const normalizedText = text.trim();
+  const normalizedText = sanitizeMarkdownForTts(text);
   if (!normalizedText) {
     return false;
   }
@@ -136,7 +137,7 @@ export async function speakTextForSession({
   audioFormat = config.tts.audioFormat,
   convertAudio: convertAudioImpl = convertAudio,
 }: SpeakTextParams): Promise<boolean> {
-  const chunks = splitTextForTts(text, MAX_TTS_CHUNK_CHARS);
+  const chunks = splitTextForTts(sanitizeMarkdownForTts(text), MAX_TTS_CHUNK_CHARS);
   if (chunks.length === 0 || !isTtsConfiguredImpl()) {
     return false;
   }
