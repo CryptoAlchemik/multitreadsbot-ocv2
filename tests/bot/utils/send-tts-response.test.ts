@@ -19,6 +19,25 @@ vi.mock("../../../src/utils/logger.js", () => ({
 }));
 
 describe("bot/utils/send-tts-response", () => {
+  it("sanitizes Markdown before automatic response synthesis", async () => {
+    const synthesizeSpeech = vi.fn().mockResolvedValue({
+      buffer: Buffer.from("mp3"),
+      filename: "reply.mp3",
+      mimeType: "audio/mpeg",
+    });
+    await sendTtsResponseForSession({
+      api: { sendAudio: vi.fn(), sendMessage: vi.fn() },
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
+      chatId: 123,
+      threadId: null,
+      text: "**Hello** [there](https://example.com)",
+      consumeResponseMode: () => "text_and_tts",
+      isTtsConfigured: () => true,
+      synthesizeSpeech,
+    });
+    expect(synthesizeSpeech).toHaveBeenCalledWith("Hello there");
+  });
+
   it("sends audio when the session response mode requires TTS", async () => {
     const sendAudioMock = vi.fn().mockResolvedValue(undefined);
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
@@ -437,6 +456,39 @@ describe("bot/utils/send-tts-response", () => {
 });
 
 describe("bot/utils/send-tts-response speakTextForSession", () => {
+  it("sanitizes Markdown before explicit speech synthesis", async () => {
+    const synthesizeSpeech = vi.fn().mockResolvedValue({
+      buffer: Buffer.from("mp3"),
+      filename: "reply.mp3",
+      mimeType: "audio/mpeg",
+    });
+    await speakTextForSession({
+      api: { sendAudio: vi.fn(), sendMessage: vi.fn() },
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
+      chatId: 123,
+      threadId: null,
+      text: "**Hello** [there](https://example.com)",
+      isTtsConfigured: () => true,
+      synthesizeSpeech,
+    });
+    expect(synthesizeSpeech).toHaveBeenCalledWith("Hello there");
+  });
+
+  it("skips synthesis when explicit speech text sanitizes to empty", async () => {
+    const synthesizeSpeech = vi.fn();
+    const result = await speakTextForSession({
+      api: { sendAudio: vi.fn(), sendMessage: vi.fn() },
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
+      chatId: 123,
+      threadId: null,
+      text: "# \n---\n***",
+      isTtsConfigured: () => true,
+      synthesizeSpeech,
+    });
+    expect(result).toBe(false);
+    expect(synthesizeSpeech).not.toHaveBeenCalled();
+  });
+
   it("splits long text into several audio messages", async () => {
     const sendAudioMock = vi.fn().mockResolvedValue(undefined);
     const synthesizeSpeechMock = vi.fn().mockResolvedValue({
