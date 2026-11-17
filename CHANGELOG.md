@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-11-17
+
+### Added
+
+- Parse Markdown audiobook chapters and synthesize sanitized chapter text
+
 ## [0.54.2] - 2026-11-14
 
 Commits: `b4cf3a2`, `c7fa489`, `32f951d`, `dfbaccf`, `f2198c7`, `d218038`, `23113aa`, `884cce5`, `dcf858b`, `10de7cc`
@@ -645,7 +651,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.2...v0.55.0
 [0.54.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.1...v0.54.2
 [0.54.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.0...v0.54.1
 [0.54.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.53.0...v0.54.0
