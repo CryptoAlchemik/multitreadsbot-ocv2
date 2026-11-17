@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.55.0] - 2026-11-17
 
+Commits: `e7143df`, `0d33c92`
+
 ### Added
 
 - Parse Markdown audiobook chapters and synthesize sanitized chapter text
