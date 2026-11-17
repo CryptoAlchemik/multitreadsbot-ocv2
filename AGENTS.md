@@ -79,6 +79,10 @@ OpenCode Server
 
 ### Git
 
+See [GIT_WORKFLOW.md](./GIT_WORKFLOW.md) for branch isolation, preservation,
+Git write preflight, and separate authorization requirements. The more
+specific release, versioning, and parallel-work rules below still apply.
+
 - **Commits:** Commit each completed, verified change set together with its version bump (see
   Versioning). Do not create other commits unless the user explicitly asks.
 - **Commit messages:** Use [Conventional Commits](https://www.conventionalcommits.org/):
