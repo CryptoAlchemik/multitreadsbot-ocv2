@@ -101,16 +101,16 @@ export const fr: I18nDictionary = {
   "book.topic_placeholder": "📚 Nouveau livre",
   "book.default_session_title": "Livre audio",
   "book.topic_created":
-    "📚 Sujet de livre audio créé: {link}\nEnvoyez-y votre fichier de livre (EPUB, FB2, TXT, PDF jusqu'à 20 Mo).",
+    "📚 Sujet de livre audio créé: {link}\nEnvoyez-y votre fichier de livre (EPUB, FB2, TXT, Markdown, PDF jusqu'à 20 Mo).",
   "book.topic_created_no_link":
-    "📚 Sujet de livre audio créé. Ouvrez-le et envoyez votre fichier de livre (EPUB, FB2, TXT, PDF jusqu'à 20 Mo).",
+    "📚 Sujet de livre audio créé. Ouvrez-le et envoyez votre fichier de livre (EPUB, FB2, TXT, Markdown, PDF jusqu'à 20 Mo).",
   "book.send_file_prompt":
-    "📖 Envoyez votre fichier de livre ici.\nFormats supportés: EPUB, FB2, TXT, PDF (jusqu'à 20 Mo).",
+    "📖 Envoyez votre fichier de livre ici.\nFormats supportés: EPUB, FB2, TXT, Markdown, PDF (jusqu'à 20 Mo).",
   "book.expecting_document":
-    "📖 Veuillez envoyer un fichier de livre comme document (EPUB, FB2, TXT, PDF).",
+    "📖 Veuillez envoyer un fichier de livre comme document (EPUB, FB2, TXT, Markdown, PDF).",
   "book.file_too_large":
     "⚠️ Fichier trop volumineux ({size} Mo). La limite du bot Telegram est de 20 Mo.",
-  "book.unsupported_format": "⚠️ Format non supporté. Supportés: EPUB, FB2, TXT, PDF.",
+  "book.unsupported_format": "⚠️ Format non supporté. Supportés: EPUB, FB2, TXT, Markdown, PDF.",
   "book.parsing": "📖 Analyse du livre en cours...",
   "book.error_unsupported_format": "⚠️ Format de livre non supporté.",
   "book.error_empty_book": "⚠️ Le livre ne contient aucun texte lisible.",

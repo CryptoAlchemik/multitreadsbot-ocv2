@@ -787,15 +787,15 @@ export const de: I18nDictionary = {
   "book.topic_placeholder": "📚 Neues Buch",
   "book.default_session_title": "Hörbuch",
   "book.topic_created":
-    "📚 Hörbuch-Thema erstellt: {link}\nSenden Sie Ihre Buchdatei (EPUB, FB2, TXT, PDF bis 20 MB) dorthin.",
+    "📚 Hörbuch-Thema erstellt: {link}\nSenden Sie Ihre Buchdatei (EPUB, FB2, TXT, Markdown, PDF bis 20 MB) dorthin.",
   "book.topic_created_no_link":
-    "📚 Hörbuch-Thema erstellt. Öffnen Sie es und senden Sie Ihre Buchdatei (EPUB, FB2, TXT, PDF bis 20 MB).",
+    "📚 Hörbuch-Thema erstellt. Öffnen Sie es und senden Sie Ihre Buchdatei (EPUB, FB2, TXT, Markdown, PDF bis 20 MB).",
   "book.send_file_prompt":
-    "📖 Senden Sie Ihre Buchdatei hierher.\nUnterstützte Formate: EPUB, FB2, TXT, PDF (bis 20 MB).",
+    "📖 Senden Sie Ihre Buchdatei hierher.\nUnterstützte Formate: EPUB, FB2, TXT, Markdown, PDF (bis 20 MB).",
   "book.expecting_document":
-    "📖 Bitte senden Sie eine Buchdatei als Dokument (EPUB, FB2, TXT, PDF).",
+    "📖 Bitte senden Sie eine Buchdatei als Dokument (EPUB, FB2, TXT, Markdown, PDF).",
   "book.file_too_large": "⚠️ Datei ist zu groß ({size} MB). Das Telegram-Bot-Limit beträgt 20 MB.",
-  "book.unsupported_format": "⚠️ Nicht unterstütztes Format. Unterstützt: EPUB, FB2, TXT, PDF.",
+  "book.unsupported_format": "⚠️ Nicht unterstütztes Format. Unterstützt: EPUB, FB2, TXT, Markdown, PDF.",
   "book.parsing": "📖 Buch wird verarbeitet...",
   "book.error_unsupported_format": "⚠️ Nicht unterstütztes Buchformat.",
   "book.error_empty_book": "⚠️ Buch enthält keinen lesbaren Text.",

@@ -973,15 +973,15 @@ export const ru: I18nDictionary = {
   "book.topic_placeholder": "📚 Новая книга",
   "book.default_session_title": "Аудиокнига",
   "book.topic_created":
-    "📚 Создана тема для аудиокниги: {link}\nОтправьте туда файл книги (EPUB, FB2, TXT, PDF до 20 МБ).",
+    "📚 Создана тема для аудиокниги: {link}\nОтправьте туда файл книги (EPUB, FB2, TXT, Markdown, PDF до 20 МБ).",
   "book.topic_created_no_link":
-    "📚 Создана тема для аудиокниги. Перейдите в неё и отправьте файл книги (EPUB, FB2, TXT, PDF до 20 МБ).",
+    "📚 Создана тема для аудиокниги. Перейдите в неё и отправьте файл книги (EPUB, FB2, TXT, Markdown, PDF до 20 МБ).",
   "book.send_file_prompt":
-    "📖 Отправьте сюда файл книги.\nПоддерживаемые форматы: EPUB, FB2, TXT, PDF (до 20 МБ).",
+    "📖 Отправьте сюда файл книги.\nПоддерживаемые форматы: EPUB, FB2, TXT, Markdown, PDF (до 20 МБ).",
   "book.expecting_document":
-    "📖 Пожалуйста, отправьте файл книги как документ (EPUB, FB2, TXT, PDF).",
+    "📖 Пожалуйста, отправьте файл книги как документ (EPUB, FB2, TXT, Markdown, PDF).",
   "book.file_too_large": "⚠️ Файл слишком большой ({size} МБ). Лимит бота Telegram — 20 МБ.",
-  "book.unsupported_format": "⚠️ Неподдерживаемый формат. Поддерживаются: EPUB, FB2, TXT, PDF.",
+  "book.unsupported_format": "⚠️ Неподдерживаемый формат. Поддерживаются: EPUB, FB2, TXT, Markdown, PDF.",
   "book.parsing": "📖 Читаем и разбираем книгу...",
   "book.error_unsupported_format": "⚠️ Неподдерживаемый формат книги.",
   "book.error_empty_book": "⚠️ В книге не найдено читаемого текста.",

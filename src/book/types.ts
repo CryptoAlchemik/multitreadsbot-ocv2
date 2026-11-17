@@ -1,4 +1,4 @@
-export type BookFormat = "epub" | "fb2" | "txt" | "pdf";
+export type BookFormat = "epub" | "fb2" | "txt" | "pdf" | "markdown";
 
 export interface BookChapter {
   index: number;

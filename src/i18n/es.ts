@@ -781,16 +781,16 @@ export const es: I18nDictionary = {
   "book.topic_placeholder": "📚 Nuevo libro",
   "book.default_session_title": "Audiolibro",
   "book.topic_created":
-    "📚 Tema de audiolibro creado: {link}\nEnvíe allí su archivo de libro (EPUB, FB2, TXT, PDF hasta 20 MB).",
+    "📚 Tema de audiolibro creado: {link}\nEnvíe allí su archivo de libro (EPUB, FB2, TXT, Markdown, PDF hasta 20 MB).",
   "book.topic_created_no_link":
-    "📚 Tema de audiolibro creado. Ábralo y envíe su archivo de libro (EPUB, FB2, TXT, PDF hasta 20 MB).",
+    "📚 Tema de audiolibro creado. Ábralo y envíe su archivo de libro (EPUB, FB2, TXT, Markdown, PDF hasta 20 MB).",
   "book.send_file_prompt":
-    "📖 Envíe su archivo de libro aquí.\nFormatos compatibles: EPUB, FB2, TXT, PDF (hasta 20 MB).",
+    "📖 Envíe su archivo de libro aquí.\nFormatos compatibles: EPUB, FB2, TXT, Markdown, PDF (hasta 20 MB).",
   "book.expecting_document":
-    "📖 Por favor, envíe el archivo del libro como documento (EPUB, FB2, TXT, PDF).",
+    "📖 Por favor, envíe el archivo del libro como documento (EPUB, FB2, TXT, Markdown, PDF).",
   "book.file_too_large":
     "⚠️ El archivo es demasiado grande ({size} MB). El límite de Telegram es de 20 MB.",
-  "book.unsupported_format": "⚠️ Formato no compatible. Compatibles: EPUB, FB2, TXT, PDF.",
+  "book.unsupported_format": "⚠️ Formato no compatible. Compatibles: EPUB, FB2, TXT, Markdown, PDF.",
   "book.parsing": "📖 Analizando libro...",
   "book.error_unsupported_format": "⚠️ Formato de libro no compatible.",
   "book.error_empty_book": "⚠️ El libro no contiene texto legible.",

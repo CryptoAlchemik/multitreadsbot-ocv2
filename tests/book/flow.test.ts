@@ -114,6 +114,20 @@ describe("book flow", () => {
     expect(formatDuration(3665)).toBe("1:01:05");
   });
 
+  it("sanitizes Markdown chapter text before synthesis without voicing the metadata title twice", async () => {
+    saveSingleChapterBook({
+      format: "markdown",
+      chapters: [{ index: 0, title: "Opening", charCount: 28, status: "pending" }],
+    });
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "# Opening\n\n**Read this**.", "utf8");
+    const api = makeApi();
+
+    await runBookFlow(api, bookId);
+
+    expect(vi.mocked(synthesizeSubChunk).mock.calls.map(([text]) => text).join("\n\n")).toBe("Opening\n\nRead this.");
+    expect(api.sendAudio.mock.calls[0]?.[2].caption).toContain("Opening");
+  });
+
   it("does not resend an already delivered singleton album on retry", async () => {
     saveSingleChapterBook({
       nextChapterIndex: 1,

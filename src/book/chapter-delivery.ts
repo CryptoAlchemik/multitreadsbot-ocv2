@@ -20,6 +20,7 @@ import {
 import { createStatusReporter, sendFullChapter, sendPart, sendSavedFullChapter } from "./chapter-send.js";
 import { normalizeTitle } from "./text-utils.js";
 import { formatBookProgressLabel } from "./progress-label.js";
+import { sanitizeMarkdownForTts } from "../bot/utils/tts-markdown-sanitizer.js";
 
 const PART_SILENCE_MS = 400;
 
@@ -57,7 +58,8 @@ export async function deliverChapter(
     throw new BookSynthesisError(`Chapter ${chapterIndex} not found in book`, "INVALID_AUDIO");
   }
   const chapterTitle = normalizeTitle(chapter.title);
-  const subChunks = splitIntoSubchunks(text.trim());
+  const spokenText = book.format === "markdown" ? sanitizeMarkdownForTts(text) : text;
+  const subChunks = splitIntoSubchunks(spokenText.trim());
   if (subChunks.length === 0) {
     throw new BookSynthesisError("No subchunks produced from text", "INVALID_AUDIO");
   }
@@ -144,7 +146,7 @@ export async function deliverChapter(
     }
 
     const pcm = concatWavToPcm(wavs, PART_SILENCE_MS);
-    assertChapterDuration(pcmDurationSec(pcm), text);
+    assertChapterDuration(pcmDurationSec(pcm), spokenText);
 
     const fullOggPath = fullChapterOggPath(bookDir, chapterIndex);
     const saved = await readValidFullOgg(fullOggPath);
