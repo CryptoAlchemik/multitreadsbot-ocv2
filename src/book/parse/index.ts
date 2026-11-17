@@ -5,6 +5,7 @@ import { parseTxt } from "./txt.js";
 import { parseFb2 } from "./fb2.js";
 import { parseEpub } from "./epub.js";
 import { parsePdf } from "./pdf.js";
+import { parseMarkdown } from "./markdown.js";
 
 export { BookParseError };
 export type BookParseErrorCode = "UNSUPPORTED_FORMAT" | "EMPTY_BOOK" | "PARSE_FAILED";
@@ -17,12 +18,14 @@ export function detectBookFormat(fileName: string, mimeType?: string): BookForma
   if (lowerName.endsWith(".epub")) return "epub";
   if (lowerName.endsWith(".pdf")) return "pdf";
   if (lowerName.endsWith(".txt")) return "txt";
+  if (lowerName.endsWith(".md")) return "markdown";
 
   if (lowerMime) {
     if (lowerMime.includes("epub")) return "epub";
     if (lowerMime.includes("fictionbook") || lowerMime.includes("fb2")) return "fb2";
     if (lowerMime.includes("pdf")) return "pdf";
     if (lowerMime.startsWith("text/plain")) return "txt";
+    if (lowerMime.startsWith("text/markdown")) return "markdown";
   }
 
   return null;
@@ -98,6 +101,10 @@ async function parseBookFormat(buffer: Buffer, fileName: string): Promise<Parsed
 
     if (detected === "txt") {
       return await parseTxt(buffer, fileName);
+    }
+
+    if (detected === "markdown") {
+      return parseMarkdown(buffer, fileName);
     }
 
     if (isBinaryGarbage(buffer)) {

@@ -484,6 +484,45 @@ describe("book intake", () => {
     expect(updated?.sourcePath).not.toContain("..");
   });
 
+  it("accepts Markdown MIME and filename through download and storage", async () => {
+    const awaitingBook = {
+      id: bookId,
+      chatId: -1001,
+      threadId: 10,
+      userId: 42,
+      title: "",
+      format: "txt" as const,
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      status: "awaiting_file" as const,
+      updatedAt: Date.now(),
+    };
+    saveBook(awaitingBook);
+    vi.mocked(detectBookFormat).mockReturnValue("markdown");
+    vi.mocked(parseBook).mockResolvedValue({
+      format: "markdown",
+      title: "Readme",
+      chapters: [{ index: 0, title: "Opening", text: "# Opening\n\nBody" }],
+      hasToc: true,
+    });
+    const ctx = makeContext({
+      document: { file_id: "doc_md", file_name: "readme.md", mime_type: "text/markdown", file_size: 16 },
+    });
+
+    const handled = await handleBookTopicMessage(ctx);
+
+    expect(handled).toBe(true);
+    expect(detectBookFormat).toHaveBeenCalledWith("readme.md", "text/markdown");
+    expect(ctx.api.getFile).toHaveBeenCalledWith("doc_md");
+    expect(parseBook).toHaveBeenCalledWith(Buffer.from("dummy-book-bytes"), "readme.md");
+    expect(getBook(bookId)?.format).toBe("markdown");
+    expect(getBook(bookId)?.sourcePath).toContain("readme.md");
+    expect(ctx.reply).not.toHaveBeenCalledWith(expect.stringContaining("Unsupported format"), expect.anything());
+  });
+
   it("shows the error code for a failed download and a failed parse", async () => {
     const awaitingBook = {
       id: bookId,

@@ -697,13 +697,13 @@ export const zh: I18nDictionary = {
   "book.topic_placeholder": "📚 新书",
   "book.default_session_title": "有声书",
   "book.topic_created":
-    "📚 已创建有声书话题：{link}\n请将电子书文件（EPUB、FB2、TXT、PDF，20 MB 以内）发送到该话题。",
+    "📚 已创建有声书话题：{link}\n请将电子书文件（EPUB、FB2、TXT、Markdown、PDF，20 MB 以内）发送到该话题。",
   "book.topic_created_no_link":
-    "📚 已创建有声书话题。请打开它并发送您的电子书文件（EPUB、FB2、TXT、PDF，20 MB 以内）。",
-  "book.send_file_prompt": "📖 请发送电子书文件。\n支持格式：EPUB、FB2、TXT、PDF（最大 20 MB）。",
-  "book.expecting_document": "📖 请以文件形式发送电子书（EPUB、FB2、TXT、PDF）。",
+    "📚 已创建有声书话题。请打开它并发送您的电子书文件（EPUB、FB2、TXT、Markdown、PDF，20 MB 以内）。",
+  "book.send_file_prompt": "📖 请发送电子书文件。\n支持格式：EPUB、FB2、TXT、Markdown、PDF（最大 20 MB）。",
+  "book.expecting_document": "📖 请以文件形式发送电子书（EPUB、FB2、TXT、Markdown、PDF）。",
   "book.file_too_large": "⚠️ 文件过大（{size} MB）。Telegram Bot 限制为 20 MB。",
-  "book.unsupported_format": "⚠️ 不支持的格式。支持格式：EPUB、FB2、TXT、PDF。",
+  "book.unsupported_format": "⚠️ 不支持的格式。支持格式：EPUB、FB2、TXT、Markdown、PDF。",
   "book.parsing": "📖 正在解析电子书...",
   "book.error_unsupported_format": "⚠️ 不支持的电子书格式。",
   "book.error_empty_book": "⚠️ 电子书中未找到可读文本。",

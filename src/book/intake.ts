@@ -74,7 +74,7 @@ async function processBookUpload(
   ctx: Context,
   book: StoredBookState,
   doc: NonNullable<NonNullable<Context["message"]>["document"]>,
-  format: "epub" | "fb2" | "txt" | "pdf",
+  format: "epub" | "fb2" | "txt" | "pdf" | "markdown",
 ): Promise<void> {
   const statusMsg = await ctx.reply(t("book.parsing"), {
     message_thread_id: book.threadId,

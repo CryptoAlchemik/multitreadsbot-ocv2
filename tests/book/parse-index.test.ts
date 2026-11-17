@@ -9,6 +9,7 @@ describe("detectBookFormat", () => {
     expect(detectBookFormat("archive.fb2.zip")).toBe("fb2");
     expect(detectBookFormat("doc.pdf")).toBe("pdf");
     expect(detectBookFormat("notes.txt")).toBe("txt");
+    expect(detectBookFormat("notes.md")).toBe("markdown");
     expect(detectBookFormat("song.mp3")).toBeNull();
   });
 
@@ -17,6 +18,7 @@ describe("detectBookFormat", () => {
     expect(detectBookFormat("unknown", "application/x-fictionbook+xml")).toBe("fb2");
     expect(detectBookFormat("unknown", "application/pdf")).toBe("pdf");
     expect(detectBookFormat("unknown", "text/plain")).toBe("txt");
+    expect(detectBookFormat("unknown", "text/markdown")).toBe("markdown");
   });
 });
 
@@ -32,6 +34,81 @@ describe("parseBook", () => {
     const book = await parseBook(buf, "sample.txt");
     expect(book.format).toBe("txt");
     expect(book.chapters[0].text).toBe("Простая строка для теста.");
+  });
+
+  it("splits Markdown headings and keeps each heading in its spoken chapter body", async () => {
+    const markdown = "Intro paragraph.\n\n# First *chapter*\n\nFirst text.\n\n## Second chapter\n\nSecond text.";
+    const book = await parseBook(Buffer.from(markdown), "sample.md");
+    expect(book.format).toBe("markdown");
+    expect(book.chapters).toEqual([
+      { index: 0, title: "First chapter", text: "Intro paragraph.\n\n# First *chapter*\n\nFirst text." },
+      { index: 1, title: "Second chapter", text: "## Second chapter\n\nSecond text." },
+    ]);
+  });
+
+  it("uses the filename for a Markdown document without headings", async () => {
+    const book = await parseBook(Buffer.from("Just **one** chapter."), "single.md");
+    expect(book.chapters).toEqual([
+      { index: 0, title: "single", text: "Just **one** chapter." },
+    ]);
+  });
+
+  it("recognizes Setext headings but not headings nested in list items or blockquotes", async () => {
+    const source = "Setext title\n===========\n\n> # quoted\n\n# Actual section\n\nBody.";
+    const book = await parseBook(Buffer.from(source), "nested.md");
+    expect(book.chapters).toHaveLength(2);
+    expect(book.chapters[0]?.title).toBe("Setext title");
+    expect(book.chapters[0]?.text).toContain("> # quoted");
+    expect(book.chapters[1]?.title).toBe("Actual section");
+  });
+
+  it("does not split on headings nested inside list items", async () => {
+    const source = "- ## listed\n\nBody.";
+    const book = await parseBook(Buffer.from(source), "nested.md");
+    expect(book.chapters).toEqual([{ index: 0, title: "nested", text: source }]);
+  });
+
+  it("preserves visible Markdown labels, image alt text, inline code, and GFM table text", async () => {
+    const source = "# [Guide](https://example.com)\n\n![diagram alt](image.png) `code`\n\n| A | B |\n| - | - |\n| one | two |";
+    const book = await parseBook(Buffer.from(source), "guide.md");
+    expect(book.chapters[0]?.title).toBe("Guide");
+    expect(book.chapters[0]?.text).toBe(source);
+  });
+
+  it("preserves spoken intro content in HTML blocks before the first heading", async () => {
+    const source = "Intro paragraph.\n\n<div>HTML introduction</div>\n\n# Chapter\n\nBody.";
+    const book = await parseBook(Buffer.from(source), "intro.md");
+    const { sanitizeMarkdownForTts } = await import("../../src/bot/utils/tts-markdown-sanitizer.js");
+
+    expect(sanitizeMarkdownForTts(book.chapters[0]?.text ?? "")).toBe(
+      "Intro paragraph.\n\nHTML introduction\n\nChapter\n\nBody.",
+    );
+    expect(book.chapters[0]?.text).toBe(source);
+  });
+
+  it("extracts nested inline formatting, link labels, and image alt text from heading titles", async () => {
+    const source = "# **A _nested_ [linked](https://example.com) ![diagram](image.png)**\n\nBody.";
+    const book = await parseBook(Buffer.from(source), "nested-title.md");
+
+    expect(book.chapters[0]?.title).toBe("A nested linked diagram");
+  });
+
+  it("rejects an empty Markdown file", async () => {
+    await expect(parseBook(Buffer.alloc(0), "empty.md")).rejects.toThrowError(
+      expect.objectContaining({ code: "EMPTY_BOOK" }),
+    );
+  });
+
+  it("rejects chapters whose headings and sections contain no speakable text", async () => {
+    const imageHeading = "# ![](cover.png)\n\n![](diagram.png)";
+    const imageOnlyChapter = "# ![](cover.png)\n\n# ![](diagram.png)";
+
+    await expect(parseBook(Buffer.from(imageHeading), "images.md")).rejects.toThrowError(
+      expect.objectContaining({ code: "EMPTY_BOOK" }),
+    );
+    await expect(parseBook(Buffer.from(imageOnlyChapter), "sections.md")).rejects.toThrowError(
+      expect.objectContaining({ code: "EMPTY_BOOK" }),
+    );
   });
 
   it("routes FB2 xml correctly by magic content", async () => {

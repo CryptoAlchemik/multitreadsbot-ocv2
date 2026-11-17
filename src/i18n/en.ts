@@ -1024,14 +1024,14 @@ export const en = {
   "book.topic_placeholder": "📚 New book",
   "book.default_session_title": "Audiobook",
   "book.topic_created":
-    "📚 Created audiobook session: {link}\nSend your book file (EPUB, FB2, TXT, PDF up to 20 MB) there.",
+    "📚 Created audiobook session: {link}\nSend your book file (EPUB, FB2, TXT, Markdown, PDF up to 20 MB) there.",
   "book.topic_created_no_link":
-    "📚 Created audiobook topic. Open it and send your book file (EPUB, FB2, TXT, PDF up to 20 MB).",
+    "📚 Created audiobook topic. Open it and send your book file (EPUB, FB2, TXT, Markdown, PDF up to 20 MB).",
   "book.send_file_prompt":
-    "📖 Send your book file here.\nSupported formats: EPUB, FB2, TXT, PDF (up to 20 MB).",
-  "book.expecting_document": "📖 Please send a book document file (EPUB, FB2, TXT, PDF).",
+    "📖 Send your book file here.\nSupported formats: EPUB, FB2, TXT, Markdown, PDF (up to 20 MB).",
+  "book.expecting_document": "📖 Please send a book document file (EPUB, FB2, TXT, Markdown, PDF).",
   "book.file_too_large": "⚠️ File is too large ({size} MB). Telegram bot limit is 20 MB.",
-  "book.unsupported_format": "⚠️ Unsupported format. Supported: EPUB, FB2, TXT, PDF.",
+  "book.unsupported_format": "⚠️ Unsupported format. Supported: EPUB, FB2, TXT, Markdown, PDF.",
   "book.parsing": "📖 Parsing book...",
   "book.error_unsupported_format": "⚠️ Unsupported book format.",
   "book.error_empty_book": "⚠️ Book contains no readable text.",
