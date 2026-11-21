@@ -1,0 +1,836 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
+
+describe("downloadLargeMediaWithMcp", () => {
+  it("preserves the server-owned artifact when consumption fails", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
+    const filePath = join(directory, "media.ogg");
+    await writeFile(filePath, "audio");
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(
+          async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  request.name === "media_download_start"
+                    ? { job_id: "job-1", state: "complete" }
+                    : { state: "complete", path: filePath },
+                ),
+              },
+            ],
+          }),
+          "-1",
+          1,
+          async () => {
+            throw new Error("STT failed");
+          },
+          { downloadRoot: directory },
+        ),
+      ).rejects.toThrow("STT failed");
+      await expect(readFile(filePath, "utf8")).resolves.toBe("audio");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  it("polls a started download to completion and preserves the server-owned file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
+    const filePath = join(directory, "media.ogg");
+    const call = vi.fn(
+      async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => {
+        await writeFile(filePath, "audio");
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                request.name === "media_download_start"
+                  ? { job_id: "job-1", state: "queued" }
+                  : { state: "complete", path: filePath },
+              ),
+            },
+          ],
+        };
+      },
+    );
+    try {
+      const text = await downloadLargeMediaWithMcp(
+        call,
+        "-100123",
+        42,
+        async (path) => readFile(path, "utf8"),
+        { downloadRoot: directory },
+      );
+      expect(text).toBe("audio");
+      expect(call).toHaveBeenCalledWith(
+        {
+          name: "media_download_start",
+          arguments: { entity: "-100123", message_id: 42 },
+        },
+        { signal: undefined, timeoutMs: 30_000 },
+      );
+      expect(call).toHaveBeenNthCalledWith(
+        2,
+        {
+          name: "media_download_status",
+          arguments: { job_id: "job-1" },
+        },
+        { signal: undefined, timeoutMs: 30_000 },
+      );
+      await expect(readFile(filePath, "utf8")).resolves.toBe("audio");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("copies bytes from the validated descriptor before exposing media to the consumer", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-swap-"));
+    const filePath = join(directory, "media.ogg");
+    const replacementPath = join(directory, "replacement.ogg");
+    await writeFile(filePath, "trusted audio");
+    await writeFile(replacementPath, "swapped audio");
+    try {
+      const consumed = await downloadLargeMediaWithMcp(
+        async (request) => {
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  request.name === "media_download_start"
+                    ? { job_id: "job-1", state: "complete" }
+                    : { state: "complete", path: filePath },
+                ),
+              },
+            ],
+          };
+        },
+        "-1",
+        45,
+        async (privatePath) => {
+          expect(privatePath).not.toBe(filePath);
+          return readFile(privatePath, "utf8");
+        },
+        {
+          downloadRoot: directory,
+          afterSourceOpen: async () => {
+            await rm(filePath);
+            await writeFile(filePath, "swapped audio");
+          },
+        },
+      );
+      expect(consumed).toBe("trusted audio");
+      expect(await readFile(filePath, "utf8")).toBe("swapped audio");
+      expect((await readdir(directory)).sort()).toEqual(["media.ogg", "replacement.ogg"]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("removes only its private copy when the consumer fails", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-cleanup-"));
+    const filePath = join(directory, "media.ogg");
+    await writeFile(filePath, "audio");
+    let privatePath = "";
+    let privateDirectory = "";
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(
+          async (request) => ({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  request.name === "media_download_start"
+                    ? { job_id: "job-1", state: "complete" }
+                    : { state: "complete", path: filePath },
+                ),
+              },
+            ],
+          }),
+          "-1",
+          46,
+          async (path) => {
+            privatePath = path;
+            privateDirectory = path.slice(0, path.lastIndexOf("/"));
+            throw new Error("consumer failed");
+          },
+          { downloadRoot: directory },
+        ),
+      ).rejects.toThrow("consumer failed");
+      await expect(stat(privatePath)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(privateDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(filePath, "utf8")).toBe("audio");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects MCP tool errors without invoking the consumer", async () => {
+    const consume = vi.fn();
+    await expect(
+      downloadLargeMediaWithMcp(async () => ({ isError: true, content: [] }), "1", 2, consume, {
+        downloadRoot: "/tmp",
+      }),
+    ).rejects.toThrow("media_download_start failed");
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it("surfaces queue_full from a structured MCP start error", async () => {
+    const call = vi.fn(async () => ({
+      isError: true,
+      content: [{ type: "text" as const, text: JSON.stringify({ error_code: "queue_full" }) }],
+    }));
+    await expect(
+      downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), { downloadRoot: "/tmp" }),
+    ).rejects.toMatchObject({ code: "queue_full" });
+  });
+
+  it("surfaces typed server admission errors returned as successful tool results", async () => {
+    const call = vi.fn(async () => ({
+      content: [{ type: "text" as const, text: JSON.stringify({ error_code: "queue_full" }) }],
+    }));
+    await expect(
+      downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), { downloadRoot: "/tmp" }),
+    ).rejects.toMatchObject({ code: "queue_full" });
+  });
+
+  it.each([
+    ["start", "invalid_input", "request is invalid"],
+    ["start", "message_not_found", "not found"],
+    ["start", "no_media", "no downloadable media"],
+    ["start", "queue_full", "queue is full"],
+    ["start", "media_too_large", "512 MiB"],
+    ["start", "telegram_lookup_failed", "retry"],
+    ["start", "telegram_lookup_timeout", "retry"],
+    ["start", "unsafe_download_root", "unsafe"],
+    ["start", "service_unavailable", "retry"],
+    ["status", "invalid_job", "expired"],
+    ["status", "unknown_or_expired_job", "expired"],
+    ["status", "service_unavailable", "retry"],
+  ] as const)(
+    "maps %s server code %s without exposing its raw code",
+    async (phase, errorCode, expectedMessage) => {
+      for (const isError of [false, true]) {
+        const call = vi.fn(
+          async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => {
+            const response =
+              phase === "start"
+                ? { error_code: errorCode }
+                : request.name === "media_download_start"
+                  ? { job_id: "job-1", state: "queued" }
+                  : { error_code: errorCode };
+            return {
+              isError: isError && (phase === "start" || request.name === "media_download_status"),
+              content: [{ type: "text" as const, text: JSON.stringify(response) }],
+            };
+          },
+        );
+        const rejection = downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), {
+          downloadRoot: "/tmp",
+          sleep: async () => undefined,
+        });
+        await expect(rejection).rejects.toMatchObject({ code: errorCode });
+        await expect(rejection).rejects.toThrow(new RegExp(expectedMessage, "i"));
+        await expect(rejection).rejects.not.toThrow(errorCode);
+      }
+    },
+  );
+
+  it.each([
+    ["download_failed", "download failed"],
+    ["unsafe_partial", "unsafe"],
+  ] as const)("maps terminal failure %s to a safe message", async (errorCode, expectedMessage) => {
+    for (const isError of [false, true]) {
+      const call = vi.fn(
+        async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+          isError: request.name === "media_download_status" && isError,
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                request.name === "media_download_start"
+                  ? { job_id: "job-1", state: "queued" }
+                  : isError
+                    ? { error_code: errorCode }
+                    : { state: "failed", error_code: errorCode },
+              ),
+            },
+          ],
+        }),
+      );
+      const rejection = downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), {
+        downloadRoot: "/tmp",
+        sleep: async () => undefined,
+      });
+      await expect(rejection).rejects.toMatchObject({ code: errorCode });
+      await expect(rejection).rejects.toMatchObject({
+        message: expect.stringMatching(new RegExp(expectedMessage, "i")),
+      });
+      await expect(rejection).rejects.not.toThrow(/\/root|stack|\.ts:\d/);
+    }
+  });
+
+  it.each([
+    ["queue_full", true],
+    ["unknown_or_expired_job", true],
+    ["not_a_server_code", false],
+  ] as const)(
+    "rejects %s as a malformed terminal failure (isError=%s)",
+    async (errorCode, isKnown) => {
+      const call = vi.fn(
+        async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                request.name === "media_download_start"
+                  ? { job_id: "job-1", state: "queued" }
+                  : { state: "failed", error_code: errorCode },
+              ),
+            },
+          ],
+        }),
+      );
+      await expect(
+        downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), {
+          downloadRoot: "/tmp",
+          sleep: async () => undefined,
+        }),
+      ).rejects.toThrow("media_download_status returned an invalid response");
+      expect(isKnown).toBe(errorCode !== "not_a_server_code");
+    },
+  );
+
+  it.each([
+    [
+      "media_download_start",
+      "unknown_or_expired_job",
+      "media_download_start returned an invalid response",
+    ],
+    ["media_download_status", "queue_full", "media_download_status returned an invalid response"],
+  ] as const)(
+    "treats an isError %s response carrying wrong-category code %s as malformed",
+    async (operation, errorCode, expectedError) => {
+      const call = vi.fn(
+        async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+          isError: request.name === operation,
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                request.name === "media_download_start"
+                  ? operation === "media_download_start"
+                    ? { error_code: errorCode }
+                    : { job_id: "job-1", state: "queued" }
+                  : { error_code: errorCode },
+              ),
+            },
+          ],
+        }),
+      );
+      await expect(
+        downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), {
+          downloadRoot: "/tmp",
+          sleep: async () => undefined,
+        }),
+      ).rejects.toThrow(expectedError);
+    },
+  );
+
+  it("stops polling immediately for failed and expired jobs", async () => {
+    for (const state of ["failed", "expired"] as const) {
+      const calls = vi.fn(
+        async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                request.name === "media_download_start"
+                  ? { job_id: "job-1", state: "queued" }
+                  : state === "failed"
+                    ? { state, error_code: "download_failed" }
+                    : { error_code: "unknown_or_expired_job" },
+              ),
+            },
+          ],
+        }),
+      );
+      await expect(
+        downloadLargeMediaWithMcp(calls, "1", 2, vi.fn(), {
+          downloadRoot: "/tmp",
+          sleep: async () => undefined,
+        }),
+      ).rejects.toMatchObject(
+        state === "failed" ? { code: "download_failed" } : { code: "unknown_or_expired_job" },
+      );
+      expect(calls).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it("does not read a path exposed before a complete status", async () => {
+    const calls = vi.fn(
+      async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(
+              request.name === "media_download_start"
+                ? { job_id: "job-1", state: "queued" }
+                : { state: "downloading", path: "/outside/secret" },
+            ),
+          },
+        ],
+      }),
+    );
+    await expect(
+      downloadLargeMediaWithMcp(calls, "1", 2, vi.fn(), {
+        downloadRoot: "/tmp",
+        sleep: async () => undefined,
+        deadlineMs: 2_000,
+      }),
+    ).rejects.toThrow("timed out");
+  });
+
+  it("obeys cancellation while waiting for job status", async () => {
+    const controller = new AbortController();
+    const calls = vi.fn(async () => ({
+      content: [
+        { type: "text" as const, text: JSON.stringify({ job_id: "job-1", state: "queued" }) },
+      ],
+    }));
+    await expect(
+      downloadLargeMediaWithMcp(calls, "1", 2, vi.fn(), {
+        downloadRoot: "/tmp",
+        signal: controller.signal,
+        sleep: async () => controller.abort(new Error("cancelled")),
+      }),
+    ).rejects.toThrow("cancelled");
+    expect(calls).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes the cancellation signal into a pending MCP call", async () => {
+    const controller = new AbortController();
+    let resolveCall:
+      | ((result: {
+          readonly isError: boolean;
+          readonly content: readonly { readonly type: "text"; readonly text: string }[];
+        }) => void)
+      | undefined;
+    let receivedSignal: AbortSignal | undefined;
+    const call = vi.fn((_request, callOptions) => {
+      receivedSignal = callOptions?.signal;
+      return new Promise((resolve) => {
+        resolveCall = resolve;
+      });
+    });
+    const pending = downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), {
+      downloadRoot: "/tmp",
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(receivedSignal).toBe(controller.signal));
+    controller.abort(new Error("cancelled"));
+    resolveCall?.({
+      isError: false,
+      content: [{ type: "text", text: JSON.stringify({ job_id: "job", state: "queued" }) }],
+    });
+    await expect(pending).rejects.toThrow("cancelled");
+  });
+
+  it("stops waiting when cancellation occurs during a call that ignores its signal", async () => {
+    const controller = new AbortController();
+    let receivedSignal: AbortSignal | undefined;
+    const call = vi.fn((_request, callOptions) => {
+      receivedSignal = callOptions?.signal;
+      return new Promise(() => {});
+    });
+    const pending = downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), {
+      downloadRoot: "/tmp",
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(receivedSignal).toBe(controller.signal));
+    controller.abort(new Error("cancelled"));
+    await expect(pending).rejects.toThrow("cancelled");
+  });
+
+  it("removes its abort listener after the polling timer completes", async () => {
+    const controller = new AbortController();
+    const add = vi.spyOn(controller.signal, "addEventListener");
+    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    const calls = vi.fn(
+      async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(
+              request.name === "media_download_start"
+                ? { job_id: "job-1", state: "queued" }
+                : { state: "failed" },
+            ),
+          },
+        ],
+      }),
+    );
+    await expect(
+      downloadLargeMediaWithMcp(calls, "1", 2, vi.fn(), {
+        downloadRoot: "/tmp",
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("failed");
+    expect(add).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+    expect(remove).toHaveBeenCalledWith("abort", add.mock.calls[0]?.[1]);
+  });
+
+  it("caps the MCP start request at the remaining overall deadline", async () => {
+    const call = vi.fn(async () => ({
+      isError: true,
+      content: [{ type: "text" as const, text: JSON.stringify({ error_code: "queue_full" }) }],
+    }));
+    await expect(
+      downloadLargeMediaWithMcp(call, "1", 2, vi.fn(), {
+        downloadRoot: "/tmp",
+        deadlineMs: 75,
+      }),
+    ).rejects.toMatchObject({ code: "queue_full" });
+    expect(call).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
+    );
+    const callOptions = call.mock.calls[0]?.[1];
+    expect(callOptions?.timeoutMs).toBeGreaterThan(0);
+    expect(callOptions?.timeoutMs).toBeLessThanOrEqual(75);
+  });
+
+  it("returns a controlled error for malformed JSON", async () => {
+    await expect(
+      downloadLargeMediaWithMcp(
+        async () => ({ content: [{ type: "text", text: "{" }] }),
+        "1",
+        2,
+        async () => "unused",
+        { downloadRoot: "/tmp" },
+      ),
+    ).rejects.toThrow("MCP Telegram returned an invalid response");
+  });
+
+  it("rejects paths outside the trusted mcp-tg download root", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
+    const filePath = join(directory, "media.ogg");
+    await writeFile(filePath, "audio");
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(
+          async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  request.name === "media_download_start"
+                    ? { job_id: "job-1", state: "complete" }
+                    : { state: "complete", path: filePath },
+                ),
+              },
+            ],
+          }),
+          "-1",
+          1,
+          async () => "used",
+          { downloadRoot: directory + "/trusted" },
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a completed artifact that is a symlink without touching its target", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
+    const outside = join(directory, "outside.ogg");
+    const root = join(directory, "downloads");
+    await mkdir(root);
+    await symlink(outside, join(root, "link.ogg"));
+    await writeFile(outside, "keep");
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(
+          async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  request.name === "media_download_start"
+                    ? { job_id: "job-1", state: "complete" }
+                    : { state: "complete", path: join(root, "link.ogg") },
+                ),
+              },
+            ],
+          }),
+          "-1",
+          1,
+          async () => "unused",
+          { downloadRoot: root },
+        ),
+      ).rejects.toThrow();
+      expect(await readFile(outside, "utf8")).toBe("keep");
+      await expect(stat(join(root, "link.ogg"))).resolves.toBeDefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects hard-linked completed artifacts", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-hardlink-"));
+    const filePath = join(directory, "media.ogg");
+    const aliasPath = join(directory, "alias.ogg");
+    await writeFile(filePath, "audio");
+    await (await import("node:fs/promises")).link(filePath, aliasPath);
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(
+          async (request) => ({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  request.name === "media_download_start"
+                    ? { job_id: "job-1", state: "complete" }
+                    : { state: "complete", path: filePath },
+                ),
+              },
+            ],
+          }),
+          "-1",
+          47,
+          vi.fn(),
+          { downloadRoot: directory },
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a parent path that resolves outside the trusted root", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-swap-"));
+    const root = join(directory, "downloads");
+    const outside = join(directory, "outside");
+    await mkdir(root);
+    await mkdir(outside);
+    const path = join(root, "media.ogg");
+    await writeFile(path, "inside");
+    await writeFile(join(outside, "media.ogg"), "outside");
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(
+          async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => {
+            if (request.name === "media_download_status") {
+              await rm(path);
+              await rm(root, { recursive: true });
+              await symlink(outside, root);
+              await symlink(join(outside, "media.ogg"), join(root, "media.ogg"));
+              return {
+                content: [
+                  {
+                    type: "text" as const,
+                    text: JSON.stringify({ state: "complete", path: join(root, "media.ogg") }),
+                  },
+                ],
+              };
+            }
+            return {
+              content: [
+                {
+                  type: "text" as const,
+                  text: JSON.stringify(
+                    request.name === "media_download_start"
+                      ? { job_id: "job-1", state: "complete" }
+                      : { state: "complete", path },
+                  ),
+                },
+              ],
+            };
+          },
+          "-1",
+          43,
+          async () => "consumed",
+          { downloadRoot: root },
+        ),
+      ).rejects.toThrow();
+      expect(await readFile(join(outside, "media.ogg"), "utf8")).toBe("outside");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects the trusted root itself rather than treating it as a file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
+    await expect(
+      downloadLargeMediaWithMcp(
+        async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                request.name === "media_download_start"
+                  ? { job_id: "job-1", state: "complete" }
+                  : { state: "complete", path: directory },
+              ),
+            },
+          ],
+        }),
+        "-1",
+        1,
+        async () => "unused",
+        { downloadRoot: directory },
+      ),
+    ).rejects.toThrow("outside the trusted download root");
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("rejects a trusted root configured through a symlink", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-root-link-"));
+    const actualRoot = join(directory, "actual");
+    const linkedRoot = join(directory, "linked");
+    await mkdir(actualRoot);
+    await symlink(actualRoot, linkedRoot);
+    const filePath = join(actualRoot, "media.ogg");
+    await writeFile(filePath, "audio");
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(
+          async (request) => ({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  request.name === "media_download_start"
+                    ? { job_id: "job-1", state: "complete" }
+                    : { state: "complete", path: filePath },
+                ),
+              },
+            ],
+          }),
+          "-1",
+          1,
+          async () => "unused",
+          { downloadRoot: linkedRoot },
+        ),
+      ).rejects.toThrow("trusted download root is not canonical");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("does not pass through or delete media larger than the configured safety ceiling", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
+    const filePath = join(directory, "oversized.ogg");
+    const call = vi.fn(
+      async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => {
+        const handle = await open(filePath, "w");
+        await handle.truncate(MAX_MCP_MEDIA_BYTES + 1);
+        await handle.close();
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                request.name === "media_download_start"
+                  ? { job_id: "job-1", state: "complete" }
+                  : { state: "complete", path: filePath },
+              ),
+            },
+          ],
+        };
+      },
+    );
+    const consume = vi.fn();
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(call, "-1", 1, consume, { downloadRoot: directory }),
+      ).rejects.toThrow("safety limit");
+      expect(consume).not.toHaveBeenCalled();
+      await expect(stat(filePath)).resolves.toBeDefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts a video within the MCP safety ceiling", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
+    const filePath = join(directory, "large-video.mp4");
+    try {
+      const handle = await open(filePath, "w");
+      await handle.truncate(MAX_MCP_MEDIA_BYTES);
+      await handle.close();
+      const result = await downloadLargeMediaWithMcp(
+        async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                request.name === "media_download_start"
+                  ? { job_id: "job-1", state: "complete" }
+                  : { state: "complete", path: filePath },
+              ),
+            },
+          ],
+        }),
+        "-1",
+        41,
+        async (path) => (await stat(path)).size,
+        { downloadRoot: directory },
+      );
+      expect(result).toBe(MAX_MCP_MEDIA_BYTES);
+      await expect(stat(filePath)).resolves.toBeDefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects exactly one byte over the MCP ceiling without deleting the sparse file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
+    const filePath = join(directory, "too-large.mp4");
+    const handle = await open(filePath, "w");
+    await handle.truncate(MAX_MCP_MEDIA_BYTES + 1);
+    await handle.close();
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(
+          async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  request.name === "media_download_start"
+                    ? { job_id: "job-1", state: "complete" }
+                    : { state: "complete", path: filePath },
+                ),
+              },
+            ],
+          }),
+          "-1",
+          42,
+          async () => "unused",
+          { downloadRoot: directory },
+        ),
+      ).rejects.toThrow("safety limit");
+      await expect(stat(filePath)).resolves.toBeDefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});

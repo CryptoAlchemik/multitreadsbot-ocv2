@@ -16,6 +16,10 @@ const mocked = vi.hoisted(() => ({
 }));
 
 vi.mock("node:fs", () => ({
+  default: {
+    lstatSync: vi.fn(() => ({ isSymbolicLink: () => false, isDirectory: () => true })),
+    realpathSync: vi.fn((root: string) => root),
+  },
   promises: {
     readdir: mocked.readdirMock,
     stat: mocked.statMock,

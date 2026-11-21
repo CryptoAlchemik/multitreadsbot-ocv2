@@ -117,6 +117,7 @@ Current command set:
 - [x] `/opencode_start` - start local OpenCode server
 - [x] `/opencode_stop` - stop local OpenCode server
 - [x] `/whisper` - create a Transcribe forum topic (once) where audio, voice, video, and document files are transcribed; transcript buttons for clean-up and summary via one-shot LLM calls
+- [x] Transcribe files up to 512 MiB through the local MCP Telegram downloader when they exceed the Bot API 20 MiB limit; the bot discovers `media_download_start` and `media_download_status` through standard MCP discovery, polls with bounded backoff, and consumes paths only after completion and under the configured trusted root. The server owns the shared queue (two active, 20 waiting), job/artifact cleanup after 24 hours, and artifacts; clients must share the server's filesystem and must migrate before the breaking removal of synchronous `media_download`. There are no cancel/delete tools. Google STT remains limited to 14 MiB and 10 minutes.
 - [x] `/help` - show command help
 
 Model, agent, variant, and context actions are available from the persistent bottom keyboard.

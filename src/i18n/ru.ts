@@ -896,6 +896,7 @@ export const ru: I18nDictionary = {
   "transcribe.only_files":
     "📝 Отправьте сюда аудио, видео или документ. Текстовые сообщения в этой теме не обрабатываются.",
   "transcribe.too_large": "📝 Файл слишком большой ({size} МБ). Лимит — 20 МБ.",
+  "transcribe.google_too_large": "📝 Google STT принимает аудио до 14 МиБ и 10 минут. Для больших файлов переключитесь на локальную STT.",
   "transcribe.processing": "📝 Распознаю...",
   "transcribe.error": "🔴 Не удалось распознать файл: {error}",
   "transcribe.empty_result": "📝 В файле не обнаружена речь.",

@@ -14,6 +14,9 @@ describe("config boolean env parsing", () => {
 
   beforeEach(() => {
     homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "bot-config-env-"));
+    const downloadRoot = path.join(homeDir, "downloads");
+    fs.mkdirSync(downloadRoot);
+    vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", downloadRoot);
     vi.stubEnv("OPENCODE_TELEGRAM_HOME", homeDir);
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "test-telegram-token");
     vi.stubEnv("TELEGRAM_ALLOWED_USER_ID", "123456789");
@@ -189,6 +192,27 @@ describe("config boolean env parsing", () => {
 
     expect(config.files.uploadDir).toBe(".telegram-uploads");
   });
+
+  it("uses the shared local MCP Telegram endpoint by default", async () => {
+    vi.stubEnv("MCP_TELEGRAM_URL", "");
+    const config = await loadConfig();
+    expect(config.transcribe.mcpTelegramUrl).toBe("http://127.0.0.1:8092/mcp");
+  });
+
+  it("allows configuring the shared MCP Telegram endpoint", async () => {
+    vi.stubEnv("MCP_TELEGRAM_URL", "http://localhost:8092/mcp");
+    const config = await loadConfig();
+    expect(config.transcribe.mcpTelegramUrl).toBe("http://localhost:8092/mcp");
+  });
+
+  it.each(["https://127.0.0.1:8092/mcp", "http://example.com/mcp", "not a URL"])(
+    "uses the safe local default for an invalid shared MCP endpoint (%s)",
+    async (value) => {
+      vi.stubEnv("MCP_TELEGRAM_URL", value);
+      const config = await loadConfig();
+      expect(config.transcribe.mcpTelegramUrl).toBe("http://127.0.0.1:8092/mcp");
+    },
+  );
 
   it("reads TELEGRAM_UPLOAD_DIR", async () => {
     vi.stubEnv("TELEGRAM_UPLOAD_DIR", "uploads");
