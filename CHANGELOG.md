@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.56.0] - 2026-11-21
 
+Commits: `e3130e6`, `9774334`
+
 ### Added
 
 - Transcribe Telegram media larger than the Bot API limit through the MCP Telegram download service, with audio extraction and per-session transcription actions
