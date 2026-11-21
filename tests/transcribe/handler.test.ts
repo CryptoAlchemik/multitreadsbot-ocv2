@@ -1,7 +1,11 @@
 import type { Context } from "grammy";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
 import { SttModelNotInstalledError } from "../../src/stt/client.js";
+import { McpMediaServerError } from "../../src/transcribe/mcp-media.js";
 import {
   getTranscribeMediaInput,
   handleTranscribeCallback,
@@ -18,6 +22,11 @@ const mocked = vi.hoisted(() => ({
   getTranscribeSettings: vi.fn(() => ({ chatId: -100123, threadId: 555 })),
   getSttSettings: vi.fn(() => ({ provider: "local", model: "small" })),
   runOneShotPrompt: vi.fn(),
+}));
+const execFileMock = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:child_process")>(),
+  execFile: execFileMock,
 }));
 
 vi.mock("../../src/settings/manager.js", async (importOriginal) => {
@@ -69,7 +78,15 @@ describe("transcribe media mapping", () => {
     expect(input?.filename).toBe("talk.mp3");
   });
 
-  it("estimates a document duration from its size", () => {
+  it("normalizes Telegram filenames before using them as display and document names", () => {
+    const input = getTranscribeMediaInput(
+      createMediaContext({ audio: { file_id: "a1", duration: 5, file_name: "../../meeting\nsecret.mp3" } }),
+    );
+
+    expect(input?.filename).toBe("meeting_secret.mp3");
+  });
+
+  it("does not infer document duration from its compressed size", () => {
     const input = getTranscribeMediaInput(
       createMediaContext({
         document: {
@@ -81,7 +98,7 @@ describe("transcribe media mapping", () => {
       }),
     );
 
-    expect(input?.durationSeconds).toBe(60);
+    expect(input?.durationSeconds).toBeUndefined();
   });
 
   it("returns null for a document that is not audio or video", () => {
@@ -112,24 +129,180 @@ describe("isTranscribableDocument", () => {
 
 describe("handleTranscribeMedia", () => {
   beforeEach(() => {
+    execFileMock.mockImplementation((_file: string, _args: readonly string[], _options: unknown, callback: (error: Error | null, result: { stdout: string; stderr: string }) => void) => callback(null, { stdout: "30\n", stderr: "" }));
     setRuntimeLocale("en");
     __resetTranscriptStoreForTests();
+    mocked.getSttSettings.mockReturnValue({ provider: "local", model: "small" });
   });
 
-  it("rejects files over 20 MB without downloading", async () => {
+  it("uses MCP to download files over 20 MiB before transcription", async () => {
     const ctx = createMediaContext({
       audio: { file_id: "big", duration: 60, file_size: 21 * 1024 * 1024 },
     });
-    const downloadFile = vi.fn();
+    const callTool = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ state: "downloading" }) }] }));
+    const transcribe = vi.fn().mockResolvedValue({ text: "large audio" });
+    const readLargeMedia = vi.fn().mockResolvedValue(Buffer.from("audio"));
+    const downloadedMediaPath = join(tmpdir(), `transcribe-large-${Date.now()}.mp3`);
+    await writeFile(downloadedMediaPath, "audio");
+    const downloadLargeMedia = vi.fn(
+      async (
+        tool: NonNullable<Parameters<typeof handleTranscribeMedia>[1]>["mcpCallTool"],
+        entity: string,
+        id: number,
+        consume: (path: string) => Promise<unknown>,
+      ) => {
+        if (!tool) throw new Error("MCP tool caller was not provided");
+        await tool({ name: "media_download_start", arguments: { entity, message_id: id } });
+        await tool({ name: "media_download_status", arguments: { job_id: "test-job" } });
+        return consume(downloadedMediaPath);
+      },
+    );
 
-    await handleTranscribeMedia(ctx, { isSttConfigured: () => true, downloadFile });
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      mcpCallTool: callTool,
+      readLargeMedia,
+      downloadLargeMedia,
+      transcribeAudio: transcribe,
+    });
+
+    expect(callTool).toHaveBeenCalledWith({ name: "media_download_start", arguments: { entity: "-100123", message_id: 7 } });
+    expect(transcribe).toHaveBeenCalledOnce();
+    await rm(downloadedMediaPath, { force: true });
+  });
+
+  it("reserves one of two large-job slots before awaiting the status reply", async () => {
+    let releaseReply: (() => void) | undefined;
+    const blockedReply = new Promise<void>((resolve) => { releaseReply = resolve; });
+    const first = createMediaContext({ audio: { file_id: "big-1", duration: 5, file_size: 21 * 1024 * 1024 } });
+    first.reply = vi.fn(() => blockedReply);
+    const second = createMediaContext({ audio: { file_id: "big-2", duration: 5, file_size: 21 * 1024 * 1024 } });
+    const third = createMediaContext({ audio: { file_id: "big-3", duration: 5, file_size: 21 * 1024 * 1024 } });
+    const firstTask = handleTranscribeMedia(first, { isSttConfigured: () => true });
+    const secondTask = handleTranscribeMedia(second, { isSttConfigured: () => true });
+    const thirdTask = handleTranscribeMedia(third, { isSttConfigured: () => true });
+    await Promise.all([secondTask, thirdTask]);
+    expect(third.reply).toHaveBeenCalledWith(expect.stringContaining("Too many large transcriptions"));
+    releaseReply?.();
+    await firstTask;
+  });
+
+  it("keeps the direct Bot API download for files within 20 MiB", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "normal", duration: 30, file_size: 20 * 1024 * 1024 } });
+    const downloadFile = vi.fn().mockResolvedValue(Buffer.from("audio"));
+    const mcpCallTool = vi.fn();
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile,
+      mcpCallTool,
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "regular audio" }),
+    });
+    expect(downloadFile).toHaveBeenCalledOnce();
+    expect(mcpCallTool).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the MCP server's cap for unknown-size media", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "unknown", duration: 5 } });
+    const transcribeAudio = vi.fn();
+    const downloadFile = vi.fn();
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile,
+      downloadLargeMedia: vi.fn().mockRejectedValue(new McpMediaServerError("media_too_large")),
+      transcribeAudio,
+    });
+    expect(downloadFile).not.toHaveBeenCalled();
+    expect(transcribeAudio).not.toHaveBeenCalled();
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
+      -100123,
+      9,
+      expect.stringContaining("512 MiB"),
+    );
+  });
+
+  it("routes a known-size 512 MiB file through MCP", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "boundary", duration: 5, file_size: 512 * 1024 * 1024 } });
+    const downloadFile = vi.fn();
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-boundary-test-"));
+    const mediaPath = join(directory, "media.ogg");
+    await writeFile(mediaPath, "audio");
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume(mediaPath));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile,
+      downloadLargeMedia,
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+    });
+
+    expect(downloadLargeMedia).toHaveBeenCalledOnce();
+    expect(downloadFile).not.toHaveBeenCalled();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("routes unknown-size voice media through MCP instead of buffering via Bot API", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "boundary", duration: 5 } });
+    const downloadFile = vi.fn();
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume("/trusted/audio.ogg"));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile,
+      downloadLargeMedia,
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+    });
+
+    expect(downloadLargeMedia).toHaveBeenCalledOnce();
+    expect(downloadFile).not.toHaveBeenCalled();
+  });
+
+  it("rejects a known-size file above 512 MiB before any download starts", async () => {
+    const media = { voice: { file_id: "oversize", duration: 5, file_size: 512 * 1024 * 1024 + 1 } };
+    const ctx = createMediaContext(media);
+    const downloadFile = vi.fn();
+    const downloadLargeMedia = vi.fn();
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile,
+      downloadLargeMedia,
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+    });
 
     expect(downloadFile).not.toHaveBeenCalled();
-    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("20 MB"));
+    expect(downloadLargeMedia).not.toHaveBeenCalled();
+    expect(ctx.reply).toHaveBeenCalledWith(
+      t("transcribe.error", { error: "Telegram media exceeds the 512 MiB safety limit" }),
+    );
+  });
+
+  it("uses the server-side cap for unknown-size media", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "oversize", duration: 5 } });
+    const downloadFile = vi.fn();
+    const transcribeAudio = vi.fn();
+    const downloadLargeMedia = vi.fn().mockRejectedValue(new McpMediaServerError("media_too_large"));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile,
+      downloadLargeMedia,
+      transcribeAudio,
+    });
+
+    expect(downloadLargeMedia).toHaveBeenCalledOnce();
+    expect(downloadFile).not.toHaveBeenCalled();
+    expect(transcribeAudio).not.toHaveBeenCalled();
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
+      -100123,
+      9,
+      expect.stringContaining("512 MiB"),
+    );
   });
 
   it("replies to the file message in the same topic with the transcript and buttons", async () => {
-    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3 } });
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3, file_size: 1024 } });
     const transcribe = vi.fn().mockResolvedValue({ text: "  hello there  " });
 
     await handleTranscribeMedia(ctx, {
@@ -143,13 +316,201 @@ describe("handleTranscribeMedia", () => {
       timeoutMs: 36_000,
     });
     expect(ctx.reply).toHaveBeenLastCalledWith(
-      "hello there",
+      "voice.ogg\n\nhello there",
       expect.objectContaining({
         message_thread_id: 555,
         reply_parameters: { message_id: 7 },
         reply_markup: expect.anything(),
       }),
     );
+  });
+
+  it("prefixes the original filename in large-file transcript documents", async () => {
+    const ctx = createMediaContext({
+      document: { file_id: "video", file_size: 21 * 1024 * 1024, mime_type: "video/mp4", file_name: "meeting.mp4" },
+    });
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume("/tmp/media"));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      mcpDownloadRoot: "/var/opt/.mcp/mcp-telegram/downloads",
+      downloadLargeMedia,
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
+      extractAudio: vi.fn(async (_source, destination) => writeFile(destination, Buffer.from("audio"))),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "the transcript" }),
+    });
+
+    expect(ctx.reply).toHaveBeenLastCalledWith("meeting.mp4\n\nthe transcript", expect.objectContaining({
+      message_thread_id: 555,
+      reply_parameters: { message_id: 7 },
+    }));
+  });
+
+  it("anchors the processing status to the source message in its forum topic", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-status-test-"));
+    const mediaPath = join(directory, "media.mp3");
+    await writeFile(mediaPath, "media");
+    const ctx = createMediaContext({
+      audio: { file_id: "big", duration: 30, file_size: 21 * 1024 * 1024, file_name: "../../meeting\nsecret.mp3" },
+    });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadLargeMedia: vi.fn(async (_call, _entity, _id, consume) => consume(mediaPath)),
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
+    });
+
+    expect(ctx.reply).toHaveBeenCalledWith("📝 Transcribing... meeting_secret.mp3", {
+      message_thread_id: 555,
+      reply_parameters: { message_id: 7 },
+    });
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("edits the anchored status with a localized error and safe filename on failure", async () => {
+    const ctx = createMediaContext({
+      audio: { file_id: "big", duration: 30, file_size: 21 * 1024 * 1024, file_name: "../../meeting\nsecret.mp3" },
+    });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadLargeMedia: vi.fn().mockRejectedValue(new Error("download failed")),
+    });
+
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
+      -100123,
+      9,
+      "🔴 Failed to transcribe the file: meeting_secret.mp3 — Transcription failed. Check the bot logs for details.",
+    );
+  });
+
+  it("replies in the source topic when editing a generic failure status fails", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "a1", duration: 5, file_size: 100 } });
+    ctx.api.editMessageText = vi.fn().mockRejectedValue(new Error("edit failed"));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockRejectedValue(new Error("download failed")),
+    });
+
+    expect(ctx.reply).toHaveBeenLastCalledWith(
+      "🔴 Failed to transcribe the file: audio.mp3 — Transcription failed. Check the bot logs for details.",
+      { message_thread_id: 555, reply_parameters: { message_id: 7 } },
+    );
+  });
+
+  it("replies in the source topic when editing a missing-model status fails", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "a1", duration: 5, file_size: 100 } });
+    ctx.api.editMessageText = vi.fn().mockRejectedValue(new Error("edit failed"));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockRejectedValue(new SttModelNotInstalledError("missing-model")),
+    });
+
+    expect(ctx.reply).toHaveBeenLastCalledWith(t("stt.model.not_installed_for_transcribe"), {
+      message_thread_id: 555,
+      reply_parameters: { message_id: 7 },
+    });
+  });
+
+  it("does not send a duplicate reply when editing a missing-model status succeeds", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "a1", duration: 5, file_size: 100 } });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockRejectedValue(new SttModelNotInstalledError("missing-model")),
+    });
+
+    expect(ctx.api.editMessageText).toHaveBeenCalledOnce();
+    expect(ctx.reply).toHaveBeenCalledOnce();
+  });
+
+  it("shows the safe MCP server error and normalized source filename", async () => {
+    const ctx = createMediaContext({
+      audio: { file_id: "big", duration: 30, file_size: 21 * 1024 * 1024, file_name: "../../meeting\nsecret.mp3" },
+    });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadLargeMedia: vi.fn().mockRejectedValue(new McpMediaServerError("media_too_large")),
+    });
+
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
+      -100123,
+      9,
+      expect.stringContaining("meeting_secret.mp3"),
+    );
+    expect((ctx.api.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0]?.[2]).toContain("512 MiB");
+    expect((ctx.api.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0]?.[2]).not.toContain("Error:");
+  });
+
+  it("uses the shared MCP artifact root by default for large media", async () => {
+    const ctx = createMediaContext({
+      audio: { file_id: "big-audio", file_size: 21 * 1024 * 1024, duration: 30 },
+    });
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, _consume, options) => {
+      return options.downloadRoot;
+    });
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadLargeMedia,
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
+    });
+
+    expect(downloadLargeMedia).toHaveBeenCalledWith(
+      expect.any(Function),
+      "-100123",
+      7,
+      expect.any(Function),
+      expect.objectContaining({
+        downloadRoot: "/var/opt/.mcp/mcp-telegram/downloads",
+      }),
+    );
+  });
+
+  it("keeps Google duration limits for large audio before submitting STT", async () => {
+    mocked.getSttSettings.mockReturnValue({ provider: "google", google: { model: "gemini-3.5-transcribe", mode: "verbatim" } });
+    const ctx = createMediaContext({ audio: { file_id: "big-audio", file_size: 21 * 1024 * 1024, duration: 601 } });
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-google-test-"));
+    const path = join(directory, "audio.mp3");
+    await writeFile(path, Buffer.alloc(0));
+    execFileMock.mockImplementation((_file: string, _args: readonly string[], _options: unknown, callback: (error: Error | null, result: { stdout: string; stderr: string }) => void) => callback(null, { stdout: "601\n", stderr: "" }));
+    const callTool = vi.fn(async () => ({ content: [] }));
+    const transcribeAudio = vi.fn();
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      mcpCallTool: callTool,
+      mcpDownloadRoot: "/trusted/downloads",
+      downloadLargeMedia: vi.fn(async (_call, _entity, _id, consume) => consume(path)),
+      transcribeAudio,
+    });
+    expect(callTool).not.toHaveBeenCalled();
+    expect(transcribeAudio).not.toHaveBeenCalled();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("rejects large Google audio payloads above 14 MiB after download", async () => {
+    mocked.getSttSettings.mockReturnValue({ provider: "google", google: { model: "gemini-3.5-transcribe", mode: "verbatim" } });
+    const ctx = createMediaContext({ audio: { file_id: "big-audio", file_size: 21 * 1024 * 1024, duration: 100 } });
+    const transcribeAudio = vi.fn();
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-google-test-"));
+    const path = join(directory, "audio.mp3");
+    await writeFile(path, Buffer.alloc(14 * 1024 * 1024 + 1));
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume(path));
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadLargeMedia,
+      mcpCallTool: vi.fn(),
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.alloc(0)),
+      transcribeAudio,
+    });
+    expect(transcribeAudio).not.toHaveBeenCalled();
+    await rm(directory, { recursive: true, force: true });
   });
 
   it("returns the localized tooLong message for a Google voice over 600 seconds before any request", async () => {
@@ -159,7 +520,7 @@ describe("handleTranscribeMedia", () => {
       google: { model: "gemini-3.5-transcribe", mode: "verbatim" },
     } as never);
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 601 } });
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 601, file_size: 1024 } });
 
     try {
       await handleTranscribeMedia(ctx, {
@@ -176,7 +537,7 @@ describe("handleTranscribeMedia", () => {
   });
 
   it("points the user to /whisper_model when the service reports the model is not installed", async () => {
-    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3 } });
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3, file_size: 1024 } });
     const transcribe = vi.fn().mockRejectedValue(new SttModelNotInstalledError("medium"));
 
     await handleTranscribeMedia(ctx, {
@@ -195,8 +556,25 @@ describe("handleTranscribeMedia", () => {
     expect(text).not.toContain("HTTP");
   });
 
+  it("replies in the source topic when the status message could not be created", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3, file_size: 1024 } });
+    ctx.reply = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue({ message_id: 10 });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockRejectedValue(new SttModelNotInstalledError("medium")),
+    });
+
+    expect(ctx.api.editMessageText).not.toHaveBeenCalled();
+    expect(ctx.reply).toHaveBeenCalledWith(t("stt.model.not_installed_for_transcribe"), {
+      message_thread_id: 555,
+      reply_parameters: { message_id: 7 },
+    });
+  });
+
   it("reports an empty transcription", async () => {
-    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3 } });
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3, file_size: 1024 } });
 
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
@@ -204,7 +582,25 @@ describe("handleTranscribeMedia", () => {
       transcribeAudio: vi.fn().mockResolvedValue({ text: "   " }),
     });
 
-    expect(ctx.reply).toHaveBeenCalledWith("📝 No speech detected in the file.", expect.anything());
+    expect(ctx.reply).toHaveBeenCalledWith(
+      "voice.ogg\n\n📝 No speech detected in the file.",
+      expect.objectContaining({ reply_parameters: { message_id: 7 } }),
+    );
+    expect(ctx.api.deleteMessage).toHaveBeenCalledWith(-100123, 9);
+  });
+
+  it("does not treat an empty-result reply delivery failure as an STT failure", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3, file_size: 1024 } });
+    ctx.reply = vi.fn().mockResolvedValueOnce({ message_id: 9 }).mockRejectedValueOnce(new Error("reply failed"));
+
+    await expect(handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "   " }),
+    })).rejects.toThrow("reply failed");
+
+    expect(ctx.api.editMessageText).not.toHaveBeenCalled();
+    expect(ctx.reply).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -214,13 +610,16 @@ describe("sendTranscriptReply", () => {
     __resetTranscriptStoreForTests();
   });
 
-  it("sends long transcripts as a transcript.txt document", async () => {
+  it("sends long transcripts as a source-replying document with the filename first", async () => {
     const ctx = createMediaContext({ audio: { file_id: "a", duration: 1 } });
     const longText = "x".repeat(4001);
 
-    await sendTranscriptReply(ctx, longText);
+    await sendTranscriptReply(ctx, longText, "recording.mp3");
 
     expect(ctx.replyWithDocument).toHaveBeenCalledOnce();
+    const [document, options] = (ctx.replyWithDocument as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(document.filename).toBe("recording.mp3.txt");
+    expect(options).toMatchObject({ message_thread_id: 555, reply_parameters: { message_id: 7 } });
     expect(ctx.reply).not.toHaveBeenCalled();
   });
 });
@@ -234,7 +633,14 @@ describe("handleTranscribeCallback", () => {
 
   function createCallbackContext(data: string): Context {
     return {
-      callbackQuery: { data, message: { message_thread_id: 555 } },
+      callbackQuery: {
+        data,
+        message: {
+          message_id: 12,
+          message_thread_id: 555,
+          reply_to_message: { message_id: 1 },
+        },
+      },
       answerCallbackQuery: vi.fn().mockResolvedValue(true),
       reply: vi.fn().mockResolvedValue({ message_id: 1 }),
       replyWithDocument: vi.fn().mockResolvedValue({ message_id: 2 }),
@@ -265,8 +671,8 @@ describe("handleTranscribeCallback", () => {
     expect(mocked.runOneShotPrompt).toHaveBeenCalledOnce();
     expect(mocked.runOneShotPrompt.mock.calls[0][0].prompt).toContain("raw text");
     expect(ctx.reply).toHaveBeenCalledWith(
-      "Cleaned text.",
-      expect.objectContaining({ message_thread_id: 555 }),
+      "transcript\n\nCleaned text.",
+      expect.objectContaining({ message_thread_id: 555, reply_parameters: { message_id: 1 } }),
     );
   });
 

@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 import { removeEmptyEnvVars } from "./runtime/env.js";
 import { getRuntimePaths } from "./runtime/paths.js";
+import { resolveMcpDownloadRoot } from "./runtime/mcp-download-root.js";
 import { normalizeLocale, type Locale } from "./i18n/index.js";
 import { resolveTimezone } from "./runtime/timezone.js";
 import { resolveGeminiKeysDir } from "./runtime/gemini-keys-dir.js";
@@ -157,6 +158,24 @@ function getOptionalBooleanEnvVar(key: string, defaultValue: boolean): boolean {
   return defaultValue;
 }
 
+function getLocalHttpUrlEnvVar(key: string, defaultValue: string): string {
+  const value = getEnvVar(key, false).trim() || defaultValue;
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol === "http:" &&
+      ["127.0.0.1", "::1", "localhost"].includes(url.hostname) &&
+      !url.username &&
+      !url.password
+    ) {
+      return url.toString();
+    }
+  } catch {
+    // Invalid environment values use the safe local default.
+  }
+  return defaultValue;
+}
+
 function getOptionalMessageFormatModeEnvVar(
   key: string,
   defaultValue: MessageFormatMode,
@@ -303,6 +322,10 @@ export const config = {
   },
   transcribe: {
     directory: getEnvVar("TRANSCRIBE_DIRECTORY", false) || "/var/opt/opencode-scratch/transcribe",
+    mcpTelegramUrl: getLocalHttpUrlEnvVar("MCP_TELEGRAM_URL", "http://127.0.0.1:8092/mcp"),
+    mcpDownloadRoot: resolveMcpDownloadRoot(
+      process.env.MCP_TELEGRAM_DOWNLOAD_ROOT?.trim() || "/var/opt/.mcp/mcp-telegram/downloads",
+    ),
   },
   pdf: {
     fallbackModel: getOptionalModelRefEnvVar(

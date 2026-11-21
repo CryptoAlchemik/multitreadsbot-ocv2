@@ -701,6 +701,7 @@ export const es: I18nDictionary = {
   "transcribe.only_files":
     "📝 Envía aquí un archivo de audio, video o documento. Los mensajes de texto no se procesan en este tema.",
   "transcribe.too_large": "📝 El archivo es demasiado grande ({size} MB). El límite es de 20 MB.",
+  "transcribe.google_too_large": "📝 Google STT acepta audio de hasta 14 MiB y 10 minutos. Cambia a STT local para archivos mayores.",
   "transcribe.processing": "📝 Transcribiendo...",
   "transcribe.error": "🔴 No se pudo transcribir el archivo: {error}",
   "transcribe.empty_result": "📝 No se detectó voz en el archivo.",

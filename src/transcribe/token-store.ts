@@ -5,6 +5,7 @@ const TRANSCRIPT_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface StoredTranscript {
   text: string;
+  filename: string;
   createdAt: number;
 }
 
@@ -19,7 +20,7 @@ function pruneExpired(now: number): void {
 }
 
 /** Stores a transcript and returns a short random token for callback data. */
-export function saveTranscript(text: string): string {
+export function saveTranscript(text: string, filename = "transcript"): string {
   const now = Date.now();
   pruneExpired(now);
 
@@ -32,7 +33,7 @@ export function saveTranscript(text: string): string {
   }
 
   const token = randomBytes(8).toString("hex");
-  transcripts.set(token, { text, createdAt: now });
+  transcripts.set(token, { text, filename, createdAt: now });
   return token;
 }
 
@@ -49,6 +50,13 @@ export function getTranscript(token: string): string | null {
   }
 
   return transcript.text;
+}
+
+export function getTranscriptFilename(token: string): string | null {
+  const transcript = transcripts.get(token);
+  return transcript && Date.now() - transcript.createdAt <= TRANSCRIPT_TTL_MS
+    ? transcript.filename
+    : null;
 }
 
 export function __resetTranscriptStoreForTests(): void {

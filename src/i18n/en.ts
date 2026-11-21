@@ -947,6 +947,7 @@ export const en = {
   "transcribe.only_files":
     "📝 Send an audio, voice, video or document file here. Text messages are not processed in this topic.",
   "transcribe.too_large": "📝 File is too large ({size} MB). The limit is 20 MB.",
+  "transcribe.google_too_large": "📝 Google transcription accepts audio up to 14 MiB and 10 minutes. Switch to local STT for larger files.",
   "transcribe.processing": "📝 Transcribing...",
   "transcribe.error": "🔴 Failed to transcribe the file: {error}",
   "transcribe.empty_result": "📝 No speech detected in the file.",
