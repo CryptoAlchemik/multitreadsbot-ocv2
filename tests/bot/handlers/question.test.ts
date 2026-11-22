@@ -187,6 +187,56 @@ describe("bot/handlers/question", () => {
     expect(state?.metadata.questionIndex).toBe(0);
   });
 
+  it("truncates oversized displayed question text without changing the answer payload", async () => {
+    const api = createApi([150]);
+    const longQuestion = "Q".repeat(5000);
+    const question: Question = {
+      header: "Long",
+      question: longQuestion,
+      protocol: "value",
+      type: "string",
+      key: "answer",
+      custom: false,
+      options: [{ label: "Option", description: "", value: "original-value" }],
+    };
+    questionManager.startQuestions([question], "req-long-question");
+
+    await showCurrentQuestion(api, 123, "global", null);
+
+    const sentText = vi.mocked(api.sendMessage).mock.calls[0]?.[1];
+    expect(sentText).toHaveLength(3500);
+    expect(sentText).toMatch(/…$/);
+    expect(questionManager.getCurrentQuestion()?.options[0]?.value).toBe("original-value");
+  });
+
+  it("keeps long option buttons distinguishable after display truncation", async () => {
+    const api = createApi([151]);
+    let capturedOptions: { reply_markup?: unknown } | undefined;
+    vi.mocked(api.sendMessage).mockImplementation(async (_chatId, text, options) => {
+      capturedOptions = options;
+      return { message_id: 151 } as never;
+    });
+    const prefix = "A".repeat(70);
+    const question: Question = {
+      header: "Long options",
+      question: "Choose",
+      options: [
+        { label: `${prefix} first`, description: "", value: "first-value" },
+        { label: `${prefix} second`, description: "", value: "second-value" },
+      ],
+    };
+    questionManager.startQuestions([question], "req-long-options");
+
+    await showCurrentQuestion(api, 123, "global", null);
+
+    const markup = capturedOptions?.reply_markup as { inline_keyboard: Array<Array<{ text: string }>> } | undefined;
+    expect(markup).toBeDefined();
+    if (!markup) return;
+    const labels = markup.inline_keyboard.slice(0, 2).map((row) => row[0]?.text);
+    expect(labels[0]).toContain("(1)");
+    expect(labels[1]).toContain("(2)");
+  });
+
   it("retries sending a question after Telegram 429", async () => {
     vi.useFakeTimers();
     const api = createApi([101]);

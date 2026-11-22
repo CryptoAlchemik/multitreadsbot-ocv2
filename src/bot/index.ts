@@ -605,7 +605,6 @@ const sessionOutputCoordinator = new SessionOutputCoordinator({
       }
 
       try {
-        await liveStream.breakServiceBoundary(sessionRoute ?? sessionId);
         const renderedCards = renderSubagentCards(subagents);
         liveStream.replaceServiceByPrefix(
           sessionRoute ?? sessionId,

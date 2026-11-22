@@ -227,6 +227,26 @@ describe("bot/streaming/live-stream", () => {
     expect(internalState?.service.updates).toEqual(["✅ todo step 2"]);
   });
 
+  it("keeps completed subagent cards in history while sending each later card once", async () => {
+    vi.useFakeTimers();
+
+    const sendText = vi.fn().mockResolvedValueOnce(54).mockResolvedValueOnce(55);
+    const editText = vi.fn().mockResolvedValue(undefined);
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    stream.replaceServiceByPrefix("s1", "🧩", "🧩 Card A: running");
+    await vi.advanceTimersByTimeAsync(50);
+    stream.replaceServiceByPrefix("s1", "🧩", "🧩 Card A: completed");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.sealCurrentMessage("s1");
+    stream.replaceServiceByPrefix("s1", "🧩", "🧩 Card A: completed\n\n🧩 Card B: running");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(sendText).toHaveBeenNthCalledWith(1, "s1", "🧩 Card A: running", "raw", false);
+    expect(editText).toHaveBeenLastCalledWith("s1", 54, "🧩 Card A: completed", "raw", false);
+    expect(sendText).toHaveBeenNthCalledWith(2, "s1", "🧩 Card B: running", "raw", false);
+  });
+
   it("replaces a tool status update in place when the same call progresses", async () => {
     vi.useFakeTimers();
 
