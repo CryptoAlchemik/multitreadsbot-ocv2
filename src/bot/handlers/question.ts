@@ -25,6 +25,7 @@ import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
 import { getTelegramRetryAfterMs } from "../utils/send-with-markdown-fallback.js";
 
 const MAX_BUTTON_LENGTH = 60;
+const MAX_QUESTION_TEXT_LENGTH = 3500;
 const QUESTION_ALLOWED_COMMANDS = [...DEFAULT_ALLOWED_INTERACTION_COMMANDS, "/last"];
 const BOOLEAN_OPTIONS = [
   { label: "✅ True", description: "", value: "true" },
@@ -837,7 +838,10 @@ function formatQuestionText(
   const multiple = question.multiple ? t("question.multi_hint") : "";
   const placeholder = question.placeholder ? `\n\n${question.placeholder}` : "";
   const detached = questionManager.isDetached(scopeKey) ? `\n\n${t("question.detached_notice")}` : "";
-  return `${header}${question.question}${placeholder}${multiple}${detached}`;
+  const text = `${header}${question.question}${placeholder}${multiple}${detached}`;
+  return text.length > MAX_QUESTION_TEXT_LENGTH
+    ? `${text.slice(0, MAX_QUESTION_TEXT_LENGTH - 1)}…`
+    : text;
 }
 
 function buildQuestionKeyboard(
@@ -849,10 +853,11 @@ function buildQuestionKeyboard(
   const questionIndex = questionManager.getCurrentIndex(scopeKey);
 
   const options = question.type === "boolean" ? BOOLEAN_OPTIONS : question.options;
+  const buttonLabels = getDistinctButtonLabels(options);
   options.forEach((option, index) => {
     const isSelected = selectedOptions.has(index);
     const icon = isSelected ? "✅ " : "";
-    const buttonText = formatButtonText(option.label, option.description, icon);
+    const buttonText = formatButtonText(buttonLabels[index] ?? option.label, option.description, icon);
     keyboard.text(buttonText, `question:select:${questionIndex}:${index}`).row();
   });
 
@@ -871,15 +876,28 @@ function buildQuestionKeyboard(
   return keyboard;
 }
 
+function getDistinctButtonLabels(options: readonly { readonly label: string }[]): string[] {
+  const truncatedLabels = options.map((option) => truncateButtonLabel(option.label));
+  return truncatedLabels.map((label, index) =>
+    truncatedLabels.filter((candidate) => candidate === label).length > 1
+      ? `${label.slice(0, MAX_BUTTON_LENGTH - 6)}… (${index + 1})`
+      : label,
+  );
+}
+
+function truncateButtonLabel(label: string): string {
+  return label.length > MAX_BUTTON_LENGTH
+    ? `${label.slice(0, MAX_BUTTON_LENGTH - 3)}...`
+    : label;
+}
+
 function formatButtonText(label: string, description: string, icon: string): string {
   let text = `${icon}${label}`;
   if (description && icon === "") {
     text += ` - ${description}`;
   }
 
-  if (text.length > MAX_BUTTON_LENGTH) {
-    text = text.substring(0, MAX_BUTTON_LENGTH - 3) + "...";
-  }
+  text = truncateButtonLabel(text);
 
   return text;
 }

@@ -76,6 +76,7 @@ interface SessionState {
   entries: StreamEntry[];
   assistant: AssistantState;
   service: ServiceState;
+  sealedReplaceableEntries: Map<string, string>;
 }
 
 function renderEntries(entries: StreamEntry[]): string {
@@ -315,7 +316,11 @@ export class LiveStream {
         (update) => !update.startsWith(normalizedPrefix) && update !== existingEntry?.text,
       );
 
-      const normalizedText = text.trim();
+      let normalizedText = text.trim();
+      const sealedText = state.sealedReplaceableEntries.get(normalizedPrefix);
+      if (sealedText && normalizedText.startsWith(`${sealedText}\n\n`)) {
+        normalizedText = normalizedText.slice(sealedText.length + 2).trim();
+      }
       const existingIndex = state.entries.findIndex(
         (entry) => entry.kind === "service" && entry.replaceKey === normalizedPrefix,
       );
@@ -385,6 +390,17 @@ export class LiveStream {
 
     state.messageId = null;
     state.lastSentText = "";
+    for (const entry of state.entries) {
+      if (entry.kind === "service" && entry.replaceKey && !entry.replaceKey.startsWith("__tool__:")) {
+        const previousText = state.sealedReplaceableEntries.get(entry.replaceKey);
+        state.sealedReplaceableEntries.set(
+          entry.replaceKey,
+          previousText && !entry.text.startsWith(`${previousText}\n\n`)
+            ? `${previousText}\n\n${entry.text}`
+            : entry.text,
+        );
+      }
+    }
     state.entries = [];
     state.service = { thinkingText: null, updates: [] };
 
@@ -519,6 +535,7 @@ export class LiveStream {
       latestState.lastSentText = "";
       latestState.entries = [];
       latestState.service = { thinkingText: null, updates: [] };
+      latestState.sealedReplaceableEntries.clear();
       latestState.assistant = {
         messageId: null,
         fullText: "",
@@ -645,6 +662,7 @@ export class LiveStream {
         thinkingText: null,
         updates: [],
       },
+      sealedReplaceableEntries: new Map(),
     };
     this.states.set(routeKey, state);
     this.routes.set(routeKey, sessionRoute);
