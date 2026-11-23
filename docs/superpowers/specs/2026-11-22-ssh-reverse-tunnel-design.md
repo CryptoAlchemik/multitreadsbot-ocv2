@@ -1,6 +1,6 @@
 # SSH Reverse Tunnel for a Home OpenCode Server
 
-**Status:** Implementation in progress per user approval; platform-service design updated after user clarification.
+**Status:** Approved feature design; implementation in progress under user authorization.
 
 ## Goal
 
@@ -14,7 +14,11 @@ Allow the central Telegram bot to use an OpenCode server running on a home compu
 | Network path | Home computer initiates an SSH reverse port forward to central host | Handles changing home IP and NAT without a home inbound port | User selected outgoing tunnel; “только ssh” | SSH reverse forwarding is the intended design; runtime not tested |
 | Lifecycle | Use standard OS service/task managers to start and recover the SSH client; do not require a separate `systemd --user` unit | User explicitly asked to remove this dependency and compare standard Windows/Linux mechanisms | User explicitly approved | Windows Task Scheduler/SCM and Linux system service/init variants researched; actual runtime remains untested |
 | SSH authority | Dedicated tunnel-only account/key, no shell or arbitrary commands | Minimize impact of key compromise | User selected restricted key | Exact `sshd` restrictions require validation before implementation |
-| Scope of this document | Cross-platform operational guidance for Windows/Linux standard service managers, with an OpenSSH-specific option; no bot-managed tunnel implementation in this increment | Avoid unnecessary user-service dependency while retaining secure recovery | User approved feature plan and instructed implementation | Documentation change in progress; no production setup or restart authorized |
+| Existing tunnel path | Keep current API URL/tunnel behavior; do not add another API transport or alter endpoint routing | User clarified tunnel/API connectivity already works | User explicitly corrected proposed additional transport | Existing client already makes API calls and health monitor probes remote servers |
+| Bot monitoring | Extend existing server monitor to probe all servers it classifies as remote every 1 minute; first observed DOWN sends an alert, then reminders use 1, 2, 4, 8… minute intervals capped at 12 hours | Detect loss of the current tunnel/API path and provide escalating reminders without duplicate monitors | User explicitly approved | Current monitor checks hourly by default and only notifies transitions |
+| Mute button | DOWN alert includes a button to mute reminders for that server's current outage; UP recovery alert is still sent and clears mute for the next outage | Silence ongoing reminders without hiding recovery or future incidents | User explicitly approved “до восстановления” | Persist mute with existing outage record so bot restart does not re-enable reminders |
+| OS client supervision | Home Windows/Linux OS process/task manager starts and restarts SSH client; no mandatory systemd user unit; document OpenSSH client/server distinction and optional autossh | Dynamic IP/NAT requires home-initiated client | User requested standard Windows/Linux services and OpenSSH option | Documentation committed in 8905692; no target OS service configured |
+| Scope | OS start/recovery guidance plus bot-side remote API health polling, exponential repeat alerts (12h cap), and per-incident mute callback | Implement requested reliability/notification behavior without remote command or service-control authority | User approved design in conversation | Local code/test work authorized; no production setup/restart/deploy authorized |
 
 ## Existing project context
 
@@ -35,7 +39,7 @@ Allow the central Telegram bot to use an OpenCode server running on a home compu
 
 The home OpenCode server must listen only on the home computer’s loopback interface. A home-side SSH client connects outbound to a dedicated central SSH account and requests one fixed reverse forward. The listening end on the central host must bind only to `127.0.0.1` (never a wildcard/public address). The bot’s API URL for this server points to that local forwarded endpoint, so OpenCode HTTP/SSE traffic traverses the encrypted SSH channel without making the API publicly reachable.
 
-The central bot continues to use the existing server registry and API client. The tunnel is provisioned and supervised outside Telegram by the home OS. A continuously running client process is necessary; `sshd` on the home machine only accepts connections and cannot create the outbound reverse tunnel. Native service managers can restart a terminated client, while keepalives help detect some dead connections; neither guarantees connectivity or detection of every half-open/faulted path. Existing `management.mode: "tunnel"` is only a type-level placeholder and must not be assumed to provide these transport semantics without further design and implementation.
+The current API URL and client path remain unchanged; no new API transport field is introduced. The home OS service/task manager starts and restarts the home `ssh` client. `sshd` at home only accepts connections and cannot create the outbound reverse tunnel. Keepalives help detect some dead connections but do not reconnect; the OS manager restarts an exited client. The central bot monitors API reachability for all servers it currently classifies as remote once per minute. On a DOWN transition it sends an immediate alert and repeats after 1, 2, 4, 8… minutes, capped at 12 hours. A mute callback suppresses reminders for that server until recovery, while UP is always sent. Mute and next-reminder state are persisted with the existing outage record. Monitoring reports API reachability, not SSH process state, and grants no control over the home service. Existing `management.mode: "tunnel"` remains unsupported and unchanged.
 
 ## Security model and requirements
 
@@ -61,8 +65,10 @@ The central bot continues to use the existing server registry and API client. Th
 
 ## Availability and behavior
 
-- Home service starts at boot, keeps one tunnel session, detects a dead forwarding channel, and reconnects with bounded exponential backoff plus jitter; do not spawn duplicate tunnel processes.
+- Home OS task/service manager starts the SSH client at boot and restarts it when the process exits; document platform-specific limitations and do not promise detection of every half-open connection.
 - The supervisor may be a stock OS service/task facility; a separate systemd user service is not mandatory. Document platform-native limitations and avoid presenting a single recovery guarantee as cross-platform behavior.
+- Central bot checks all currently classified remote server APIs once per minute. DOWN alerts are immediate, with reminders after 1, 2, 4, 8… minutes, capped at 12 hours.
+- Reminder mute is per server outage and persisted. Mute suppresses repeats only; recovery always sends UP and resets mute/backoff for the next incident.
 - If tunnel setup fails (host-key mismatch, port collision, authentication/forwarding denial), fail closed and report a sanitized reason. Do not fall back to an unencrypted/public API endpoint.
 - A successful SSH TCP connection alone is not proof OpenCode is healthy. The bot’s API health check remains authoritative for API availability; status should distinguish at minimum “tunnel unavailable” from “tunnel connected but OpenCode API unhealthy” where the existing status model permits it.
 - When the home computer is off or asleep, the registered server is unavailable. Existing server availability/failover behavior must not silently reroute prompts to a different project/server unless the current explicit policy already authorizes that behavior.
@@ -70,9 +76,9 @@ The central bot continues to use the existing server registry and API client. Th
 
 ## Configuration and integration boundaries
 
-- `servers.json` remains the source of truth for server identity/API routing, but must contain no private key material. Any tunnel metadata should be declarative and non-secret (e.g. local forwarded API URL and optional expected tunnel state) only if integration needs it.
+- `servers.json` and existing API URLs remain unchanged; no tunnel marker or transport field is added. SSH identity and lifecycle remain in OS/SSH configuration.
 - SSH client identity, destination host key trust, and keepalive belong in standard SSH client configuration; process startup/recovery belongs in the native OS service/task manager (or a separately chosen OpenSSH adjunct such as `autossh` where explicitly available), not custom key handling in bot code.
-- The currently typed `TunnelServerManagementConfig` fields describe a server-side SSH target and local/remote ports but do not express the home-initiated lifecycle clearly. Implementation must reconcile/replace that shape before marking `tunnel` supported; do not overload fields with ambiguous directionality.
+- `TunnelServerManagementConfig` remains unsupported and is not required for monitoring; do not overload its fields with reverse-forward semantics.
 - Ensure generated `/status` and `/servers` descriptions do not imply that the bot can administer the home host.
 - Keep the remote OpenCode listener loopback-only and retain API authentication where available. Validate OpenCode’s supported bind/auth behavior for the installed version before choosing exact configuration.
 
@@ -85,15 +91,16 @@ The central bot continues to use the existing server registry and API client. Th
 
 ## Testing and acceptance criteria for a future implementation
 
-1. **Config/unit:** valid tunnel server configuration is parsed; invalid ports, missing endpoint, duplicate local ports, unsupported mode combinations, and unsafe wildcard bind settings are rejected.
+1. **Monitor unit:** remote servers are checked on a one-minute cadence; local and disabled servers are excluded; state/reminder transitions are deterministic with controlled time.
 2. **SSH policy integration:** in an isolated test OpenSSH environment, the tunnel key can establish only the intended reverse forward; shell, command execution, TTY, agent forwarding, local/dynamic forwarding, alternate destination/port, and public bind attempts fail.
 3. **Socket verification:** central listener is exactly loopback-bound; no public interface exposes the API. Verify with `ss -ltn` and an external-interface probe in a controlled environment.
-4. **End-to-end:** with home OpenCode bound to loopback, central bot API client can perform health, project/session listing, prompt/SSE flow; requests fail safely when tunnel or OpenCode is down.
-5. **Recovery:** simulate network loss, server restart, bad key, host-key mismatch, remote port collision, and home sleep/offline. Confirm one client reconnects with bounded backoff and no duplicate remote forwards.
-6. **Security regression:** assert no key material appears in registry/settings/logs; Telegram access whitelist and existing server-stage confirmation policies remain intact.
-7. **Project quality:** run `npm run build`, `npm run lint`, and `npm test` in a dedicated implementation worktree; separately perform documented OpenSSH runtime checks. Unit tests/config presence alone do not establish production readiness.
+4. **End-to-end:** existing API client remains unchanged; monitored API outage sends DOWN and recovery sends UP to the authorized primary notification chat.
+5. **Reminder lifecycle:** verify immediate DOWN alert, 1/2/4… minute schedule capped at 12 hours, mute suppresses repeats until UP, UP is never muted, next incident alerts again, and state survives bot restart.
+6. **OS recovery:** document/test platform-specific service/task restart after client exit and reboot; do not claim the manager detects every live-but-broken SSH connection.
+7. **Security regression:** assert no key material appears in registry/settings/logs; callback authorization uses existing bot middleware; existing server-stage confirmation policies remain intact.
+8. **Project quality:** run `npm run build`, `npm run lint`, and `npm test` in the implementation worktree; separately perform documented OpenSSH runtime checks. Unit tests/config presence alone do not establish production readiness.
 
-Acceptance is not “SSH is connected”; it requires verified loopback binding, least-privilege forwarding, strict host-key checking, working OpenCode API/SSE through the tunnel, safe outage behavior, and documented key revocation.
+Acceptance requires unchanged API/tunnel routing; one-minute checks for all current remote servers; persisted doubling reminders capped at 12 hours; an authorized per-incident mute button; an unconditionally sent recovery alert; OS-manager guidance for SSH-client startup/restart; and no added remote command authority.
 
 ## Decisions still open for implementation planning
 
@@ -101,9 +108,9 @@ These are routine implementation details unless inspection discovers a material 
 
 - Home OS support matrix and OS-specific service/task recipes (Windows Task Scheduler/SCM and Linux system-level managers; distinguish verified runtime from guidance-only support).
 - Allocation/ownership of the central loopback port and tunnel account provisioning approach.
-- Whether to add a dedicated tunnel-state health field to bot status or rely on API reachability plus sanitized logs in the first increment.
+- Whether a separate tunnel-state field is needed; the approved scope uses existing API health and adds no SSH-process state reporting.
 - OpenSSH server version and exact `sshd`/`authorized_keys` restrictions supported by the deployment host.
-- Whether existing `fallbackUrl` remains disabled for tunnel-mode entries (recommended: no fallback to a public endpoint by default).
+- Existing fallback behavior is unchanged by monitoring; tunnel configuration must continue to use its established safe endpoint.
 
 ## Authorization boundary
 

@@ -1,165 +1,179 @@
-# SSH Reverse Tunnel Implementation Plan
+# SSH Reverse Tunnel Monitoring Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Support a home OpenCode instance behind NAT by documenting a least-privilege, home-initiated SSH reverse tunnel to a loopback-only endpoint on the existing central bot host.
+**Goal:** Keep the existing home-initiated SSH/API tunnel path and add cross-platform OS-client recovery guidance plus one-minute remote health checks with exponential repeat alerts and per-incident mute.
 
-**Architecture:** Use the OS's existing process/task manager to start and restart the stock SSH client on the home computer; guidance covers Windows Task Scheduler/SCM wrapper and Linux system-level service managers, while explaining an optional OpenSSH `autossh` helper separately. Do not require a separate `systemd --user` unit or add bot-side tunnel supervision. The home client requests one `ssh -N -R 127.0.0.1:<central-port>:127.0.0.1:<home-port>` connection; the existing bot registry calls that API URL with `management.mode: "external"`. Central SSH account/key restrictions are operator-provisioned prerequisites; platform recovery is guidance only until runtime-tested on those OSes.
+**Architecture:** Do not change API URL routing, add tunnel metadata, or implement the unfinished `management.mode: "tunnel"`. The home OS process/task manager runs and restarts the SSH client. The existing central `server-monitor` probes servers it already classifies as remote once per minute. First detected DOWN notifies immediately, repeats at 1, 2, 4… minutes capped at 12 hours; the deadline, interval, and mute state live on the existing persisted unavailable-server record. A mute callback suppresses only repeats until UP; recovery is always notified.
 
-**Tech Stack:** Existing TypeScript/Node.js bot and `servers.json`; OpenSSH client/server; Windows Task Scheduler or service wrapper/SCM; Linux system-level service managers; optional `autossh`; existing `@opencode/client` API/SSE client.
+**Tech Stack:** Existing TypeScript/Node.js bot, grammY inline callbacks, `settings.json`, `server-monitor`, `@opencode/client`; Windows Task Scheduler/SCM wrapper, Linux system-level service managers, OpenSSH client/server, optional `autossh` for documentation only.
 
 ## Global Constraints
 
-- SSH is the only transport; the home computer initiates the connection and no inbound home-router port is opened.
-- The bot remains on the central host; no remote command execution or OpenCode start/stop from Telegram is added.
-- Home OpenCode and the reverse-forward listener bind only to loopback; no wildcard bind or public API fallback is enabled.
-- Use a dedicated tunnel-only SSH account and key, with no shell or arbitrary command execution; verify restrictions against the actual OpenSSH version before production use.
-- Strict host-key verification is required; no insecure host-key acceptance mode.
-- Never store private key material, passwords, authorization headers, or secrets in `servers.json`, `.env`, logs, or Telegram.
-- Keep the `tunnel` management mode explicitly unsupported until reverse-forward directionality is modeled and validated; use existing `external` management mode in the first increment.
-- No commit, merge/release, push, production provisioning, service restart, or deployment is authorized by this plan.
+- The existing API URL/client/tunnel behavior must remain unchanged; no new `api.transport`, tunnel marker, dependency, or SSH process management in bot code.
+- The home computer initiates SSH; no inbound home-router ports. Home OpenCode and central reverse listener remain loopback-only.
+- Bot health means actual OpenCode API reachability, not SSH process state.
+- Monitor all enabled servers classified as remote by the current `isRemoteServer`; exclude local and disabled servers.
+- Probe every 60 seconds. On DOWN detection notify immediately; reminder delay sequence is 1, 2, 4, 8… minutes, capped at 12 hours. Mute is per current outage and persisted. UP always notifies and clears the incident state.
+- Reuse existing authorization middleware for callbacks. No new remote command, SSH key, or service-control authority.
+- No production provisioning/restart/deploy, merge, push, or release. Feature development remains on branch `docs/ssh-reverse-tunnel`.
+- TypeScript changes must follow TDD: demonstrate a failing focused test before implementation.
 
 ---
 
-## File map
+## File Map
 
-- Modify `docs/MULTI_SERVER.md`: add an English setup procedure, configuration example, explicit tunnel-mode limitation, and security checklist.
-- Modify `docs/MULTI_SERVER_RU.md`: add matching Russian instructions and preserve consistent security constraints.
-- Modify `PRODUCT.md`: replace the generic waitlist line with the delivered documented SSH reverse-tunnel setup, while keeping unimplemented automation clearly unchecked/out of scope.
-- Create `docs/ssh-reverse-tunnel/README.md`: cross-platform Windows/Linux service and task manager options, OpenSSH client/server distinction and optional autossh, SSH client config, installation/verification/rotation/removal instructions, and example `servers.json` entry.
-- Modify `tests/server/registry.test.ts` only if registry behavior is changed; current plan expects no production TypeScript changes and uses the existing registry behavior.
+- Modify `src/server-monitor/runtime.ts` and `src/server-monitor/types.ts`: one-minute timer, outage transition and due reminders.
+- Modify `src/settings/manager.ts`: backward-compatible persistence/clone/sanitize for reminder deadline, next interval, and mute state.
+- Modify `src/server-monitor/notifier.ts` and bot callback wiring (prefer a small `src/server-monitor/mute-handler.ts` if it fits existing patterns): DOWN inline button and mute action.
+- Modify relevant `src/i18n/*.ts`: localized button and callback responses.
+- Tests: `tests/server-monitor/runtime.test.ts`, `tests/server-monitor/notifier.test.ts`, a focused mute-handler test, and existing settings tests covering availability records.
+- Modify `docs/ssh-reverse-tunnel/README.md`, `docs/MULTI_SERVER.md`, `docs/MULTI_SERVER_RU.md`, `PRODUCT.md` to distinguish OS client recovery from bot API monitoring and state the cadence/mute behavior.
+- Do not modify `src/server/types.ts`, `src/server/registry.ts`, `src/server/client-provider.ts`, or API routing unless investigation proves current behavior insufficient; current user says tunnel connection is already implemented.
 
-## Task 1: Verify tunnel config uses existing supported registry behavior
+## Task 1: Extend persisted outage state compatibly
 
 **Files:**
-- Test: `tests/server/registry.test.ts`
-- Read-only references: `src/server/registry.ts`, `src/server/client-provider.ts`, `src/server/management.ts`
+- Modify: `src/settings/manager.ts`
+- Test: existing settings test that loads/saves settings; add a focused case there if needed
 
 **Interfaces:**
-- Consumes: current `ServerConfig` and `loadServerRegistry({ filePath })` behavior.
-- Produces: documented config entry with `api.url` pointing to `http://127.0.0.1:<central-loopback-port>` and `management: { mode: "external" }`.
+- Consumes: existing `ServerAvailabilityRecord` (`serverId`, `unavailableSince`, `lastError`, `notificationTargets`).
+- Produces: optional `nextNotificationAt: string`, `notificationIntervalMs: number`, and `notificationsMuted: boolean` fields. Old records without these fields remain valid.
 
-- [x] **Step 1: Verify shared dependency ownership before test setup.**
+- [ ] **Step 1: Write failing backward-compatibility and round-trip tests.**
 
-Run from the canonical checkout:
+Given an old availability record without reminder metadata, when settings load, then the record remains available with defaults/undefined optional fields. Given all reminder fields, when settings are saved and reloaded, then the deadline, interval, and mute flag retain their values and cloned targets are not aliased.
 
-```bash
-node -p "require('./package.json').packageManager ?? 'npm (package-lock.json present)'"
-test -f package-lock.json && test -f /var/opt/multitreadsbot-ocv2-worktrees/ssh-reverse-tunnel/package-lock.json
-readlink -f node_modules
-readlink -f /var/opt/multitreadsbot-ocv2-worktrees/ssh-reverse-tunnel/node_modules || true
-```
+- [ ] **Step 2: Run the focused test and confirm expected failure.**
 
-Expected: npm is the project package manager; manifests and lockfiles match; canonical checkout has `node_modules`; worktree dependency policy is explicit before creating a symlink. Do not install or mutate packages.
+Run the specific settings test file with the repository Vitest command. Failure must be missing field preservation, not setup/import error.
 
-- [x] **Step 2: Run the focused current registry test.**
+- [ ] **Step 3: Implement backward-compatible parse/clone.**
 
-Run from the implementation worktree after safely linking the existing canonical dependency tree:
+Extend `ServerAvailabilityRecord`, `cloneServerAvailabilityRecord`, and `sanitizeServerAvailabilityRecord`. Accept only a parseable timestamp, positive bounded interval up to 12 hours, and boolean mute flag; invalid optional reminder fields should be omitted without discarding the valid legacy outage record.
 
-```bash
-/var/opt/multitreadsbot-ocv2/node_modules/.bin/vitest run tests/server/registry.test.ts
-```
+- [ ] **Step 4: Re-run focused tests.**
 
-Expected: existing registry tests pass. The test-only check is evidence the already-supported `external` config loads; it does not test a live SSH tunnel.
+Verify old records still load and the new metadata round-trips.
 
-- [x] **Step 3: Confirm no bot code change is required.**
-
-Inspect `src/server/registry.ts`, `src/server/client-provider.ts`, and `src/server/management.ts` and verify: registry accepts external management, API client uses `api.url`, and no bot-managed tunnel lifecycle is implied. If this fails, stop and revise the spec/plan before writing TypeScript.
-
-## Task 2: Add cross-platform OS-managed recovery guide
+## Task 2: Implement minute probes and exponential reminders
 
 **Files:**
-- Create: `docs/ssh-reverse-tunnel/README.md`
-- Modify: `docs/MULTI_SERVER.md`
+- Modify: `src/server-monitor/runtime.ts`, `src/server-monitor/types.ts`
+- Test: `tests/server-monitor/runtime.test.ts`
 
 **Interfaces:**
-- Consumes: tunnel configuration entry from Task 1.
-- Produces: operator-selected native OS task/service manager running the SSH client; no mandatory systemd user service. Windows service wrapper and autossh are optional components, not built-in OpenSSH behavior.
+- Consumes: current remote classification, health check, notifier, and persisted availability callbacks.
+- Produces: monitor checks every 60 seconds by default and reports reminder events with the existing health notification shape (or a minimally extended reminder kind if needed).
 
-- [x] **Step 1: Write the guide with concrete prerequisites and values.**
+- [ ] **Step 1: Define narrow injected time/state dependencies.**
 
-Document placeholders as explicit examples the operator must replace, never as runnable secrets. Define one distinct fixed central loopback port per home machine. Require OpenCode to listen on `127.0.0.1` at the home port and API auth to remain configured. Explain that port forwarding is home→central loopback only.
+Before implementation, adjust runtime deps to expose what the monitor needs: current time, read outage record, persist/update outage record, and clear outage record. Use a small typed interface matching existing `ServerAvailabilityRecord`; preserve testability and avoid a generic storage abstraction.
 
-- [x] **Step 2: Add SSH client configuration.**
+- [ ] **Step 2: Write failing deterministic tests for DOWN and due timing.**
 
-Provide a `~/.ssh/config` example with a named alias, central hostname/port/user, dedicated identity file, `IdentitiesOnly yes`, `ExitOnForwardFailure yes`, `ServerAliveInterval 30`, `ServerAliveCountMax 3`, and strict host-key checking using a managed `known_hosts` entry. Do not use `StrictHostKeyChecking no`, accept-new as a substitute for verified provisioning, or expose key contents.
+Given a remote server transitions UP→DOWN, when a check runs, then one DOWN alert is emitted and next reminder is due in one minute. Given later checks before that deadline, then no repeat is emitted. Given the deadline has arrived, then one reminder is emitted and the next delay doubles.
 
-- [x] **Step 3: Describe Windows process recovery.**
+- [ ] **Step 3: Write failing tests for cap and mute.**
 
-Document Windows OpenSSH Client `ssh.exe` launched at startup by Task Scheduler with a non-interactive account and restart-on-failure settings. State that Task Scheduler does not prove tunnel health. Explain SCM restart policies only supervise a registered service; `ssh.exe` requires a service wrapper that owns/monitors it. Clarify logon/profile/keys/known_hosts behavior and that `ssh-agent` is not the tunnel supervisor.
+Advance controlled time through enough reminders to prove interval never exceeds 12 hours. Given the outage is muted, when reminder deadlines pass, then no repeat is emitted and no further reminder deadline is scheduled.
 
-- [x] **Step 4: Describe Linux recovery without a user-service dependency.**
+- [ ] **Step 4: Write failing recovery and server-selection tests.**
 
-Use a Linux system-level service manager as the systemd example; mention OpenRC/distro equivalent as platform-specific alternatives. State that `network-online.target` is not proof of internet reachability. Explain user-service login/lingering limitations, cron `@reboot` is not a supervisor, and network dispatch hooks do not monitor the process.
+Given a muted/unmuted down incident, when health returns, then one UP is emitted and outage state clears. Verify enabled remote servers are checked; local and disabled servers remain excluded; existing biohacking failover detail remains attached only on its established transition.
 
-- [x] **Step 5: Explain OpenSSH and optional autossh accurately.**
+- [ ] **Step 5: Implement using existing monitor loop.**
 
-Distinguish protocol, client `ssh`, server `sshd`, and `ssh-agent`. Explain keepalive detects some dead connections but does not reconnect; `ExitOnForwardFailure` only guards initial forward setup. `autossh` is external and still requires native boot supervision. Avoid absolute recovery guarantees.
+Run the monitor at 60,000ms, retaining immediate first check and overlap guard. Use persisted outage data as reminder state, not an in-memory-only map. Avoid duplicate reminder timers/monitor instances. On send failure, do not advance the next deadline as if delivery succeeded; log the failure and retry at the next monitor tick with sanitized context.
 
-- [x] **Step 6: Document central-side account/key restrictions as a hard prerequisite.**
+- [ ] **Step 6: Run focused runtime tests.**
 
-Give an operator checklist, not an unverified universal copy-paste `sshd_config`: separate account/key; no shell/PTY/commands; `AllowTcpForwarding remote` (or equivalent supported by installed OpenSSH); `PermitListen 127.0.0.1:<port>` when available; restrict authorized key with `restrict` plus only required `port-forwarding` / exact `permitlisten` allowance; account-level forwarding restrictions; `GatewayPorts no`. Explain option interactions/version support must be tested because restrictive key options may also disable forwarding. Do not claim access isolation until the exact effective configuration is tested.
+Run `tests/server-monitor/runtime.test.ts`; verify deterministic schedule, no overlap, and unchanged local/remote selection behavior.
 
-- [x] **Step 7: Add registry example and operator verification/rollback.**
-
-Example uses:
-
-```json
-{
-  "id": "home-workstation",
-  "name": "Home workstation",
-  "enabled": true,
-  "api": {
-    "url": "http://127.0.0.1:4417",
-    "username": "opencode",
-    "passwordEnv": "HOME_OPENCODE_PASSWORD"
-  },
-  "management": { "mode": "external" }
-}
-```
-
-State that the central port must be unique per workstation, API password must be provided to the bot through its normal secret mechanism, and no `fallbackUrl` should be configured. Include OS-appropriate task/service status and logs, `ss -ltn` on central host proving only `127.0.0.1:<port>`, API health/project listing, negative external-interface reachability, outage and reboot tests, key revocation, manager disable, and removal steps. Preserve SSH host-key verification.
-
-- [x] **Step 8: Review for risky commands and misleading guarantees.**
-
-Check that every privileged server-side operation is explicitly operator-run, no generated key is automatically installed, no public bind or weak host-key setting appears, and the guide clearly states runtime support is not verified until the acceptance checks pass.
-
-## Task 3: Keep English/Russian multi-server docs and product scope aligned
+## Task 3: Add DOWN mute button and callback
 
 **Files:**
-- Modify: `docs/MULTI_SERVER.md`
-- Modify: `docs/MULTI_SERVER_RU.md`
-- Modify: `PRODUCT.md`
+- Modify: `src/server-monitor/notifier.ts`
+- Modify or create: bot callback dispatch / `src/server-monitor/mute-handler.ts`
+- Modify: `src/bot/index.ts` only to register the focused callback if necessary
+- Tests: `tests/server-monitor/notifier.test.ts` and focused callback test
 
 **Interfaces:**
-- Consumes: setup guide from Task 2.
-- Produces: consistent product and localized documentation; no unsupported tunnel management claims.
+- Consumes: `ServerHealthNotification` and existing authorized grammY context/settings methods.
+- Produces: a DOWN message with one per-server mute callback; callback updates only the current outage's `notificationsMuted`; UP message remains unchanged and button-free.
 
-- [x] **Step 1: Link the setup guide from both multi-server documents.**
+- [ ] **Step 1: Write failing DOWN/UP keyboard tests.**
 
-Explain that this is externally supervised SSH transport; bot lifecycle management remains external. Keep `management.mode: "tunnel"` explicitly unsupported and advise `management.mode: "external"` for the home OpenCode server entry.
+Given a DOWN notification, when formatted/sent, then it contains a mute callback with the server ID. Given an UP notification, then it has no mute button.
 
-- [x] **Step 2: Update the task list accurately.**
+- [ ] **Step 2: Write failing callback tests.**
 
-Mark only cross-platform recovery guidance as documented, not runtime-enabled or tested. Keep bot-managed tunnel lifecycle, automated restricted-account provisioning, and production runtime verification unchecked until actually delivered and verified.
+Given an active outage and authorized user, when the callback is pressed, then the incident is marked muted and callback query receives a localized acknowledgment. Given no active outage or malformed callback, then no settings mutation occurs and a safe localized response is returned.
 
-- [x] **Step 3: Cross-check language parity.**
+- [ ] **Step 3: Implement callback via existing bot authorization path.**
 
-Verify Russian text preserves the no-router-port, loopback-only, least-privilege account, strict host-key, no-secret-in-registry, and no public fallback requirements.
+Use the bot's current authorization middleware and callback dispatch conventions. Validate callback data and resolve active server outage before mutation. Do not clear outage state or suppress recovery. Keep callback payload within Telegram's size limits; a short stable callback prefix plus server ID is sufficient.
 
-## Task 4: Validate documentation and current application behavior
+- [ ] **Step 4: Add localized user-facing strings.**
+
+Add mute button and muted acknowledgment strings in every supported locale file, keeping keys consistent.
+
+- [ ] **Step 5: Run focused notifier/callback/auth tests.**
+
+Run notifier and new callback test files plus existing bot authorization/callback routing tests.
+
+## Task 4: Integrate persisted monitor state and shutdown behavior
 
 **Files:**
-- Verify: `docs/ssh-reverse-tunnel/README.md`, `docs/MULTI_SERVER.md`, `docs/MULTI_SERVER_RU.md`, `PRODUCT.md`
-- Verify: registry test and existing quality checks
+- Modify: `src/server-monitor/index.ts`
+- Modify: `src/app/start-bot-app.ts` only if startup/shutdown needs change
+- Tests: monitor integration/startup tests
 
-- [x] **Step 1: Run focused registry tests.**
+**Interfaces:**
+- Consumes: runtime persistence callbacks and mute callback from Tasks 1–3.
+- Produces: one active monitor on bot start, one-minute interval, first API probe on startup, timer cleared on shutdown.
 
-Run: `npm test -- --run tests/server/registry.test.ts`
+- [ ] **Step 1: Wire settings read/update/clear methods.**
 
-Expected: registry suite passes; no feature runtime is claimed tested.
+Connect existing settings manager getters/setters without introducing a second source of truth.
 
-- [x] **Step 2: Run project quality checks.**
+- [ ] **Step 2: Test startup and stop lifecycle.**
+
+Verify monitor performs initial check, schedules 60-second ticks, does not create duplicate timers when started twice, and clears timer on stop.
+
+- [ ] **Step 3: Test persistence across runtime recreation.**
+
+Create an outage, recreate runtime with the same persisted record, and verify the next reminder follows the stored deadline/interval rather than starting over.
+
+## Task 5: Align documentation with actual behavior
+
+**Files:**
+- Modify: `docs/ssh-reverse-tunnel/README.md`
+- Modify: `docs/MULTI_SERVER.md`, `docs/MULTI_SERVER_RU.md`, `PRODUCT.md`
+
+- [ ] **Step 1: Retain the Windows/Linux OS recovery options.**
+
+Keep Windows Task Scheduler and SCM-wrapper limitations, Linux system service alternatives, and OpenSSH client/server distinction. State that the bot checks API reachability, not SSH process state; no bot-side remote service control exists.
+
+- [ ] **Step 2: Document the exact monitoring contract.**
+
+Specify 60-second checks of currently classified enabled remote servers; immediate DOWN on detection; repeats after 1, 2, 4… minutes capped at 12 hours; per-outage mute until UP; recovery always notified. Clarify that detection latency is up to the polling interval in normal operation and real network/Telegram delays may add more.
+
+- [ ] **Step 3: Keep docs and product checklist aligned.**
+
+Do not claim API routing or tunnel protocol implementation was added by this feature. Keep `management.mode: "tunnel"` marked unsupported. Preserve loopback, host-key, secret, and least-privilege restrictions.
+
+## Task 6: Verify complete change
+
+**Files:**
+- Verify all source, tests, docs above.
+
+- [ ] **Step 1: Run focused server monitor, settings, notifier, and callback tests.**
+
+Expected: all focused tests pass, including reminder cap, mute, UP recovery, legacy record compatibility, and authorization.
+
+- [ ] **Step 2: Run full project checks.**
 
 Run:
 
@@ -170,20 +184,18 @@ npm run lint
 git diff --check
 ```
 
-Expected: all commands exit zero. If dependencies are unavailable, record that blocker; do not install packages or alter manifests without checking shared dependency impacts.
+Expected: all exit zero. Do not claim actual OpenSSH/OS-service runtime unless tested on a controlled target.
 
-- [x] **Step 3: Perform static security review of docs.**
+- [ ] **Step 3: Review security and changed-path scope.**
 
-Search changed docs for `StrictHostKeyChecking no`, wildcard `0.0.0.0` listener examples, keys/secrets, public fallback recommendations, and unsupported claims. Expected: none; all secret examples use placeholders only.
+Verify callback is behind existing authorization, no secrets were added to settings, no API route/fallback behavior changed, no unsafe SSH example exists, and no unrelated or user work was staged.
 
-- [x] **Step 4: Report implementation boundary.**
+- [ ] **Step 4: Report verified versus unverified behavior.**
 
-Report exactly whether the result is documentation/setup support only; do not claim production tunnel, account restrictions, OpenCode API/SSE, or reconnect behavior verified unless a controlled real OpenSSH environment was available and tested.
+Separate unit/integration verification from production SSH account, Windows/Linux service execution, actual tunnel, network outage, and Telegram delivery verification.
 
 ## Self-review
 
-- Spec coverage: network design and loopback constraints → Tasks 1–2; dedicated key and host-key safety → Task 2; client reconnect service → Task 2; registry integration → Tasks 1–3; outage/fallback safety → Tasks 2–4; tests and security review → Task 4.
-- Windows and Linux recovery comparisons are represented in Task 2; no standalone `systemd --user` dependency remains. Recovery claims are limited to process-manager restart behavior and explicitly caveated.
-- Scope: this plan is one deployable documentation/setup increment; SSH account provisioning and bot-managed tunnel support remain separately gated.
-- No dependency, schema, or source changes are planned unless Task 1 proves current registry behavior insufficient; that discovery requires revising the plan before implementation.
-- No placeholders are used as task instructions; angle-bracket values in config are illustrative values that must be replaced by an operator.
+- Spec coverage: OS manager guidance → Task 5; current tunnel/API path unchanged → global constraints and Task 5; minute checks and alert schedule → Tasks 2 and 4; persistence/restart behavior → Tasks 1, 2, and 4; mute callback/security/localization → Task 3; quality/security review → Task 6.
+- Scope excludes transport changes, `management.mode: "tunnel"` implementation, SSH provisioning, and remote service control.
+- No dependencies are planned. Reminder timing values are fixed by user approval: polling 60 seconds; first repeat 1 minute; doubling; cap 12 hours.
