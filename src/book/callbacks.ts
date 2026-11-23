@@ -339,6 +339,10 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         await ctx.answerCallbackQuery({ text: t("book.merge.unavailable"), show_alert: true }).catch(() => {});
         break;
       }
+      if (book.telegramChapterAudioSentGroups?.length) {
+        await ctx.answerCallbackQuery({ text: t("book.merge.sent"), show_alert: true }).catch(() => {});
+        break;
+      }
       const callbackMessage = ctx.callbackQuery?.message;
       if (!callbackMessage || callbackMessage.chat.id !== book.chatId ||
         ("message_thread_id" in callbackMessage && callbackMessage.message_thread_id !== book.threadId)) {
@@ -362,9 +366,10 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       try {
         await ctx.answerCallbackQuery().catch(() => {});
         await mergeDeliveredBookAudio(ctx.api, book);
+        await ctx.api.sendMessage(book.chatId, t("book.merge.sent"), { message_thread_id: book.threadId });
       } catch (error) {
         const outcome = error instanceof BookMergeError && error.kind === "ambiguous" ? "ambiguous" : "failed";
-        logger.error(`[BookCallback] One-file audiobook merge ${outcome}`, error);
+        logger.error(`[BookCallback] Chapter audio repost ${outcome}`, error);
         const messageKey = error instanceof BookMergeError && error.kind === "too_large"
           ? "book.merge.too_large"
           : outcome === "ambiguous" ? "book.merge.ambiguous" : "book.merge.failed";

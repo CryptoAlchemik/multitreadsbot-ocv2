@@ -200,7 +200,7 @@ async function completeBook(api: Context["api"], book: StoredBookState): Promise
 
 async function notifyBookCompletion(api: Context["api"], book: StoredBookState): Promise<void> {
   const completionKeyboard = new InlineKeyboard().text(
-    t("book.button.merge_one_file"),
+      t("book.button.resend_chapters"),
     `${BOOK_CALLBACK_PREFIX}${book.id}:merge`,
   );
   await api.sendMessage(book.chatId, t("book.status.completed", { title: book.title }), {

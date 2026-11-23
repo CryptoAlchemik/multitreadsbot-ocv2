@@ -8,7 +8,7 @@ import { zh } from "../../src/i18n/zh.js";
 
 const LOCALES = { de, es, fr, ru, zh } as const;
 const KEY_PREFIX = "book.key.";
-const EXTRA_KEYS = ["book.button.keys", "book.button.back", "book.error.sentence_key", "book.button.merge_one_file", "book.merge.caption", "book.merge.failed", "book.merge.unavailable", "book.merge.too_large", "book.merge.ambiguous", "book.merge.busy"] as const;
+const EXTRA_KEYS = ["book.button.keys", "book.button.back", "book.error.sentence_key", "book.button.resend_chapters", "book.merge.sent", "book.merge.failed", "book.merge.unavailable", "book.merge.too_large", "book.merge.ambiguous", "book.merge.busy"] as const;
 
 function bookKeyNames(): string[] {
   return Object.keys(en).filter((key) => key.startsWith(KEY_PREFIX));
