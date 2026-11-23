@@ -5,6 +5,7 @@ export const en = {
   "cmd.description.abort": "Abort current action",
   "cmd.description.stop": "Stop current action",
   "cmd.description.sessions": "List sessions",
+  "cmd.description.active_sessions": "List active sessions by period",
   "cmd.description.last": "Show latest session message",
   "cmd.description.last_u": "Show latest user messages",
   "cmd.description.tts": "Audio replies: on/off, service and voice",

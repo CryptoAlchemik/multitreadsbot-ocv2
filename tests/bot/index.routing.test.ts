@@ -19,6 +19,7 @@ const mocked = vi.hoisted(() => ({
   downloadTelegramFile: vi.fn(),
   handleTranscribeMedia: vi.fn(),
   handleTranscribeCommand: vi.fn(),
+  sessionsCommand: vi.fn(),
   getTranscribeSettings: vi.fn(() => ({})),
 }));
 
@@ -69,6 +70,11 @@ vi.mock("../../src/transcribe/handler.js", async (importOriginal) => {
 
 vi.mock("../../src/bot/commands/transcribe.js", () => ({
   handleTranscribeCommand: mocked.handleTranscribeCommand,
+}));
+
+vi.mock("../../src/bot/commands/sessions.js", () => ({
+  sessionsCommand: mocked.sessionsCommand,
+  handleSessionSelect: vi.fn(),
 }));
 
 vi.mock("../../src/bot/handlers/document.js", () => ({
@@ -375,6 +381,8 @@ describe("bot command registration", () => {
     ["open", mocked.openCommand],
     ["projects", mocked.projectsCommand],
     ["whisper", mocked.handleTranscribeCommand],
+    ["sessions", mocked.sessionsCommand],
+    ["activ_ses", mocked.sessionsCommand],
   ] as const)("routes /%s to its registered command handler", async (command, handler) => {
     // Given
     mocked.getCurrentProject.mockReturnValue(undefined);
