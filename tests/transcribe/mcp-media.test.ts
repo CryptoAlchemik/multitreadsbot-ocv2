@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
+import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
 
 describe("downloadLargeMediaWithMcp", () => {
   it("preserves the server-owned artifact when consumption fails", async () => {
@@ -801,6 +801,30 @@ describe("downloadLargeMediaWithMcp", () => {
     }
   });
 
+  it("accepts media above the baseline only for an explicitly confirmed job", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-confirmed-"));
+    const filePath = join(directory, "confirmed.mp4");
+    const handle = await open(filePath, "w");
+    await handle.truncate(MAX_MCP_MEDIA_BYTES + 1);
+    await handle.close();
+    const requests: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0][] = [];
+    try {
+      await downloadLargeMediaWithMcp(
+        async (request) => {
+          requests.push(request);
+          return { content: [{ type: "text", text: JSON.stringify(request.name === "media_download_start" ? { job_id: "large-job", state: "complete" } : { state: "complete", path: filePath }) }] };
+        },
+        "-1",
+        55,
+        async (path) => (await stat(path)).size,
+        { downloadRoot: directory, confirmedLargeMedia: true },
+      );
+      expect(requests[0]?.arguments).toEqual({ entity: "-1", message_id: 55, confirmed_large_media: true });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 15_000);
+
   it("rejects exactly one byte over the MCP ceiling without deleting the sparse file", async () => {
     const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
     const filePath = join(directory, "too-large.mp4");
@@ -829,6 +853,23 @@ describe("downloadLargeMediaWithMcp", () => {
         ),
       ).rejects.toThrow("safety limit");
       await expect(stat(filePath)).resolves.toBeDefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("does not let an explicit custom byte cap raise the baseline above 512 MiB", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-cap-test-"));
+    const path = join(directory, "media");
+    await writeFile(path, Buffer.alloc(MAX_MCP_MEDIA_BYTES + 1));
+    try {
+      await expect(downloadLargeMediaWithMcp(
+        async (request) => ({ content: [{ type: "text", text: JSON.stringify(request.name === "media_download_start" ? { job_id: "job", state: "complete" } : { state: "complete", path }) }] }),
+        "-100",
+        4,
+        async () => "unused",
+        { downloadRoot: directory, maxMediaBytes: MAX_MCP_MEDIA_BYTES + 2 },
+      )).rejects.toThrow("512 MiB");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

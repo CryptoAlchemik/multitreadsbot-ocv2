@@ -10,19 +10,21 @@ export interface McpTextContent {
 export interface McpToolResult {
   readonly isError?: boolean;
   readonly content?: readonly McpTextContent[];
+  readonly largeMediaSupported?: boolean;
 }
 
 export type McpCallTool = (
   request: {
     readonly name: "media_download_start" | "media_download_status";
     readonly arguments:
-      | { readonly entity: string; readonly message_id: number }
+      | { readonly entity: string; readonly message_id: number; readonly confirmed_large_media?: boolean }
       | { readonly job_id: string };
   },
   options?: { readonly signal?: AbortSignal; readonly timeoutMs?: number },
 ) => Promise<McpToolResult>;
 
 export const MAX_MCP_MEDIA_BYTES = 512 * 1024 * 1024;
+export const MAX_CONFIRMED_MCP_MEDIA_BYTES = 1024 * 1024 * 1024;
 const POLL_DELAY_MS = [250, 500, 1_000, 2_000, 4_000, 5_000] as const;
 // Bounds only the MCP download start/status polling phase, not media consumption or STT.
 const POLL_DEADLINE_MS = 10 * 60_000;
@@ -30,6 +32,8 @@ const MCP_CALL_TIMEOUT_MS = 30_000;
 
 export type McpDownloadOptions = {
   readonly downloadRoot: string;
+  readonly confirmedLargeMedia?: boolean;
+  readonly maxMediaBytes?: number;
   readonly signal?: AbortSignal;
   readonly deadlineMs?: number;
   readonly sleep?: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
@@ -111,6 +115,16 @@ export class McpMediaServerError extends Error {
   readonly name = "McpMediaServerError";
   constructor(readonly code: ServerErrorCode) {
     super(SERVER_ERROR_MESSAGES[code]);
+  }
+}
+
+export class MediaTooLargeError extends Error {
+  readonly name = "MediaTooLargeError";
+
+  constructor(readonly maximumBytes: number) {
+    super(maximumBytes === MAX_MCP_MEDIA_BYTES
+      ? "Downloaded media exceeds the 512 MiB safety limit"
+      : "Downloaded media exceeds the 1 GiB safety limit");
   }
 }
 
@@ -249,6 +263,7 @@ function awaitCallTool<T>(operation: Promise<T>, signal?: AbortSignal): Promise<
 async function trustedCompletePath(
   path: string,
   rootPath: string,
+  maxBytes: number,
 ): Promise<{ readonly path: string; readonly handle: Awaited<ReturnType<typeof open>> }> {
   if (!path.startsWith(sep)) throw new Error("Completed media has an invalid path");
   const root = await realpath(rootPath);
@@ -272,8 +287,7 @@ async function trustedCompletePath(
     ) {
       throw new Error("Completed media path is outside the trusted download root");
     }
-    if (file.size > MAX_MCP_MEDIA_BYTES)
-      throw new Error("Downloaded media exceeds the 512 MiB safety limit");
+    if (file.size > maxBytes) throw new MediaTooLargeError(maxBytes);
     return { path: canonical, handle };
   } catch (error) {
     await handle.close();
@@ -284,9 +298,10 @@ async function trustedCompletePath(
 async function copyVerifiedMedia(
   path: string,
   rootPath: string,
+  maxBytes: number,
   afterSourceOpen?: (path: string) => Promise<void>,
 ): Promise<{ readonly path: string; readonly directory: string }> {
-  const { handle } = await trustedCompletePath(path, rootPath);
+  const { handle } = await trustedCompletePath(path, rootPath, maxBytes);
   const directory = await mkdtemp(join(tmpdir(), "bot-transcribe-"));
   const destination = join(directory, "media");
   try {
@@ -299,11 +314,11 @@ async function copyVerifiedMedia(
     try {
       const buffer = Buffer.alloc(64 * 1024);
       let position = 0;
-      while (position < MAX_MCP_MEDIA_BYTES) {
+      while (position < maxBytes) {
         const { bytesRead } = await handle.read(
           buffer,
           0,
-          Math.min(buffer.length, MAX_MCP_MEDIA_BYTES - position),
+          Math.min(buffer.length, maxBytes - position),
           position,
         );
         if (bytesRead === 0) break;
@@ -311,7 +326,7 @@ async function copyVerifiedMedia(
         position += bytesRead;
       }
       const { bytesRead } = await handle.read(buffer, 0, 1, position);
-      if (bytesRead !== 0) throw new Error("Downloaded media exceeds the 512 MiB safety limit");
+      if (bytesRead !== 0) throw new MediaTooLargeError(maxBytes);
     } finally {
       await output.close();
     }
@@ -346,6 +361,9 @@ export async function downloadLargeMediaWithMcp<T>(
   options: McpDownloadOptions,
 ): Promise<T> {
   const deadline = Date.now() + (options.deadlineMs ?? POLL_DEADLINE_MS);
+  const acceptedMaximumBytes = options.confirmedLargeMedia === true
+    ? Math.min(options.maxMediaBytes ?? MAX_CONFIRMED_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES)
+    : Math.min(options.maxMediaBytes ?? MAX_MCP_MEDIA_BYTES, MAX_MCP_MEDIA_BYTES);
   const callToolBounded = (request: Parameters<McpCallTool>[0]): ReturnType<McpCallTool> => {
     options.signal?.throwIfAborted();
     const timeoutMs = Math.min(MCP_CALL_TIMEOUT_MS, deadline - Date.now());
@@ -354,7 +372,11 @@ export async function downloadLargeMediaWithMcp<T>(
   };
   const startResult = await callToolBounded({
     name: "media_download_start",
-    arguments: { entity, message_id: messageId },
+    arguments: {
+      entity,
+      message_id: messageId,
+      ...(options.confirmedLargeMedia === true ? { confirmed_large_media: true } : {}),
+    },
   });
   const startCode = errorCodeFromResult(startResult);
   if (startCode && startResult.isError) {
@@ -364,66 +386,58 @@ export async function downloadLargeMediaWithMcp<T>(
   if (startResult.isError) throw new Error("media_download_start failed");
   const start = parseStart(parseJson(textResult(startResult, "media_download_start")));
   if ("error_code" in start) throwServerError(start.error_code);
-  let status: StatusResponse;
+  let completeStatus: Extract<StatusResponse, { readonly path: string }> | undefined;
+  let attempts = 0;
   if (start.state === "complete") {
     const statusResult = await callToolBounded({
       name: "media_download_status",
       arguments: { job_id: start.job_id },
     });
-    const statusCode = errorCodeFromResult(statusResult);
-    if (statusCode && statusResult.isError) {
-      if (isStatusErrorCode(statusCode) || isTerminalErrorCode(statusCode))
-        throwServerError(statusCode);
-      throw new Error("media_download_status returned an invalid response");
-    }
-    if (statusResult.isError) {
-      const code = errorCodeFromResult(statusResult);
-      if (code === "timeout") throw new Error("MCP Telegram download timed out");
-      throw new Error("media_download_status failed");
-    }
-    status = parseStatus(parseJson(textResult(statusResult, "media_download_status")));
-  } else {
-    status = { state: start.state };
-  }
-  if ("error_code" in status && status.error_code !== undefined)
-    throwServerError(status.error_code);
-  let attempts = 0;
-  while (status.state !== "complete") {
-    options.signal?.throwIfAborted();
-    if (status.state === "failed") {
+    if (statusResult.isError) throw new Error("media_download_status failed");
+    const status = parseStatus(parseJson(textResult(statusResult, "media_download_status")));
+    if ("error_code" in status) {
       if (status.error_code !== undefined) throwServerError(status.error_code);
-      throw new Error("The media download failed.");
-    }
-    const delay = POLL_DELAY_MS[Math.min(attempts, POLL_DELAY_MS.length - 1)];
-    if (delay === undefined || Date.now() + delay > deadline)
-      throw new Error("MCP Telegram download timed out");
-    await (options.sleep ?? sleep)(delay, options.signal);
-    options.signal?.throwIfAborted();
-    const statusResult = await callToolBounded({
-      name: "media_download_status",
-      arguments: { job_id: start.job_id },
-    });
-    const statusCode = errorCodeFromResult(statusResult);
-    if (statusCode && statusResult.isError) {
-      if (isStatusErrorCode(statusCode) || isTerminalErrorCode(statusCode))
-        throwServerError(statusCode);
       throw new Error("media_download_status returned an invalid response");
     }
-    if (statusResult.isError) {
-      const code = errorCodeFromResult(statusResult);
-      if (code === "timeout") throw new Error("MCP Telegram download timed out");
-      throw new Error("media_download_status failed");
+    if (status.state !== "complete") throw new Error("MCP Telegram download timed out");
+    completeStatus = status;
+  } else {
+    let done = false;
+    while (!done) {
+      options.signal?.throwIfAborted();
+      const delay = POLL_DELAY_MS[Math.min(attempts, POLL_DELAY_MS.length - 1)];
+      if (delay === undefined || Date.now() + delay > deadline) throw new Error("MCP Telegram download timed out");
+      await (options.sleep ?? sleep)(delay, options.signal);
+      options.signal?.throwIfAborted();
+      const nextResult = await callToolBounded({ name: "media_download_status", arguments: { job_id: start.job_id } });
+      const nextCode = errorCodeFromResult(nextResult);
+      if (nextCode && nextResult.isError) {
+        if (isStatusErrorCode(nextCode) || isTerminalErrorCode(nextCode)) throwServerError(nextCode);
+        throw new Error("media_download_status returned an invalid response");
+      }
+      if (nextResult.isError) throw new Error("media_download_status failed");
+      const nextStatus = parseStatus(parseJson(textResult(nextResult, "media_download_status")));
+      if ("error_code" in nextStatus) {
+        if (nextStatus.error_code !== undefined) throwServerError(nextStatus.error_code);
+        throw new Error("media_download_status returned an invalid response");
+      }
+      if (nextStatus.state === "failed") {
+        if (nextStatus.error_code !== undefined) throwServerError(nextStatus.error_code);
+        throw new Error("The media download failed.");
+      }
+      if (nextStatus.state === "complete") {
+        completeStatus = nextStatus;
+        done = true;
+      }
+      attempts += 1;
+      if (Date.now() >= deadline && !done) throw new Error("MCP Telegram download timed out");
     }
-    status = parseStatus(parseJson(textResult(statusResult, "media_download_status")));
-    if ("error_code" in status && status.error_code !== undefined)
-      throwServerError(status.error_code);
-    attempts += 1;
-    if (Date.now() >= deadline && status.state !== "complete")
-      throw new Error("MCP Telegram download timed out");
   }
+  if (!completeStatus) throw new Error("MCP Telegram download timed out");
   const privateCopy = await copyVerifiedMedia(
-    status.path,
+    completeStatus.path,
     options.downloadRoot,
+    acceptedMaximumBytes,
     options.afterSourceOpen,
   );
   try {
