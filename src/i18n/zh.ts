@@ -17,6 +17,7 @@ export const zh: I18nDictionary = {
   "cmd.description.abort": "中止当前操作",
   "cmd.description.stop": "停止当前操作",
   "cmd.description.sessions": "列出会话",
+  "cmd.description.active_sessions": "按时间范围列出活动会话",
   "cmd.description.last": "显示会话的最新消息",
   "cmd.description.last_u": "显示最新用户消息",
   "cmd.description.tts": "切换语音回复",

@@ -6,6 +6,7 @@ export const BOT_COMMAND = {
   END: "end",
   ABORT: "abort",
   SESSIONS: "sessions",
+  ACTIVE_SESSIONS: "activ_ses",
   LAST: "last",
   LAST_USER: "last_u",
   TTS: "tts",

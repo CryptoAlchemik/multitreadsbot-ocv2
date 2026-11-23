@@ -245,6 +245,7 @@ export const fr: I18nDictionary = {
   "cmd.description.new": "Créer une nouvelle session",
   "cmd.description.end": "Terminer et archiver la session du sujet courant",
   "cmd.description.sessions": "Lister les sessions",
+  "cmd.description.active_sessions": "Lister les sessions actives par période",
   "cmd.description.last": "Afficher le dernier message de la session",
   "cmd.description.last_u": "Afficher les derniers messages utilisateur",
   "cmd.description.tts": "Basculer les réponses audio",

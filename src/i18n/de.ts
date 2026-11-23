@@ -18,6 +18,7 @@ export const de: I18nDictionary = {
   "cmd.description.abort": "Aktuelle Aktion abbrechen",
   "cmd.description.stop": "Aktuelle Aktion stoppen",
   "cmd.description.sessions": "Sitzungen auflisten",
+  "cmd.description.active_sessions": "Aktive Sitzungen nach Zeitraum auflisten",
   "cmd.description.last": "Neueste Sitzungsnachricht anzeigen",
   "cmd.description.last_u": "Neueste Benutzernachrichten anzeigen",
   "cmd.description.tts": "Audioantworten umschalten",

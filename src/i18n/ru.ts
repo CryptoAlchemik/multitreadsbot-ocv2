@@ -7,6 +7,7 @@ export const ru: I18nDictionary = {
   "cmd.description.abort": "Прервать текущее действие",
   "cmd.description.stop": "Прервать текущее действие",
   "cmd.description.sessions": "Список сессий",
+  "cmd.description.active_sessions": "Активные сессии по периоду",
   "cmd.description.last": "Показать последнее сообщение сессии",
   "cmd.description.last_u": "Показать последние сообщения пользователя",
   "cmd.description.tts": "Аудиоответы: вкл/выкл, сервис и голос",

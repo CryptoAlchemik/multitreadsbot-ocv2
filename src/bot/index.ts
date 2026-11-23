@@ -1928,6 +1928,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.TASK, taskCommand);
   bot.command(BOT_COMMAND.TASKLIST, taskListCommand);
   bot.command(BOT_COMMAND.SESSIONS, sessionsCommand);
+  bot.command(BOT_COMMAND.ACTIVE_SESSIONS, sessionsCommand);
   bot.command(BOT_COMMAND.SUBAGENTS, subagentsCommand);
   bot.command(BOT_COMMAND.NEW, createNewCommand({ ensureEventSubscription }));
   bot.command(BOT_COMMAND.END, endCommand);

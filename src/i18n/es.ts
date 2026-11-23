@@ -18,6 +18,7 @@ export const es: I18nDictionary = {
   "cmd.description.abort": "Abortar la acción actual",
   "cmd.description.stop": "Detener la acción actual",
   "cmd.description.sessions": "Listar sesiones",
+  "cmd.description.active_sessions": "Listar sesiones activas por período",
   "cmd.description.last": "Mostrar el último mensaje de la sesión",
   "cmd.description.last_u": "Mostrar últimos mensajes del usuario",
   "cmd.description.tts": "Alternar respuestas de audio",
