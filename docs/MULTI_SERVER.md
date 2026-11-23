@@ -108,7 +108,7 @@ For security, observe these strict constraints:
 2. **No Passwords or Tokens in JSON:** Use the `passwordEnv` field to specify which environment variable holds the password. Define the actual password in the bot's local `.env` file.
 3. **Public APIs Require TLS and Authentication:** Any remote OpenCode instance must be served over HTTPS (TLS) with Basic Authentication enabled.
 4. **Disable Remote Bot Polling:** When managing remote stacks, set `TELEGRAM_BOT_ENABLED="0"` in that host's `opencode-stack.services.conf` to avoid `getUpdates` 409 conflicts. The central control-plane bot will poll Telegram and communicate with the remote instance over its public HTTPS API.
-5. **Tunnel Mode is Future/Waitlist Only:** The `tunnel` management mode is defined in type definitions but not supported in the current MVP. Avoid configuring it in production.
+5. **SSH Reverse Tunnel:** For a home OpenCode server behind NAT, see the [SSH reverse-tunnel setup guide](./ssh-reverse-tunnel/README.md). The home computer initiates the SSH connection; the central listener and home OpenCode API must remain loopback-only. Use `management.mode: "external"` because the bot does not manage the home computer. The guide compares Windows/Linux OS process managers and OpenSSH options; the existing `tunnel` management mode is still not production-supported for this connection direction.
 
 ---
 
