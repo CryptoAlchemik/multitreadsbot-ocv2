@@ -2,6 +2,12 @@ import { en, type I18nDictionary } from "./en.js";
 
 export const fr: I18nDictionary = {
   ...en,
+  "transcribe.large_confirm": "📝 {filename} fait {size} Mio. Appuyez sur le bouton pour télécharger et transcrire ce fichier. Les fichiers de plus de 1 Gio sont refusés.",
+  "transcribe.large_confirm_button": "Transcrire ce fichier",
+  "transcribe.large_already": "Ce fichier a déjà été accepté, est en cours de traitement ou a expiré.",
+  "transcribe.large_busy": "Trop de confirmations de fichiers volumineux sont en attente. Réessayez plus tard.",
+  "transcribe.large_unsupported": "Le téléchargeur configuré ne prend pas en charge les fichiers volumineux.",
+  "transcribe.large_too_large": "Les fichiers de plus de 1 Gio ne peuvent pas être transcrits.",
   "bot.upload_saving": "📥 Réception du fichier {name}…",
   "bot.upload_saved": "📎 Fichier enregistré : {path}",
   "bot.upload_too_large": "⚠️ Fichier trop volumineux pour les bots Telegram (max {maxSizeMb} Mo)",

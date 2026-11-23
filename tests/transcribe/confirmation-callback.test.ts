@@ -1,0 +1,123 @@
+import type { Context } from "grammy";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { LargeMediaConfirmationStore } from "../../src/transcribe/confirmation-store.js";
+import { handleLargeMediaConfirmation } from "../../src/transcribe/handler.js";
+
+describe("large media confirmation callback", () => {
+  it("claims once for any participant in the bound topic and does not enqueue twice", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "large-confirm-callback-"));
+    const store = new LargeMediaConfirmationStore(join(directory, "confirm.sqlite"));
+    const record = store.createPending({
+      chatId: -10099,
+      threadId: 54,
+      messageId: 71,
+      fileId: "file-reference",
+      filename: "audio.mp3",
+      declaredSizeBytes: 600,
+      now: Date.now(),
+    });
+    store.bindPromptMessage(record.token, 88);
+    const mediaPath = join(directory, "audio.mp3");
+    await writeFile(mediaPath, "audio fixture");
+    const callTool = vi.fn(async (request: { readonly name: string; readonly arguments: Record<string, unknown> }) => ({
+      content: [{
+        type: "text" as const,
+        text: JSON.stringify(request.name === "media_download_start"
+          ? { job_id: "job-1", state: "complete" }
+          : { state: "complete", path: "/unused" }),
+      }],
+    }));
+    const makeContext = (): Context => ({
+      callbackQuery: {
+        data: `tl:${record.token}`,
+        message: { message_id: 88, message_thread_id: 54, chat: { id: -10099, type: "supergroup" } },
+      },
+      chat: { id: -10099, type: "supergroup" },
+      answerCallbackQuery: vi.fn(),
+        editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
+        reply: vi.fn().mockResolvedValue({ message_id: 72 }),
+        replyWithDocument: vi.fn().mockResolvedValue({ message_id: 73 }),
+        api: {
+          editMessageText: vi.fn().mockResolvedValue(true),
+          deleteMessage: vi.fn().mockResolvedValue(true),
+        },
+    } as unknown as Context);
+    const first = makeContext();
+    const second = makeContext();
+    try {
+      await expect(handleLargeMediaConfirmation(first, {
+        confirmationStore: store,
+        isSttConfigured: () => true,
+        supportsLargeMedia: async () => true,
+        mcpCallTool: callTool as never,
+        downloadLargeMedia: async (call, entity, messageId, consume, options) => {
+          await call({ name: "media_download_start", arguments: { entity, message_id: messageId, confirmed_large_media: options.confirmedLargeMedia } });
+          return consume(mediaPath);
+        },
+        extractAudio: async () => undefined,
+        readLargeMedia: async () => Buffer.from("fixture"),
+        probeAudioDuration: async () => 10,
+        transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
+      })).resolves.toBe(true);
+      await expect(handleLargeMediaConfirmation(second, { confirmationStore: store })).resolves.toBe(true);
+      expect(callTool).toHaveBeenCalledTimes(1);
+      expect(callTool.mock.calls[0]?.[0].arguments.confirmed_large_media).toBe(true);
+      expect(store.get(record.token)?.state).toBe("completed");
+    } finally {
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("does not claim a callback bound to a different topic", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "large-confirm-callback-"));
+    const store = new LargeMediaConfirmationStore(join(directory, "confirm.sqlite"));
+    const record = store.createPending({
+      chatId: -10099,
+      threadId: 54,
+      messageId: 71,
+      fileId: "file-reference",
+      filename: "audio.mp3",
+      declaredSizeBytes: 600,
+      now: Date.now(),
+    });
+    store.bindPromptMessage(record.token, 88);
+    const context = {
+      callbackQuery: { data: `tl:${record.token}`, message: { message_id: 88, message_thread_id: 55, chat: { id: -10099, type: "supergroup" } } },
+      chat: { id: -10099, type: "supergroup" },
+      answerCallbackQuery: vi.fn(),
+    } as unknown as Context;
+    try {
+      await expect(handleLargeMediaConfirmation(context, { confirmationStore: store })).resolves.toBe(true);
+      expect(store.get(record.token)?.state).toBe("pending");
+    } finally {
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a confirmed token pending when concurrency is full", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "large-confirm-callback-"));
+    const store = new LargeMediaConfirmationStore(join(directory, "confirm.sqlite"));
+    const record = store.createPending({ chatId: -10099, threadId: 54, messageId: 71, fileId: "f", filename: "a.mp3", declaredSizeBytes: 600, now: Date.now() });
+    store.bindPromptMessage(record.token, 88);
+    const context = {
+      callbackQuery: { data: `tl:${record.token}`, message: { message_id: 88, message_thread_id: 54, chat: { id: -10099, type: "supergroup" } } },
+      answerCallbackQuery: vi.fn(),
+    } as unknown as Context;
+    try {
+      await expect(handleLargeMediaConfirmation(context, {
+        confirmationStore: store,
+        isSttConfigured: () => true,
+        largeMediaConcurrency: { acquire: () => undefined },
+      })).resolves.toBe(true);
+      expect(store.get(record.token)?.state).toBe("pending");
+    } finally {
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});

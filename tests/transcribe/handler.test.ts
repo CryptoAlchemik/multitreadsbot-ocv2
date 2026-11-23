@@ -17,6 +17,7 @@ import {
   __resetTranscriptStoreForTests,
   saveTranscript,
 } from "../../src/transcribe/token-store.js";
+import { LargeMediaConfirmationStore } from "../../src/transcribe/confirmation-store.js";
 
 const mocked = vi.hoisted(() => ({
   getTranscribeSettings: vi.fn(() => ({ chatId: -100123, threadId: 555 })),
@@ -241,6 +242,42 @@ describe("handleTranscribeMedia", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it("prompts before downloading a 513 MiB file when MCP advertises confirmation support", async () => {
+    const storeDirectory = await mkdtemp(join(tmpdir(), "transcribe-confirmation-test-"));
+    const confirmationStore = new LargeMediaConfirmationStore(join(storeDirectory, "confirmation.sqlite"));
+    const ctx = createMediaContext({ audio: { file_id: "large-audio", duration: 700, file_size: 513 * 1024 * 1024, file_name: "recording.mp3" } });
+    const downloadLargeMedia = vi.fn();
+    try {
+      await handleTranscribeMedia(ctx, {
+        isSttConfigured: () => true,
+        supportsLargeMedia: async () => true,
+        confirmationStore,
+        downloadLargeMedia,
+      });
+      expect(downloadLargeMedia).not.toHaveBeenCalled();
+      const replyCall = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls.find((call) => call[1]?.reply_markup);
+      expect(replyCall).toBeDefined();
+      const pendingRecord = confirmationStore.get((replyCall?.[1]?.reply_markup as { inline_keyboard?: Array<Array<{ callback_data?: string }>> }).inline_keyboard?.[0]?.[0]?.callback_data?.slice(3) ?? "");
+      expect(pendingRecord?.messageId).toBe(7);
+      expect(ctx.reply).toHaveBeenCalledWith(
+        expect.stringContaining("513 MiB"),
+        expect.objectContaining({ reply_markup: expect.anything() }),
+      );
+    } finally {
+      confirmationStore.close();
+      await rm(storeDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects over one GiB without probing or downloading", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "too-large", file_size: 1024 * 1024 * 1024 + 1, file_name: "large.mp3" } });
+    const supportsLargeMedia = vi.fn();
+    const downloadLargeMedia = vi.fn();
+    await handleTranscribeMedia(ctx, { isSttConfigured: () => true, supportsLargeMedia, downloadLargeMedia });
+    expect(supportsLargeMedia).not.toHaveBeenCalled();
+    expect(downloadLargeMedia).not.toHaveBeenCalled();
+  });
+
   it("routes unknown-size voice media through MCP instead of buffering via Bot API", async () => {
     const ctx = createMediaContext({ voice: { file_id: "boundary", duration: 5 } });
     const downloadFile = vi.fn();
@@ -256,26 +293,6 @@ describe("handleTranscribeMedia", () => {
 
     expect(downloadLargeMedia).toHaveBeenCalledOnce();
     expect(downloadFile).not.toHaveBeenCalled();
-  });
-
-  it("rejects a known-size file above 512 MiB before any download starts", async () => {
-    const media = { voice: { file_id: "oversize", duration: 5, file_size: 512 * 1024 * 1024 + 1 } };
-    const ctx = createMediaContext(media);
-    const downloadFile = vi.fn();
-    const downloadLargeMedia = vi.fn();
-
-    await handleTranscribeMedia(ctx, {
-      isSttConfigured: () => true,
-      downloadFile,
-      downloadLargeMedia,
-      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
-    });
-
-    expect(downloadFile).not.toHaveBeenCalled();
-    expect(downloadLargeMedia).not.toHaveBeenCalled();
-    expect(ctx.reply).toHaveBeenCalledWith(
-      t("transcribe.error", { error: "Telegram media exceeds the 512 MiB safety limit" }),
-    );
   });
 
   it("uses the server-side cap for unknown-size media", async () => {

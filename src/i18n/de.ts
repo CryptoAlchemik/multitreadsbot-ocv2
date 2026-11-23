@@ -2,6 +2,12 @@ import { en, type I18nDictionary } from "./en.js";
 
 export const de: I18nDictionary = {
   ...en,
+  "transcribe.large_confirm": "📝 {filename} ist {size} MiB groß. Mit der Schaltfläche wird diese Datei heruntergeladen und transkribiert. Dateien über 1 GiB werden nicht akzeptiert.",
+  "transcribe.large_confirm_button": "Diese Datei transkribieren",
+  "transcribe.large_already": "Diese Datei wurde bereits angenommen, wird verarbeitet oder ist abgelaufen.",
+  "transcribe.large_busy": "Zu viele Bestätigungen für große Dateien ausstehend. Bitte später erneut versuchen.",
+  "transcribe.large_unsupported": "Der konfigurierte Downloader unterstützt keine großen Medien.",
+  "transcribe.large_too_large": "Dateien über 1 GiB können nicht transkribiert werden.",
   "remote_se.prompt_commands":
     "Schritt 3/4: Wähle die Befehle, die Remote-Nutzer in diesem Topic verwenden dürfen. Standardmäßig sind alle aktiv; tippen zum Umschalten.",
   "remote_se.button.commands_done": "✅ Fertig",
