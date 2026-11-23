@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-11-23
+
+### Changed
+
+- List sessions across Git worktrees
+
 ## [0.58.0] - 2026-11-23
 
 Commits: `c6a0386`, `46599e1`, `d03d881`, `c59af26`
@@ -685,7 +691,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.57.1...v0.58.0
 [0.57.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.56.0...v0.57.0
