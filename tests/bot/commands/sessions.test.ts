@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "grammy";
-import { sessionsCommand, handleSessionSelect } from "../../../src/bot/commands/sessions.js";
+import { handleSessionSelect } from "../../../src/bot/commands/sessions.js";
+import { sessionsCommand } from "../../../src/bot/commands/sessions-list.js";
 import { interactionManager } from "../../../src/interaction/manager.js";
 import { t } from "../../../src/i18n/index.js";
 
@@ -34,6 +35,11 @@ const mocked = vi.hoisted(() => ({
   pinnedGetContextLimitMock: vi.fn(() => 0),
   pinnedRefreshContextLimitMock: vi.fn(),
   safeBackgroundTaskMock: vi.fn(),
+  gitWorktreeContextMock: vi.fn(),
+}));
+
+vi.mock("../../../src/git/worktree.js", () => ({
+  getGitWorktreeContext: mocked.gitWorktreeContextMock,
 }));
 
 vi.mock("../../../src/server/client-scope.js", () => {
@@ -282,6 +288,8 @@ describe("bot/commands/sessions", () => {
     mocked.pinnedRefreshContextLimitMock.mockReset();
     mocked.pinnedRefreshContextLimitMock.mockResolvedValue(undefined);
     mocked.safeBackgroundTaskMock.mockReset();
+    mocked.gitWorktreeContextMock.mockReset();
+    mocked.gitWorktreeContextMock.mockResolvedValue(null);
   });
 
   it("lists sessions through the current scope server client", async () => {
@@ -296,6 +304,63 @@ describe("bot/commands/sessions", () => {
       limit: 10,
     });
     expect(mocked.sessionListMock).not.toHaveBeenCalled();
+  });
+
+  it("lists and sorts sessions from every Git worktree in the same project", async () => {
+    mocked.gitWorktreeContextMock.mockResolvedValue({
+      mainProjectPath: "/repo",
+      activeWorktreePath: "/repo",
+      branch: "main",
+      isLinkedWorktree: false,
+      worktrees: [
+        { path: "/repo", branch: "main", isCurrent: true, isMain: true },
+        { path: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag", branch: "feat/feature", isCurrent: false, isMain: false },
+      ],
+    });
+    mocked.sessionListMock
+      .mockResolvedValueOnce(
+        createSessionPage([{ ...createSession(0), time: { created: 100 } }]),
+      )
+      .mockResolvedValueOnce(
+        createSessionPage([
+          {
+            ...createSession(1),
+            id: "feature-session",
+            title: "Feature Session",
+            location: { directory: "/repo-worktrees/feature" },
+            time: { created: 200 },
+          },
+        ]),
+      );
+
+    const ctx = createCommandContext();
+    await sessionsCommand(ctx as never);
+
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(1, {
+      directory: "/repo",
+      parentID: null,
+      limit: 10,
+    });
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(2, {
+      directory: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag",
+      parentID: null,
+      limit: 10,
+    });
+    const rows = getKeyboardButtons(ctx);
+    expect(rows[0]?.[0]?.callback_data).toBe("session:feature-session");
+    expect(rows[1]?.[0]?.callback_data).toBe("session:session-1");
+    expect(rows[0]?.[0]?.text).toContain("feat/feature");
+  });
+
+  it("keeps non-Git projects on the existing one-directory query", async () => {
+    mocked.sessionListMock.mockResolvedValueOnce(createSessionPage([createSession(0)]));
+    const ctx = createCommandContext();
+
+    await sessionsCommand(ctx as never);
+
+    expect(mocked.gitWorktreeContextMock).toHaveBeenCalledWith("/repo");
+    expect(mocked.sessionListMock).toHaveBeenCalledTimes(1);
+    expect(mocked.sessionListMock).toHaveBeenCalledWith({ directory: "/repo", parentID: null, limit: 10 });
   });
 
   it("shows next-page button when sessions exceed page size", async () => {
@@ -574,6 +639,36 @@ describe("bot/commands/sessions", () => {
     expect(previewCall?.[1]).toContain(t("sessions.resume.assistant_title"));
   });
 
+  it("switches the project context to the worktree owning a selected session", async () => {
+    mocked.gitWorktreeContextMock.mockResolvedValue({
+      mainProjectPath: "/repo",
+      activeWorktreePath: "/repo",
+      branch: "main",
+      isLinkedWorktree: false,
+      worktrees: [
+        { path: "/repo", branch: "main", isCurrent: true, isMain: true },
+        { path: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag", branch: "feat/feature", isCurrent: false, isMain: false },
+      ],
+    });
+    mocked.sessionGetMock.mockResolvedValueOnce({
+      id: "feature-session",
+      title: "Feature Session",
+      location: { directory: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag" },
+    });
+    startActiveSessionInlineMenu();
+
+    await handleSessionSelect(createCallbackContext("session:feature-session", 456));
+
+    expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
+      expect.objectContaining({ worktree: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag" }),
+      expect.any(String),
+    );
+    expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ directory: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag" }),
+      expect.any(String),
+    );
+  });
+
   it("loads preview history from the scoped client", async () => {
     mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Thread Session"));
     startActiveSessionInlineMenu();
@@ -585,7 +680,12 @@ describe("bot/commands/sessions", () => {
     };
     await queued.task();
 
-    expect(mocked.scopedMessageListMock).toHaveBeenCalledWith({ sessionID: "session-1" });
+    expect(mocked.scopedMessageListMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      limit: 1,
+      order: "desc",
+      type: "assistant",
+    });
     expect(mocked.messageListMock).not.toHaveBeenCalled();
   });
 
@@ -888,5 +988,23 @@ describe("bot/commands/sessions", () => {
     );
     expect(previewCall).toBeDefined();
     expect(previewCall?.[2]).toMatchObject({ message_thread_id: 999 });
+  });
+
+  it("uses the selected linked worktree for a reused General topic", async () => {
+    const linkedDirectory = "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag";
+    mocked.sessionGetMock.mockResolvedValueOnce(
+      sessionInfo("Linked Session", { location: { directory: linkedDirectory } }),
+    );
+    const binding = { chatId: 111, threadId: 555, scopeKey: "111:555", sessionId: "session-1" };
+    const { getTopicBindingBySessionId } = await import("../../../src/topic/manager.js");
+    (getTopicBindingBySessionId as ReturnType<typeof vi.fn>).mockReturnValueOnce(binding);
+    startActiveSessionInlineMenu("111:1");
+
+    await handleSessionSelect(createCallbackContext("session:session-1", 456, true));
+
+    expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
+      expect.objectContaining({ worktree: linkedDirectory }),
+      binding.scopeKey,
+    );
   });
 });
