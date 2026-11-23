@@ -9,6 +9,8 @@ import {
   clearServerUnavailable,
   getServerAvailability,
   getUnavailableServerIds,
+  loadSettings,
+  muteServerAvailabilityNotifications,
   setServerUnavailable,
 } from "../../src/settings/manager.js";
 
@@ -64,5 +66,34 @@ describe("settings server availability", () => {
     expect(getServerAvailability("staging")?.notificationTargets).toEqual([
       { chatId: -100, threadId: null },
     ]);
+  });
+
+  it("persists reminder metadata without changing legacy outage fields", async () => {
+    // Given: an unavailable server with an exponential reminder schedule and a muted incident.
+    const record = {
+      ...unavailableServer,
+      nextNotificationAt: "2026-09-03T12:01:00.000Z",
+      notificationIntervalMs: 60_000,
+      notificationsMuted: true,
+    };
+
+    // When: the record is saved and its settings writes finish.
+    setServerUnavailable(record);
+    await __waitForSettingsWritesForTests();
+    __resetSettingsForTests();
+    await loadSettings();
+
+    // Then: legacy fields and reminder metadata are preserved.
+    expect(getServerAvailability("staging")).toEqual(record);
+  });
+
+  it("mutes only an active server outage", async () => {
+    setServerUnavailable(unavailableServer);
+
+    expect(muteServerAvailabilityNotifications("staging")).toBe(true);
+    expect(muteServerAvailabilityNotifications("missing")).toBe(false);
+    await __waitForSettingsWritesForTests();
+
+    expect(getServerAvailability("staging")?.notificationsMuted).toBe(true);
   });
 });

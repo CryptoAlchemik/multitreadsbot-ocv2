@@ -59,6 +59,7 @@ import { handleToolviewCallback, toolviewCommand } from "./commands/toolview.js"
 import { lsCommand, handleLsCallback } from "./commands/ls.js";
 import { mcpsCommand, handleMcpsCallback } from "./commands/mcps.js";
 import { handleServersCallback, serversCommand } from "./commands/servers.js";
+import { handleServerMonitorMuteCallback } from "../server-monitor/mute-handler.js";
 import {
   handleDevopsCommand,
   handleDevopsCheckCommand,
@@ -2013,6 +2014,7 @@ export function createBot(): Bot<Context> {
       const handledLs = await handleLsCallback(ctx);
       const handledMcps = await handleMcpsCallback(ctx);
       const handledServers = await handleServersCallback(ctx);
+      const handledServerMonitorMute = await handleServerMonitorMuteCallback(ctx);
       const handledRemoteSe = await handleRemoteSeCallback(ctx, { ensureEventSubscription });
       const handledQuotas = await handleQuotasCallback(ctx);
       const handledOrchestrator = await handleOrchestratorCallback(ctx, orchestratorCommandDeps);
@@ -2064,6 +2066,7 @@ export function createBot(): Bot<Context> {
         !handledLs &&
         !handledMcps &&
         !handledServers &&
+        !handledServerMonitorMute &&
         !handledRemoteSe &&
         !handledDevops &&
         !handledQuotas &&

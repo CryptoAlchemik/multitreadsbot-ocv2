@@ -1,4 +1,4 @@
-import type { Api, RawApi } from "grammy";
+import { InlineKeyboard, type Api, type RawApi } from "grammy";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { sendBotText } from "../bot/utils/telegram-text.js";
@@ -56,12 +56,22 @@ export async function notifyServerHealthTransition(
 
   const text = formatServerHealthNotificationMessage(notification);
   const sendFn = deps.sendText ?? sendBotText;
+  const options =
+    notification.kind === "down" && !notification.reminder
+      ? {
+          ...getThreadSendOptions(null),
+          reply_markup: new InlineKeyboard().text(
+            t("server_monitor.mute_button"),
+            `server-monitor:mute:${notification.server.id}`,
+          ),
+        }
+      : getThreadSendOptions(null);
 
   await sendFn({
     api: deps.api,
     chatId: primaryChatId,
     text,
-    options: getThreadSendOptions(null),
+    options,
     format: "raw",
   });
 }

@@ -164,6 +164,9 @@ export interface ServerAvailabilityRecord {
   unavailableSince: string;
   lastError: string;
   notificationTargets: ServerAvailabilityNotificationTarget[];
+  nextNotificationAt?: string;
+  notificationIntervalMs?: number;
+  notificationsMuted?: boolean;
 }
 
 export interface Settings {
@@ -285,7 +288,30 @@ function sanitizeServerAvailabilityRecord(value: unknown): ServerAvailabilityRec
     return [{ chatId: target.chatId, threadId: target.threadId }];
   });
 
-  return { serverId, unavailableSince, lastError, notificationTargets };
+  const nextNotificationAt =
+    typeof value.nextNotificationAt === "string" &&
+    Number.isFinite(Date.parse(value.nextNotificationAt))
+      ? value.nextNotificationAt
+      : undefined;
+  const notificationIntervalMs =
+    typeof value.notificationIntervalMs === "number" &&
+    Number.isInteger(value.notificationIntervalMs) &&
+    value.notificationIntervalMs > 0 &&
+    value.notificationIntervalMs <= 12 * 60 * 60 * 1000
+      ? value.notificationIntervalMs
+      : undefined;
+  const notificationsMuted =
+    typeof value.notificationsMuted === "boolean" ? value.notificationsMuted : undefined;
+
+  return {
+    serverId,
+    unavailableSince,
+    lastError,
+    notificationTargets,
+    ...(nextNotificationAt !== undefined ? { nextNotificationAt } : {}),
+    ...(notificationIntervalMs !== undefined ? { notificationIntervalMs } : {}),
+    ...(notificationsMuted !== undefined ? { notificationsMuted } : {}),
+  };
 }
 
 function cloneModelInfo(model: ModelInfo): ModelInfo {
@@ -2003,6 +2029,21 @@ export function setServerUnavailable(record: ServerAvailabilityRecord): void {
   currentSettings.unavailableServers ??= {};
   currentSettings.unavailableServers[record.serverId] = cloneServerAvailabilityRecord(record);
   void writeSettingsFile(currentSettings);
+}
+
+export function muteServerAvailabilityNotifications(serverId: string): boolean {
+  const unavailableServers = currentSettings.unavailableServers;
+  const record = unavailableServers?.[serverId];
+  if (!unavailableServers || !record) {
+    return false;
+  }
+
+  unavailableServers[serverId] = {
+    ...record,
+    notificationsMuted: true,
+  };
+  void writeSettingsFile(currentSettings);
+  return true;
 }
 
 export function clearServerUnavailable(serverId: string): void {

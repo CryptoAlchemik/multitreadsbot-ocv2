@@ -229,6 +229,7 @@ Open tasks for upcoming iterations:
 - [x] Scoped routing for multi-server projects, sessions, and events
 - [x] Staging/Prod stage policies and confirmation gates
 - [x] Document Windows/Linux OS-managed SSH reverse-tunnel startup and recovery options for a home OpenCode server behind NAT (guidance only; runtime remains environment-specific and unverified)
+- [ ] Add one-minute remote API monitoring with exponential DOWN reminders capped at 12 hours and per-incident mute button; always notify on recovery
 - [ ] Bot-managed tunnel lifecycle, automated restricted-account provisioning, and production SSH policy/runtime verification
 - [x] Orchestration mode per scope (orchestrator system prompt, subagent model, permission presets)
 - [x] Pin the selected project (name + worktree path) in General

@@ -36,7 +36,7 @@ describe("server-monitor/runtime", () => {
     notify.mockReset();
   });
 
-  it("records the first remote-server health result without notifying", async () => {
+  it("records a healthy first probe without notifying", async () => {
     checkHealth.mockResolvedValue(true);
     const runtime = createServerMonitorRuntime({
       listServers: async () => [localServer, remoteServer],
@@ -141,5 +141,81 @@ describe("server-monitor/runtime", () => {
     await firstCheck;
 
     expect(checkHealth).toHaveBeenCalledOnce();
+  });
+
+  it("notifies immediately when the first startup probe is unhealthy", async () => {
+    checkHealth.mockResolvedValueOnce(false);
+    const runtime = createServerMonitorRuntime({
+      listServers: async () => [remoteServer],
+      checkHealth,
+      notify,
+    });
+
+    await runtime.runCheck();
+
+    expect(notify).toHaveBeenCalledWith({ kind: "down", server: remoteServer });
+  });
+
+  it("repeats a down alert when the persisted deadline is due and doubles its interval", async () => {
+    let availability = {
+      serverId: remoteServer.id,
+      unavailableSince: "2026-09-03T12:00:00.000Z",
+      lastError: "Health check failed",
+      notificationTargets: [],
+      nextNotificationAt: "2026-09-03T12:01:00.000Z",
+      notificationIntervalMs: 60_000,
+      notificationsMuted: false,
+    };
+    const setAvailability = vi.fn((record) => {
+      availability = record;
+    });
+    checkHealth.mockResolvedValue(false);
+    const runtime = createServerMonitorRuntime({
+      listServers: async () => [remoteServer],
+      checkHealth,
+      notify,
+      now: () => Date.parse("2026-09-03T12:01:00.000Z"),
+      getAvailability: () => availability,
+      setAvailability,
+    });
+
+    await runtime.runCheck();
+
+    expect(notify).toHaveBeenCalledWith({ kind: "down", server: remoteServer, reminder: true });
+    expect(setAvailability).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notificationIntervalMs: 120_000,
+        nextNotificationAt: "2026-09-03T12:03:00.000Z",
+      }),
+    );
+  });
+
+  it("does not repeat a muted outage and still notifies recovery", async () => {
+    const availability = {
+      serverId: remoteServer.id,
+      unavailableSince: "2026-09-03T12:00:00.000Z",
+      lastError: "Health check failed",
+      notificationTargets: [],
+      nextNotificationAt: "2026-09-03T12:01:00.000Z",
+      notificationIntervalMs: 60_000,
+      notificationsMuted: true,
+    };
+    const clearAvailability = vi.fn();
+    checkHealth.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const runtime = createServerMonitorRuntime({
+      listServers: async () => [remoteServer],
+      checkHealth,
+      notify,
+      now: () => Date.parse("2026-09-03T12:10:00.000Z"),
+      getAvailability: () => availability,
+      clearAvailability,
+    });
+
+    await runtime.runCheck();
+    await runtime.runCheck();
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({ kind: "up", server: remoteServer });
+    expect(clearAvailability).toHaveBeenCalledWith(remoteServer.id);
   });
 });

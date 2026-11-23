@@ -2,7 +2,12 @@ import type { Bot, Context } from "grammy";
 import { config } from "../config.js";
 import { loadServerRegistry } from "../server/registry.js";
 import { getClientForServer } from "../server/client-scope.js";
-import { getKnownGroupChatIds } from "../settings/manager.js";
+import {
+  clearServerUnavailable,
+  getKnownGroupChatIds,
+  getServerAvailability,
+  setServerUnavailable,
+} from "../settings/manager.js";
 import { runBiohackingFailoverCheck } from "./failover.js";
 import { notifyServerHealthTransition } from "./notifier.js";
 import { createServerMonitorRuntime } from "./runtime.js";
@@ -57,6 +62,10 @@ export function createAppServerMonitorRuntime(bot: Bot<Context>): ServerMonitorR
       });
     },
     biohackingServerId: config.serverMonitor.biohackingServerId,
-    intervalMs: config.serverMonitor.intervalMs,
+    intervalMs: 60_000,
+    getAvailability: getServerAvailability,
+    setAvailability: setServerUnavailable,
+    clearAvailability: clearServerUnavailable,
+    now: Date.now,
   });
 }
