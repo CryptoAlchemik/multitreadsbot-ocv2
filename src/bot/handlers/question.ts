@@ -888,12 +888,7 @@ function isActiveFormQuestion(question: Question, scopeKey: string): boolean {
 }
 
 function formatQuestionText(
-  question: {
-    header: string;
-    question: string;
-    multiple?: boolean;
-    placeholder?: string;
-  },
+  question: Question,
   scopeKey: string,
 ): string {
   const currentIndex = questionManager.getCurrentIndex(scopeKey);
@@ -905,7 +900,14 @@ function formatQuestionText(
   const multiple = question.multiple ? t("question.multi_hint") : "";
   const placeholder = question.placeholder ? `\n\n${question.placeholder}` : "";
   const detached = questionManager.isDetached(scopeKey) ? `\n\n${t("question.detached_notice")}` : "";
-  const text = `${header}${question.question}${placeholder}${multiple}${detached}`;
+  const options = question.type === "boolean" ? BOOLEAN_OPTIONS : question.options;
+  const useNumberedOptions = options.some((option) =>
+    getUntruncatedButtonText(option.label, option.description, "").length > MAX_BUTTON_LENGTH,
+  );
+  const optionList = useNumberedOptions
+    ? `\n\n${options.map((option, index) => `${index + 1}. ${option.label}${option.description ? ` - ${option.description}` : ""}`).join("\n")}`
+    : "";
+  const text = `${header}${question.question}${optionList}${placeholder}${multiple}${detached}`;
   return text.length > MAX_QUESTION_TEXT_LENGTH
     ? `${text.slice(0, MAX_QUESTION_TEXT_LENGTH - 1)}…`
     : text;
@@ -921,10 +923,18 @@ function buildQuestionKeyboard(
 
   const options = question.type === "boolean" ? BOOLEAN_OPTIONS : question.options;
   const buttonLabels = getDistinctButtonLabels(options);
+  const ordinaryButtonTexts = options.map((option, index) => {
+    const icon = selectedOptions.has(index) ? "✅ " : "";
+    return formatButtonText(buttonLabels[index] ?? option.label, option.description, icon);
+  });
+  const useNumberedOptions = options.some((option) =>
+    getUntruncatedButtonText(option.label, option.description, "").length > MAX_BUTTON_LENGTH,
+  );
   options.forEach((option, index) => {
     const isSelected = selectedOptions.has(index);
-    const icon = isSelected ? "✅ " : "";
-    const buttonText = formatButtonText(buttonLabels[index] ?? option.label, option.description, icon);
+    const buttonText = useNumberedOptions
+      ? `${isSelected ? "✅ " : ""}${index + 1}`
+      : ordinaryButtonTexts[index] ?? formatButtonText(buttonLabels[index] ?? option.label, option.description, "");
     keyboard.text(buttonText, `question:select:${questionIndex}:${index}`).row();
   });
 
@@ -959,13 +969,20 @@ function truncateButtonLabel(label: string): string {
 }
 
 function formatButtonText(label: string, description: string, icon: string): string {
+  const text = getUntruncatedButtonText(label, description, icon);
+
+  if (text.length > MAX_BUTTON_LENGTH) {
+    return text.substring(0, MAX_BUTTON_LENGTH - 3) + "...";
+  }
+
+  return text;
+}
+
+function getUntruncatedButtonText(label: string, description: string, icon: string): string {
   let text = `${icon}${label}`;
   if (description && icon === "") {
     text += ` - ${description}`;
   }
-
-  text = truncateButtonLabel(text);
-
   return text;
 }
 
