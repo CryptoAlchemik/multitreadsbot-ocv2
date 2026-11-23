@@ -21,6 +21,7 @@ const INLINE_MENU_KINDS = [
   "ls",
   "mcps",
   "orchestration",
+  "subagents",
 ] as const;
 
 export type InlineMenuKind = (typeof INLINE_MENU_KINDS)[number];
@@ -129,10 +130,34 @@ function restoreSuspendedInteraction(scopeKey: string, state: InteractionState |
   );
 }
 
+export function hasInlineMenuCancelButton(
+  keyboard: InlineKeyboard,
+  menuKind?: InlineMenuKind,
+): boolean {
+  return keyboard.inline_keyboard.some((row) =>
+    row.some((btn) => {
+      if (!("callback_data" in btn) || typeof btn.callback_data !== "string") {
+        return false;
+      }
+      if (menuKind) {
+        return btn.callback_data === getInlineCancelCallbackData(menuKind);
+      }
+      return (
+        btn.callback_data.startsWith(INLINE_MENU_CANCEL_PREFIX) ||
+        btn.callback_data === LEGACY_CONTEXT_CANCEL_CALLBACK
+      );
+    }),
+  );
+}
+
 export function appendInlineMenuCancelButton(
   keyboard: InlineKeyboard,
   menuKind: InlineMenuKind,
 ): InlineKeyboard {
+  if (hasInlineMenuCancelButton(keyboard, menuKind)) {
+    return keyboard;
+  }
+
   while (
     keyboard.inline_keyboard.length > 0 &&
     keyboard.inline_keyboard[keyboard.inline_keyboard.length - 1].length === 0

@@ -39,6 +39,7 @@ export const BOT_COMMAND = {
   DEVOPS_REPORT: "devops_report",
   QUOTAS: "quotas",
   ORCHESTRATOR: "orchestrator",
+  SUBAGENTS: "subagents",
   WHISPER: "whisper",
   WHISPER_BOOK: "whisper_book",
   WHISPER_MODEL: "whisper_model",

@@ -43,6 +43,7 @@ export const ru: I18nDictionary = {
   "cmd.description.devops_report": "Посмотреть отчет DevOps системы",
   "cmd.description.quotas": "Расход токенов, попадания в квоту и аккаунты CLIProxy",
   "cmd.description.orchestrator": "Глобальный оркестратор: проекты, квоты провайдеров, приоритеты",
+  "cmd.description.subagents": "Список субагентов текущей сессии топика",
 
   "last.assistant_fragment_title": "Фрагмент ответа LLM на запрос:",
   "last.user_fragment_title": "Фрагмент сообщения пользователя:",
@@ -465,6 +466,16 @@ export const ru: I18nDictionary = {
   "sessions.preview.agent": "Агент:",
   "sessions.resume.assistant_title": "Последнее сообщение агента:",
   "sessions.resume.last_turn_title": "Последнее видимое сообщение:",
+
+  "subagents.topic_only": "⚠️ Команда /subagents доступна только внутри топика сессии.",
+  "subagents.no_session": "⚠️ В этом топике нет активной сессии.",
+  "subagents.empty": "📭 Для этой сессии субагенты не найдены.",
+  "subagents.title": "🤖 Субагенты ({count}):",
+  "subagents.topic_created": "✅ Создан лайв-топик для субагента: {title}\n{url}",
+  "subagents.topic_linked": "🔗 Лайв-топик субагента: {title}\n{url}",
+  "subagents.topic_create_error": "Не удалось создать топик для субагента.",
+  "subagents.history_empty": "Сообщения для этого субагента не найдены.",
+  "subagents.capped": "Показаны первые {count} из {total} субагентов.",
 
   "last.title": "Последнее сообщение:",
   "last.session_not_selected": "📋 Сессия не выбрана. Сначала используйте /sessions или /new.",
