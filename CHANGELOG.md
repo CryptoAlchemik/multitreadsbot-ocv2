@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.59.0] - 2026-11-23
 
+Commits: `5a9c561`, `a8f3839`
+
 ### Changed
 
 - List sessions across Git worktrees
