@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-11-23
+
+### Added
+
+- Browse sessions by time period and manage subagents from Telegram
+
 ## [0.56.0] - 2026-11-21
 
 Commits: `e3130e6`, `9774334`
@@ -661,7 +667,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.55.0...v0.56.0
 [0.55.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.2...v0.55.0
 [0.54.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.54.1...v0.54.2
