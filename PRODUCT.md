@@ -228,7 +228,8 @@ Open tasks for upcoming iterations:
 - [x] Config-driven process status validation and stack supervisor metrics
 - [x] Scoped routing for multi-server projects, sessions, and events
 - [x] Staging/Prod stage policies and confirmation gates
-- [ ] Future SSH tunnel mode configuration waitlist
+- [x] Document Windows/Linux OS-managed SSH reverse-tunnel startup and recovery options for a home OpenCode server behind NAT (guidance only; runtime remains environment-specific and unverified)
+- [ ] Bot-managed tunnel lifecycle, automated restricted-account provisioning, and production SSH policy/runtime verification
 - [x] Orchestration mode per scope (orchestrator system prompt, subagent model, permission presets)
 - [x] Pin the selected project (name + worktree path) in General
 
