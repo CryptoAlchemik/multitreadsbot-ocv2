@@ -2,6 +2,8 @@
 
 This guide connects a home OpenCode server behind NAT or a changing public IP to the existing central Telegram bot. The home computer initiates the SSH connection, so no inbound port is opened on the home router. The bot uses the existing server API client; it does not install software, run commands, or start/stop OpenCode on the home computer.
 
+The central bot monitors API health for every enabled server it classifies as remote once per minute. It sends a DOWN alert when an outage is detected, then reminder alerts after 1, 2, 4, 8… minutes, capped at 12 hours. The DOWN message has a button to mute repeats for that outage; a recovery alert is always sent and the next outage alerts normally. Monitoring proves OpenCode API reachability, not SSH process state.
+
 ## What runs where
 
 - **Home:** a continuously running SSH **client** (`ssh`) requests one reverse TCP forward to the central host. A standard OS task/service manager starts it at boot and restarts it when its process exits.

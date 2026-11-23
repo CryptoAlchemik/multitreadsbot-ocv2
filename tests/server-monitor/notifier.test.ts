@@ -71,9 +71,52 @@ describe("server-monitor/notifier", () => {
       expect.objectContaining({
         chatId: -1003651303787,
         text: expect.stringContaining("OpenCode her"),
-        options: {},
+        options: expect.objectContaining({ reply_markup: expect.anything() }),
         format: "raw",
       }),
+    );
+  });
+
+  it("adds an incident mute button to down notifications only", async () => {
+    await notifyServerHealthTransition(
+      { kind: "down", server },
+      {
+        api: {} as never,
+        sendText: sendBotTextMock,
+        resolvePrimaryChatId: () => -1003651303787,
+      },
+    );
+
+    expect(sendBotTextMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          reply_markup: expect.objectContaining({
+            inline_keyboard: expect.arrayContaining([
+              expect.arrayContaining([
+                expect.objectContaining({
+                  text: expect.any(String),
+                  callback_data: `server-monitor:mute:${server.id}`,
+                }),
+              ]),
+            ]),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("does not add a mute button to recovery notifications", async () => {
+    await notifyServerHealthTransition(
+      { kind: "up", server },
+      {
+        api: {} as never,
+        sendText: sendBotTextMock,
+        resolvePrimaryChatId: () => -1003651303787,
+      },
+    );
+
+    expect(sendBotTextMock).toHaveBeenCalledWith(
+      expect.objectContaining({ options: {} }),
     );
   });
 

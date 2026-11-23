@@ -96,7 +96,7 @@ Run `tests/server-monitor/runtime.test.ts`; verify deterministic schedule, no ov
 **Files:**
 - Modify: `src/server-monitor/notifier.ts`
 - Modify or create: bot callback dispatch / `src/server-monitor/mute-handler.ts`
-- Modify: `src/bot/index.ts` only to register the focused callback if necessary
+- Modify: `src/bot/index.ts` to register the callback
 - Tests: `tests/server-monitor/notifier.test.ts` and focused callback test
 
 **Interfaces:**

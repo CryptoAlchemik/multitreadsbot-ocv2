@@ -10,6 +10,9 @@ import type { ServerConfig } from "../../src/server/types.js";
 const mocked = vi.hoisted(() => ({
   getClientForServerMock: vi.fn(),
   getKnownGroupChatIdsMock: vi.fn(),
+  getServerAvailabilityMock: vi.fn(),
+  setServerUnavailableMock: vi.fn(),
+  clearServerUnavailableMock: vi.fn(),
   loadServerRegistryMock: vi.fn(),
 }));
 
@@ -19,6 +22,9 @@ vi.mock("../../src/server/client-scope.js", () => ({
 
 vi.mock("../../src/settings/manager.js", () => ({
   getKnownGroupChatIds: mocked.getKnownGroupChatIdsMock,
+  getServerAvailability: mocked.getServerAvailabilityMock,
+  setServerUnavailable: mocked.setServerUnavailableMock,
+  clearServerUnavailable: mocked.clearServerUnavailableMock,
 }));
 
 vi.mock("../../src/server/registry.js", () => ({
@@ -99,5 +105,6 @@ describe("server-monitor/index", () => {
     expect(typeof runtime.start).toBe("function");
     expect(typeof runtime.stop).toBe("function");
     expect(typeof runtime.runCheck).toBe("function");
+    expect(mocked.getServerAvailabilityMock).not.toHaveBeenCalled();
   });
 });
