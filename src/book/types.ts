@@ -73,6 +73,8 @@ export interface BookState {
   finalAlbumComplete?: boolean;
   telegramChapterAudio?: TelegramChapterAudio[];
   telegramChapterAudioState?: Record<number, TelegramChapterAudioState>;
+  telegramChapterAudioSentGroups?: number[];
+  telegramChapterAudioDeliveryAmbiguous?: boolean;
   sendIntermediateParts?: boolean;
   menuMessageId?: number;
   updatedAt: number;
