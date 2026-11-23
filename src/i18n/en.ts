@@ -42,6 +42,7 @@ export const en = {
   "cmd.description.devops_report": "View full DevOps system report",
   "cmd.description.quotas": "Token usage, quota hits and CLIProxy accounts",
   "cmd.description.orchestrator": "Global orchestrator: projects, provider quotas, priorities",
+  "cmd.description.subagents": "List subagents for current topic session",
 
   "last.assistant_fragment_title": "LLM answer fragment for request:",
   "last.user_fragment_title": "User message fragment:",
@@ -516,6 +517,16 @@ export const en = {
   "sessions.preview.agent": "Agent:",
   "sessions.resume.assistant_title": "Last agent message:",
   "sessions.resume.last_turn_title": "Last visible message:",
+
+  "subagents.topic_only": "⚠️ /subagents is only available within a session topic.",
+  "subagents.no_session": "⚠️ No active session in this topic.",
+  "subagents.empty": "📭 No subagents found for this session.",
+  "subagents.title": "🤖 Subagents ({count}):",
+  "subagents.topic_created": "✅ Created live topic for subagent: {title}\n{url}",
+  "subagents.topic_linked": "🔗 Live topic for subagent: {title}\n{url}",
+  "subagents.topic_create_error": "Failed to create forum topic for subagent.",
+  "subagents.history_empty": "No messages found for this subagent.",
+  "subagents.capped": "Showing first {count} of {total} subagents.",
 
   "last.title": "Latest message:",
   "last.session_not_selected": "📋 No session selected. Use /sessions or /new first.",

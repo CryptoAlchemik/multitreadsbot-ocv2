@@ -53,6 +53,14 @@ import { buildTopicThreadLink } from "../utils/topic-link.js";
 import { getClientForScope } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
 import type { OpenCodeClientV2 } from "../../opencode/client.js";
+import { createProjectInfoFromWorktree } from "../../project/manager.js";
+import { parseSessionPeriod, type SessionPeriod } from "../../session/periods.js";
+import {
+  buildServerSessionsKeyboard,
+  loadServerSessionsForPeriod,
+  parsePeriodCallback,
+  SESSION_PERIOD_CALLBACK_PREFIX,
+} from "./session-periods-menu.js";
 import {
   loadLastAssistantMessage,
   loadLastVisibleTurn,
@@ -60,6 +68,7 @@ import {
   type SessionHistoryClient,
   type SessionHistoryItem,
 } from "../../session/history.js";
+import { isTelegramMessageNotModifiedError } from "../utils/send-with-markdown-fallback.js";
 
 const SESSION_CALLBACK_PREFIX = "session:";
 const SESSION_PAGE_CALLBACK_PREFIX = "session:page:";
@@ -116,6 +125,10 @@ function parseSessionIdCallback(data: string): string | null {
   }
 
   if (data.startsWith(SESSION_ARCHIVED_PAGE_CALLBACK_PREFIX)) {
+    return null;
+  }
+
+  if (data.startsWith(SESSION_PERIOD_CALLBACK_PREFIX)) {
     return null;
   }
 
@@ -289,16 +302,28 @@ export async function sessionsCommand(ctx: CommandContext<Context>) {
     }
 
     const pageSize = config.bot.sessionsListLimit;
-    const currentProject = getCurrentProject(scopeKey);
+    const { client, server } = await getClientForScope(scopeKey);
 
+    if (isGeneralForumScope(ctx)) {
+      const args = ctx.match?.trim() || "";
+      const period: SessionPeriod = parseSessionPeriod(args) ?? "now";
+      const pageData = await loadServerSessionsForPeriod(client, period, 0, pageSize);
+      const keyboard = buildServerSessionsKeyboard(pageData, pageSize);
+
+      await replyWithInlineMenu(ctx, {
+        menuKind: "session",
+        text: `${t("sessions.select")}\n\n${formatServerLabel(server)}`,
+        keyboard,
+      });
+      return;
+    }
+
+    const currentProject = getCurrentProject(scopeKey);
     if (!currentProject) {
       await ctx.reply(t("sessions.project_not_selected"));
       return;
     }
 
-    logger.debug(`[Sessions] Fetching sessions for directory: ${currentProject.worktree}`);
-
-    const { client, server } = await getClientForScope(scopeKey);
     const firstPage = await loadSessionPage(client, currentProject.worktree, 0, pageSize, false);
 
     logger.debug(`[Sessions] Found ${firstPage.sessions.length} sessions on page 1`);
@@ -334,6 +359,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
   }
 
   const pageRequest = parseSessionPageCallback(callbackQuery.data);
+  const periodRequest = parsePeriodCallback(callbackQuery.data);
   const sessionId = parseSessionIdCallback(callbackQuery.data);
 
   const isActiveMenu = await ensureActiveInlineMenu(ctx, "session");
@@ -342,9 +368,40 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
   }
 
   try {
+    if (periodRequest !== null) {
+      try {
+        const pageSize = config.bot.sessionsListLimit;
+        const { client, server } = await getClientForScope(scopeKey);
+        const pageData = await loadServerSessionsForPeriod(
+          client,
+          periodRequest.period,
+          periodRequest.page,
+          pageSize,
+        );
+        const keyboard = buildServerSessionsKeyboard(pageData, pageSize);
+        await ctx.editMessageText(
+          `${t("sessions.select")}\n\n${formatServerLabel(server)}`,
+          {
+            reply_markup: keyboard,
+          },
+        );
+        await ctx.answerCallbackQuery();
+      } catch (error) {
+        if (isTelegramMessageNotModifiedError(error)) {
+          logger.debug("[Sessions] Period page edit ignored: message is not modified");
+          await ctx.answerCallbackQuery();
+          return true;
+        }
+        logger.error("[Sessions] Error loading server sessions period page:", error);
+        await ctx.answerCallbackQuery({ text: t("sessions.page_load_error_callback") });
+      }
+
+      return true;
+    }
+
     const currentProject = getCurrentProject(scopeKey);
 
-    if (!currentProject) {
+    if (!currentProject && !isGeneralForumScope(ctx)) {
       clearInteractionWithScope("session_select_project_missing", scopeKey);
       await ctx.answerCallbackQuery();
       await ctx.reply(
@@ -355,6 +412,9 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     }
 
     if (pageRequest !== null) {
+      if (!currentProject) {
+        return true;
+      }
       try {
         const pageSize = config.bot.sessionsListLimit;
         const { client, server } = await getClientForScope(scopeKey);
@@ -400,13 +460,44 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
     if (inGeneralForum && ctx.chat) {
       const existingBinding = getTopicBindingBySessionId(session.id);
       if (existingBinding && existingBinding.chatId === ctx.chat.id) {
+        summaryAggregator.setSession({ serverId, sessionId: session.id });
+        clearInteractionWithScope(INTERACTION_CLEAR_REASON.SESSION_SWITCHED, scopeKey);
+        clearInteractionWithScope(INTERACTION_CLEAR_REASON.SESSION_SWITCHED, existingBinding.scopeKey);
+
+        const projectInfo =
+          currentProject && currentProject.worktree === session.location.directory
+            ? { ...currentProject, serverId }
+            : createProjectInfoFromWorktree(session.location.directory, serverId);
+        setCurrentProject(projectInfo, existingBinding.scopeKey);
+        const sessionInfo: SessionInfo = {
+          serverId,
+          id: session.id,
+          title: sessionTitle,
+          directory: session.location.directory,
+        };
+        setCurrentSession(sessionInfo, existingBinding.scopeKey);
+
+        safeBackgroundTask({
+          taskName: "sessions.sendPreviewReusedTopic",
+          task: () =>
+            sendSessionPreview(
+              ctx.api,
+              ctx.chat!.id,
+              existingBinding.threadId,
+              null,
+              sessionTitle,
+              session.id,
+              session.location.directory,
+              client,
+            ),
+        });
+
         const existingLink = buildTopicThreadLink(ctx.chat, existingBinding.threadId);
         if (existingLink) {
-          clearInteractionWithScope(INTERACTION_CLEAR_REASON.SESSION_SWITCHED, scopeKey);
           await ctx.answerCallbackQuery();
           await ctx.reply(
             `${t(BOT_I18N_KEY.SESSIONS_BOUND_TOPIC_LINK, {
-              title: session.title,
+              title: sessionTitle,
               topic: existingBinding.topicName ?? String(existingBinding.threadId),
               url: existingLink,
             })}\n${formatServerLabel(server)}`,
@@ -417,10 +508,14 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         }
       }
 
+      const projectInfo =
+        currentProject && currentProject.worktree === session.location.directory
+          ? { ...currentProject, serverId }
+          : createProjectInfoFromWorktree(session.location.directory, serverId);
       const topicTitle = formatTopicTitle(
         sessionTitle,
         sessionTitle,
-        getProjectTag(serverId, currentProject.worktree),
+        getProjectTag(serverId, projectInfo.worktree),
       );
       const createdTopic = await ctx.api.createForumTopic(ctx.chat.id, topicTitle, {
         icon_color: TOPIC_COLORS.BLUE,
@@ -437,14 +532,14 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         serverId,
         id: session.id,
         title: sessionTitle,
-        directory: currentProject.worktree,
+        directory: projectInfo.worktree,
       };
 
-      setCurrentProject({ ...currentProject, serverId }, topicScopeKey);
+      setCurrentProject(projectInfo, topicScopeKey);
       setCurrentSession(sessionInfo, topicScopeKey);
       setCurrentAgent(await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey), topicScopeKey);
       setCurrentModel(
-        await syncModelFromSession(topicScopeKey, sessionInfo, currentProject.worktree, scopeKey),
+        await syncModelFromSession(topicScopeKey, sessionInfo, projectInfo.worktree, scopeKey),
         topicScopeKey,
       );
       const generalOrchestration = getOrchestrationSettings(scopeKey);
@@ -458,8 +553,8 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         chatId: ctx.chat.id,
         threadId: topicThreadId,
         sessionId: session.id,
-        projectId: currentProject.id,
-        projectWorktree: currentProject.worktree,
+        projectId: projectInfo.id,
+        projectWorktree: projectInfo.worktree,
         topicName: topicTitle,
         status: TOPIC_SESSION_STATUS.ACTIVE,
       });
@@ -478,7 +573,7 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         await pinnedMessageManager.onSessionChange(session.id, sessionTitle, topicScopeKey);
         await pinnedMessageManager.loadContextFromHistory(
           session.id,
-          currentProject.worktree,
+          projectInfo.worktree,
           topicScopeKey,
         );
       } catch (err) {
@@ -511,6 +606,21 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         },
       );
 
+      safeBackgroundTask({
+        taskName: "sessions.sendPreviewCreatedTopic",
+        task: () =>
+          sendSessionPreview(
+            ctx.api,
+            ctx.chat!.id,
+            topicThreadId,
+            null,
+            sessionTitle,
+            session.id,
+            projectInfo.worktree,
+            client,
+          ),
+      });
+
       const topicLink = buildTopicThreadLink(ctx.chat, topicThreadId);
       if (!topicLink) {
         throw new Error("Unable to build topic link");
@@ -526,6 +636,16 @@ export async function handleSessionSelect(ctx: Context): Promise<boolean> {
         getThreadSendOptions(scope?.threadId ?? null),
       );
       await ctx.deleteMessage().catch(() => {});
+      return true;
+    }
+
+    if (!currentProject) {
+      clearInteractionWithScope("session_select_project_missing", scopeKey);
+      await ctx.answerCallbackQuery();
+      await ctx.reply(
+        t("sessions.select_project_first"),
+        getThreadSendOptions(scope?.threadId ?? null),
+      );
       return true;
     }
 

@@ -17,6 +17,7 @@ import {
   VARIANT_BUTTON_TEXT_PATTERN,
 } from "./message-patterns.js";
 import { sessionsCommand, handleSessionSelect } from "./commands/sessions.js";
+import { subagentsCommand, handleSubagentCallback } from "./commands/subagents.js";
 import { createNewCommand } from "./commands/new.js";
 import { projectsCommand, handleProjectSelect } from "./commands/projects.js";
 import { handleWorktreeCallback, worktreeCommand } from "./commands/worktree.js";
@@ -1923,6 +1924,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.TASK, taskCommand);
   bot.command(BOT_COMMAND.TASKLIST, taskListCommand);
   bot.command(BOT_COMMAND.SESSIONS, sessionsCommand);
+  bot.command(BOT_COMMAND.SUBAGENTS, subagentsCommand);
   bot.command(BOT_COMMAND.NEW, createNewCommand({ ensureEventSubscription }));
   bot.command(BOT_COMMAND.END, endCommand);
   bot.command(BOT_COMMAND.ABORT, abortCommand);
@@ -2011,6 +2013,7 @@ export function createBot(): Bot<Context> {
       const handledRemoteSe = await handleRemoteSeCallback(ctx, { ensureEventSubscription });
       const handledQuotas = await handleQuotasCallback(ctx);
       const handledOrchestrator = await handleOrchestratorCallback(ctx, orchestratorCommandDeps);
+      const handledSubagent = await handleSubagentCallback(ctx);
       let handledDevops = false;
       const callbackData = ctx.callbackQuery?.data;
       if (callbackData?.startsWith("devops:")) {
@@ -2061,7 +2064,8 @@ export function createBot(): Bot<Context> {
         !handledRemoteSe &&
         !handledDevops &&
         !handledQuotas &&
-        !handledOrchestrator
+        !handledOrchestrator &&
+        !handledSubagent
       ) {
         logger.debug("Unknown callback query:", ctx.callbackQuery?.data);
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });

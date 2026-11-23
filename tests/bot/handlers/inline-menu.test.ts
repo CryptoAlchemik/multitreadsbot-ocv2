@@ -71,6 +71,37 @@ describe("bot/handlers/inline-menu", () => {
     expect(getCallbackData(keyboard.inline_keyboard[1]?.[0])).toBe("inline:cancel:project");
   });
 
+  it("does not add duplicate cancel button when keyboard already has one", () => {
+    const keyboard = new InlineKeyboard().text("Project A", "project:1");
+
+    appendInlineMenuCancelButton(keyboard, "project");
+    appendInlineMenuCancelButton(keyboard, "project");
+
+    const cancelButtons = keyboard.inline_keyboard
+      .flat()
+      .filter((btn) => getCallbackData(btn) === "inline:cancel:project");
+    expect(cancelButtons).toHaveLength(1);
+  });
+
+  it("replyWithInlineMenu does not add duplicate cancel button if keyboard already has one", async () => {
+    const ctx = createReplyContext(42, 99);
+    const keyboard = new InlineKeyboard().text("Model A", "model:openai:gpt-4o");
+    appendInlineMenuCancelButton(keyboard, "model");
+
+    await replyWithInlineMenu(ctx, {
+      menuKind: "model",
+      text: "Select model",
+      keyboard,
+    });
+
+    const [, options] = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0];
+    const replyMarkup = options.reply_markup as InlineKeyboard;
+    const cancelButtons = replyMarkup.inline_keyboard
+      .flat()
+      .filter((btn) => getCallbackData(btn) === "inline:cancel:model");
+    expect(cancelButtons).toHaveLength(1);
+  });
+
   it("replies with inline menu and registers active interaction state", async () => {
     const ctx = createReplyContext(42, 99);
     const keyboard = new InlineKeyboard().text("Model A", "model:openai:gpt-4o");

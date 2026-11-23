@@ -12,6 +12,7 @@ const mocked = vi.hoisted(() => ({
   sessionListMock: vi.fn(),
   scopedSessionListMock: vi.fn(),
   sessionGetMock: vi.fn(),
+  sessionActiveMock: vi.fn(),
   messageListMock: vi.fn(),
   scopedMessageListMock: vi.fn(),
   setCurrentProjectMock: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock("../../../src/server/client-scope.js", () => {
     session: {
       list: mocked.scopedSessionListMock,
       get: mocked.sessionGetMock,
+      active: mocked.sessionActiveMock,
     },
     message: {
       list: mocked.scopedMessageListMock,
@@ -56,6 +58,7 @@ vi.mock("../../../src/opencode/client.js", () => ({
     session: {
       list: mocked.sessionListMock,
       get: mocked.sessionGetMock,
+      active: mocked.sessionActiveMock,
     },
     message: {
       list: mocked.messageListMock,
@@ -242,6 +245,8 @@ describe("bot/commands/sessions", () => {
     mocked.scopedSessionListMock.mockImplementation((...args) => mocked.sessionListMock(...args));
     mocked.sessionGetMock.mockReset();
     mocked.sessionGetMock.mockResolvedValue(sessionInfo("Default Session"));
+    mocked.sessionActiveMock.mockReset();
+    mocked.sessionActiveMock.mockResolvedValue({});
     mocked.messageListMock.mockReset();
     mocked.scopedMessageListMock.mockReset();
     mocked.setCurrentProjectMock.mockReset();
@@ -653,5 +658,235 @@ describe("bot/commands/sessions", () => {
     expect(handled).toBe(true);
     expect(ctx.answerCallbackQuery).toHaveBeenCalled();
     expect(ctx.reply).not.toHaveBeenCalledWith(t("sessions.select_error"), expect.anything());
+  });
+
+  it("in General topic, offers periods and lists sessions across all projects on current server excluding archived", async () => {
+    const generalCtx = {
+      chat: { id: 111, type: "supergroup", is_forum: true },
+      message: { message_thread_id: 1 },
+      reply: vi.fn().mockResolvedValue({ message_id: 456 }),
+    } as unknown as Context;
+
+    const now = Date.now();
+    mocked.sessionListMock.mockResolvedValueOnce({
+      data: [
+        {
+          id: "s-active-1",
+          title: "Active task in proj A",
+          location: { directory: "/repo/a" },
+          time: { created: now - 30_000, updated: now - 10_000 },
+        },
+        {
+          id: "s-archived-1",
+          title: "Archived task",
+          location: { directory: "/repo/b" },
+          time: { created: now - 50_000, updated: now - 20_000, archived: now - 5000 },
+        },
+      ],
+      cursor: { next: null },
+    });
+    mocked.sessionActiveMock.mockResolvedValueOnce({
+      "s-active-1": { type: "running" },
+    });
+
+    await sessionsCommand(generalCtx as never);
+
+    expect(mocked.scopedSessionListMock).toHaveBeenCalledWith({
+      parentID: null,
+      limit: 100,
+    });
+
+    const replyCalls = (generalCtx.reply as ReturnType<typeof vi.fn>).mock.calls;
+    expect(replyCalls.length).toBe(1);
+    const options = replyCalls[0]?.[1] as {
+      reply_markup: { inline_keyboard: Array<Array<{ text: string; callback_data?: string }>> };
+    };
+    const keyboard = options.reply_markup.inline_keyboard;
+    expect(keyboard[0]?.length).toBe(4);
+    expect(keyboard[0]?.[0]?.callback_data).toBe("session:period:now:0");
+    expect(keyboard[0]?.[1]?.callback_data).toBe("session:period:1h:0");
+    expect(keyboard[0]?.[2]?.callback_data).toBe("session:period:3h:0");
+    expect(keyboard[0]?.[3]?.callback_data).toBe("session:period:24h:0");
+    expect(keyboard[1]?.[0]?.callback_data).toBe("session:s-active-1");
+    expect(keyboard.some((row) => row.some((btn) => btn.callback_data === "session:s-archived-1"))).toBe(false);
+  });
+
+  it("handles period callback to switch to 1h", async () => {
+    const now = Date.now();
+    mocked.sessionListMock.mockResolvedValueOnce({
+      data: [
+        {
+          id: "s-1h-1",
+          title: "Session 1h ago",
+          location: { directory: "/repo/c" },
+          time: { created: now - 1800_000, updated: now - 1800_000 },
+        },
+      ],
+      cursor: { next: null },
+    });
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+
+    startActiveSessionInlineMenu("111:1");
+    const ctx = createCallbackContext("session:period:1h:0", 456, true);
+    const handled = await handleSessionSelect(ctx);
+
+    expect(handled).toBe(true);
+    expect(ctx.editMessageText).toHaveBeenCalledTimes(1);
+    const [, editOptions] = (ctx.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      { reply_markup: { inline_keyboard: Array<Array<{ text: string; callback_data?: string }>> } },
+    ];
+    const keyboard = editOptions.reply_markup.inline_keyboard;
+    expect(keyboard[0]?.[1]?.text).toMatch(/•|\[/);
+    expect(keyboard[1]?.[0]?.callback_data).toBe("session:s-1h-1");
+  });
+
+  it("tolerates Telegram 'message is not modified' error for period callback without error", async () => {
+    mocked.sessionListMock.mockResolvedValueOnce({
+      data: [],
+      cursor: { next: null },
+    });
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+
+    startActiveSessionInlineMenu("111:1");
+    const ctx = createCallbackContext("session:period:now:0", 456, true);
+    (ctx.editMessageText as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error("Bad Request: message is not modified: content is identical"),
+    );
+
+    const handled = await handleSessionSelect(ctx);
+
+    expect(handled).toBe(true);
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
+    expect(ctx.answerCallbackQuery).not.toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.anything() }),
+    );
+  });
+
+  it("derives project info from session.location.directory when selecting session from another project in General", async () => {
+    mocked.currentProject = {
+      id: "project-stale",
+      worktree: "/stale-repo",
+    };
+    mocked.sessionGetMock.mockResolvedValueOnce({
+      id: "session-other",
+      title: "Other Project Session",
+      location: { directory: "/other-repo" },
+    });
+
+    const ctx = createCallbackContext("session:session-other", 456, true);
+    startActiveSessionInlineMenu("111:1");
+
+    await handleSessionSelect(ctx);
+
+    expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worktree: "/other-repo",
+        serverId: "staging",
+      }),
+      expect.any(String),
+    );
+    expect(mocked.registerTopicSessionBindingMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-other",
+        projectWorktree: "/other-repo",
+      }),
+    );
+  });
+
+  it("selecting a session in General reuses existing topic, shows latest message and routes subsequent updates", async () => {
+    mocked.sessionGetMock.mockResolvedValueOnce(
+      sessionInfo("Reused Topic Session", { location: { directory: "/repo/custom" } }),
+    );
+    mocked.scopedMessageListMock.mockResolvedValue({
+      data: [assistantMessage("Latest visible reply in topic", 2)],
+    });
+
+    const topicBinding = {
+      chatId: 111,
+      threadId: 555,
+      scopeKey: "111:555",
+      sessionId: "session-1",
+      topicName: "Existing Topic",
+    };
+    const { getTopicBindingBySessionId } = await import("../../../src/topic/manager.js");
+    (getTopicBindingBySessionId as ReturnType<typeof vi.fn>).mockReturnValueOnce(topicBinding);
+
+    startActiveSessionInlineMenu("111:1");
+    const ctx = createCallbackContext("session:session-1", 456, true);
+    const handled = await handleSessionSelect(ctx);
+
+    expect(handled).toBe(true);
+    // Sets session on summaryAggregator for subsequent updates routing
+    expect(mocked.setSummarySessionMock).toHaveBeenCalledWith({
+      serverId: "staging",
+      sessionId: "session-1",
+    });
+
+    // Shows latest visible message via sendSessionPreview
+    expect(mocked.safeBackgroundTaskMock).toHaveBeenCalled();
+    const queued = mocked.safeBackgroundTaskMock.mock.calls.find(
+      (c) => c[0]?.taskName === "sessions.sendPreviewReusedTopic",
+    )?.[0] as { task: () => Promise<void> } | undefined;
+    expect(queued).toBeDefined();
+    await queued?.task();
+
+    const sendMessageCalls = (ctx.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls;
+    const previewCall = sendMessageCalls.find(
+      (c) => typeof c[1] === "string" && (c[1] as string).includes("Latest visible reply in topic"),
+    );
+    expect(previewCall).toBeDefined();
+    expect(previewCall?.[2]).toMatchObject({ message_thread_id: 555 });
+  });
+
+  it("selecting a session in General creates bound topic, shows latest message and routes subsequent updates", async () => {
+    mocked.sessionGetMock.mockResolvedValueOnce(
+      sessionInfo("New Topic Session", { location: { directory: "/repo/custom" } }),
+    );
+    mocked.scopedMessageListMock.mockResolvedValue({
+      data: [assistantMessage("Latest visible reply in new topic", 2)],
+    });
+
+    const { getTopicBindingBySessionId } = await import("../../../src/topic/manager.js");
+    (getTopicBindingBySessionId as ReturnType<typeof vi.fn>).mockReturnValueOnce(null);
+
+    startActiveSessionInlineMenu("111:1");
+    const ctx = createCallbackContext("session:session-1", 456, true);
+    const handled = await handleSessionSelect(ctx);
+
+    expect(handled).toBe(true);
+    // Created forum topic
+    expect(ctx.api.createForumTopic).toHaveBeenCalledWith(
+      111,
+      expect.stringContaining("New Topic Session"),
+      expect.anything(),
+    );
+    // Bound topic registered
+    expect(mocked.registerTopicSessionBindingMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-1",
+        threadId: 999,
+      }),
+    );
+    // Sets session on summaryAggregator for subsequent updates routing
+    expect(mocked.setSummarySessionMock).toHaveBeenCalledWith({
+      serverId: "staging",
+      sessionId: "session-1",
+    });
+
+    // Shows latest visible message via sendSessionPreview
+    expect(mocked.safeBackgroundTaskMock).toHaveBeenCalled();
+    const queued = mocked.safeBackgroundTaskMock.mock.calls.find(
+      (c) => c[0]?.taskName === "sessions.sendPreviewCreatedTopic",
+    )?.[0] as { task: () => Promise<void> } | undefined;
+    expect(queued).toBeDefined();
+    await queued?.task();
+
+    const sendMessageCalls = (ctx.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls;
+    const previewCall = sendMessageCalls.find(
+      (c) => typeof c[1] === "string" && (c[1] as string).includes("Latest visible reply in new topic"),
+    );
+    expect(previewCall).toBeDefined();
+    expect(previewCall?.[2]).toMatchObject({ message_thread_id: 999 });
   });
 });
