@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-11-23
+
+### Fixed
+
+- Add persistent exponential DOWN reminders and per-outage mute for remote server monitoring
+
 ## [0.57.1] - 2026-11-23
 
 Commits: `50d4318`, `e625fd8`, `e69f5e9`
@@ -677,7 +683,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.57.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.57.1...v0.58.0
 [0.57.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.55.0...v0.56.0
