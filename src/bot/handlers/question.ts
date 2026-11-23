@@ -36,10 +36,72 @@ const MAX_QUESTION_SEND_RETRIES = 3;
 const MAX_CLOSED_FORM_IDS = 200;
 const closedFormIDs = new Set<string>();
 const SAFE_STRING_PATTERNS = new Map<string, RegExp>([["^[a-z]+$", /^[a-z]+$/]]);
+const QUESTION_REPOSITION_INTERVAL_MS = 180_000;
+const questionRepositionTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 type FormAnswerValue = SessionFormReplyInput["answer"][string];
 
 let promptFallbackDeps: ProcessPromptDeps | null = null;
+
+export function noteQuestionTopicMessage(chatId: number, threadId: number | null): void {
+  const scopeKey = getScopeKeyForTopic(chatId, threadId);
+  questionManager.markTopicMessageAfterQuestion(scopeKey);
+}
+
+function getScopeKeyForTopic(chatId: number, threadId: number | null): string {
+  return threadId === null ? `chat:${chatId}` : `${chatId}:${threadId}`;
+}
+
+function stopQuestionRepositioning(scopeKey: string): void {
+  const timer = questionRepositionTimers.get(scopeKey);
+  if (timer !== undefined) clearTimeout(timer);
+  questionRepositionTimers.delete(scopeKey);
+}
+
+function scheduleQuestionRepositioning(
+  bot: Context["api"],
+  chatId: number,
+  scopeKey: string,
+  threadId: number | null,
+): void {
+  stopQuestionRepositioning(scopeKey);
+  const timer = setTimeout(() => {
+    questionRepositionTimers.delete(scopeKey);
+    void repositionQuestionIfNeeded(bot, chatId, scopeKey, threadId);
+  }, QUESTION_REPOSITION_INTERVAL_MS);
+  timer.unref?.();
+  questionRepositionTimers.set(scopeKey, timer);
+}
+
+async function repositionQuestionIfNeeded(
+  bot: Context["api"],
+  chatId: number,
+  scopeKey: string,
+  threadId: number | null,
+): Promise<void> {
+  if (!questionManager.isActive(scopeKey) || !questionManager.consumeTopicMessageAfterQuestion(scopeKey)) return;
+  const messageIds = questionManager.getMessageIds(scopeKey);
+  const activeMessageId = questionManager.getActiveMessageId(scopeKey);
+  questionManager.clearActiveMessage(scopeKey);
+  questionManager.clearMessageIds(scopeKey);
+  if (activeMessageId === null) return;
+  try {
+    await showCurrentQuestion(bot, chatId, scopeKey, threadId);
+  } catch (error) {
+    questionManager.setActiveMessageId(activeMessageId, scopeKey);
+    for (const messageId of messageIds) questionManager.addMessageId(messageId, scopeKey);
+    logger.warn("[QuestionHandler] Could not repost active question", { scopeKey, error });
+    scheduleQuestionRepositioning(bot, chatId, scopeKey, threadId);
+    return;
+  }
+  await Promise.all(messageIds.map(async (messageId) => {
+    try {
+      await bot.deleteMessage(chatId, messageId);
+    } catch (error) {
+      logger.debug("[QuestionHandler] Could not delete previous question message", { scopeKey, messageId, error });
+    }
+  }));
+}
 
 /** Registers the prompt pipeline dependencies used to deliver answers of closed forms as messages. */
 export function setQuestionPromptDeps(deps: ProcessPromptDeps): void {
@@ -143,6 +205,7 @@ function clearQuestionState(reason: string, scopeKey: string, expectedRequestID:
     return;
   }
   clearQuestionInteraction(reason, scopeKey);
+  stopQuestionRepositioning(scopeKey);
   questionManager.clear(scopeKey);
 }
 
@@ -378,6 +441,7 @@ export async function showCurrentQuestion(
   threadId: number | null,
   ctx?: Context,
 ): Promise<void> {
+  stopQuestionRepositioning(scopeKey);
   const requestID = questionManager.getRequestID(scopeKey);
   let question = questionManager.getCurrentQuestion(scopeKey);
   while (question && isV2FormQuestion(question) && (question.type === "external" || !isActiveFormQuestion(question, scopeKey) || question.hidden || question.default !== undefined)) {
@@ -424,6 +488,7 @@ export async function showCurrentQuestion(
 
   questionManager.addMessageId(message.message_id, scopeKey);
   questionManager.setActiveMessageId(message.message_id, scopeKey);
+  scheduleQuestionRepositioning(bot, chatId, scopeKey, threadId);
   syncQuestionInteractionState(
     "callback",
     questionManager.getCurrentIndex(scopeKey),
@@ -702,6 +767,7 @@ export async function dismissQuestionRequest(
   }
 
   if (reason === "cancelled") {
+    stopQuestionRepositioning(scopeKey);
     if (questionManager.markDetached(scopeKey)) {
       logger.info(`[QuestionHandler] Detached question: formID=${formID}, scope=${scopeKey}`);
       await announceDetachedQuestion(api, scopeKey, formID);
@@ -759,6 +825,7 @@ async function releaseQuestion(
 ): Promise<void> {
   const formID = questionManager.getRequestID(scopeKey);
   const activeMessageId = questionManager.getActiveMessageId(scopeKey);
+  stopQuestionRepositioning(scopeKey);
   clearQuestionInteraction(reason, scopeKey);
   questionManager.clear(scopeKey);
 
