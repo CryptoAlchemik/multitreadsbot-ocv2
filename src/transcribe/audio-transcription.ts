@@ -15,6 +15,8 @@ import {
   GOOGLE_STT_MAX_EXTRACTED_AUDIO_BYTES,
   LOCAL_STT_MAX_EXTRACTED_AUDIO_BYTES,
 } from "./audio-extraction.js";
+import { transcribeAudioInChunks } from "./audio-chunk-transcription.js";
+import { AUDIO_CHUNK_LIMIT_SECONDS } from "./audio-chunking.js";
 
 const GOOGLE_STT_MAX_BYTES = GOOGLE_STT_MAX_EXTRACTED_AUDIO_BYTES;
 const execFileAsync = promisify(execFile);
@@ -23,6 +25,8 @@ export interface AudioTranscriptionDeps {
   readonly transcribeAudio: (audio: Buffer, filename: string, options?: TranscribeAudioOptions) => Promise<SttResult>;
   readonly extractAudio?: (source: string, destination: string) => Promise<void>;
   readonly readAudio?: (path: string) => Promise<Buffer>;
+  readonly probeDuration?: (path: string) => Promise<number>;
+  readonly extractSegment?: (source: string, destination: string, start: number, duration: number, maxBytes: number) => Promise<void>;
 }
 
 export async function transcribeDownloadedMedia(
@@ -43,16 +47,14 @@ export async function transcribeDownloadedMedia(
       )))(source, audioPath);
       const audioStat = await stat(audioPath);
       if (!audioStat.isFile() || audioStat.size === 0) throw new Error("Video contains no audio track");
-       const durationSeconds = await probeAudioDuration(audioPath);
+      const durationSeconds = await (deps.probeDuration ?? probeAudioDuration)(audioPath);
+      if (durationSeconds > (getSttSettings().provider === "google" ? 600 : AUDIO_CHUNK_LIMIT_SECONDS)) return transcribeAudioInChunks(audioPath, originalFilename, { transcribeAudio: deps.transcribeAudio, readAudio: deps.readAudio, probeDuration: async () => durationSeconds, extractSegment: deps.extractSegment });
       const actualOptions: TranscribeAudioOptions = { durationSeconds, timeoutMs: computeSttTimeoutMs(durationSeconds) };
-      if (getSttSettings().provider !== "google" && audioStat.size > LOCAL_STT_MAX_EXTRACTED_AUDIO_BYTES) {
+      if (audioStat.size > (getSttSettings().provider === "google" ? GOOGLE_STT_MAX_BYTES : LOCAL_STT_MAX_EXTRACTED_AUDIO_BYTES)) {
         throw new Error("Extracted audio exceeds the local STT memory safety limit");
       }
       if (getSttSettings().provider === "google" && durationSeconds > 600) {
         throw new Error("Extracted audio exceeds Google's 600 second limit");
-      }
-      if (getSttSettings().provider === "google" && audioStat.size > GOOGLE_STT_MAX_BYTES) {
-        throw new Error("Extracted audio exceeds Google's 14 MiB request limit");
       }
       return await deps.transcribeAudio(
         await (deps.readAudio ?? readFile)(audioPath),
@@ -62,8 +64,15 @@ export async function transcribeDownloadedMedia(
     }
 
     let actualOptions = options;
+    const sourceStat = await stat(source);
+    if (!sourceStat.isFile() || sourceStat.size === 0) throw new Error("Downloaded audio is empty or invalid");
+    const sourceDuration = await (deps.probeDuration ?? probeAudioDuration)(source);
+    if (sourceDuration > AUDIO_CHUNK_LIMIT_SECONDS) return transcribeAudioInChunks(source, originalFilename, { transcribeAudio: deps.transcribeAudio, readAudio: deps.readAudio, probeDuration: deps.probeDuration, extractSegment: deps.extractSegment });
+    if (sourceStat.size > (getSttSettings().provider === "google" ? GOOGLE_STT_MAX_BYTES : LOCAL_STT_MAX_EXTRACTED_AUDIO_BYTES)) {
+      throw new Error("Downloaded audio exceeds the local STT memory safety limit");
+    }
     if (getSttSettings().provider === "google") {
-      const durationSeconds = await probeAudioDuration(source);
+      const durationSeconds = sourceDuration;
       actualOptions = { durationSeconds, timeoutMs: computeSttTimeoutMs(durationSeconds) };
       if (durationSeconds > 600) throw new Error("Downloaded audio exceeds Google's 600 second limit");
       if ((await stat(source)).size > GOOGLE_STT_MAX_BYTES) {
