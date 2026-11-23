@@ -89,6 +89,7 @@ import {
 import {
   dismissQuestionRequest,
   handleQuestionCallback,
+  noteQuestionTopicMessage,
   showCurrentQuestion,
   wasQuestionClosed,
   handleQuestionTextAnswer,
@@ -1820,6 +1821,9 @@ export function createBot(): Bot<Context> {
   bot.use((ctx, next) => {
     bindBotInstance(bot);
     rememberScopeTarget(ctx);
+    if (ctx.message && ctx.chat) {
+      noteQuestionTopicMessage(ctx.chat.id, getScopeFromContext(ctx)?.threadId ?? null);
+    }
 
     const hasCallbackQuery = !!ctx.callbackQuery;
     const hasMessage = !!ctx.message;

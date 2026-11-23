@@ -57,5 +57,6 @@ export interface QuestionState {
   sessionRoute: SessionRoute | null;
   /** True when the server-side form is gone (cancelled) but the Telegram prompt is kept. */
   detached: boolean;
+  topicHasLaterMessage: boolean;
 }
 import type { SessionRoute } from "../session/route.js";

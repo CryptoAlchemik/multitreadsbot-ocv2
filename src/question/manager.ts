@@ -19,6 +19,7 @@ class QuestionManager {
       requestID: null,
       sessionRoute: null,
       detached: false,
+      topicHasLaterMessage: false,
     };
   }
 
@@ -67,6 +68,7 @@ class QuestionManager {
       requestID,
       sessionRoute,
       detached: false,
+      topicHasLaterMessage: false,
     });
   }
 
@@ -79,6 +81,18 @@ class QuestionManager {
 
     state.detached = true;
     return true;
+  }
+
+  markTopicMessageAfterQuestion(scopeKey: string): void {
+    const state = this.getState(scopeKey);
+    if (state.isActive && state.activeMessageId !== null) state.topicHasLaterMessage = true;
+  }
+
+  consumeTopicMessageAfterQuestion(scopeKey: string): boolean {
+    const state = this.getState(scopeKey);
+    const hadLaterMessage = state.topicHasLaterMessage;
+    state.topicHasLaterMessage = false;
+    return state.isActive && hadLaterMessage;
   }
 
   isDetached(scopeKey: string = "global"): boolean {
@@ -251,6 +265,10 @@ class QuestionManager {
 
   getMessageIds(scopeKey: string = "global"): number[] {
     return [...this.getState(scopeKey).messageIds];
+  }
+
+  clearMessageIds(scopeKey: string = "global"): void {
+    this.getState(scopeKey).messageIds = [];
   }
 
   isActive(scopeKey: string = "global"): boolean {

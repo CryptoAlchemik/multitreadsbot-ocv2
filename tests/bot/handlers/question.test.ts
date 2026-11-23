@@ -6,6 +6,7 @@ import {
   dismissQuestionRequest,
   handleQuestionCallback,
   handleQuestionTextAnswer,
+  noteQuestionTopicMessage,
   releaseDetachedQuestionForText,
   setQuestionPromptDeps,
   showCurrentQuestion,
@@ -185,6 +186,35 @@ describe("bot/handlers/question", () => {
     expect(state?.metadata.requestID).toBe("req-1");
     expect(state?.metadata.messageId).toBe(100);
     expect(state?.metadata.questionIndex).toBe(0);
+  });
+
+  it("moves an active question after later messages in its own topic", async () => {
+    vi.useFakeTimers();
+    const api = createApi([190, 191]);
+    questionManager.startQuestions([QUESTION_ONE], "req-reposition", "123:456");
+    await showCurrentQuestion(api, 123, "123:456", 456);
+
+    noteQuestionTopicMessage(123, 456);
+    await vi.advanceTimersByTimeAsync(180_000);
+
+    expect(api.sendMessage).toHaveBeenCalledTimes(2);
+    expect(api.deleteMessage).toHaveBeenCalledWith(123, 190);
+    expect(questionManager.getActiveMessageId("123:456")).toBe(191);
+    vi.useRealTimers();
+  });
+
+  it("does not move an active question for a different topic", async () => {
+    vi.useFakeTimers();
+    const api = createApi([192]);
+    questionManager.startQuestions([QUESTION_ONE], "req-other-topic", "123:456");
+    await showCurrentQuestion(api, 123, "123:456", 456);
+
+    noteQuestionTopicMessage(123, 789);
+    await vi.advanceTimersByTimeAsync(180_000);
+
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    expect(api.deleteMessage).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it("truncates oversized displayed question text without changing the answer payload", async () => {
