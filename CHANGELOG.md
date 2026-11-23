@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.58.0] - 2026-11-23
 
+Commits: `c6a0386`, `46599e1`, `d03d881`, `c59af26`
+
 ### Fixed
 
 - Add persistent exponential DOWN reminders and per-outage mute for remote server monitoring
