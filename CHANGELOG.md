@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.57.1] - 2026-11-23
 
+Commits: `50d4318`, `e625fd8`, `e69f5e9`
+
 ### Fixed
 
 - Keep active question prompts at the end of their Telegram topic when later updates arrive
