@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { BookMergeError, mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
@@ -42,7 +43,7 @@ describe("chapter audio repost", () => {
     const book = makeBook(2);
     const api = makeApi();
 
-    await mergeDeliveredBookAudio(api as never, book);
+    await expect(mergeDeliveredBookAudio(api as never, book)).resolves.toBeUndefined();
 
     const media = api.sendMediaGroup.mock.calls[0]?.[1];
     expect(media?.[0]).toMatchObject({ type: "audio", title: "Chapter 1", performer: "Audiobook" });
@@ -51,23 +52,182 @@ describe("chapter audio repost", () => {
     expect(media?.[1]?.media).toMatchObject({ fileData: "file-2" });
   });
 
-  it("persists acknowledged batches and refuses automatic duplicates after an ambiguous failure", async () => {
+  it("records successful groups after an ambiguous group while preserving the ambiguous checkpoint", async () => {
     initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
-    const book = makeBook(11);
+    const book = makeBook(21);
     const api = makeApi();
     api.sendMediaGroup
-      .mockImplementationOnce(async () => {
-        expect(book.telegramChapterAudioDeliveryAmbiguous).toBe(true);
-        return [];
-      })
+      .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new Error("network response lost"));
 
     await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "ambiguous" });
-    expect(api.sendMediaGroup).toHaveBeenCalledTimes(2);
-    expect(book.telegramChapterAudioSentGroups).toEqual([0]);
-    expect(book.telegramChapterAudioDeliveryAmbiguous).toBe(true);
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(3);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0, 2]);
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([1]);
     await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "ambiguous" });
-    expect(api.sendMediaGroup).toHaveBeenCalledTimes(2);
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(3);
+  });
+
+  it("blocks automatic resend when a group has an ambiguous outcome", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(2);
+    book.telegramChapterAudioAmbiguousGroups = [0];
+    const api = makeApi();
+
+    await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "ambiguous" });
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+  });
+
+  it("retries only explicitly confirmed ambiguous groups", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [0];
+    book.telegramChapterAudioAmbiguousGroups = [1];
+    const api = makeApi();
+
+    await mergeDeliveredBookAudio(api as never, book, new Set([1]));
+    await mergeDeliveredBookAudio(api as never, book, new Set([1]));
+
+    expect(api.sendMediaGroup.mock.calls.map(([, media]) => media.length)).toEqual([2]);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0, 1]);
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([]);
+  });
+
+  it("retries a confirmed interrupted group even when it is also checkpointed as sent", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [0];
+    book.telegramChapterAudioAmbiguousGroups = [1];
+    const api = makeApi();
+
+    await mergeDeliveredBookAudio(api as never, book, new Set([1]));
+
+    expect(api.sendMediaGroup.mock.calls.map(([, media]) => media.map((item) => item.media.fileData))).toEqual([
+      ["file-10", "file-11"],
+    ]);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0, 1]);
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([]);
+    expect(book.telegramChapterAudioInFlightGroup).toBeUndefined();
+  });
+
+  it("does not retry a sent and ambiguous interrupted group without confirmation", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [0];
+    book.telegramChapterAudioAmbiguousGroups = [1];
+    const api = makeApi();
+
+    await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "ambiguous" });
+
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    expect(book.telegramChapterAudioSentGroups).toEqual([0]);
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([1]);
+  });
+
+  it("retries an interrupted group after persisting both recovery checkpoints", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(21);
+    book.telegramChapterAudioSentGroups = [0, 1];
+    book.telegramChapterAudioInFlightGroup = 1;
+    const api = makeApi();
+
+    await mergeDeliveredBookAudio(api as never, book, new Set([1]));
+
+    expect(api.sendMediaGroup.mock.calls.map(([, media]) => media.map((item) => item.media.fileData))).toEqual([
+      ["file-11", "file-12", "file-13", "file-14", "file-15", "file-16", "file-17", "file-18", "file-19"],
+      ["file-20", "file-21"],
+    ]);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0, 1, 2]);
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([]);
+    expect(book.telegramChapterAudioInFlightGroup).toBeUndefined();
+  });
+
+  it("retains all other sent checkpoints after confirming one ambiguous retry", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(31);
+    book.telegramChapterAudioSentGroups = [0, 1, 3];
+    book.telegramChapterAudioAmbiguousGroups = [1];
+    const api = makeApi();
+
+    await mergeDeliveredBookAudio(api as never, book, new Set([1]));
+
+    expect(api.sendMediaGroup.mock.calls.map(([, media]) => media.map((item) => item.media.fileData))).toEqual([
+      ["file-11", "file-12", "file-13", "file-14", "file-15", "file-16", "file-17", "file-18", "file-19", "file-20"],
+      ["file-21", "file-22", "file-23", "file-24", "file-25", "file-26", "file-27", "file-28", "file-29"],
+    ]);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0, 1, 2, 3]);
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([]);
+  });
+
+  it("retries a definitely failed later group while skipping acknowledged groups", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(11);
+    const api = makeApi();
+    api.sendMediaGroup.mockResolvedValueOnce([]).mockRejectedValueOnce(Object.assign(new Error("rejected"), { error_code: 400 }));
+
+    await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "failed" });
+    await mergeDeliveredBookAudio(api as never, book);
+
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(3);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0, 1]);
+  });
+
+  it("marks a group ambiguous when its in-flight checkpoint cannot be persisted", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(1);
+    const api = makeApi();
+    const directory = path.join(os.tmpdir(), "book-repost-tests");
+    const originalPath = path.join(directory, "book-state.json");
+    await fs.mkdir(directory, { recursive: true });
+    await fs.mkdir(originalPath);
+
+    await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "failed" });
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([]);
+  });
+
+  it("keeps an ambiguous send checkpoint when recording its failed response also fails", async () => {
+    const book = makeBook(1);
+    const api = makeApi();
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    api.sendAudio.mockRejectedValueOnce(new Error("response lost"));
+    await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "ambiguous" });
+    expect(book.telegramChapterAudioInFlightGroup).toBeUndefined();
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([0]);
+  });
+
+  it("does not permanently block when persisting the pre-request checkpoint fails", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(1);
+    const api = makeApi();
+    await fs.mkdir(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"), { recursive: true });
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+
+    await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "failed" });
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([]);
+    expect(book.telegramChapterAudioInFlightGroup).toBeUndefined();
+  });
+
+  it("preserves the ambiguous in-flight group when the post-send checkpoint fails", async () => {
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    const book = makeBook(1);
+    const api = makeApi();
+    const filePath = path.join(os.tmpdir(), "book-repost-tests", "book-state.json");
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    initBookProgressState(path.join(os.tmpdir(), "book-repost-tests", "book-state.json"));
+    let renames = 0;
+    const originalRename = fsSync.renameSync;
+    const rename = vi.spyOn(fsSync, "renameSync").mockImplementation((...args) => {
+      renames += 1;
+      if (renames === 2) throw new Error("disk full");
+      return originalRename(...args);
+    });
+
+    await expect(mergeDeliveredBookAudio(api as never, book)).rejects.toMatchObject({ kind: "ambiguous" });
+    rename.mockRestore();
+    expect(api.sendAudio).toHaveBeenCalledTimes(1);
+    expect(book.telegramChapterAudioInFlightGroup).toBe(0);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0]);
   });
 
   it("returns successfully without resending already checkpointed groups", async () => {
