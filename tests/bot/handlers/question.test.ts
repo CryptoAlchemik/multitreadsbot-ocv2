@@ -172,6 +172,210 @@ describe("bot/handlers/question", () => {
     });
   });
 
+  it("keeps short option message and buttons unchanged", async () => {
+    const api = createApi([701]);
+    questionManager.startQuestions([QUESTION_ONE], "req-short-options");
+
+    await showCurrentQuestion(api, 123, "global", null);
+
+    const [, text, options] = vi.mocked(api.sendMessage).mock.calls[0] ?? [];
+    expect(text).toBe("1/1 Q1\n\nPick one");
+    expect(options?.reply_markup).toMatchObject({
+      inline_keyboard: [
+        [{ text: "Yes - accept", callback_data: "question:select:0:0" }],
+        [{ text: "No - decline", callback_data: "question:select:0:1" }],
+        [{ text: t("question.button.custom"), callback_data: "question:custom:0" }],
+        [{ text: t("question.button.cancel"), callback_data: "question:cancel:0" }],
+      ],
+    });
+  });
+
+  it("lists every full option and numbers all controls when one display is long", async () => {
+    const longLabel = "A long option label that exceeds the ordinary button display threshold";
+    const longDescription = "Full explanatory description that must remain visible after the label";
+    const question: Question = {
+      header: "Long choices",
+      question: "Choose carefully",
+      options: [
+        { label: "Short", description: "brief" },
+        { label: longLabel, description: longDescription },
+      ],
+    };
+    const api = createApi([702]);
+    questionManager.startQuestions([question], "req-long-options");
+
+    await showCurrentQuestion(api, 123, "global", null);
+
+    const [, text, options] = vi.mocked(api.sendMessage).mock.calls[0] ?? [];
+    expect(text).toBe(
+      `1/1 Long choices\n\nChoose carefully\n\n1. Short - brief\n2. ${longLabel} - ${longDescription}`,
+    );
+    expect(options?.reply_markup).toMatchObject({
+      inline_keyboard: [
+        [{ text: "1", callback_data: "question:select:0:0" }],
+        [{ text: "2", callback_data: "question:select:0:1" }],
+        [{ text: t("question.button.custom"), callback_data: "question:custom:0" }],
+        [{ text: t("question.button.cancel"), callback_data: "question:cancel:0" }],
+      ],
+    });
+  });
+
+  it("maps numbered long option 2 to its existing index and submitted value", async () => {
+    const question: Question = {
+      header: "Long value",
+      question: "Choose a value",
+      protocol: "value",
+      type: "string",
+      key: "choice",
+      required: true,
+      options: [
+        { label: "Short", description: "brief", value: "short-value" },
+        {
+          label: "A long option label that exceeds the ordinary button display threshold",
+          description: "Full explanatory description that must remain visible after the label",
+          value: "original-long-value",
+        },
+      ],
+    };
+    const api = createApi([703]);
+    questionManager.startQuestions([question], "req-long-value", "global", ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, "global", null);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:1", 703, api));
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith(
+      {
+        sessionID: "session-origin",
+        formID: "req-long-value",
+        answer: { choice: "original-long-value" },
+      },
+      expect.anything(),
+    );
+  });
+
+  it("keeps a 60-character option in ordinary layout after selection", async () => {
+    const question: Question = {
+      header: "Boundary",
+      question: "Choose",
+      multiple: true,
+      options: [
+        { label: "x".repeat(60), description: "" },
+        { label: "Other", description: "short" },
+      ],
+    };
+    const api = createApi([706]);
+    questionManager.startQuestions([question], "req-boundary-options");
+    await showCurrentQuestion(api, 123, "global", null);
+
+    const ctx = createCallbackContext("question:select:0:0", 706, api);
+    await handleQuestionCallback(ctx);
+
+    const editedMarkup = vi.mocked(ctx.editMessageText).mock.calls[0]?.[1]?.reply_markup;
+    expect(editedMarkup).toMatchObject({
+      inline_keyboard: [
+        [{ text: `✅ ${"x".repeat(55)}...`, callback_data: "question:select:0:0" }],
+        [{ text: "Other - short", callback_data: "question:select:0:1" }],
+        [{ text: t("question.button.submit"), callback_data: "question:submit:0" }],
+        [{ text: t("question.button.custom"), callback_data: "question:custom:0" }],
+        [{ text: t("question.button.cancel"), callback_data: "question:cancel:0" }],
+      ],
+    });
+  });
+
+  it("toggles numbered multi-select options by index and submits original values", async () => {
+    const question: Question = {
+      header: "Multi long",
+      question: "Choose all that apply",
+      protocol: "value",
+      type: "multiselect",
+      key: "choices",
+      required: true,
+      multiple: true,
+      options: [
+        { label: "First", description: "short", value: "first-value" },
+        {
+          label: "Second option with a label long enough to exceed sixty characters in ordinary display",
+          description: "Full second description",
+          value: "second-value",
+        },
+      ],
+    };
+    const api = createApi([704]);
+    const scopeKey = "123:900";
+    questionManager.startQuestions([question], "req-multi-long", scopeKey, ORIGINATING_ROUTE);
+    await showCurrentQuestion(api, 123, scopeKey, 900);
+
+    const selectSecond = createCallbackContext("question:select:0:1", 704, api, 900);
+    await handleQuestionCallback(selectSecond);
+    expect(questionManager.getSelectedOptions(0, scopeKey)).toEqual(new Set([1]));
+    const secondSelectionMarkup = vi.mocked(selectSecond.editMessageText).mock.calls[0]?.[1]?.reply_markup;
+    expect(secondSelectionMarkup?.inline_keyboard.slice(0, 2)).toMatchObject([
+        [{ text: "1", callback_data: "question:select:0:0" }],
+        [{ text: "✅ 2", callback_data: "question:select:0:1" }],
+    ]);
+
+    const selectFirst = createCallbackContext("question:select:0:0", 704, api, 900);
+    await handleQuestionCallback(selectFirst);
+    expect(questionManager.getSelectedOptions(0, scopeKey)).toEqual(new Set([0, 1]));
+    const bothSelectedMarkup = vi.mocked(selectFirst.editMessageText).mock.calls[0]?.[1]?.reply_markup;
+    expect(bothSelectedMarkup?.inline_keyboard.slice(0, 2)).toMatchObject([
+        [{ text: "✅ 1", callback_data: "question:select:0:0" }],
+        [{ text: "✅ 2", callback_data: "question:select:0:1" }],
+    ]);
+    expect(questionManager.getCurrentIndex(scopeKey)).toBe(0);
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:1", 704, api, 900));
+    expect(questionManager.getSelectedOptions(0, scopeKey)).toEqual(new Set([0]));
+    await handleQuestionCallback(createCallbackContext("question:select:0:1", 704, api, 900));
+    expect(questionManager.getSelectedOptions(0, scopeKey)).toEqual(new Set([0, 1]));
+    await handleQuestionCallback(createCallbackContext("question:submit:0", 704, api, 900));
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith(
+      {
+        sessionID: "session-origin",
+        formID: "req-multi-long",
+        answer: { choices: ["first-value", "second-value"] },
+      },
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  it("keeps short boolean displays ordinary with the built-in option indices", async () => {
+    const question: Question = {
+      header: "Boolean",
+      question: "Continue?",
+      protocol: "value",
+      type: "boolean",
+      key: "continue",
+      required: true,
+      options: [],
+    };
+    const api = createApi([705]);
+    questionManager.startQuestions([question], "req-boolean-short", "global", ORIGINATING_ROUTE);
+
+    await showCurrentQuestion(api, 123, "global", null);
+    const [, text, options] = vi.mocked(api.sendMessage).mock.calls[0] ?? [];
+
+    expect(text).toBe("1/1 Boolean\n\nContinue?");
+    expect(options?.reply_markup).toMatchObject({
+      inline_keyboard: [
+        [{ text: "✅ True", callback_data: "question:select:0:0" }],
+        [{ text: "❌ False", callback_data: "question:select:0:1" }],
+        [{ text: t("question.button.custom"), callback_data: "question:custom:0" }],
+        [{ text: t("question.button.cancel"), callback_data: "question:cancel:0" }],
+      ],
+    });
+
+    await handleQuestionCallback(createCallbackContext("question:select:0:0", 705, api));
+    await Promise.resolve();
+
+    expect(mocked.formReplyMock).toHaveBeenCalledWith({
+      sessionID: "session-origin",
+      formID: "req-boolean-short",
+      answer: { continue: true },
+    }, { signal: expect.any(AbortSignal) });
+  });
+
   it("starts question interaction in callback mode when showing question", async () => {
     const api = createApi([100]);
 
