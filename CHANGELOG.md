@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.57.0] - 2026-11-23
 
+Commits: `28fc917`, `96bf63b`
+
 ### Added
 
 - Browse sessions by time period and manage subagents from Telegram
