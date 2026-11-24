@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.61.0] - 2026-11-24
 
+Commits: `451f8b6`, `476242e`, `03c7136`, `0baef03`, `caf93ca`, `bf45e9e`, `426510b`, `7201c33`
+
 ### Added
 
 - Support confirmed large media transcription with bounded chunked audio
