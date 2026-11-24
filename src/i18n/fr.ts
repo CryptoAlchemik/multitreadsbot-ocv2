@@ -7,6 +7,7 @@ export const fr: I18nDictionary = {
   "transcribe.large_already": "Ce fichier a déjà été accepté, est en cours de traitement ou a expiré.",
   "transcribe.large_busy": "Trop de confirmations de fichiers volumineux sont en attente. Réessayez plus tard.",
   "transcribe.large_unsupported": "Le téléchargeur configuré ne prend pas en charge les fichiers volumineux.",
+  "transcribe.large_interrupted": "Le traitement a été interrompu par un redémarrage du bot. Renvoyez le média pour réessayer.",
   "transcribe.large_too_large": "Les fichiers de plus de 1 Gio ne peuvent pas être transcrits.",
   "bot.upload_saving": "📥 Réception du fichier {name}…",
   "bot.upload_saved": "📎 Fichier enregistré : {path}",

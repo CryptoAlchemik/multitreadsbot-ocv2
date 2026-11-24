@@ -915,6 +915,7 @@ export const ru: I18nDictionary = {
   "transcribe.large_already": "Файл уже принят, обрабатывается или срок подтверждения истёк.",
   "transcribe.large_busy": "Слишком много ожидающих подтверждений больших файлов. Попробуйте позже.",
   "transcribe.large_unsupported": "Настроенный загрузчик не поддерживает большие медиафайлы.",
+  "transcribe.large_interrupted": "Обработка прервана перезапуском бота. Отправьте медиафайл повторно, чтобы попробовать снова.",
   "transcribe.large_too_large": "Файлы размером более 1 ГиБ нельзя распознать.",
   "transcribe.error": "🔴 Не удалось распознать файл: {error}",
   "transcribe.empty_result": "📝 В файле не обнаружена речь.",

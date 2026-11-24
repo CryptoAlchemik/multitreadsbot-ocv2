@@ -44,10 +44,25 @@ describe("transcribeDownloadedMedia", () => {
       });
       expect(calls).toEqual([570, 6]);
       expect(transcribeAudio).toHaveBeenCalledTimes(2);
-      expect(mergeAudioChunkTranscripts(["hello repeated phrase", "repeated phrase world"])).toBe("hello repeated phrase world");
+      expect(mergeAudioChunkTranscripts(["hello repeated phrase", "repeated phrase world"])).toBe("hello repeated phrase repeated phrase world");
       expect(mergeAudioChunkTranscripts(["go home", "home now"])).toBe("go home home now");
       expect(mergeAudioChunkTranscripts(["the next step is very important", "important work begins now"])).toBe("the next step is very important important work begins now");
       expect(mergeAudioChunkTranscripts(["Wait, really?!", "really, yes."])).toBe("Wait, really?! really, yes.");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("does not probe duration for known short audio under the baseline", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-baseline-no-probe-"));
+    const source = join(directory, "track.mp3");
+    await writeFile(source, "audio");
+    const probeDuration = vi.fn();
+    try {
+      await expect(transcribeDownloadedMedia(source, "track.mp3", { durationSeconds: 20 }, {
+        transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }), probeDuration,
+      })).resolves.toEqual({ text: "ok" });
+      expect(probeDuration).not.toHaveBeenCalled();
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -111,6 +126,28 @@ describe("transcribeDownloadedMedia", () => {
     expect(transcribeAudio).toHaveBeenCalledTimes(2);
   });
 
+  it("fails closed on an oversized encoded segment instead of silently truncating it", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-encoded-chunk-limit-"));
+    const source = join(directory, "track.mp3");
+    await writeFile(source, "audio");
+    const durations: number[] = [];
+    try {
+      const transcribeAudio = vi.fn().mockResolvedValue({ text: "ok" });
+      await expect(transcribeAudioInChunks(source, "track.mp3", {
+        transcribeAudio,
+        probeDuration: async () => 571,
+        extractSegment: async (_source, destination, _start, duration) => {
+          durations.push(duration);
+          await writeFile(destination, Buffer.alloc(duration > 100 ? LOCAL_STT_MAX_EXTRACTED_AUDIO_BYTES + 1 : 10));
+        },
+      })).rejects.toThrow("refusing potentially truncated audio");
+      expect(durations).toEqual([570]);
+      expect(transcribeAudio).not.toHaveBeenCalled();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("allows a Google track at exactly 600 seconds using probed duration", async () => {
     const directory = await mkdtemp(join(tmpdir(), "transcribe-google-duration-"));
     const source = join(directory, "track.mp3");
@@ -121,6 +158,21 @@ describe("transcribeDownloadedMedia", () => {
     try {
       await expect(transcribeDownloadedMedia(source, "track.mp3", {}, { transcribeAudio, probeDuration: async () => 570 })).resolves.toEqual({ text: "full track" });
       expect(transcribeAudio).toHaveBeenCalledWith(expect.any(Buffer), "track.mp3", { durationSeconds: 570, timeoutMs: expect.any(Number) });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the baseline direct audio route free of duration probing", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-baseline-route-"));
+    const source = join(directory, "track.mp3");
+    await writeFile(source, "audio");
+    const probeDuration = vi.fn();
+    try {
+      await expect(transcribeDownloadedMedia(source, "track.mp3", { durationSeconds: 20 }, {
+        transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }), probeDuration,
+      })).resolves.toEqual({ text: "ok" });
+      expect(probeDuration).not.toHaveBeenCalled();
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

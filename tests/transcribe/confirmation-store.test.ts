@@ -140,6 +140,7 @@ describe("LargeMediaConfirmationStore", () => {
     const reopened = new LargeMediaConfirmationStore(path);
     reopened.failInterruptedClaims(1002);
     expect(reopened.get(record.token)?.state).toBe("failed");
+    expect(reopened.get(record.token)?.promptMessageId).toBe(99);
     expect(reopened.claim(record.token, { chatId: -1001, threadId: 7, messageId: 99 }, 1002)).toBe("already-claimed-or-terminal");
     reopened.close();
   });
