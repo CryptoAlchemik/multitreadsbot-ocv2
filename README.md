@@ -240,6 +240,45 @@ The external helper `/var/opt/opencode-stack-scripts/opencode-stack.sh` loads `/
 
 The service manager is being migrated to the separate `opencode-stack-scripts` repository. Its legacy `opencode-stack.sh` and `opencode-stack.services.conf` files remain in this repository for historical/remote-host compatibility; do not use them for local production process control.
 
+### Host Bot Service Lifecycle (deployment)
+
+On the production host, the authoritative bot process is the generic `ocv2-bot`
+process managed by the stack supervisor, not a standalone systemd bot unit. The
+service inventory is
+`/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf`; it sets
+marker `ocv2-bot`, PID file `/run/opencode-stack/ocv2-bot.pid`, working
+directory `/var/opt/multitreadsbot-ocv2`, and log
+`/var/log/opencode-stack/ocv2-bot.log`. The running supervisor is
+`opencode-stack.service` and its effective `ExecStart` is the repository
+script `/var/opt/multitreadsbot-ocv2/opencode-stack.sh supervisor`.
+
+Use the same explicit inventory for bot-only lifecycle operations:
+
+```bash
+export OPENCODE_STACK_SERVICES_CONFIG=/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf
+/var/opt/multitreadsbot-ocv2/opencode-stack.sh status --json
+/var/opt/multitreadsbot-ocv2/opencode-stack.sh start-service ocv2-bot
+/var/opt/multitreadsbot-ocv2/opencode-stack.sh stop-service ocv2-bot
+/var/opt/multitreadsbot-ocv2/opencode-stack.sh restart-service ocv2-bot
+```
+
+The helper reads `OPENCODE_STACK_SERVICES_CONFIG` before loading its services
+inventory. On this host that inventory is also explicitly set in the systemd
+drop-in for `opencode-stack.service`; passing it explicitly avoids accidentally
+using the script's colocated default inventory. `restart-service` schedules a
+detached worker, so verify completion rather than treating “restart scheduled”
+as success. Check the PID file, resolve `/proc/<pid>/cwd` to confirm the repo,
+inspect the bot log for startup/polling errors, and verify Telegram responds.
+The helper's plain `status` output describes its built-in services; use
+`status --json` with the production inventory to see generic `ocv2-bot` status.
+
+`opencode-v2.service` is a separate systemd-owned OpenCode server. Although the
+bot may currently appear in that unit's cgroup, it is not the bot lifecycle
+owner; restarting OpenCode V2 can terminate the bot as a side effect. Do not
+restart that unit to deploy the bot. Do not start a second raw `npm start` or
+`node dist/index.js` process, or manually kill the bot: the supervisor may
+restart it and create competing Telegram polling clients (409 conflicts).
+
 ### Config Location
 
 - Source mode stores config in the repository root.
