@@ -196,6 +196,31 @@ describe("handleTranscribeMedia", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it("uses a finite reservation for unknown declared-size confirmed jobs", async () => {
+    const storeDirectory = await mkdtemp(join(tmpdir(), "transcribe-unknown-reservation-"));
+    const store = new LargeMediaConfirmationStore(join(storeDirectory, "confirm.sqlite"));
+    const record = store.createPending({ chatId: -100123, threadId: 555, messageId: 7, fileId: "unknown", filename: "audio.mp3", declaredSizeBytes: 0, now: Date.now() });
+    store.bindPromptMessage(record.token, 9);
+    const acquire = vi.fn(() => {
+      expect(store.get(record.token)?.declaredSizeBytes).toBe(0);
+      return vi.fn();
+    });
+    const context = {
+      callbackQuery: { data: `tl:${record.token}`, message: { message_id: 9, message_thread_id: 555, chat: { id: -100123, type: "supergroup" } } },
+      answerCallbackQuery: vi.fn(), editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
+      reply: vi.fn().mockResolvedValue({ message_id: 10 }),
+      api: { deleteMessage: vi.fn().mockResolvedValue(true), editMessageText: vi.fn().mockResolvedValue(true) },
+    } as unknown as Context;
+    try {
+      await handleLargeMediaConfirmation(context, { confirmationStore: store, largeMediaConcurrency: { acquire }, isSttConfigured: () => false });
+      expect(acquire).toHaveBeenCalledOnce();
+      expect(acquire).toHaveReturnedWith(expect.any(Function));
+    } finally {
+      store.close();
+      await rm(storeDirectory, { recursive: true, force: true });
+    }
+  });
+
   it("keeps the direct Bot API download for files within 20 MiB", async () => {
     const ctx = createMediaContext({ audio: { file_id: "normal", duration: 30, file_size: 20 * 1024 * 1024 } });
     const downloadFile = vi.fn().mockResolvedValue(Buffer.from("audio"));
@@ -237,6 +262,38 @@ describe("handleTranscribeMedia", () => {
     expect(transcribeAudio).not.toHaveBeenCalled();
     expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Press the button"), expect.objectContaining({ reply_markup: expect.anything() }));
     confirmationStore.close();
+  });
+
+  it("fails the pending confirmation and removes its keyboard if prompt binding fails", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-prompt-bind-failure-"));
+    const store = new LargeMediaConfirmationStore(join(directory, "confirm.sqlite"));
+    const bindPromptMessage = vi.spyOn(store, "bindPromptMessage").mockImplementation(() => {
+      throw new Error("sqlite bind failed");
+    });
+    const ctx = createMediaContext({ audio: { file_id: "unknown", duration: 5, file_name: "recording.mp3" } });
+    const reply = vi.fn().mockResolvedValue({ message_id: 99 });
+    ctx.reply = reply;
+    const editMessageReplyMarkup = vi.fn().mockResolvedValue(true);
+    ctx.editMessageReplyMarkup = editMessageReplyMarkup;
+    try {
+      await expect(handleTranscribeMedia(ctx, {
+        isSttConfigured: () => true,
+        supportsLargeMedia: async () => true,
+        confirmationStore: store,
+      })).rejects.toThrow("sqlite bind failed");
+      expect(reply).toHaveBeenCalledTimes(1);
+      const callbackData = (reply.mock.calls[0]?.[1]?.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard[0]?.[0]?.callback_data;
+      const token = callbackData?.slice(3);
+      expect(token).toBeDefined();
+      expect(store.get(token ?? "")?.state).toBe("failed");
+      expect(ctx.api.deleteMessage).toHaveBeenCalledWith(-100123, 99);
+      expect(editMessageReplyMarkup).not.toHaveBeenCalled();
+      expect(bindPromptMessage).toHaveBeenCalledOnce();
+    } finally {
+      bindPromptMessage.mockRestore();
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("requires confirmation before attempting an unknown-size MCP download", async () => {
