@@ -74,9 +74,11 @@ export function mergeAudioChunkTranscripts(transcripts: readonly string[]): stri
     const right = next.trimStart();
     const leftWords = left.match(/\S+/gu) ?? [];
     const rightWords = [...right.matchAll(/\S+/gu)];
+    // Restrict matches to a small trailing boundary window; never search earlier text.
+    const leftBoundaryWords = leftWords.slice(-20);
     let overlapWords = 0;
-    for (let count = 2; count <= Math.min(leftWords.length, rightWords.length, 20); count += 1) {
-      const suffix = leftWords.slice(-count).join(" ");
+    for (let count = 2; count <= Math.min(leftBoundaryWords.length, rightWords.length, 20); count += 1) {
+      const suffix = leftBoundaryWords.slice(-count).join(" ");
       const prefix = rightWords.slice(0, count).map(([word]) => word).join(" ");
       if (normalizeOverlap(suffix) === normalizeOverlap(prefix)) overlapWords = count;
     }

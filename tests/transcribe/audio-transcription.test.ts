@@ -46,6 +46,10 @@ describe("transcribeDownloadedMedia", () => {
       expect(transcribeAudio).toHaveBeenCalledTimes(2);
       expect(mergeAudioChunkTranscripts(["The quick brown fox jumps", "brown fox jumps over the fence."]))
         .toBe("The quick brown fox jumps over the fence.");
+      expect(mergeAudioChunkTranscripts(["The phrase occurs at the start. unrelated tail", "phrase occurs at the start again"]))
+        .toBe("The phrase occurs at the start. unrelated tail phrase occurs at the start again");
+      expect(mergeAudioChunkTranscripts(["Earlier words. We will meet again", "we will meet again tomorrow"]))
+        .toBe("Earlier words. We will meet again tomorrow");
       expect(mergeAudioChunkTranscripts(["We saw it yesterday. And later", "And later we left."]))
         .toBe("We saw it yesterday. And later we left.");
       expect(mergeAudioChunkTranscripts(["Start repeated words, then continue", "repeated words, then continue elsewhere."]))

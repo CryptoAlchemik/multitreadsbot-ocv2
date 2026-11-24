@@ -196,15 +196,12 @@ describe("handleTranscribeMedia", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
-  it("uses a finite reservation for unknown declared-size confirmed jobs", async () => {
+  it("reserves the full confirmed-download cap for unknown-size jobs", async () => {
     const storeDirectory = await mkdtemp(join(tmpdir(), "transcribe-unknown-reservation-"));
     const store = new LargeMediaConfirmationStore(join(storeDirectory, "confirm.sqlite"));
     const record = store.createPending({ chatId: -100123, threadId: 555, messageId: 7, fileId: "unknown", filename: "audio.mp3", declaredSizeBytes: 0, now: Date.now() });
     store.bindPromptMessage(record.token, 9);
-    const acquire = vi.fn(() => {
-      expect(store.get(record.token)?.declaredSizeBytes).toBe(0);
-      return vi.fn();
-    });
+    const acquire = vi.fn((_bytes?: number) => vi.fn());
     const context = {
       callbackQuery: { data: `tl:${record.token}`, message: { message_id: 9, message_thread_id: 555, chat: { id: -100123, type: "supergroup" } } },
       answerCallbackQuery: vi.fn(), editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
@@ -215,6 +212,7 @@ describe("handleTranscribeMedia", () => {
       await handleLargeMediaConfirmation(context, { confirmationStore: store, largeMediaConcurrency: { acquire }, isSttConfigured: () => false });
       expect(acquire).toHaveBeenCalledOnce();
       expect(acquire).toHaveReturnedWith(expect.any(Function));
+      expect(store.get(record.token)?.declaredSizeBytes).toBe(0);
     } finally {
       store.close();
       await rm(storeDirectory, { recursive: true, force: true });
