@@ -817,9 +817,41 @@ describe("downloadLargeMediaWithMcp", () => {
         "-1",
         55,
         async (path) => (await stat(path)).size,
-        { downloadRoot: directory, confirmedLargeMedia: true },
+        { downloadRoot: directory, confirmedLargeMedia: true, maxMediaBytes: MAX_CONFIRMED_MCP_MEDIA_BYTES },
       );
       expect(requests[0]?.arguments).toEqual({ entity: "-1", message_id: 55, confirmed_large_media: true });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  it("rejects one byte above one GiB for a confirmed job", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-confirmed-cap-"));
+    const filePath = join(directory, "too-large.mp4");
+    const handle = await open(filePath, "w");
+    await handle.truncate(MAX_CONFIRMED_MCP_MEDIA_BYTES + 1);
+    await handle.close();
+    try {
+      await expect(downloadLargeMediaWithMcp(
+        async (request) => ({ content: [{ type: "text", text: JSON.stringify(request.name === "media_download_start" ? { job_id: "job", state: "complete" } : { state: "complete", path: filePath }) }] }),
+        "-1", 56, async () => "unused", { downloadRoot: directory, confirmedLargeMedia: true, maxMediaBytes: MAX_CONFIRMED_MCP_MEDIA_BYTES },
+      )).rejects.toThrow("1 GiB");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  it("keeps confirmed requests at baseline when their requested maximum is not above baseline", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-confirmed-baseline-"));
+    const filePath = join(directory, "large.mp4");
+    const handle = await open(filePath, "w");
+    await handle.truncate(MAX_MCP_MEDIA_BYTES + 1);
+    await handle.close();
+    try {
+      await expect(downloadLargeMediaWithMcp(
+        async (request) => ({ content: [{ type: "text", text: JSON.stringify(request.name === "media_download_start" ? { job_id: "job", state: "complete" } : { state: "complete", path: filePath }) }] }),
+        "-1", 56, async () => "unused", { downloadRoot: directory, confirmedLargeMedia: true, maxMediaBytes: MAX_MCP_MEDIA_BYTES },
+      )).rejects.toThrow("512 MiB");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

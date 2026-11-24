@@ -361,8 +361,8 @@ export async function downloadLargeMediaWithMcp<T>(
   options: McpDownloadOptions,
 ): Promise<T> {
   const deadline = Date.now() + (options.deadlineMs ?? POLL_DEADLINE_MS);
-  const acceptedMaximumBytes = options.confirmedLargeMedia === true
-    ? Math.min(options.maxMediaBytes ?? MAX_CONFIRMED_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES)
+  const acceptedMaximumBytes = options.confirmedLargeMedia === true && options.maxMediaBytes !== undefined && options.maxMediaBytes > MAX_MCP_MEDIA_BYTES
+    ? Math.min(options.maxMediaBytes, MAX_CONFIRMED_MCP_MEDIA_BYTES)
     : Math.min(options.maxMediaBytes ?? MAX_MCP_MEDIA_BYTES, MAX_MCP_MEDIA_BYTES);
   const callToolBounded = (request: Parameters<McpCallTool>[0]): ReturnType<McpCallTool> => {
     options.signal?.throwIfAborted();

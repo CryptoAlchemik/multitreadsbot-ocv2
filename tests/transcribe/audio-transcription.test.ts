@@ -46,6 +46,7 @@ describe("transcribeDownloadedMedia", () => {
       expect(transcribeAudio).toHaveBeenCalledTimes(2);
       expect(mergeAudioChunkTranscripts(["hello repeated phrase", "repeated phrase world"])).toBe("hello repeated phrase world");
       expect(mergeAudioChunkTranscripts(["go home", "home now"])).toBe("go home home now");
+      expect(mergeAudioChunkTranscripts(["the next step is very important", "important work begins now"])).toBe("the next step is very important important work begins now");
       expect(mergeAudioChunkTranscripts(["Wait, really?!", "really, yes."])).toBe("Wait, really?! really, yes.");
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -73,6 +74,25 @@ describe("transcribeDownloadedMedia", () => {
       });
       expect(extractedFrom).toEqual([source]);
       expect(transcribeAudio).toHaveBeenCalledTimes(2);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("probes container streams instead of trusting an unknown video filename extension", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-unknown-video-"));
+    const source = join(directory, "upload.bin");
+    await writeFile(source, "video");
+    const extractAudio = vi.fn(async (_input: string, output: string) => writeFile(output, "audio"));
+    const transcribeAudio = vi.fn().mockResolvedValue({ text: "spoken" });
+    const ffprobe = vi.fn((_file: string, args: readonly string[], _options: unknown, callback: (error: Error | null, result: { stdout: string; stderr: string }) => void) => {
+      callback(null, { stdout: args.includes("stream=codec_type") ? "video\naudio\n" : "300\n", stderr: "" });
+    });
+    execFileMock.mockImplementation(ffprobe);
+    try {
+      await transcribeDownloadedMedia(source, "upload.bin", {}, { transcribeAudio, extractAudio, probeDuration: async () => 30 });
+      expect(extractAudio).toHaveBeenCalledOnce();
+      expect(transcribeAudio).toHaveBeenCalledWith(expect.any(Buffer), "upload.ogg", expect.objectContaining({ durationSeconds: 30 }));
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

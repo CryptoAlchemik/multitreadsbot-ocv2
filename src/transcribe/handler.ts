@@ -31,6 +31,7 @@ const MAX_INLINE_TRANSCRIPT_LENGTH = 4000;
 const LARGE_CONFIRMATION_PREFIX = "tl:";
 const TRANSCRIBE_MEDIA_LIMITS = { BASELINE: MAX_MCP_MEDIA_BYTES, CONFIRMED: MAX_CONFIRMED_MCP_MEDIA_BYTES } as const;
 const confirmationStore = createConfirmationStore();
+confirmationStore.failInterruptedClaims(Date.now());
 const MAX_CONCURRENT_MCP_TRANSCRIPTIONS = 2;
 let activeMcpTranscriptions = 0;
 let supportsLargeMediaUntil = 0;
@@ -139,7 +140,7 @@ export async function handleTranscribeMedia(
   }
 
   const useMcpDownload = input.fileSizeBytes === undefined || input.fileSizeBytes > MAX_FILE_SIZE_BYTES;
-  const requiresConfirmation = input.fileSizeBytes !== undefined && input.fileSizeBytes > TRANSCRIBE_MEDIA_LIMITS.BASELINE;
+  const requiresConfirmation = input.fileSizeBytes === undefined || input.fileSizeBytes > TRANSCRIBE_MEDIA_LIMITS.BASELINE;
   const exceedsMediaLimit = input.fileSizeBytes !== undefined && input.fileSizeBytes > TRANSCRIBE_MEDIA_LIMITS.CONFIRMED;
 
   if (!sttConfigured()) {
@@ -326,38 +327,36 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
   const threadId = "message_thread_id" in message ? message.message_thread_id : undefined;
   const callbackChatId = message.chat.id;
   const confirmations = deps.confirmationStore ?? confirmationStore;
-  const releaseSlot = deps.largeMediaConcurrency
-    ? deps.largeMediaConcurrency.acquire()
-    : acquireLargeMediaSlot();
-  if (!releaseSlot) {
-    await ctx.answerCallbackQuery({ text: t("transcribe.large_busy") });
-    return true;
-  }
   let claim: ReturnType<LargeMediaConfirmationStore["claim"]>;
   try {
     claim = confirmations.claim(token, {
-    chatId: callbackChatId,
-    ...(threadId === undefined ? {} : { threadId }),
-    messageId: message.message_id,
+      chatId: callbackChatId,
+      ...(threadId === undefined ? {} : { threadId }),
+      messageId: message.message_id,
     }, Date.now());
   } catch (error) {
-    releaseSlot();
-    throw error;
-  }
-  if (claim === "scope-mismatch" || claim === "unknown") {
+    logger.error("[Transcribe] Could not claim large-media confirmation", error);
     try {
       await ctx.answerCallbackQuery({ text: t("transcribe.large_already") });
-    } finally {
-      releaseSlot();
+    } catch (answerError) {
+      logger.debug("[Transcribe] Could not acknowledge large-media confirmation", answerError);
     }
     return true;
   }
   if (claim !== "claimed") {
+    await ctx.answerCallbackQuery({ text: claim === "expired" ? t("transcribe.expired") : t("transcribe.large_already") });
+    return true;
+  }
+  const releaseSlot = deps.largeMediaConcurrency
+    ? deps.largeMediaConcurrency.acquire()
+    : acquireLargeMediaSlot();
+  if (!releaseSlot) {
     try {
-      await ctx.answerCallbackQuery({ text: claim === "expired" ? t("transcribe.expired") : t("transcribe.large_already") });
-    } finally {
-      releaseSlot();
+      confirmations.markTerminal(token, "failed", Date.now());
+    } catch (error) {
+      logger.error("[Transcribe] Could not persist failed large-media confirmation", error);
     }
+    await ctx.answerCallbackQuery({ text: t("transcribe.large_busy") });
     return true;
   }
   const record = confirmations.get(token);
@@ -365,6 +364,26 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
     await ctx.answerCallbackQuery({ text: t("transcribe.expired") });
     confirmations.markTerminal(token, "failed", Date.now());
     releaseSlot();
+    return true;
+  }
+  try {
+    if (!(deps.isSttConfigured ?? isSttConfigured)()) throw new Error("STT is not configured");
+    const supportsLargeMedia = deps.supportsLargeMedia ?? (async () => supportsConfirmedLargeMedia(deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl));
+    if (!await supportsLargeMedia()) throw new Error("MCP Telegram does not advertise 1 GiB confirmed-media support");
+  } catch (error) {
+    try {
+      confirmations.markTerminal(token, "failed", Date.now());
+    } catch (storeError) {
+      logger.error("[Transcribe] Could not persist failed large-media confirmation", storeError);
+    } finally {
+      releaseSlot();
+    }
+    logger.warn("[Transcribe] Large-media confirmation cannot be processed", error);
+    try {
+      await ctx.answerCallbackQuery({ text: t("transcribe.large_unsupported") });
+    } catch (answerError) {
+      logger.debug("[Transcribe] Could not acknowledge large-media confirmation", answerError);
+    }
     return true;
   }
   await ctx.answerCallbackQuery({ text: t("transcribe.working") });

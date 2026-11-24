@@ -13,7 +13,9 @@ function isLocalEndpoint(endpoint: string): URL {
 
 function advertisesConfirmedLargeMedia(inputSchema: { readonly properties?: Record<string, object> }): boolean {
   const property = inputSchema.properties?.confirmed_large_media;
-  return typeof property === "object" && property !== null && "type" in property && property.type === "boolean";
+  return typeof property === "object" && property !== null && "type" in property && property.type === "boolean"
+    && "description" in property && typeof property.description === "string"
+    && property.description.includes("maxMediaBytes=1073741824");
 }
 
 export async function supportsConfirmedLargeMedia(endpoint = config.transcribe.mcpTelegramUrl): Promise<boolean> {

@@ -78,6 +78,7 @@ export function mergeAudioChunkTranscripts(transcripts: readonly string[]): stri
       const previous = previousTokens.slice(-length).map(normalizeToken);
       const beginning = nextTokens.slice(0, length).map(normalizeToken);
       if (previous.every((token, tokenIndex) => token === beginning[tokenIndex])) {
+        if (length < Math.floor(AUDIO_CHUNK_OVERLAP_SECONDS / 2)) continue;
         return `${merged} ${nextTokens.slice(length).join(" ")}`.trim();
       }
     }

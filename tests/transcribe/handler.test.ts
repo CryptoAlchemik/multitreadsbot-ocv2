@@ -202,23 +202,37 @@ describe("handleTranscribeMedia", () => {
     expect(mcpCallTool).not.toHaveBeenCalled();
   });
 
-  it("surfaces the MCP server's cap for unknown-size media", async () => {
+  it("prompts for confirmation instead of downloading unknown-size media", async () => {
     const ctx = createMediaContext({ voice: { file_id: "unknown", duration: 5 } });
     const transcribeAudio = vi.fn();
+    const confirmationStore = new LargeMediaConfirmationStore(join(await mkdtemp(join(tmpdir(), "transcribe-unknown-confirm-old-")), "confirm.sqlite"));
     const downloadFile = vi.fn();
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
       downloadFile,
-      downloadLargeMedia: vi.fn().mockRejectedValue(new McpMediaServerError("media_too_large")),
+      confirmationStore,
+      supportsLargeMedia: async () => true,
       transcribeAudio,
     });
     expect(downloadFile).not.toHaveBeenCalled();
     expect(transcribeAudio).not.toHaveBeenCalled();
-    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
-      -100123,
-      9,
-      expect.stringContaining("512 MiB"),
-    );
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Press the button"), expect.objectContaining({ reply_markup: expect.anything() }));
+    confirmationStore.close();
+  });
+
+  it("requires confirmation before attempting an unknown-size MCP download", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "unknown-size", duration: 5 } });
+    const downloadLargeMedia = vi.fn();
+    const storeDir = await mkdtemp(join(tmpdir(), "transcribe-unknown-confirm-"));
+    const confirmationStore = new LargeMediaConfirmationStore(join(storeDir, "confirm.sqlite"));
+    try {
+      await handleTranscribeMedia(ctx, { isSttConfigured: () => true, supportsLargeMedia: async () => true, confirmationStore, downloadLargeMedia });
+      expect(downloadLargeMedia).not.toHaveBeenCalled();
+      expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Press the button"), expect.objectContaining({ reply_markup: expect.anything() }));
+    } finally {
+      confirmationStore.close();
+      await rm(storeDir, { recursive: true, force: true });
+    }
   });
 
   it("routes a known-size 512 MiB file through MCP", async () => {
@@ -231,6 +245,7 @@ describe("handleTranscribeMedia", () => {
 
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
       downloadFile,
       downloadLargeMedia,
       readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
@@ -278,44 +293,57 @@ describe("handleTranscribeMedia", () => {
     expect(downloadLargeMedia).not.toHaveBeenCalled();
   });
 
-  it("routes unknown-size voice media through MCP instead of buffering via Bot API", async () => {
+  it("asks for consent before attempting an unknown-size MCP download", async () => {
     const ctx = createMediaContext({ voice: { file_id: "boundary", duration: 5 } });
     const downloadFile = vi.fn();
     const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume("/trusted/audio.ogg"));
+    const storeDirectory = await mkdtemp(join(tmpdir(), "transcribe-unknown-size-consent-"));
+    const confirmationStore = new LargeMediaConfirmationStore(join(storeDirectory, "confirmations.sqlite"));
 
-    await handleTranscribeMedia(ctx, {
-      isSttConfigured: () => true,
-      downloadFile,
-      downloadLargeMedia,
-      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
-      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
-    });
+    try {
+      await handleTranscribeMedia(ctx, {
+        isSttConfigured: () => true,
+        supportsLargeMedia: async () => true,
+        confirmationStore,
+        downloadFile,
+        downloadLargeMedia,
+      });
 
-    expect(downloadLargeMedia).toHaveBeenCalledOnce();
-    expect(downloadFile).not.toHaveBeenCalled();
+      expect(downloadLargeMedia).not.toHaveBeenCalled();
+      expect(downloadFile).not.toHaveBeenCalled();
+      expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Press the button"), expect.objectContaining({ reply_markup: expect.anything() }));
+    } finally {
+      confirmationStore.close();
+      await rm(storeDirectory, { recursive: true, force: true });
+    }
   });
 
-  it("uses the server-side cap for unknown-size media", async () => {
+  it("does not attempt an unknown-size MCP download before consent", async () => {
     const ctx = createMediaContext({ voice: { file_id: "oversize", duration: 5 } });
     const downloadFile = vi.fn();
     const transcribeAudio = vi.fn();
     const downloadLargeMedia = vi.fn().mockRejectedValue(new McpMediaServerError("media_too_large"));
+    const storeDirectory = await mkdtemp(join(tmpdir(), "transcribe-unknown-size-no-download-"));
+    const confirmationStore = new LargeMediaConfirmationStore(join(storeDirectory, "confirmations.sqlite"));
 
-    await handleTranscribeMedia(ctx, {
-      isSttConfigured: () => true,
-      downloadFile,
-      downloadLargeMedia,
-      transcribeAudio,
-    });
+    try {
+      await handleTranscribeMedia(ctx, {
+        isSttConfigured: () => true,
+        supportsLargeMedia: async () => true,
+        confirmationStore,
+        downloadFile,
+        downloadLargeMedia,
+        transcribeAudio,
+      });
 
-    expect(downloadLargeMedia).toHaveBeenCalledOnce();
-    expect(downloadFile).not.toHaveBeenCalled();
-    expect(transcribeAudio).not.toHaveBeenCalled();
-    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
-      -100123,
-      9,
-      expect.stringContaining("512 MiB"),
-    );
+      expect(downloadLargeMedia).not.toHaveBeenCalled();
+      expect(downloadFile).not.toHaveBeenCalled();
+      expect(transcribeAudio).not.toHaveBeenCalled();
+      expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Press the button"), expect.objectContaining({ reply_markup: expect.anything() }));
+    } finally {
+      confirmationStore.close();
+      await rm(storeDirectory, { recursive: true, force: true });
+    }
   });
 
   it("replies to the file message in the same topic with the transcript and buttons", async () => {
@@ -474,6 +502,7 @@ describe("handleTranscribeMedia", () => {
     });
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
       downloadLargeMedia,
       readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
       transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
