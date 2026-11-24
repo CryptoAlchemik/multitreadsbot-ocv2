@@ -128,6 +128,22 @@ describe("LargeMediaConfirmationStore", () => {
     reopened.close();
   });
 
+  it("fails a claimed token closed after restart so callbacks cannot enqueue it again", async () => {
+    directory = await mkdtemp(join(tmpdir(), "media-confirmation-restart-"));
+    const path = join(directory, "confirmations.sqlite");
+    const store = new LargeMediaConfirmationStore(path);
+    const record = store.createPending({ chatId: -1001, threadId: 7, messageId: 12, fileId: "file", filename: "video.mp4", declaredSizeBytes: 700, now: 1000 });
+    store.bindPromptMessage(record.token, 99);
+    expect(store.claim(record.token, { chatId: -1001, threadId: 7, messageId: 99 }, 1001)).toBe("claimed");
+    store.close();
+
+    const reopened = new LargeMediaConfirmationStore(path);
+    reopened.failInterruptedClaims(1002);
+    expect(reopened.get(record.token)?.state).toBe("failed");
+    expect(reopened.claim(record.token, { chatId: -1001, threadId: 7, messageId: 99 }, 1002)).toBe("already-claimed-or-terminal");
+    reopened.close();
+  });
+
   it("caps every requested confirmation at one GiB", async () => {
     expect(MAX_CONFIRMED_MCP_MEDIA_BYTES).toBe(1024 * 1024 * 1024);
   });
