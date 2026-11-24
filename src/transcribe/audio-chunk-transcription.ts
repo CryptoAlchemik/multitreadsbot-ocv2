@@ -70,8 +70,26 @@ function createAudioChunkPlanWithLimit(duration: number, maximumDuration: number
 export function mergeAudioChunkTranscripts(transcripts: readonly string[]): string {
   return transcripts.reduce((merged, next, index) => {
     if (index === 0) return next;
-    return `${merged} ${next}`.trim();
+    const left = merged.trimEnd();
+    const right = next.trimStart();
+    const leftWords = left.match(/\S+/gu) ?? [];
+    const rightWords = [...right.matchAll(/\S+/gu)];
+    let overlapWords = 0;
+    for (let count = 2; count <= Math.min(leftWords.length, rightWords.length, 20); count += 1) {
+      const suffix = leftWords.slice(-count).join(" ");
+      const prefix = rightWords.slice(0, count).map(([word]) => word).join(" ");
+      if (normalizeOverlap(suffix) === normalizeOverlap(prefix)) overlapWords = count;
+    }
+    if (overlapWords === 0) return `${left} ${right}`.trim();
+    const removeThrough = rightWords[overlapWords - 1];
+    if (removeThrough === undefined) return `${left} ${right}`.trim();
+    const remainder = right.slice((removeThrough.index ?? 0) + removeThrough[0].length).trimStart();
+    return remainder ? `${left} ${remainder}` : left;
   }, "");
+}
+
+function normalizeOverlap(text: string): string {
+  return text.normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu, " ").trim();
 }
 
 async function probeDuration(source: string): Promise<number> {

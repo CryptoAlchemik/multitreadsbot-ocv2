@@ -34,12 +34,17 @@ const confirmationStore = createConfirmationStore();
 confirmationStore.failInterruptedClaims(Date.now());
 const MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT = MAX_CONFIRMED_MCP_MEDIA_BYTES;
 let activeConfirmedMediaBytes = 0;
+let activeConfirmedMediaJobs = 0;
 let supportsLargeMediaUntil = 0;
 
 function acquireLargeMediaSlot(bytes: number): (() => void) | undefined {
-  if (activeConfirmedMediaBytes + bytes > MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT) return undefined;
+  if (activeConfirmedMediaJobs >= 1 || activeConfirmedMediaBytes + bytes > MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT) return undefined;
+  activeConfirmedMediaJobs += 1;
   activeConfirmedMediaBytes += bytes;
-  return () => { activeConfirmedMediaBytes -= bytes; };
+  return () => {
+    activeConfirmedMediaJobs -= 1;
+    activeConfirmedMediaBytes -= bytes;
+  };
 }
 
 function safeFilename(filename: string): string {
@@ -200,7 +205,22 @@ export async function handleTranscribeMedia(
         confirmations.rejectIfPending(record.token);
         throw error;
       }
-      confirmations.bindPromptMessage(record.token, prompt.message_id);
+      try {
+        confirmations.bindPromptMessage(record.token, prompt.message_id);
+      } catch (error) {
+        confirmations.rejectIfPending(record.token);
+        try {
+          await ctx.api.deleteMessage(ctx.chat.id, prompt.message_id);
+        } catch (deleteError) {
+          logger.warn("[Transcribe] Could not remove unbound large-media confirmation prompt", deleteError);
+          try {
+            await ctx.api.editMessageReplyMarkup(ctx.chat.id, prompt.message_id, { reply_markup: undefined });
+          } catch (editError) {
+            logger.warn("[Transcribe] Could not disable unbound large-media confirmation prompt", editError);
+          }
+        }
+        throw error;
+      }
     } catch (error) {
       if (error instanceof Error && error.message === "Too many large media confirmations are pending") {
         await ctx.reply(t("transcribe.large_busy"));
@@ -357,9 +377,12 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
     return true;
   }
   const confirmedRecord = confirmations.get(token);
+  const reservationBytes = confirmedRecord?.declaredSizeBytes
+    ? Math.min(confirmedRecord.declaredSizeBytes, MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT)
+    : 64 * 1024 * 1024;
   const releaseSlot = deps.largeMediaConcurrency
     ? deps.largeMediaConcurrency.acquire()
-    : acquireLargeMediaSlot(confirmedRecord?.declaredSizeBytes || MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT);
+    : acquireLargeMediaSlot(reservationBytes);
   if (!releaseSlot) {
     try {
       confirmations.markTerminal(token, "failed", Date.now());
