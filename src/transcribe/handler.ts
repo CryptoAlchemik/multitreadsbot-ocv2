@@ -32,14 +32,14 @@ const LARGE_CONFIRMATION_PREFIX = "tl:";
 const TRANSCRIBE_MEDIA_LIMITS = { BASELINE: MAX_MCP_MEDIA_BYTES, CONFIRMED: MAX_CONFIRMED_MCP_MEDIA_BYTES } as const;
 const confirmationStore = createConfirmationStore();
 confirmationStore.failInterruptedClaims(Date.now());
-const MAX_CONCURRENT_MCP_TRANSCRIPTIONS = 2;
-let activeMcpTranscriptions = 0;
+const MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT = MAX_CONFIRMED_MCP_MEDIA_BYTES;
+let activeConfirmedMediaBytes = 0;
 let supportsLargeMediaUntil = 0;
 
-function acquireLargeMediaSlot(): (() => void) | undefined {
-  if (activeMcpTranscriptions >= MAX_CONCURRENT_MCP_TRANSCRIPTIONS) return undefined;
-  activeMcpTranscriptions += 1;
-  return () => { activeMcpTranscriptions -= 1; };
+function acquireLargeMediaSlot(bytes: number): (() => void) | undefined {
+  if (activeConfirmedMediaBytes + bytes > MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT) return undefined;
+  activeConfirmedMediaBytes += bytes;
+  return () => { activeConfirmedMediaBytes -= bytes; };
 }
 
 function safeFilename(filename: string): string {
@@ -212,7 +212,7 @@ export async function handleTranscribeMedia(
   }
   const isLargeJob = useMcpDownload && !requiresConfirmation;
   const releaseLargeMediaSlot = isLargeJob
-    ? (deps.largeMediaConcurrency ? deps.largeMediaConcurrency.acquire() : acquireLargeMediaSlot())
+    ? (deps.largeMediaConcurrency ? deps.largeMediaConcurrency.acquire() : acquireLargeMediaSlot(input.fileSizeBytes ?? TRANSCRIBE_MEDIA_LIMITS.BASELINE))
     : undefined;
   if (isLargeJob && !releaseLargeMediaSlot) {
     await ctx.reply(t("transcribe.error", { error: "Too many large transcriptions are already running" }));
@@ -259,6 +259,7 @@ export async function handleTranscribeMedia(
         0,
         MAX_FILE_SIZE_BYTES,
       );
+      if (buffer.byteLength > TRANSCRIBE_MEDIA_LIMITS.CONFIRMED) throw new MediaTooLargeError(TRANSCRIBE_MEDIA_LIMITS.CONFIRMED);
       result = await transcribe(buffer, input.filename, options);
     }
     const text = result.text.trim();
@@ -344,12 +345,21 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
     return true;
   }
   if (claim !== "claimed") {
+    if (claim === "already-claimed-or-terminal" && confirmations.get(token)?.state === "failed") {
+      try {
+        await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+        await ctx.editMessageText(t("transcribe.large_interrupted"));
+      } catch (error) {
+        logger.debug("[Transcribe] Could not update interrupted large-media prompt", error);
+      }
+    }
     await ctx.answerCallbackQuery({ text: claim === "expired" ? t("transcribe.expired") : t("transcribe.large_already") });
     return true;
   }
+  const confirmedRecord = confirmations.get(token);
   const releaseSlot = deps.largeMediaConcurrency
     ? deps.largeMediaConcurrency.acquire()
-    : acquireLargeMediaSlot();
+    : acquireLargeMediaSlot(confirmedRecord?.declaredSizeBytes || MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT);
   if (!releaseSlot) {
     try {
       confirmations.markTerminal(token, "failed", Date.now());
@@ -359,7 +369,7 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
     await ctx.answerCallbackQuery({ text: t("transcribe.large_busy") });
     return true;
   }
-  const record = confirmations.get(token);
+  const record = confirmedRecord;
   if (!record) {
     await ctx.answerCallbackQuery({ text: t("transcribe.expired") });
     confirmations.markTerminal(token, "failed", Date.now());

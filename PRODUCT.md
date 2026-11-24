@@ -52,6 +52,7 @@ No public inbound ports are required for normal usage.
 
 - Send text prompts to OpenCode
 - Accept voice/audio messages, transcribe via Whisper-compatible STT API, and forward recognized text as prompts
+- Confirmed media transcription is fail-closed at 1 GiB actual downloaded bytes; one large-media job is admitted at a time, bounding aggregate confirmed source bytes. Restart-interrupted confirmations have their stale keyboard removed and a localized retry notice shown when pressed. Long chunks fail rather than silently truncate if the encoded output exceeds the provider cap.
 - Optionally send a TTS audio file of the final assistant reply in addition to text when `/tts` is enabled globally
 - Interrupt current task (ESC equivalent)
 - Handle OpenCode questions with inline options and custom text answers

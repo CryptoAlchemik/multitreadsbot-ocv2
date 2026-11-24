@@ -5,8 +5,34 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { LargeMediaConfirmationStore } from "../../src/transcribe/confirmation-store.js";
 import { handleLargeMediaConfirmation } from "../../src/transcribe/handler.js";
+import { t } from "../../src/i18n/index.js";
 
 describe("large media confirmation callback", () => {
+  it("updates an interrupted confirmation prompt after restart instead of leaving its button active", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "large-confirm-restart-prompt-"));
+    const path = join(directory, "confirm.sqlite");
+    const initial = new LargeMediaConfirmationStore(path);
+    const record = initial.createPending({ chatId: -10099, threadId: 54, messageId: 71, fileId: "file", filename: "audio.mp3", declaredSizeBytes: 700, now: Date.now() });
+    initial.bindPromptMessage(record.token, 88);
+    expect(initial.claim(record.token, { chatId: -10099, threadId: 54, messageId: 88 }, Date.now())).toBe("claimed");
+    initial.close();
+    const store = new LargeMediaConfirmationStore(path);
+    store.failInterruptedClaims(Date.now());
+    const context = {
+      callbackQuery: { data: `tl:${record.token}`, message: { message_id: 88, message_thread_id: 54, chat: { id: -10099, type: "supergroup" } } },
+      answerCallbackQuery: vi.fn(), editMessageReplyMarkup: vi.fn().mockResolvedValue(true), editMessageText: vi.fn().mockResolvedValue(true),
+    } as unknown as Context;
+    try {
+      await expect(handleLargeMediaConfirmation(context, { confirmationStore: store })).resolves.toBe(true);
+      expect(context.editMessageReplyMarkup).toHaveBeenCalledWith({ reply_markup: undefined });
+      expect(context.editMessageText).toHaveBeenCalledWith(t("transcribe.large_interrupted"));
+      expect(context.answerCallbackQuery).toHaveBeenCalledOnce();
+    } finally {
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("claims once for any participant in the bound topic and does not enqueue twice", async () => {
     const directory = await mkdtemp(join(tmpdir(), "large-confirm-callback-"));
     const store = new LargeMediaConfirmationStore(join(directory, "confirm.sqlite"));

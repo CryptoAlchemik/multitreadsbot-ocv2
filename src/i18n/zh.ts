@@ -7,6 +7,7 @@ export const zh: I18nDictionary = {
   "transcribe.large_already": "此文件已确认、正在处理或已过期。",
   "transcribe.large_busy": "待确认的大文件过多，请稍后重试。",
   "transcribe.large_unsupported": "当前下载器不支持大型媒体文件。",
+  "transcribe.large_interrupted": "机器人重启导致处理已中断。请重新发送媒体文件以重试。",
   "transcribe.large_too_large": "无法转录超过 1 GiB 的文件。",
   "remote_se.prompt_commands":
     "第 3/4 步：选择远程用户可在此话题中使用的命令。默认全部启用；点击即可切换。",

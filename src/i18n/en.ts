@@ -966,6 +966,7 @@ export const en = {
   "transcribe.large_already": "This file is already accepted, processing, or expired.",
   "transcribe.large_busy": "Too many large-file confirmations are pending. Try again later.",
   "transcribe.large_unsupported": "Large media is not supported by the configured downloader.",
+  "transcribe.large_interrupted": "Processing was interrupted by a bot restart. Send the media again to retry.",
   "transcribe.large_too_large": "Files above 1 GiB cannot be transcribed.",
   "transcribe.error": "🔴 Failed to transcribe the file: {error}",
   "transcribe.empty_result": "📝 No speech detected in the file.",
