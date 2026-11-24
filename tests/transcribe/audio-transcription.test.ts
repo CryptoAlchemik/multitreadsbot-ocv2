@@ -44,10 +44,19 @@ describe("transcribeDownloadedMedia", () => {
       });
       expect(calls).toEqual([570, 6]);
       expect(transcribeAudio).toHaveBeenCalledTimes(2);
-      expect(mergeAudioChunkTranscripts(["hello repeated phrase", "repeated phrase world"])).toBe("hello repeated phrase repeated phrase world");
+      expect(mergeAudioChunkTranscripts(["The quick brown fox jumps", "brown fox jumps over the fence."]))
+        .toBe("The quick brown fox jumps over the fence.");
+      expect(mergeAudioChunkTranscripts(["We saw it yesterday. And later", "And later we left."]))
+        .toBe("We saw it yesterday. And later we left.");
+      expect(mergeAudioChunkTranscripts(["Start repeated words, then continue", "repeated words, then continue elsewhere."]))
+        .toBe("Start repeated words, then continue elsewhere.");
+      expect(mergeAudioChunkTranscripts(["hello repeated phrase", "repeated phrase world"]))
+        .toBe("hello repeated phrase world");
       expect(mergeAudioChunkTranscripts(["go home", "home now"])).toBe("go home home now");
-      expect(mergeAudioChunkTranscripts(["the next step is very important", "important work begins now"])).toBe("the next step is very important important work begins now");
-      expect(mergeAudioChunkTranscripts(["Wait, really?!", "really, yes."])).toBe("Wait, really?! really, yes.");
+      expect(mergeAudioChunkTranscripts(["the next step is very important", "important work begins now"]))
+        .toBe("the next step is very important important work begins now");
+      expect(mergeAudioChunkTranscripts(["Wait, really?!", "really, yes."]))
+        .toBe("Wait, really?! really, yes.");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
