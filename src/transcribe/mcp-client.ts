@@ -11,11 +11,15 @@ function isLocalEndpoint(endpoint: string): URL {
   return url;
 }
 
-function advertisesConfirmedLargeMedia(inputSchema: { readonly properties?: Record<string, object> }): boolean {
-  const property = inputSchema.properties?.confirmed_large_media;
-  return typeof property === "object" && property !== null && "type" in property && property.type === "boolean"
-    && "description" in property && typeof property.description === "string"
-    && property.description.includes("maxMediaBytes=1073741824");
+const LARGE_MEDIA_CAPABILITY_KEY = "mcp-telegram/media-download-capabilities";
+const LARGE_MEDIA_CAPABILITY = { schema_version: 1, confirmed_large_max_bytes: 1073741824 } as const;
+
+function advertisesConfirmedLargeMedia(tool: { readonly _meta?: Record<string, unknown> }): boolean {
+  const metadata: unknown = tool._meta?.[LARGE_MEDIA_CAPABILITY_KEY];
+  if (typeof metadata !== "object" || metadata === null) return false;
+  return "schema_version" in metadata && metadata.schema_version === LARGE_MEDIA_CAPABILITY.schema_version
+    && "confirmed_large_max_bytes" in metadata
+    && metadata.confirmed_large_max_bytes === LARGE_MEDIA_CAPABILITY.confirmed_large_max_bytes;
 }
 
 export async function supportsConfirmedLargeMedia(endpoint = config.transcribe.mcpTelegramUrl): Promise<boolean> {
@@ -25,7 +29,7 @@ export async function supportsConfirmedLargeMedia(endpoint = config.transcribe.m
     await client.connect(transport);
     const { tools } = await client.listTools({});
     const startTool = tools.find((tool) => tool.name === "media_download_start");
-    return startTool ? advertisesConfirmedLargeMedia(startTool.inputSchema) : false;
+    return startTool ? advertisesConfirmedLargeMedia(startTool) : false;
   } finally {
     await client.close();
   }
@@ -46,7 +50,7 @@ export async function callMcpTelegramTool(
     options.signal?.throwIfAborted();
     const tools = await client.listTools({});
     const startTool = tools.tools.find((tool) => tool.name === "media_download_start");
-    const largeMediaSupported = startTool ? advertisesConfirmedLargeMedia(startTool.inputSchema) : false;
+    const largeMediaSupported = startTool ? advertisesConfirmedLargeMedia(startTool) : false;
     const requestsLargeMedia = request.name === "media_download_start" && "confirmed_large_media" in request.arguments && request.arguments.confirmed_large_media === true;
     if (requestsLargeMedia && !largeMediaSupported) {
       throw new Error("MCP Telegram does not advertise large media confirmation support");
