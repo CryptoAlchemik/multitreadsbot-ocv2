@@ -11,6 +11,9 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.60.0] - 2026-11-24
 
+Base: `790cc51`
+Commits: `febd900`, `5cf1016`
+
 ### Fixed
 
 - Separate the active session period picker from the sessions list
