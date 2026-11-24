@@ -122,9 +122,11 @@ export class MediaTooLargeError extends Error {
   readonly name = "MediaTooLargeError";
 
   constructor(readonly maximumBytes: number) {
-    super(maximumBytes === MAX_MCP_MEDIA_BYTES
-      ? "Downloaded media exceeds the 512 MiB safety limit"
-      : "Downloaded media exceeds the 1 GiB safety limit");
+    super(maximumBytes <= MAX_MCP_MEDIA_BYTES
+        ? "Downloaded media exceeds the 512 MiB safety limit"
+      : maximumBytes === MAX_CONFIRMED_MCP_MEDIA_BYTES
+        ? "Downloaded media exceeds the 1 GiB safety limit"
+        : "Downloaded media exceeds the configured safety limit");
   }
 }
 
@@ -314,19 +316,18 @@ async function copyVerifiedMedia(
     try {
       const buffer = Buffer.alloc(64 * 1024);
       let position = 0;
-      while (position < maxBytes) {
+      while (position <= maxBytes) {
         const { bytesRead } = await handle.read(
           buffer,
           0,
-          Math.min(buffer.length, maxBytes - position),
+          Math.min(buffer.length, maxBytes + 1 - position),
           position,
         );
         if (bytesRead === 0) break;
-        await output.write(buffer, 0, bytesRead);
         position += bytesRead;
+        if (position > maxBytes) throw new MediaTooLargeError(maxBytes);
+        await output.write(buffer, 0, bytesRead);
       }
-      const { bytesRead } = await handle.read(buffer, 0, 1, position);
-      if (bytesRead !== 0) throw new MediaTooLargeError(maxBytes);
     } finally {
       await output.close();
     }
@@ -403,6 +404,7 @@ export async function downloadLargeMediaWithMcp<T>(
     completeStatus = status;
   } else {
     let done = false;
+    let knownPath: string | undefined;
     while (!done) {
       options.signal?.throwIfAborted();
       const delay = POLL_DELAY_MS[Math.min(attempts, POLL_DELAY_MS.length - 1)];
@@ -417,6 +419,7 @@ export async function downloadLargeMediaWithMcp<T>(
       }
       if (nextResult.isError) throw new Error("media_download_status failed");
       const nextStatus = parseStatus(parseJson(textResult(nextResult, "media_download_status")));
+      if ("path" in nextStatus) knownPath = nextStatus.path;
       if ("error_code" in nextStatus) {
         if (nextStatus.error_code !== undefined) throwServerError(nextStatus.error_code);
         throw new Error("media_download_status returned an invalid response");
@@ -432,6 +435,7 @@ export async function downloadLargeMediaWithMcp<T>(
       attempts += 1;
       if (Date.now() >= deadline && !done) throw new Error("MCP Telegram download timed out");
     }
+    if (!completeStatus && knownPath !== undefined) completeStatus = { state: "complete", path: knownPath };
   }
   if (!completeStatus) throw new Error("MCP Telegram download timed out");
   const privateCopy = await copyVerifiedMedia(

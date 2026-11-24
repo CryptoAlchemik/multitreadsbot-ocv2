@@ -17,6 +17,7 @@ import {
 } from "./audio-extraction.js";
 import { transcribeAudioInChunks } from "./audio-chunk-transcription.js";
 import { AUDIO_CHUNK_LIMIT_SECONDS } from "./audio-chunking.js";
+import { MAX_MCP_MEDIA_BYTES } from "./mcp-media.js";
 
 const GOOGLE_STT_MAX_BYTES = GOOGLE_STT_MAX_EXTRACTED_AUDIO_BYTES;
 const execFileAsync = promisify(execFile);
@@ -66,7 +67,10 @@ export async function transcribeDownloadedMedia(
     let actualOptions = options;
     const sourceStat = await stat(source);
     if (!sourceStat.isFile() || sourceStat.size === 0) throw new Error("Downloaded audio is empty or invalid");
-    const sourceDuration = await (deps.probeDuration ?? probeAudioDuration)(source);
+    const sourceDuration = options.durationSeconds !== undefined && sourceStat.size <= GOOGLE_STT_MAX_BYTES
+      && sourceStat.size <= MAX_MCP_MEDIA_BYTES
+      ? options.durationSeconds
+      : await (deps.probeDuration ?? probeAudioDuration)(source);
     if (sourceDuration > AUDIO_CHUNK_LIMIT_SECONDS) return transcribeAudioInChunks(source, originalFilename, { transcribeAudio: deps.transcribeAudio, readAudio: deps.readAudio, probeDuration: deps.probeDuration, extractSegment: deps.extractSegment });
     if (sourceStat.size > (getSttSettings().provider === "google" ? GOOGLE_STT_MAX_BYTES : LOCAL_STT_MAX_EXTRACTED_AUDIO_BYTES)) {
       throw new Error("Downloaded audio exceeds the local STT memory safety limit");

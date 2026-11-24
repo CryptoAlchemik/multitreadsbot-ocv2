@@ -841,6 +841,20 @@ describe("downloadLargeMediaWithMcp", () => {
     }
   }, 15_000);
 
+  it("rejects a downloader artifact that already exceeds its actual byte cap", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-actual-cap-"));
+    const filePath = join(directory, "oversized.mp4");
+    await writeFile(filePath, Buffer.alloc(513));
+    try {
+      await expect(downloadLargeMediaWithMcp(
+        async (request) => ({ content: [{ type: "text", text: JSON.stringify(request.name === "media_download_start" ? { job_id: "job", state: "complete" } : { state: "complete", path: filePath }) }] }),
+        "-1", 56, async () => "unused", { downloadRoot: directory, maxMediaBytes: 512 },
+      )).rejects.toThrow("512 MiB");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("keeps confirmed requests at baseline when their requested maximum is not above baseline", async () => {
     const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-confirmed-baseline-"));
     const filePath = join(directory, "large.mp4");
@@ -885,6 +899,21 @@ describe("downloadLargeMediaWithMcp", () => {
         ),
       ).rejects.toThrow("safety limit");
       await expect(stat(filePath)).resolves.toBeDefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a growing downloader artifact that crosses the requested cap", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-growing-artifact-"));
+    const artifact = join(directory, "media.bin");
+    await writeFile(artifact, Buffer.alloc(1024));
+    const requests = vi.fn(async (request: Parameters<Parameters<typeof downloadLargeMediaWithMcp>[0]>[0]) => ({ content: [{ type: "text" as const, text: JSON.stringify(request.name === "media_download_start" ? { job_id: "growing", state: "downloading" } : { state: "complete", path: artifact }) }] }));
+    try {
+      await expect(downloadLargeMediaWithMcp(requests as never, "-1", 5, async () => "consumed", {
+        downloadRoot: directory, maxMediaBytes: 512, sleep: async () => {},
+      })).rejects.toThrow("512 MiB");
+      expect(requests).toHaveBeenCalledTimes(2);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

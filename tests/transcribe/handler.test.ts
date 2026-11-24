@@ -10,6 +10,7 @@ import {
   getTranscribeMediaInput,
   handleTranscribeCallback,
   handleTranscribeMedia,
+  handleLargeMediaConfirmation,
   isTranscribableDocument,
   sendTranscriptReply,
 } from "../../src/transcribe/handler.js";
@@ -172,20 +173,27 @@ describe("handleTranscribeMedia", () => {
     await rm(downloadedMediaPath, { force: true });
   });
 
-  it("reserves one of two large-job slots before awaiting the status reply", async () => {
+  it("admits only one bounded large-media source at a time", async () => {
     let releaseReply: (() => void) | undefined;
     const blockedReply = new Promise<void>((resolve) => { releaseReply = resolve; });
     const first = createMediaContext({ audio: { file_id: "big-1", duration: 5, file_size: 21 * 1024 * 1024 } });
     first.reply = vi.fn(() => blockedReply);
     const second = createMediaContext({ audio: { file_id: "big-2", duration: 5, file_size: 21 * 1024 * 1024 } });
-    const third = createMediaContext({ audio: { file_id: "big-3", duration: 5, file_size: 21 * 1024 * 1024 } });
-    const firstTask = handleTranscribeMedia(first, { isSttConfigured: () => true });
-    const secondTask = handleTranscribeMedia(second, { isSttConfigured: () => true });
-    const thirdTask = handleTranscribeMedia(third, { isSttConfigured: () => true });
-    await Promise.all([secondTask, thirdTask]);
-    expect(third.reply).toHaveBeenCalledWith(expect.stringContaining("Too many large transcriptions"));
+    const largeMediaConcurrency = { acquire: vi.fn(() => undefined as (() => void) | undefined) };
+    const release = vi.fn();
+    let admitted = false;
+    largeMediaConcurrency.acquire.mockImplementation(() => {
+      if (admitted) return undefined;
+      admitted = true;
+      return release;
+    });
+    const firstTask = handleTranscribeMedia(first, { isSttConfigured: () => true, largeMediaConcurrency });
+    const secondTask = handleTranscribeMedia(second, { isSttConfigured: () => true, largeMediaConcurrency });
+    await secondTask;
+    expect(second.reply).toHaveBeenCalledWith(expect.stringContaining("Too many large transcriptions"));
     releaseReply?.();
     await firstTask;
+    expect(release).toHaveBeenCalledOnce();
   });
 
   it("keeps the direct Bot API download for files within 20 MiB", async () => {
@@ -200,6 +208,17 @@ describe("handleTranscribeMedia", () => {
     });
     expect(downloadFile).toHaveBeenCalledOnce();
     expect(mcpCallTool).not.toHaveBeenCalled();
+  });
+
+  it("rejects a direct download whose actual bytes exceed one GiB despite a smaller declaration", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "dishonest-size", duration: 5, file_size: 100, file_name: "large.mp3" } });
+    const transcribeAudio = vi.fn();
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: async () => Buffer.alloc(1024 * 1024 * 1024 + 1),
+      transcribeAudio,
+    });
+    expect(transcribeAudio).not.toHaveBeenCalled();
   });
 
   it("prompts for confirmation instead of downloading unknown-size media", async () => {
@@ -343,6 +362,36 @@ describe("handleTranscribeMedia", () => {
     } finally {
       confirmationStore.close();
       await rm(storeDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects the downloaded confirmed source if its actual bytes exceed one GiB", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-confirmed-actual-cap-"));
+    const store = new LargeMediaConfirmationStore(join(directory, "confirmations.sqlite"));
+    const record = store.createPending({ chatId: -100123, threadId: 555, messageId: 7, fileId: "unknown", filename: "audio.mp3", declaredSizeBytes: 0, now: Date.now() });
+    store.bindPromptMessage(record.token, 9);
+    const path = join(directory, "oversized.mp3");
+    const { open } = await import("node:fs/promises");
+    const file = await open(path, "w");
+    await file.truncate(1024 * 1024 * 1024 + 1);
+    await file.close();
+    const ctx = createMediaContext({ audio: { file_id: "unknown", duration: 5, file_name: "audio.mp3" } });
+    try {
+      await handleTranscribeMedia(ctx, { isSttConfigured: () => true, confirmationStore: store, supportsLargeMedia: async () => true });
+      await expect(handleLargeMediaConfirmation({
+        callbackQuery: { data: `tl:${record.token}`, message: { message_id: 9, message_thread_id: 555, chat: { id: -100123, type: "supergroup" } } },
+        answerCallbackQuery: vi.fn(), editMessageReplyMarkup: vi.fn(), reply: vi.fn().mockResolvedValue({ message_id: 10 }),
+        api: { editMessageText: vi.fn(), deleteMessage: vi.fn() },
+      } as unknown as Context, {
+        confirmationStore: store,
+        isSttConfigured: () => true,
+        supportsLargeMedia: async () => true,
+        downloadLargeMedia: async (_call, _entity, _id, consume) => consume(path),
+      })).rejects.toThrow("local STT memory safety limit");
+      expect(store.get(record.token)?.state).toBe("failed");
+    } finally {
+      store.close();
+      await rm(directory, { recursive: true, force: true });
     }
   });
 

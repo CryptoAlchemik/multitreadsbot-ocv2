@@ -28,6 +28,7 @@ export type LargeMediaConfirmation = ConfirmationContext & {
   readonly expiresAt: number;
   readonly state: ConfirmationState;
   readonly claimedAt?: number;
+  readonly promptMessageId?: number;
 };
 export type ClaimResult = "claimed" | "already-claimed-or-terminal" | "expired" | "scope-mismatch" | "unknown";
 
@@ -58,6 +59,7 @@ function toConfirmation(row: ConfirmationRow): LargeMediaConfirmation {
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     state: row.state,
+    ...(row.prompt_message_id === null ? {} : { promptMessageId: row.prompt_message_id }),
     ...(row.claimed_at === null ? {} : { claimedAt: row.claimed_at }),
   };
 }
