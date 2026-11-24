@@ -16,7 +16,7 @@ describe("callMcpTelegramTool HTTP integration", () => {
         const result = rpc.method === "initialize"
           ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
           : rpc.method === "tools/list"
-            ? { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: { confirmed_large_media: { type: "boolean", description: "Confirmed media permits maxMediaBytes=1073741824" } } } }] }
+            ? { tools: [{ name: "media_download_start", _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 1, confirmed_large_max_bytes: 1073741824 } }, inputSchema: { type: "object", properties: {} } }] }
             : {};
         response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
         response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
@@ -32,7 +32,12 @@ describe("callMcpTelegramTool HTTP integration", () => {
     }
   });
 
-  it("fails closed when a boolean confirmation field does not specify the supported maximum", async () => {
+  it.each([
+    ["missing metadata", {}],
+    ["malformed metadata", { _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 1, confirmed_large_max_bytes: "1073741824" } } }],
+    ["old schema version", { _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 0, confirmed_large_max_bytes: 1073741824 } } }],
+    ["prose-only old server", { description: "maxMediaBytes=1073741824" }],
+  ])("fails closed for %s", async (_label, fields) => {
     const httpServer = createServer((request, response) => {
       let body = "";
       request.setEncoding("utf8");
@@ -42,7 +47,7 @@ describe("callMcpTelegramTool HTTP integration", () => {
         const result = rpc.method === "initialize"
           ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
           : rpc.method === "tools/list"
-            ? { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: { confirmed_large_media: { type: "boolean" } } } }] }
+            ? { tools: [{ name: "media_download_start", ...fields, inputSchema: { type: "object", properties: { confirmed_large_media: { type: "boolean", description: "maxMediaBytes=1073741824" } } } }] }
             : {};
         response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
         response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
@@ -70,7 +75,7 @@ describe("callMcpTelegramTool HTTP integration", () => {
           : rpc.method === "notifications/initialized"
             ? {}
           : rpc.method === "tools/list"
-            ? { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: { confirmed_large_media: { type: "boolean", description: "Confirmed media permits maxMediaBytes=1073741824" } } } }] }
+            ? { tools: [{ name: "media_download_start", _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 1, confirmed_large_max_bytes: 1073741824 } }, inputSchema: { type: "object", properties: {} } }] }
             : rpc.method === "notifications/initialized"
               ? {}
             : {};
