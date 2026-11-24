@@ -379,7 +379,7 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
   const confirmedRecord = confirmations.get(token);
   const reservationBytes = confirmedRecord?.declaredSizeBytes
     ? Math.min(confirmedRecord.declaredSizeBytes, MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT)
-    : 64 * 1024 * 1024;
+    : MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT;
   const releaseSlot = deps.largeMediaConcurrency
     ? deps.largeMediaConcurrency.acquire()
     : acquireLargeMediaSlot(reservationBytes);
