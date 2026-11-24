@@ -6,7 +6,33 @@ import { callMcpTelegramTool, supportsConfirmedLargeMedia } from "../../src/tran
 afterEach(() => vi.useRealTimers());
 
 describe("callMcpTelegramTool HTTP integration", () => {
-  it("discovers large-media support only from the start tool boolean schema", async () => {
+  it("discovers 1 GiB support only from the versioned maximum-size contract", async () => {
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: { confirmed_large_media: { type: "boolean", description: "Confirmed media permits maxMediaBytes=1073741824" } } } }] }
+            : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    try {
+      await expect(supportsConfirmedLargeMedia(`http://127.0.0.1:${address.port}/mcp`)).resolves.toBe(true);
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it("fails closed when a boolean confirmation field does not specify the supported maximum", async () => {
     const httpServer = createServer((request, response) => {
       let body = "";
       request.setEncoding("utf8");
@@ -26,7 +52,7 @@ describe("callMcpTelegramTool HTTP integration", () => {
     const address = httpServer.address();
     if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
     try {
-      await expect(supportsConfirmedLargeMedia(`http://127.0.0.1:${address.port}/mcp`)).resolves.toBe(true);
+      await expect(supportsConfirmedLargeMedia(`http://127.0.0.1:${address.port}/mcp`)).resolves.toBe(false);
     } finally {
       await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
     }
@@ -44,7 +70,7 @@ describe("callMcpTelegramTool HTTP integration", () => {
           : rpc.method === "notifications/initialized"
             ? {}
           : rpc.method === "tools/list"
-            ? { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: { confirmed_large_media: { type: "boolean" } } } }] }
+            ? { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: { confirmed_large_media: { type: "boolean", description: "Confirmed media permits maxMediaBytes=1073741824" } } } }] }
             : rpc.method === "notifications/initialized"
               ? {}
             : {};

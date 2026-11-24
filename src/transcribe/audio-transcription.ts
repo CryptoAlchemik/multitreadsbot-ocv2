@@ -38,7 +38,7 @@ export async function transcribeDownloadedMedia(
   const workspace = await mkdtemp(join(tmpdir(), "transcribe-audio-"));
   const audioPath = join(workspace, "audio.ogg");
   try {
-    if (isVideoFilename(originalFilename)) {
+    if (isVideoFilename(originalFilename) || (!isAudioFilename(originalFilename) && await hasVideoStream(source))) {
       await (deps.extractAudio ?? ((input, output) => extractFullAudioTrack(
         config.tts.ffmpegPath,
         input,
@@ -92,6 +92,12 @@ export async function transcribeDownloadedMedia(
   }
 }
 
+async function hasVideoStream(path: string): Promise<boolean> {
+  const ffprobePath = config.tts.ffmpegPath.replace(/ffmpeg(?=\.exe?$)/, "ffprobe");
+  const { stdout } = await execFileAsync(ffprobePath, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type", "-of", "default=noprint_wrappers=1:nokey=1", path], { timeout: 10_000 });
+  return stdout.trim().length > 0;
+}
+
 async function probeAudioDuration(path: string, ffmpegPath = config.tts.ffmpegPath): Promise<number> {
   const ffprobePath = ffmpegPath.replace(/ffmpeg(?=\.exe?$)/, "ffprobe");
   const { stdout } = await execFileAsync(ffprobePath, ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path], { timeout: 10_000 });
@@ -108,4 +114,8 @@ function isVideoFilename(filename: string): boolean {
   return new Set(["mp4", "mov", "mkv", "avi", "m4v", "3gp", "mpeg", "mpg", "webm"]).has(
     extname(filename).slice(1).toLowerCase(),
   );
+}
+
+function isAudioFilename(filename: string): boolean {
+  return new Set(["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus", "wma", "amr"]).has(extname(filename).slice(1).toLowerCase());
 }

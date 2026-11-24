@@ -170,6 +170,11 @@ export class LargeMediaConfirmationStore {
     return result.changes === 1 ? "claimed" : "already-claimed-or-terminal";
   }
 
+  failInterruptedClaims(now: number): void {
+    this.db.prepare("UPDATE large_media_confirmations SET state = 'failed', consumed_at = ? WHERE state = 'claimed'").run(now);
+    this.db.pragma("wal_checkpoint(TRUNCATE)");
+  }
+
   get(token: string): LargeMediaConfirmation | null {
     const row = this.db.prepare("SELECT * FROM large_media_confirmations WHERE token = ?")
       .get(token) as ConfirmationRow | undefined;
