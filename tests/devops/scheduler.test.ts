@@ -164,4 +164,63 @@ describe("DevopsScheduler", () => {
 
     expect(mockClient.watchdogCheck).toHaveBeenCalledTimes(1);
   });
+
+  it("alerts when dynamic-model reports errors and recovers when healthy", async () => {
+    mockClient.dynamicModelCheck = vi.fn().mockResolvedValueOnce({
+      healthy: false,
+      status: "failed",
+      errors: [{ source: "plugin", level: "error", message: "Boom error" }],
+      newModels: [],
+      totalModels: 10,
+    }).mockResolvedValueOnce({
+      healthy: true,
+      status: "active",
+      errors: [],
+      newModels: [],
+      totalModels: 10,
+    });
+
+    await scheduler.triggerCheckNow();
+    expect(mockTopicManager.sendAlert).toHaveBeenCalledWith(
+      expect.stringContaining("Проблема в работе плагина dynamic-model"),
+    );
+
+    await scheduler.triggerCheckNow();
+    expect(mockTopicManager.sendAlert).toHaveBeenCalledWith(
+      expect.stringContaining("восстановлен"),
+    );
+  });
+
+  it("alerts with inline research keyboard when new models are detected", async () => {
+    mockClient.dynamicModelCheck = vi.fn().mockResolvedValueOnce({
+      healthy: true,
+      status: "active",
+      errors: [],
+      newModels: ["gemini-4-carbon-high"],
+      totalModels: 11,
+    });
+
+    // Mock getDevopsSettings to return active topic
+    const settingsMod = await import("../../src/settings/manager.js");
+    vi.spyOn(settingsMod, "getDevopsSettings").mockReturnValue({
+      enabled: true,
+      checkIntervalMinutes: 10,
+      chatId: -1001,
+      threadId: 1720,
+    });
+
+    await scheduler.triggerCheckNow();
+
+    expect(mockTopicManager.sendAlert).toHaveBeenCalledWith(
+      expect.stringContaining("Обнаружены новые модели CliProxy:"),
+      expect.objectContaining({
+        inline_keyboard: expect.arrayContaining([
+          expect.arrayContaining([
+            expect.objectContaining({ text: expect.stringContaining("Исследовать лимиты моделей") }),
+          ]),
+        ]),
+      }),
+      expect.any(Function),
+    );
+  });
 });

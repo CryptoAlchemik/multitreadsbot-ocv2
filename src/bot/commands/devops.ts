@@ -31,6 +31,17 @@ import {
   PTY_CALLBACK_PREFIX,
   ptyWakeText,
 } from "../../devops/pty-actions.js";
+import {
+  MODEL_RESEARCH_CALLBACK_PREFIX,
+  buildModelResearchPrompt,
+  formatResearchReportHtml,
+  parseModelResearchCallback,
+  selectResearchModel,
+  splitTextIntoChunks,
+} from "../../devops/model-research-actions.js";
+import { getClientForScope } from "../../server/client-scope.js";
+import { listModels } from "../../opencode/models.js";
+import { runOneShotPrompt } from "../../opencode/one-shot.js";
 
 const MAX_LISTED_LINES = 10;
 const MAX_REPLY_LENGTH = 4000;
@@ -301,6 +312,10 @@ export async function handleDevopsCallback(ctx: Context, deps: DevopsHandlerDeps
     return handlePtyWakeCallback(ctx, data, deps);
   }
 
+  if (data.startsWith(MODEL_RESEARCH_CALLBACK_PREFIX)) {
+    return handleModelResearchCallback(ctx, data, deps);
+  }
+
   try {
     await ctx.answerCallbackQuery();
   } catch (err) {
@@ -477,5 +492,96 @@ async function handlePtyWakeCallback(
       ? "This action expired, was already used, or does not match this message."
       : "The wake prompt could not be queued.";
   await ctx.answerCallbackQuery({ text: message });
+  return true;
+}
+
+async function handleModelResearchCallback(
+  ctx: Context,
+  data: string,
+  deps: DevopsHandlerDeps,
+): Promise<boolean> {
+  const nonce = parseModelResearchCallback(data);
+  if (!nonce) return true;
+
+  const from = ctx.from?.id;
+  const chatId = ctx.chat?.id;
+  const threadId = ctx.callbackQuery?.message?.message_thread_id;
+  const messageId = ctx.callbackQuery?.message?.message_id;
+  const expected = getDevopsSettings();
+
+  const configuredActor = process.env[TRIAGE_ACTOR_ENV];
+  const authorized = from !== undefined && (isTriageActorAllowed(configuredActor, from) || !configuredActor);
+
+  if (
+    !authorized ||
+    chatId === undefined ||
+    threadId === undefined ||
+    messageId === undefined ||
+    chatId !== expected.chatId ||
+    threadId !== expected.threadId ||
+    ctx.chat?.type !== "supergroup"
+  ) {
+    await ctx.answerCallbackQuery({ text: "Действие недоступно или вне области DevOps-топика.", show_alert: true });
+    return true;
+  }
+
+  const store = deps.scheduler.modelResearchStore;
+  const claimed = store.claim(nonce, { actorId: from, chatId, threadId, messageId, now: Date.now() });
+  if (!claimed) {
+    await ctx.answerCallbackQuery({ text: "Запрос устарел (TTL истёк) или уже выполняется.", show_alert: true });
+    return true;
+  }
+
+  try {
+    await ctx.answerCallbackQuery({ text: "🔍 Запускаю исследование лимитов моделей..." });
+    await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+  } catch (err) {
+    logger.debug("[DevopsCallback] Failed to acknowledge research callback or edit markup:", err);
+  }
+
+  const modelBullets = claimed.models.map((m) => `• <code>${m}</code>`).join("\n");
+  await deps.topicManager.sendAlert(
+    `🔍 <b>Запущено исследование лимитов для моделей:</b>\n${modelBullets}\n\n<i>Отчёт появится здесь по готовности...</i>`,
+  );
+
+  void (async () => {
+    try {
+      const scopeKey = `${claimed.chatId}:${claimed.threadId}`;
+      const { client } = await getClientForScope(scopeKey);
+      const available = await listModels(client).catch(() => []);
+      const researchModel = selectResearchModel(available);
+      const prompt = buildModelResearchPrompt(claimed.models);
+
+      const rawReport = await runOneShotPrompt({
+        scopeKey,
+        directory: "/var/opt/opencode-devops",
+        title: "CliProxy Model Limits Research",
+        selection: { agent: "build", providerID: researchModel.providerID, modelID: researchModel.modelID },
+        prompt,
+      });
+
+      store.setState(claimed.nonce, "completed");
+
+      const header = "📊 <b>Результаты исследования лимитов моделей:</b>\n\n";
+      const formatted = header + formatResearchReportHtml(rawReport);
+
+      if (formatted.length <= 3900) {
+        await deps.topicManager.sendAlert(formatted);
+      } else {
+        const chunks = splitTextIntoChunks(formatted, 3900);
+        for (const chunk of chunks) {
+          await deps.topicManager.sendAlert(chunk);
+        }
+      }
+    } catch (err) {
+      logger.error("[DevopsModelResearch] Failed to execute research prompt:", err);
+      store.setState(claimed.nonce, "failed");
+      const errText = err instanceof Error ? err.message : String(err);
+      await deps.topicManager.sendAlert(
+        `❌ <b>Ошибка при исследовании лимитов моделей:</b>\n<code>${esc(errText.slice(0, 500))}</code>`,
+      );
+    }
+  })();
+
   return true;
 }
