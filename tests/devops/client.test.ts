@@ -285,4 +285,44 @@ describe("DevopsCliClient", () => {
 
     await expect(client.watchdogCheck()).rejects.toThrow("boom");
   });
+
+  it("runs dynamic-model check and parses JSON result", async () => {
+    mockCliOutput(
+      JSON.stringify({
+        healthy: true,
+        status: "active",
+        errors: [],
+        new_models: ["gemini-4-carbon-high"],
+        total_models: 88,
+      }),
+    );
+
+    const result = await client.dynamicModelCheck();
+
+    expect(lastArgs()).toEqual(["dynamic-model", "check", "--json"]);
+    expect(result.healthy).toBe(true);
+    expect(result.status).toBe("active");
+    expect(result.newModels).toEqual(["gemini-4-carbon-high"]);
+    expect(result.totalModels).toBe(88);
+  });
+
+  it("parses unhealthy dynamic-model output with errors", async () => {
+    mockCliOutput(
+      JSON.stringify({
+        healthy: false,
+        status: "failed",
+        errors: [{ source: "plugin", level: "error", message: "plugin crashed" }],
+        new_models: [],
+        total_models: 30,
+      }),
+    );
+
+    const result = await client.dynamicModelCheck();
+
+    expect(result.healthy).toBe(false);
+    expect(result.status).toBe("failed");
+    expect(result.errors).toEqual([
+      { source: "plugin", level: "error", message: "plugin crashed" },
+    ]);
+  });
 });

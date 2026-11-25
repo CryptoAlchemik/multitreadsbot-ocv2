@@ -206,4 +206,74 @@ describe("devops CLI command coverage", () => {
     ctx.callbackQuery = { data: "other:thing" };
     expect(await handleDevopsCallback(ctx, { client, topicManager, scheduler })).toBe(false);
   });
+
+  it("handles model research callback and launches prompt", async () => {
+    const nonce = "0123456789abcdef";
+    ctx.callbackQuery = {
+      data: `devops:model_research:${nonce}`,
+      message: { message_thread_id: 1720, message_id: 55 },
+    };
+    ctx.chat = { id: -1001, type: "supergroup" };
+    ctx.from = { id: 12345 };
+
+    const settingsMod = await import("../../src/settings/manager.js");
+    vi.spyOn(settingsMod, "getDevopsSettings").mockReturnValue({
+      enabled: true,
+      checkIntervalMinutes: 10,
+      chatId: -1001,
+      threadId: 1720,
+    });
+
+    const storeMock = {
+      claim: vi.fn().mockReturnValue({
+        nonce,
+        actorId: 12345,
+        chatId: -1001,
+        threadId: 1720,
+        messageId: 55,
+        models: ["gemini-4-carbon-high"],
+      }),
+      setState: vi.fn(),
+    };
+    scheduler.modelResearchStore = storeMock;
+
+    const oneShotMod = await import("../../src/opencode/one-shot.js");
+    vi.spyOn(oneShotMod, "runOneShotPrompt").mockResolvedValue("Report contents");
+
+    const handled = await handleDevopsCallback(ctx, { client, topicManager, scheduler });
+
+    expect(handled).toBe(true);
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("Запускаю") }));
+    expect(ctx.editMessageReplyMarkup).toHaveBeenCalledWith({ reply_markup: undefined });
+    expect(topicManager.sendAlert).toHaveBeenCalledWith(expect.stringContaining("Запущено исследование"));
+  });
+
+  it("rejects expired or already claimed model research callback", async () => {
+    const nonce = "0123456789abcdef";
+    ctx.callbackQuery = {
+      data: `devops:model_research:${nonce}`,
+      message: { message_thread_id: 1720, message_id: 55 },
+    };
+    ctx.chat = { id: -1001, type: "supergroup" };
+    ctx.from = { id: 12345 };
+
+    const settingsMod = await import("../../src/settings/manager.js");
+    vi.spyOn(settingsMod, "getDevopsSettings").mockReturnValue({
+      enabled: true,
+      checkIntervalMinutes: 10,
+      chatId: -1001,
+      threadId: 1720,
+    });
+
+    const storeMock = {
+      claim: vi.fn().mockReturnValue(null),
+      setState: vi.fn(),
+    };
+    scheduler.modelResearchStore = storeMock;
+
+    const handled = await handleDevopsCallback(ctx, { client, topicManager, scheduler });
+
+    expect(handled).toBe(true);
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("Запрос устарел") }));
+  });
 });

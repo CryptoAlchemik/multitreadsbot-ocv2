@@ -69,3 +69,20 @@ export interface GithubSyncResult {
   boards?: string;
   rawOutput: string;
 }
+
+export type DynamicModelPluginStatus = "active" | "failed" | "missing";
+
+export interface DynamicModelError {
+  readonly source: "plugin" | "journal" | "log" | "cliproxy" | "opencode";
+  readonly level: "warn" | "error";
+  readonly message: string;
+  readonly timestamp?: string;
+}
+
+export interface DynamicModelCheckResult {
+  readonly healthy: boolean;
+  readonly status: DynamicModelPluginStatus;
+  readonly errors: readonly DynamicModelError[];
+  readonly newModels: readonly string[];
+  readonly totalModels: number;
+}
