@@ -14,6 +14,16 @@ import {
 } from "./triage-actions.js";
 import { buildPtyAlert, buildPtyKeyboard, ptyActionSignature, PTY_ACTION_TITLE } from "./pty-actions.js";
 import { getDevopsSettings, findTopicSessionBindingBySessionId } from "../settings/manager.js";
+import {
+  buildDynamicModelErrorAlert,
+  buildDynamicModelRecoveredAlert,
+  buildModelResearchKeyboard,
+  buildNewModelsAlert,
+  MODEL_RESEARCH_TTL_MS,
+  ModelResearchActionStore,
+  newModelResearchNonce,
+} from "./model-research-actions.js";
+import type { DynamicModelCheckResult } from "./types.js";
 
 function eventsSignature(result: WatchdogCheckResult): string {
   return result.events
@@ -26,8 +36,11 @@ export class DevopsScheduler {
   private timer: NodeJS.Timeout | null = null;
   private isRunningCheck = false;
   private lastAlertSignature = "";
+  private lastDynamicModelErrorSignature = "";
   private readonly issuedTriageActions = new Set<string>();
+  private readonly issuedModelResearchSignatures = new Set<string>();
   readonly triageStore: TriageActionStore;
+  readonly modelResearchStore: ModelResearchActionStore;
 
   constructor(
     private readonly client: DevopsCliClient,
@@ -35,6 +48,7 @@ export class DevopsScheduler {
     private readonly settings: Partial<DevopsSettings> = {},
   ) {
     this.triageStore = new TriageActionStore();
+    this.modelResearchStore = new ModelResearchActionStore();
   }
 
   start(): void {
@@ -63,6 +77,7 @@ export class DevopsScheduler {
       logger.info("[DevopsScheduler] Stopped watchdog timer");
     }
     this.triageStore.close();
+    this.modelResearchStore.close();
   }
 
   async triggerCheckNow(): Promise<WatchdogCheckResult | undefined> {
@@ -88,6 +103,12 @@ export class DevopsScheduler {
           await this.topicManager.sendAlert(t("devops.alert.recovered"));
         }
         this.lastAlertSignature = signature;
+      }
+
+      try {
+        await this.checkDynamicModels();
+      } catch (err: unknown) {
+        logger.error("[DevopsScheduler] Dynamic models check failed:", err);
       }
 
       return checkResult;
@@ -194,6 +215,72 @@ export class DevopsScheduler {
         this.triageStore.setState(nonce, "failed");
         this.issuedTriageActions.delete(signature);
         continue;
+      }
+    }
+  }
+
+  private async checkDynamicModels(): Promise<void> {
+    if (!this.client.dynamicModelCheck) return;
+    let result: DynamicModelCheckResult;
+    try {
+      result = await this.client.dynamicModelCheck();
+    } catch (error) {
+      logger.warn("[DevopsScheduler] Failed checking dynamic-model status", error);
+      return;
+    }
+
+    const now = Date.now();
+    this.modelResearchStore.pruneExpired(now);
+
+    // 1. Errors handling & deduplication
+    const errorSignature = result.healthy
+      ? ""
+      : `${result.status}|${result.errors.map((e) => `${e.source}:${e.level}:${e.message}`).sort().join("|")}`;
+
+    if (errorSignature !== this.lastDynamicModelErrorSignature) {
+      if (errorSignature !== "") {
+        const alertText = buildDynamicModelErrorAlert(result.status, result.errors);
+        await this.topicManager.sendAlert(alertText);
+      } else if (this.lastDynamicModelErrorSignature !== "") {
+        await this.topicManager.sendAlert(buildDynamicModelRecoveredAlert());
+      }
+      this.lastDynamicModelErrorSignature = errorSignature;
+    }
+
+    // 2. New models detection
+    if (result.newModels.length > 0) {
+      const modelSignature = [...result.newModels].sort().join(",");
+      if (!this.issuedModelResearchSignatures.has(modelSignature)) {
+        this.issuedModelResearchSignatures.add(modelSignature);
+
+        const settings = getDevopsSettings();
+        const targetChatId = settings.chatId;
+        const targetThreadId = settings.threadId;
+
+        if (targetChatId !== undefined && targetThreadId !== undefined) {
+          const nonce = newModelResearchNonce();
+          const expiresAt = now + MODEL_RESEARCH_TTL_MS;
+
+          this.modelResearchStore.issue({
+            nonce,
+            chatId: targetChatId,
+            threadId: targetThreadId,
+            models: result.newModels,
+            expiresAt,
+          });
+
+          const alertText = buildNewModelsAlert(result.newModels);
+          const keyboard = buildModelResearchKeyboard(nonce);
+
+          try {
+            await this.topicManager.sendAlert(alertText, keyboard, async (msg) => {
+              this.modelResearchStore.bindDelivery(nonce, msg.messageId);
+            });
+          } catch (sendErr) {
+            logger.warn("[DevopsScheduler] Failed delivering new models alert", sendErr);
+            this.modelResearchStore.setState(nonce, "failed");
+          }
+        }
       }
     }
   }

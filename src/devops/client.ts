@@ -5,6 +5,9 @@ import type {
   DevopsSettings,
   DiscoverResult,
   DevopsStatusResult,
+  DynamicModelCheckResult,
+  DynamicModelError,
+  DynamicModelPluginStatus,
   GithubSyncResult,
   TaskExtractResult,
   WatchdogCheckResult,
@@ -167,6 +170,64 @@ export function parseSyncOutput(stdout: string): GithubSyncResult {
   };
 }
 
+export function parseDynamicModelOutput(stdout: string): DynamicModelCheckResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch (err) {
+    throw new Error(`Failed to parse dynamic-model output as JSON: ${String(err)}\nRaw output: ${stdout.slice(0, 500)}`);
+  }
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("Invalid dynamic-model JSON root: expected object");
+  }
+
+  const healthy = Boolean(Reflect.get(parsed, "healthy"));
+  const rawStatus = Reflect.get(parsed, "status");
+  const status: DynamicModelPluginStatus =
+    rawStatus === "active" || rawStatus === "failed" || rawStatus === "missing" ? rawStatus : "missing";
+
+  const rawErrors = Reflect.get(parsed, "errors");
+  const errors: DynamicModelError[] = Array.isArray(rawErrors)
+    ? rawErrors.flatMap((item: unknown): DynamicModelError[] => {
+        if (typeof item === "object" && item !== null) {
+          const source = Reflect.get(item, "source");
+          const level = Reflect.get(item, "level");
+          const message = Reflect.get(item, "message");
+          const timestamp = Reflect.get(item, "timestamp");
+          return [
+            {
+              source: typeof source === "string" && ["plugin", "journal", "log", "cliproxy", "opencode"].includes(source) ? (source as DynamicModelError["source"]) : "plugin",
+              level: level === "warn" ? "warn" : "error",
+              message: typeof message === "string" ? message : String(item),
+              ...(typeof timestamp === "string" ? { timestamp } : {}),
+            },
+          ];
+        }
+        if (typeof item === "string") {
+          return [{ source: "plugin", level: "error", message: item }];
+        }
+        return [];
+      })
+    : [];
+
+  const rawNewModels = Reflect.get(parsed, "new_models");
+  const newModels: string[] = Array.isArray(rawNewModels)
+    ? rawNewModels.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    : [];
+
+  const rawTotal = Reflect.get(parsed, "total_models");
+  const totalModels = typeof rawTotal === "number" && Number.isSafeInteger(rawTotal) && rawTotal >= 0 ? rawTotal : 0;
+
+  return {
+    healthy,
+    status,
+    errors,
+    newModels,
+    totalModels,
+  };
+}
+
 /**
  * Thin wrapper around the `opencode-devops` CLI (/var/opt/opencode-devops).
  * The live watchdog and the periodic GitHub sync run from their own systemd
@@ -203,6 +264,11 @@ export class DevopsCliClient {
   async watchdogCheck(): Promise<WatchdogCheckResult> {
     const stdout = await run(this.cliPath, ["watchdog-check"], this.cwd, WATCHDOG_TIMEOUT);
     return parseWatchdogOutput(stdout);
+  }
+
+  async dynamicModelCheck(): Promise<DynamicModelCheckResult> {
+    const stdout = await run(this.cliPath, ["dynamic-model", "check", "--json"], this.cwd, DEFAULT_TIMEOUT);
+    return parseDynamicModelOutput(stdout);
   }
 
   async triageCandidates(): Promise<readonly { readonly sessionId: string; readonly model: string | null; readonly sinceMs: number }[]> {
