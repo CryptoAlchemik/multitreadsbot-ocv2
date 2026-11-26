@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Context } from "grammy";
 import {
   __resetQueuedPromptsForTests,
+  syncTopicSessionState,
   consumePromptResponseMode,
   dispatchNextQueuedPrompt,
   dropQueuedPromptRequestsForRoute,
@@ -27,6 +28,14 @@ const mocked = vi.hoisted(() => ({
   getServerMock: vi.fn(),
   getStoredAgentMock: vi.fn(),
   getStoredModelMock: vi.fn(),
+  getCurrentSessionSettingMock: vi.fn(),
+  selectModelMock: vi.fn(),
+  selectAgentMock: vi.fn(),
+  getPendingSelectionMock: vi.fn(),
+  clearPendingSelectionMock: vi.fn(),
+  markPendingSelectionMock: vi.fn(),
+  getPendingSessionSettingMock: vi.fn(),
+  clearPendingSessionSettingMock: vi.fn(),
   getTopicBindingByScopeKeyMock: vi.fn(),
   safeBackgroundTaskMock: vi.fn(),
   sessionActiveMock: vi.fn(),
@@ -69,15 +78,27 @@ vi.mock("../../../src/settings/manager.js", () => ({
   setCurrentProject: mocked.setCurrentProjectMock,
   isTtsEnabled: mocked.isTtsEnabledMock,
   getOrchestrationSettings: vi.fn(() => undefined),
+  getDevopsSettings: vi.fn(() => ({})),
+  getTranscribeSettings: vi.fn(() => ({})),
+  getOrchestratorSettings: vi.fn(() => ({})),
+  getScheduledTaskTopics: vi.fn(() => []),
+  findTopicSessionBindingByScopeKey: vi.fn(() => undefined),
+  hasScopeSettings: vi.fn(() => false),
+  getCurrentSession: mocked.getCurrentSessionSettingMock,
+  getPendingSessionSelection: mocked.getPendingSessionSettingMock,
+  clearPendingSessionSelection: mocked.clearPendingSessionSettingMock,
+  markPendingSessionSelection: mocked.markPendingSelectionMock,
 }));
 
 vi.mock("../../../src/agent/manager.js", () => ({
   getStoredAgent: mocked.getStoredAgentMock,
   resolveProjectAgent: vi.fn(async (agent: string) => agent),
+  selectAgent: mocked.selectAgentMock,
 }));
 
 vi.mock("../../../src/model/manager.js", () => ({
   getStoredModel: mocked.getStoredModelMock,
+  selectModel: mocked.selectModelMock,
 }));
 
 vi.mock("../../../src/variant/manager.js", () => ({
@@ -93,6 +114,8 @@ vi.mock("../../../src/keyboard/manager.js", () => ({
   keyboardManager: {
     initialize: vi.fn(),
     getContextInfo: vi.fn(),
+    updateModel: vi.fn(),
+    updateAgent: vi.fn(),
   },
 }));
 
@@ -257,6 +280,14 @@ describe("bot/handlers/prompt", () => {
     mocked.getServerMock.mockReset();
     mocked.getStoredAgentMock.mockReset();
     mocked.getStoredModelMock.mockReset();
+    mocked.getCurrentSessionSettingMock.mockReset();
+    mocked.selectModelMock.mockReset();
+    mocked.selectAgentMock.mockReset();
+    mocked.getPendingSelectionMock.mockReset();
+    mocked.clearPendingSelectionMock.mockReset();
+    mocked.markPendingSelectionMock.mockReset();
+    mocked.getPendingSessionSettingMock.mockReset();
+    mocked.clearPendingSessionSettingMock.mockReset();
     mocked.getTopicBindingByScopeKeyMock.mockReset();
     mocked.safeBackgroundTaskMock.mockReset();
     mocked.sessionActiveMock.mockReset();
@@ -345,6 +376,238 @@ describe("bot/handlers/prompt", () => {
         return run;
       },
     );
+  });
+
+  it("syncs remote model and agent but preserves explicit local selections when remote fields are absent", async () => {
+    const remoteModel = { id: "claude-remote", providerID: "anthropic", variant: "careful" };
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "openai", modelID: "gpt-stale", variant: "fast" });
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      location: { directory: "/repo/app" },
+      model: remoteModel,
+      agent: "plan-remote",
+    });
+
+    await syncTopicSessionState("-100123:555", {
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "staging",
+    });
+
+    expect(mocked.selectModelMock).toHaveBeenCalledWith(
+      { providerID: "anthropic", modelID: "claude-remote", variant: "careful" },
+      "-100123:555",
+    );
+    expect(mocked.selectAgentMock).toHaveBeenCalledWith("plan-remote", "-100123:555");
+
+    mocked.selectModelMock.mockClear();
+    mocked.selectAgentMock.mockClear();
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      location: { directory: "/repo/app" },
+    });
+    await syncTopicSessionState("-100123:555", {
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "staging",
+    });
+    expect(mocked.selectModelMock).not.toHaveBeenCalled();
+    expect(mocked.selectAgentMock).not.toHaveBeenCalled();
+    mocked.getPendingSessionSettingMock.mockReturnValue({
+      sessionId: "previous-session",
+      model: true,
+      agent: true,
+    });
+    mocked.getStoredModelMock.mockReturnValue({
+      providerID: "openai",
+      modelID: "telegram-choice",
+      variant: "fast",
+    });
+    mocked.getStoredAgentMock.mockReturnValue("telegram-agent");
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      location: { directory: "/repo/app" },
+      model: { id: "new-remote", providerID: "anthropic" },
+      agent: "new-remote-agent",
+    });
+    const staleIntent = await syncTopicSessionState("-100123:555", {
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "staging",
+    });
+    expect(mocked.clearPendingSessionSettingMock).toHaveBeenCalledWith("-100123:555", "previous-session");
+    expect(staleIntent?.model?.modelID).toBe("new-remote");
+    expect(staleIntent?.agent).toBe("new-remote-agent");
+  });
+
+  it("protects an explicit selection for the bound session from stale remote state", async () => {
+    mocked.getPendingSessionSettingMock.mockReturnValue({
+      sessionId: "session-1",
+      model: true,
+      agent: true,
+    });
+    mocked.getStoredModelMock.mockReturnValue({
+      providerID: "openai",
+      modelID: "telegram-choice",
+      variant: "fast",
+    });
+    mocked.getStoredAgentMock.mockReturnValue("telegram-agent");
+    mocked.getCurrentSessionSettingMock.mockReturnValue({
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+    });
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      location: { directory: "/repo/app" },
+      model: { id: "stale-remote", providerID: "anthropic", variant: "careful" },
+      agent: "stale-agent",
+    });
+
+    const synced = await syncTopicSessionState("-100123:555", {
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "staging",
+    });
+
+    expect(synced?.model).toEqual({
+      providerID: "openai",
+      modelID: "telegram-choice",
+      variant: "fast",
+    });
+    expect(synced?.agent).toBe("telegram-agent");
+    expect(mocked.selectModelMock).not.toHaveBeenCalled();
+    expect(mocked.selectAgentMock).not.toHaveBeenCalled();
+
+    await flushBackgroundTasks();
+    expect(mocked.clearPendingSessionSettingMock).not.toHaveBeenCalled();
+  });
+
+  it("does not send stale stored selection to applySessionSelection after a pending user choice", async () => {
+    mocked.getPendingSessionSettingMock.mockReturnValue({ sessionId: "session-1", model: true, agent: true });
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "openai", modelID: "telegram-choice", variant: "fast" });
+    mocked.getStoredAgentMock.mockReturnValue("telegram-agent");
+    mocked.getCurrentSessionSettingMock.mockReturnValue({
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+    });
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      location: { directory: "/repo/app" },
+      model: { id: "stale-remote", providerID: "anthropic", variant: "careful" },
+      agent: "stale-agent",
+    });
+
+    const queued = await processUserPrompt(createContext(), "hello", {
+      bot: {} as Bot<Context>,
+      ensureEventSubscription: vi.fn(),
+    });
+
+    expect(queued).toBe(true);
+    await flushBackgroundTasks();
+    expect(mocked.switchAgentMock).toHaveBeenCalledWith({ sessionID: "session-1", agent: "telegram-agent" });
+    expect(mocked.switchModelMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      model: { id: "telegram-choice", providerID: "openai", variant: "fast" },
+    });
+    expect(mocked.clearPendingSessionSettingMock).not.toHaveBeenCalledWith("-100123:555", "session-1");
+  });
+
+  it("fails closed when the authoritative session read fails", async () => {
+    mocked.sessionGetMock.mockRejectedValue(new Error("unavailable"));
+
+    const synced = await syncTopicSessionState("-100123:555", {
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "staging",
+    });
+
+    expect(synced).toBeNull();
+  });
+
+  it("keeps an explicit model and variant pending until the session snapshot matches", async () => {
+    mocked.getPendingSessionSettingMock.mockReturnValue({ sessionId: "session-1", model: true });
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "openai", modelID: "telegram", variant: "fast" });
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      location: { directory: "/repo/app" },
+      model: { id: "stale", providerID: "anthropic", variant: "careful" },
+      agent: "builder",
+    });
+
+    await syncTopicSessionState("-100123:555", {
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "staging",
+    });
+
+    expect(mocked.clearPendingSessionSettingMock).not.toHaveBeenCalled();
+    expect(mocked.getStoredModelMock).toHaveBeenCalled();
+  });
+
+  it("clears each pending selection only when the authoritative snapshot matches it", async () => {
+    mocked.getPendingSessionSettingMock.mockReturnValue({ sessionId: "session-1", model: true, agent: true });
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "openai", modelID: "telegram", variant: "fast" });
+    mocked.getStoredAgentMock.mockReturnValue("telegram-agent");
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      location: { directory: "/repo/app" },
+      model: { id: "telegram", providerID: "openai", variant: "fast" },
+      agent: "old-agent",
+    });
+
+    await syncTopicSessionState("-100123:555", {
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "staging",
+    });
+
+    expect(mocked.clearPendingSessionSettingMock).toHaveBeenCalledWith("-100123:555", "session-1", "model");
+    expect(mocked.clearPendingSessionSettingMock).not.toHaveBeenCalledWith("-100123:555", "session-1", "agent");
+  });
+
+  it("allows authoritative remote state to correct stale persisted model and agent without pending selection", async () => {
+    mocked.getPendingSessionSettingMock.mockReturnValue(undefined);
+    mocked.getCurrentSessionSettingMock.mockReturnValue({
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+    });
+    mocked.getStoredModelMock.mockReturnValue({
+      providerID: "openai",
+      modelID: "stale-local",
+      variant: "fast",
+    });
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      location: { directory: "/repo/app" },
+      model: { id: "remote-current", providerID: "anthropic", variant: "careful" },
+      agent: "remote-current-agent",
+    });
+
+    const synced = await syncTopicSessionState("-100123:555", {
+      id: "session-1",
+      title: "Session",
+      directory: "/repo/app",
+      serverId: "staging",
+    });
+
+    expect(synced?.model).toEqual({
+      providerID: "anthropic",
+      modelID: "remote-current",
+      variant: "careful",
+    });
+    expect(synced?.agent).toBe("remote-current-agent");
+    expect(mocked.selectModelMock).toHaveBeenCalledWith(synced?.model, "-100123:555");
+    expect(mocked.selectAgentMock).toHaveBeenCalledWith("remote-current-agent", "-100123:555");
   });
 
   it("blocks prompt text in scheduled task output topics with better guidance", async () => {

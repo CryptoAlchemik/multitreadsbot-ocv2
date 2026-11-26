@@ -25,6 +25,7 @@ import {
   getThreadSendOptions,
 } from "../scope.js";
 import { replyWithBoundedRetry } from "../utils/send-with-markdown-fallback.js";
+import { getCurrentSession, markPendingSessionSelection } from "../../settings/manager.js";
 
 /**
  * Handle variant selection callback
@@ -69,6 +70,8 @@ export async function handleVariantSelect(ctx: Context): Promise<boolean> {
 
     // Set variant
     setCurrentVariant(variantId, scopeKey);
+    const session = getCurrentSession(scopeKey);
+    if (session) markPendingSessionSelection(scopeKey, session.id, "model");
 
     // Re-read model after variant update
     const updatedModel = getStoredModel(scopeKey);

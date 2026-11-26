@@ -55,7 +55,7 @@ describe("transcribe topic", () => {
     resetRuntimeLocale();
   });
 
-  it("creates the topic, persists it, and initializes the keyboard and model", async () => {
+  it("creates the topic without attaching a Reply Keyboard", async () => {
     const api = createApi();
 
     const topic = await createTranscribeTopic(api as never, -100123);
@@ -65,12 +65,12 @@ describe("transcribe topic", () => {
       icon_color: 0x6fb9f0,
     });
     expect(mocked.setTranscribeTopic).toHaveBeenCalledWith(-100123, 555);
-    expect(mocked.selectModel).toHaveBeenCalledOnce();
-    expect(mocked.keyboardInitialize).toHaveBeenCalledWith(api, -100123, "-100123:555");
+    expect(mocked.selectModel).not.toHaveBeenCalled();
+    expect(mocked.keyboardInitialize).not.toHaveBeenCalled();
     expect(api.sendMessage).toHaveBeenCalledWith(
       -100123,
       expect.any(String),
-      expect.objectContaining({ message_thread_id: 555, reply_markup: { keyboard: true } }),
+      { message_thread_id: 555, parse_mode: "HTML" },
     );
   });
 

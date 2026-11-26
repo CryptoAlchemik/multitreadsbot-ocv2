@@ -22,6 +22,7 @@ import { interactionManager } from "../../interaction/manager.js";
 import { t } from "../../i18n/index.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { replyWithBoundedRetry } from "../utils/send-with-markdown-fallback.js";
+import { getCurrentSession, markPendingSessionSelection } from "../../settings/manager.js";
 
 const MODEL_SEARCH_CALLBACK = "model:search";
 const MODEL_SEARCH_AGAIN_CALLBACK = "model:search:again";
@@ -87,6 +88,8 @@ async function applyModelSelectionAndNotify(
   }
 
   selectModel(modelInfo, scopeKey);
+  const session = getCurrentSession(scopeKey);
+  if (session) markPendingSessionSelection(scopeKey, session.id, "model");
   keyboardManager.updateModel(modelInfo, scopeKey);
   await pinnedMessageManager.refreshContextLimit(scopeKey);
 

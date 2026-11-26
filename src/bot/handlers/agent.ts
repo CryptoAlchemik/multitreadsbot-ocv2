@@ -24,6 +24,7 @@ import {
   getThreadSendOptions,
 } from "../scope.js";
 import { replyWithBoundedRetry } from "../utils/send-with-markdown-fallback.js";
+import { getCurrentSession, markPendingSessionSelection } from "../../settings/manager.js";
 
 /**
  * Handle agent selection callback
@@ -59,6 +60,8 @@ export async function handleAgentSelect(ctx: Context): Promise<boolean> {
 
     // Select agent and persist
     selectAgent(agentName, scopeKey);
+    const session = getCurrentSession(scopeKey);
+    if (session) markPendingSessionSelection(scopeKey, session.id, "agent");
 
     // Update keyboard manager state
     keyboardManager.updateAgent(agentName, scopeKey);

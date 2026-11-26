@@ -23,6 +23,21 @@ describe("bot/assistant-run-state", () => {
     });
   });
 
+  it("records model and agent from a root step observation", () => {
+    assistantRunState.startRun("s1", { startedAt: 123 });
+    assistantRunState.observeStepStarted("s1", {
+      sessionId: "s1",
+      modelID: "argon",
+      providerID: "cliproxy",
+    });
+    assistantRunState.setObservedAgent("s1", "plan", "s1");
+
+    expect(assistantRunState.getRun("s1")).toMatchObject({
+      configuredAgent: "plan",
+      rootModelIDs: ["argon"],
+    });
+  });
+
   it("clears the run after finish", () => {
     assistantRunState.startRun("s1", { startedAt: 123 });
 

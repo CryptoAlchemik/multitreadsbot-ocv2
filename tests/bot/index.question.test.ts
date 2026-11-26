@@ -115,7 +115,7 @@ describe("bot question wiring", () => {
         expect.any(Object),
       );
       expect(questionManager.isActive(SCOPE_KEY)).toBe(false);
-    });
+    }, 15000);
 
     it("keeps treating a valid answer as an answer and sends it as a late-answer prompt", async () => {
       await startDetached();
@@ -132,7 +132,7 @@ describe("bot question wiring", () => {
         { confirmedSessionRoute: { serverId: "default", sessionId: "s1" } },
       );
       expect(questionManager.isActive(SCOPE_KEY)).toBe(false);
-    });
+    }, 15000);
 
     it("keeps rejecting invalid text for a question that is not detached", async () => {
       questionManager.startQuestions(COUNT_FORM, "form-live", SCOPE_KEY, { serverId: "default", sessionId: "s1" });

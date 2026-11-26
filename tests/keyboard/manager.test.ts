@@ -9,6 +9,7 @@ import {
   clearCurrentModel,
   clearCurrentAgent,
 } from "../../src/settings/manager.js";
+import { registerTopicSessionBinding, removeTopicBinding } from "../../src/topic/manager.js";
 
 function getButtonText(button: string | { text: string }): string {
   return typeof button === "string" ? button : button.text;
@@ -39,8 +40,20 @@ describe("keyboard/manager", () => {
     clearCurrentModel(scopeKey);
     clearCurrentAgent(scopeKey);
   });
-  it("uses shared context state for topic scopes", () => {
+  it("uses shared context state for bound topic scopes", async () => {
     const scopeKey = "-100123:77";
+
+    registerTopicSessionBinding({
+      serverId: "local",
+      scopeKey,
+      chatId: -100123,
+      threadId: 77,
+      sessionId: "ses_context",
+      projectId: "project",
+      projectWorktree: "/repo",
+      topicName: "Context",
+      status: "active",
+    });
 
     keyboardManager.updateAgent("build", scopeKey);
     keyboardManager.updateModel(
@@ -61,20 +74,38 @@ describe("keyboard/manager", () => {
     expect(getButtonText(keyboard!.keyboard[0][0])).toBe("📊 42K / 1.1M (4%)");
 
     contextStateManager.clear(scopeKey);
+    keyboardManager.clear(scopeKey);
+    removeTopicBinding(-100123, 77);
+    clearSession(scopeKey);
   });
 
-  it("clears keyboard and context state for only one scope", () => {
-    const clearedScopeKey = "-100123:77";
-    const preservedScopeKey = "-100123:88";
+  it("clears in-memory keyboard and context state while preserving persisted scope settings", async () => {
+    const clearedScopeKey = "-100123:90";
+    const preservedScopeKey = "-100123:91";
+
+    registerTopicSessionBinding({
+      serverId: "local",
+      scopeKey: clearedScopeKey,
+      chatId: -100123,
+      threadId: 90,
+      sessionId: "ses_cleared",
+      projectId: "project",
+      projectWorktree: "/repo",
+      topicName: "Preserved",
+      status: "active",
+    });
 
     keyboardManager.updateAgent("build", clearedScopeKey);
     keyboardManager.updateAgent("build", preservedScopeKey);
+    setCurrentAgent("build", clearedScopeKey);
+    setCurrentAgent("build", preservedScopeKey);
     keyboardManager.updateContext(42_000, 1_100_000, clearedScopeKey);
     keyboardManager.updateContext(21_000, 1_100_000, preservedScopeKey);
 
     keyboardManager.clear(clearedScopeKey);
 
-    expect(keyboardManager.getKeyboard(clearedScopeKey)).toBeUndefined();
+    // clear() drops in-memory state; persisted settings intentionally hydrate on demand.
+    expect(keyboardManager.getKeyboard(clearedScopeKey)).toBeDefined();
     expect(contextStateManager.get(clearedScopeKey)).toBeNull();
     expect(keyboardManager.getKeyboard(preservedScopeKey)).toBeDefined();
     expect(contextStateManager.get(preservedScopeKey)).toEqual({
@@ -83,5 +114,11 @@ describe("keyboard/manager", () => {
     });
 
     keyboardManager.clear(preservedScopeKey);
+    clearCurrentAgent(clearedScopeKey);
+    clearCurrentAgent(preservedScopeKey);
+    removeTopicBinding(-100123, 90);
+    removeTopicBinding(-100123, 91);
+    clearSession(preservedScopeKey);
+    clearSession(clearedScopeKey);
   });
 });
