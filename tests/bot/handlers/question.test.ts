@@ -467,8 +467,8 @@ describe("bot/handlers/question", () => {
     expect(markup).toBeDefined();
     if (!markup) return;
     const labels = markup.inline_keyboard.slice(0, 2).map((row) => row[0]?.text);
-    expect(labels[0]).toContain("(1)");
-    expect(labels[1]).toContain("(2)");
+    expect(labels[0]).toBe("1");
+    expect(labels[1]).toBe("2");
   });
 
   it("retries sending a question after Telegram 429", async () => {
