@@ -52,6 +52,7 @@ No public inbound ports are required for normal usage.
 
 - Send text prompts to OpenCode
 - Accept voice/audio messages, transcribe via Whisper-compatible STT API, and forward recognized text as prompts
+- Confirmed media transcription is available only when MCP tool discovery advertises the exact serialized `confirmed_large_max_bytes: 1073741824` capability. It is fail-closed at 1 GiB actual downloaded bytes and admits only one confirmed large-media job at a time, bounding aggregate source bytes. Unknown declared sizes begin with a finite 64 MiB in-process reservation. Confirmation tokens expire after 15 minutes, and interrupted or unbound prompts are disabled/removed where possible. Audio is transcribed sequentially in chunks of at most 570 seconds with up to five seconds of overlap; only matching text boundaries are deduplicated, while unmatched text is preserved. Oversized encoded chunks fail rather than being silently truncated.
 - Optionally send a TTS audio file of the final assistant reply in addition to text when `/tts` is enabled globally
 - Interrupt current task (ESC equivalent)
 - Handle OpenCode questions with inline options and custom text answers
@@ -119,6 +120,7 @@ Current command set:
 - [x] `/opencode_stop` - stop local OpenCode server
 - [x] `/whisper` - create a Transcribe forum topic (once) where audio, voice, video, and document files are transcribed; transcript buttons for clean-up and summary via one-shot LLM calls
 - [x] Transcribe files up to 512 MiB through the local MCP Telegram downloader when they exceed the Bot API 20 MiB limit; the bot discovers `media_download_start` and `media_download_status` through standard MCP discovery, polls with bounded backoff, and consumes paths only after completion and under the configured trusted root. The server owns the shared queue (two active, 20 waiting), job/artifact cleanup after 24 hours, and artifacts; clients must share the server's filesystem and must migrate before the breaking removal of synchronous `media_download`. There are no cancel/delete tools. Google STT remains limited to 14 MiB and 10 minutes.
+- [x] Confirmed large-media requests are persisted in SQLite and atomically claimed once; interrupted claims fail closed on process restart rather than retrying a potentially duplicated MCP download. Unknown-size MCP media requires confirmation and uses a finite 64 MiB initial in-process reservation; admission remains one active confirmed job. The 1 GiB opt-in is enabled only when MCP tool discovery describes the exact serialized maximum-size contract; other servers remain capped at 512 MiB.
 - [x] `/help` - show command help
 
 Model, agent, variant, and context actions are available from the persistent bottom keyboard.

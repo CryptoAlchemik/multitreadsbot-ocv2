@@ -1,11 +1,101 @@
 import { createServer } from "node:http";
 import { afterEach, vi } from "vitest";
 import { describe, expect, it } from "vitest";
-import { callMcpTelegramTool } from "../../src/transcribe/mcp-client.js";
+import { callMcpTelegramTool, supportsConfirmedLargeMedia } from "../../src/transcribe/mcp-client.js";
 
 afterEach(() => vi.useRealTimers());
 
 describe("callMcpTelegramTool HTTP integration", () => {
+  it("discovers 1 GiB support only from the versioned maximum-size contract", async () => {
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "media_download_start", _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 1, confirmed_large_max_bytes: 1073741824 } }, inputSchema: { type: "object", properties: {} } }] }
+            : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    try {
+      await expect(supportsConfirmedLargeMedia(`http://127.0.0.1:${address.port}/mcp`)).resolves.toBe(true);
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it.each([
+    ["missing metadata", {}],
+    ["malformed metadata", { _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 1, confirmed_large_max_bytes: "1073741824" } } }],
+    ["old schema version", { _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 0, confirmed_large_max_bytes: 1073741824 } } }],
+    ["prose-only old server", { description: "maxMediaBytes=1073741824" }],
+  ])("fails closed for %s", async (_label, fields) => {
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "media_download_start", ...fields, inputSchema: { type: "object", properties: { confirmed_large_media: { type: "boolean", description: "maxMediaBytes=1073741824" } } } }] }
+            : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    try {
+      await expect(supportsConfirmedLargeMedia(`http://127.0.0.1:${address.port}/mcp`)).resolves.toBe(false);
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it("advertises large media only when the start tool schema supports the contract field", async () => {
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1.0.0" } }
+          : rpc.method === "notifications/initialized"
+            ? {}
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "media_download_start", _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 1, confirmed_large_max_bytes: 1073741824 } }, inputSchema: { type: "object", properties: {} } }] }
+            : rpc.method === "notifications/initialized"
+              ? {}
+            : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    try {
+      await expect(callMcpTelegramTool(
+        { name: "media_download_status", arguments: { job_id: "opaque-job-id" } },
+        `http://127.0.0.1:${address.port}/mcp`,
+      )).resolves.toMatchObject({ largeMediaSupported: true });
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
   it("uses a real Streamable HTTP client to call the async status tool", async () => {
     const requests: unknown[] = [];
     const httpServer = createServer((request, response) => {
@@ -18,6 +108,8 @@ describe("callMcpTelegramTool HTTP integration", () => {
         const rpc = message as { id?: number; method: string; params?: { name?: string; arguments?: { job_id: string } } };
         const result = rpc.method === "initialize"
           ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1.0.0" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: {} } }] }
           : rpc.method === "tools/call"
             ? { content: [{ type: "text", text: JSON.stringify({ ...rpc.params?.arguments, state: "queued" }) }] }
             : {};
@@ -35,8 +127,9 @@ describe("callMcpTelegramTool HTTP integration", () => {
       )).resolves.toEqual({
         isError: false,
         content: [{ type: "text", text: JSON.stringify({ job_id: "opaque-job-id", state: "queued" }) }],
+        largeMediaSupported: false,
       });
-      expect(requests).toHaveLength(3);
+      expect(requests).toHaveLength(4);
     } finally {
       await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
     }
@@ -56,6 +149,16 @@ describe("callMcpTelegramTool HTTP integration", () => {
         if (rpc.method === "initialize") {
           response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
           response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1.0.0" } } }));
+          return;
+        }
+        if (rpc.method === "notifications/initialized") {
+          response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+          response.end();
+          return;
+        }
+        if (rpc.method === "tools/list") {
+          response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+          response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: {} } }] } }));
           return;
         }
         if (rpc.method === "tools/call") {

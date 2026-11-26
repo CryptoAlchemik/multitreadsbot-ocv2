@@ -17,17 +17,43 @@ import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { googleSttUserMessage } from "../stt/google-user-message.js";
 import { saveTranscript } from "./token-store.js";
-import { downloadLargeMediaWithMcp, McpMediaServerError } from "./mcp-media.js";
-import { callMcpTelegramTool } from "./mcp-client.js";
+import { downloadLargeMediaWithMcp, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "./mcp-media.js";
+import { callMcpTelegramTool, supportsConfirmedLargeMedia } from "./mcp-client.js";
 import { transcribeDownloadedMedia } from "./audio-transcription.js";
 import { getTranscribeMediaInput } from "./media-input.js";
+import { LargeMediaConfirmationStore } from "./confirmation-store.js";
+import { getRuntimePaths } from "../runtime/paths.js";
+import { basename, join } from "node:path";
 
 export const TRANSCRIBE_CALLBACK_PREFIX = "tr:";
 const TRANSCRIBE_ACTION = { FIX: "fix", SUMMARY: "sum" } as const;
 const MAX_INLINE_TRANSCRIPT_LENGTH = 4000;
-const MAX_TELEGRAM_MEDIA_BYTES = 512 * 1024 * 1024;
-const MAX_CONCURRENT_MCP_TRANSCRIPTIONS = 2;
-let activeMcpTranscriptions = 0;
+const LARGE_CONFIRMATION_PREFIX = "tl:";
+const TRANSCRIBE_MEDIA_LIMITS = { BASELINE: MAX_MCP_MEDIA_BYTES, CONFIRMED: MAX_CONFIRMED_MCP_MEDIA_BYTES } as const;
+const confirmationStore = createConfirmationStore();
+confirmationStore.failInterruptedClaims(Date.now());
+const MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT = MAX_CONFIRMED_MCP_MEDIA_BYTES;
+let activeConfirmedMediaBytes = 0;
+let activeConfirmedMediaJobs = 0;
+let supportsLargeMediaUntil = 0;
+
+function acquireLargeMediaSlot(bytes: number): (() => void) | undefined {
+  if (activeConfirmedMediaJobs >= 1 || activeConfirmedMediaBytes + bytes > MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT) return undefined;
+  activeConfirmedMediaJobs += 1;
+  activeConfirmedMediaBytes += bytes;
+  return () => {
+    activeConfirmedMediaJobs -= 1;
+    activeConfirmedMediaBytes -= bytes;
+  };
+}
+
+function safeFilename(filename: string): string {
+  return basename(filename).replace(/[^\w.-]/g, "_") || "media";
+}
+
+function createConfirmationStore(): LargeMediaConfirmationStore {
+  return new LargeMediaConfirmationStore(join(getRuntimePaths().appHome, "large-media-confirmations.sqlite"));
+}
 
 export interface TranscribeDeps {
   isSttConfigured?: () => boolean;
@@ -44,6 +70,11 @@ export interface TranscribeDeps {
   mcpDownloadRoot?: string;
   mcpTelegramUrl?: string;
   runOneShot?: (prompt: string, scopeKey: string) => Promise<string>;
+  readonly supportsLargeMedia?: () => Promise<boolean>;
+  readonly confirmationStore?: LargeMediaConfirmationStore;
+  readonly probeAudioDuration?: (path: string) => Promise<number>;
+  readonly extractAudioSegment?: (source: string, destination: string, start: number, duration: number, maxBytes: number) => Promise<void>;
+  readonly largeMediaConcurrency?: { readonly acquire: () => (() => void) | undefined };
 }
 
 export { getTranscribeMediaInput, isTranscribableDocument } from "./media-input.js";
@@ -105,6 +136,7 @@ export async function handleTranscribeMedia(
   const sttConfigured = deps.isSttConfigured ?? isSttConfigured;
   const transcribe = deps.transcribeAudio ?? transcribeAudio;
   const download = deps.downloadFile ?? downloadTelegramFileByUrl;
+  const confirmations = deps.confirmationStore ?? confirmationStore;
 
   const input = getTranscribeMediaInput(ctx);
   if (!input) {
@@ -113,7 +145,8 @@ export async function handleTranscribeMedia(
   }
 
   const useMcpDownload = input.fileSizeBytes === undefined || input.fileSizeBytes > MAX_FILE_SIZE_BYTES;
-  const exceedsTelegramMediaLimit = input.fileSizeBytes !== undefined && input.fileSizeBytes > MAX_TELEGRAM_MEDIA_BYTES;
+  const requiresConfirmation = input.fileSizeBytes === undefined || input.fileSizeBytes > TRANSCRIBE_MEDIA_LIMITS.BASELINE;
+  const exceedsMediaLimit = input.fileSizeBytes !== undefined && input.fileSizeBytes > TRANSCRIBE_MEDIA_LIMITS.CONFIRMED;
 
   if (!sttConfigured()) {
     await ctx.reply(t("stt.not_configured"));
@@ -123,16 +156,88 @@ export async function handleTranscribeMedia(
     await ctx.reply(t("transcribe.only_files"));
     return;
   }
-  if (exceedsTelegramMediaLimit) {
-    await ctx.reply(t("transcribe.error", { error: "Telegram media exceeds the 512 MiB safety limit" }));
+  if (exceedsMediaLimit) {
+    await ctx.reply(t("transcribe.large_too_large"));
     return;
   }
-  const isLargeJob = useMcpDownload;
-  if (isLargeJob && activeMcpTranscriptions >= MAX_CONCURRENT_MCP_TRANSCRIPTIONS) {
+  if (requiresConfirmation) {
+    if (!ctx.chat || !ctx.message) {
+      await ctx.reply(t("transcribe.only_files"));
+      return;
+    }
+    try {
+      const supportsLargeMedia = deps.supportsLargeMedia ?? (async () => {
+        if (Date.now() >= supportsLargeMediaUntil) {
+          const supported = await supportsConfirmedLargeMedia(deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl);
+          supportsLargeMediaUntil = supported ? Date.now() + 60_000 : 0;
+          return supported;
+        }
+        return true;
+      });
+      if (!await supportsLargeMedia()) {
+        await ctx.reply(t("transcribe.large_unsupported"));
+        return;
+      }
+    } catch (error) {
+      logger.warn("[Transcribe] Could not discover large-media MCP support", error);
+      await ctx.reply(t("transcribe.large_unsupported"));
+      return;
+    }
+    try {
+      const record = confirmations.createPending({
+        chatId: ctx.chat.id,
+        ...(ctx.message.message_thread_id === undefined ? {} : { threadId: ctx.message.message_thread_id }),
+        messageId: ctx.message.message_id,
+        fileId: input.fileId,
+        filename: input.filename,
+        declaredSizeBytes: input.fileSizeBytes ?? 0,
+        now: Date.now(),
+      });
+      const keyboard = new InlineKeyboard().text(t("transcribe.large_confirm_button"), `${LARGE_CONFIRMATION_PREFIX}${record.token}`);
+      let prompt: Awaited<ReturnType<Context["reply"]>>;
+      try {
+        prompt = await ctx.reply(t("transcribe.large_confirm", { filename: safeFilename(input.filename), size: Math.ceil((input.fileSizeBytes ?? 0) / (1024 * 1024)) }), {
+          message_thread_id: ctx.message.message_thread_id,
+          reply_parameters: { message_id: ctx.message.message_id },
+          reply_markup: keyboard,
+        });
+      } catch (error) {
+        confirmations.rejectIfPending(record.token);
+        throw error;
+      }
+      try {
+        confirmations.bindPromptMessage(record.token, prompt.message_id);
+      } catch (error) {
+        confirmations.rejectIfPending(record.token);
+        try {
+          await ctx.api.deleteMessage(ctx.chat.id, prompt.message_id);
+        } catch (deleteError) {
+          logger.warn("[Transcribe] Could not remove unbound large-media confirmation prompt", deleteError);
+          try {
+            await ctx.api.editMessageReplyMarkup(ctx.chat.id, prompt.message_id, { reply_markup: undefined });
+          } catch (editError) {
+            logger.warn("[Transcribe] Could not disable unbound large-media confirmation prompt", editError);
+          }
+        }
+        throw error;
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === "Too many large media confirmations are pending") {
+        await ctx.reply(t("transcribe.large_busy"));
+        return;
+      }
+      throw error;
+    }
+    return;
+  }
+  const isLargeJob = useMcpDownload && !requiresConfirmation;
+  const releaseLargeMediaSlot = isLargeJob
+    ? (deps.largeMediaConcurrency ? deps.largeMediaConcurrency.acquire() : acquireLargeMediaSlot(input.fileSizeBytes ?? TRANSCRIBE_MEDIA_LIMITS.BASELINE))
+    : undefined;
+  if (isLargeJob && !releaseLargeMediaSlot) {
     await ctx.reply(t("transcribe.error", { error: "Too many large transcriptions are already running" }));
     return;
   }
-  if (isLargeJob) activeMcpTranscriptions += 1;
   const { threadId, replyToMessageId } = getReplyTarget(ctx);
   const replyParameters = replyToMessageId ? { message_id: replyToMessageId } : undefined;
 
@@ -162,6 +267,7 @@ export async function handleTranscribeMedia(
         },
         {
           downloadRoot: deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot,
+          maxMediaBytes: TRANSCRIBE_MEDIA_LIMITS.BASELINE,
         },
       );
     } else {
@@ -173,6 +279,7 @@ export async function handleTranscribeMedia(
         0,
         MAX_FILE_SIZE_BYTES,
       );
+      if (buffer.byteLength > TRANSCRIBE_MEDIA_LIMITS.CONFIRMED) throw new MediaTooLargeError(TRANSCRIBE_MEDIA_LIMITS.CONFIRMED);
       result = await transcribe(buffer, input.filename, options);
     }
     const text = result.text.trim();
@@ -225,7 +332,157 @@ export async function handleTranscribeMedia(
     }
     await ctx.reply(userMessage, { message_thread_id: threadId, reply_parameters: replyParameters });
   } finally {
-    if (isLargeJob) activeMcpTranscriptions -= 1;
+    releaseLargeMediaSlot?.();
+  }
+}
+
+export async function handleLargeMediaConfirmation(ctx: Context, deps: TranscribeDeps = {}): Promise<boolean> {
+  const data = ctx.callbackQuery?.data;
+  if (!data?.startsWith(LARGE_CONFIRMATION_PREFIX)) return false;
+  const token = data.slice(LARGE_CONFIRMATION_PREFIX.length);
+  const message = ctx.callbackQuery?.message;
+  if (!message) {
+    await ctx.answerCallbackQuery({ text: t("transcribe.expired") });
+    return true;
+  }
+  const threadId = "message_thread_id" in message ? message.message_thread_id : undefined;
+  const callbackChatId = message.chat.id;
+  const confirmations = deps.confirmationStore ?? confirmationStore;
+  let claim: ReturnType<LargeMediaConfirmationStore["claim"]>;
+  try {
+    claim = confirmations.claim(token, {
+      chatId: callbackChatId,
+      ...(threadId === undefined ? {} : { threadId }),
+      messageId: message.message_id,
+    }, Date.now());
+  } catch (error) {
+    logger.error("[Transcribe] Could not claim large-media confirmation", error);
+    try {
+      await ctx.answerCallbackQuery({ text: t("transcribe.large_already") });
+    } catch (answerError) {
+      logger.debug("[Transcribe] Could not acknowledge large-media confirmation", answerError);
+    }
+    return true;
+  }
+  if (claim !== "claimed") {
+    if (claim === "already-claimed-or-terminal" && confirmations.get(token)?.state === "failed") {
+      try {
+        await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+        await ctx.editMessageText(t("transcribe.large_interrupted"));
+      } catch (error) {
+        logger.debug("[Transcribe] Could not update interrupted large-media prompt", error);
+      }
+    }
+    await ctx.answerCallbackQuery({ text: claim === "expired" ? t("transcribe.expired") : t("transcribe.large_already") });
+    return true;
+  }
+  const confirmedRecord = confirmations.get(token);
+  const reservationBytes = confirmedRecord?.declaredSizeBytes
+    ? Math.min(confirmedRecord.declaredSizeBytes, MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT)
+    : MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT;
+  const releaseSlot = deps.largeMediaConcurrency
+    ? deps.largeMediaConcurrency.acquire()
+    : acquireLargeMediaSlot(reservationBytes);
+  if (!releaseSlot) {
+    try {
+      confirmations.markTerminal(token, "failed", Date.now());
+    } catch (error) {
+      logger.error("[Transcribe] Could not persist failed large-media confirmation", error);
+    }
+    await ctx.answerCallbackQuery({ text: t("transcribe.large_busy") });
+    return true;
+  }
+  const record = confirmedRecord;
+  if (!record) {
+    await ctx.answerCallbackQuery({ text: t("transcribe.expired") });
+    confirmations.markTerminal(token, "failed", Date.now());
+    releaseSlot();
+    return true;
+  }
+  try {
+    if (!(deps.isSttConfigured ?? isSttConfigured)()) throw new Error("STT is not configured");
+    const supportsLargeMedia = deps.supportsLargeMedia ?? (async () => supportsConfirmedLargeMedia(deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl));
+    if (!await supportsLargeMedia()) throw new Error("MCP Telegram does not advertise 1 GiB confirmed-media support");
+  } catch (error) {
+    try {
+      confirmations.markTerminal(token, "failed", Date.now());
+    } catch (storeError) {
+      logger.error("[Transcribe] Could not persist failed large-media confirmation", storeError);
+    } finally {
+      releaseSlot();
+    }
+    logger.warn("[Transcribe] Large-media confirmation cannot be processed", error);
+    try {
+      await ctx.answerCallbackQuery({ text: t("transcribe.large_unsupported") });
+    } catch (answerError) {
+      logger.debug("[Transcribe] Could not acknowledge large-media confirmation", answerError);
+    }
+    return true;
+  }
+  await ctx.answerCallbackQuery({ text: t("transcribe.working") });
+  try {
+    await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+  } catch (error) {
+    logger.debug("[Transcribe] Could not remove large media confirmation keyboard", error);
+  }
+  try {
+    await runConfirmedLargeTranscription(ctx, record, {
+      fileId: record.fileId,
+      fileSizeBytes: record.declaredSizeBytes,
+      filename: record.filename,
+    }, deps);
+    confirmations.markTerminal(token, "completed", Date.now());
+  } catch (error) {
+    confirmations.markTerminal(token, "failed", Date.now());
+    throw error;
+  } finally {
+    releaseSlot();
+  }
+  return true;
+}
+
+async function runConfirmedLargeTranscription(
+  ctx: Context,
+  record: NonNullable<ReturnType<typeof confirmationStore.get>>,
+  input: { readonly fileId: string; readonly fileSizeBytes?: number; readonly filename: string },
+  deps: TranscribeDeps,
+): Promise<void> {
+  const transcribe = deps.transcribeAudio ?? transcribeAudio;
+  const download = deps.downloadLargeMedia ?? downloadLargeMediaWithMcp;
+  if (!(deps.isSttConfigured ?? isSttConfigured)()) throw new Error("STT is not configured");
+  const reply = await ctx.reply(`${t("transcribe.processing")} ${safeFilename(input.filename)}`, {
+    message_thread_id: record.threadId,
+    reply_parameters: { message_id: record.messageId },
+  });
+  try {
+    const result = await download(
+      deps.mcpCallTool ?? ((request, options) => callMcpTelegramTool(request, deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl, options)),
+      String(record.chatId),
+      record.messageId,
+      (path) => transcribeDownloadedMedia(path, input.filename, { durationSeconds: undefined }, {
+        transcribeAudio: transcribe,
+        extractAudio: deps.extractAudio,
+        readAudio: deps.readLargeMedia,
+        probeDuration: deps.probeAudioDuration,
+        extractSegment: deps.extractAudioSegment,
+      }),
+      {
+        downloadRoot: deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot,
+        confirmedLargeMedia: true,
+        maxMediaBytes: MAX_CONFIRMED_MCP_MEDIA_BYTES,
+      },
+    );
+    await ctx.api.deleteMessage(record.chatId, reply.message_id).catch((error: unknown) => {
+      logger.debug("[Transcribe] Could not remove large-media processing status", error);
+    });
+    await sendTranscriptReply(ctx, result.text, safeFilename(input.filename));
+  } catch (error) {
+    try {
+      await ctx.api.editMessageText(record.chatId, reply.message_id, t("transcribe.error", { error: `${safeFilename(input.filename)} — Transcription failed.` }));
+    } catch (replyError) {
+      logger.warn("[Transcribe] Could not update failed large-media transcription status", replyError);
+    }
+    throw error;
   }
 }
 
