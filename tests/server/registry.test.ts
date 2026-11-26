@@ -70,6 +70,9 @@ describe("server/registry", () => {
         stackScript: "/var/opt/opencode-stack-scripts/opencode-stack.sh",
       },
     });
+    expect(registry.getDefaultServer().management).toMatchObject({
+      stackScript: "/var/opt/opencode-stack-scripts/opencode-stack.sh",
+    });
   });
 
   it("rejects duplicate server ids", async () => {

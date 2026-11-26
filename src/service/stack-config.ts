@@ -82,7 +82,10 @@ function getDefaultConfigPath(): string {
 
 function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {
   const services: StackServiceSpec[] = [];
-  if (isEnabled(config, "OPENCODE_ENABLED", true)) {
+  const processIds = (config.STACK_PROCESS_SERVICES ?? "").replaceAll(",", " ").split(/\s+/).filter(Boolean);
+  const systemdIds = (config.STACK_SYSTEMD_SERVICES ?? "").replaceAll(",", " ").split(/\s+/).filter(Boolean);
+  const isGeneric = (id: string): boolean => processIds.includes(id) || systemdIds.includes(id);
+  if (!isGeneric("opencode-server") && isEnabled(config, "OPENCODE_ENABLED", true)) {
     services.push({
       id: "opencode-server",
       name: "opencode-server",
@@ -97,7 +100,7 @@ function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {
       versionCommand: config.OPENCODE_VERSION_CMD,
     });
   }
-  if (isEnabled(config, "TELEGRAM_BOT_ENABLED", true)) {
+  if (!isGeneric("telegram-bot") && isEnabled(config, "TELEGRAM_BOT_ENABLED", true)) {
     services.push({
       id: "telegram-bot",
       name: "telegram-bot",
@@ -106,7 +109,7 @@ function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {
       versionCommand: config.TELEGRAM_BOT_VERSION_CMD,
     });
   }
-  if (isEnabled(config, "OPENCHAMBER_ENABLED", true)) {
+  if (!isGeneric("openchamber") && isEnabled(config, "OPENCHAMBER_ENABLED", true)) {
     services.push({
       id: "openchamber",
       name: "openchamber",
@@ -119,7 +122,7 @@ function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {
       versionCommand: config.OPENCHAMBER_VERSION_CMD,
     });
   }
-  if (isEnabled(config, "AGENTMEMORY_ENABLED", false)) {
+  if (!isGeneric("agentmemory") && isEnabled(config, "AGENTMEMORY_ENABLED", false)) {
     services.push({
       id: "agentmemory",
       name: "agentmemory",
@@ -128,7 +131,7 @@ function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {
       versionCommand: config.AGENTMEMORY_VERSION_CMD,
     });
   }
-  if (isEnabled(config, "CLI_PROXY_ENABLED", true)) {
+  if (!isGeneric("cli-proxy-api") && isEnabled(config, "CLI_PROXY_ENABLED", true)) {
     services.push({
       id: "cli-proxy-api",
       name: "cli-proxy-api",
@@ -141,7 +144,7 @@ function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {
       versionCommand: config.CLI_PROXY_VERSION_CMD,
     });
   }
-  if (isEnabled(config, "REWIND_ENABLED", false)) {
+  if (!isGeneric("opencode-rewind") && isEnabled(config, "REWIND_ENABLED", false)) {
     services.push({
       id: "opencode-rewind",
       name: "opencode-rewind",
@@ -150,7 +153,7 @@ function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {
       versionCommand: config.REWIND_VERSION_CMD,
     });
   }
-  if (isEnabled(config, "CLI_TG_ENABLED", false)) {
+  if (!isGeneric("cli-tg-bot") && isEnabled(config, "CLI_TG_ENABLED", false)) {
     services.push({
       id: "cli-tg-bot",
       name: "cli-tg-bot",
@@ -158,6 +161,30 @@ function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {
       marker: `${APP_NAME}.cli-tg-bot`,
       versionCommand: config.CLI_TG_VERSION_CMD,
     });
+  }
+  for (const id of processIds) {
+    const prefix = id.toUpperCase().replaceAll("-", "_");
+    if (isEnabled(config, `${prefix}_ENABLED`, false)) {
+      services.push({
+        id,
+        name: config[`${prefix}_NAME`] ?? id,
+        type: "shell",
+        marker: config[`${prefix}_MARKER`] ?? `${APP_NAME}.${id}`,
+        versionCommand: config[`${prefix}_VERSION_CMD`],
+      });
+    }
+  }
+  for (const id of systemdIds) {
+    const prefix = id.toUpperCase().replaceAll("-", "_");
+    if (isEnabled(config, `${prefix}_ENABLED`, true)) {
+      services.push({
+        id,
+        name: config[`${prefix}_NAME`] ?? id,
+        type: "systemd",
+        systemdService: config[`${prefix}_UNIT`] ?? `${id}.service`,
+        versionCommand: config[`${prefix}_VERSION_CMD`],
+      });
+    }
   }
   return services;
 }
