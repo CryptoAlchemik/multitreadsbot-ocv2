@@ -9,6 +9,9 @@ import {
   getCurrentModel,
   setCurrentSession,
   getCurrentSession,
+  markPendingSessionSelection,
+  getPendingSessionSelection,
+  clearPendingSessionSelection,
   setScopedPinnedMessageId,
   getScopedPinnedMessageId,
   getTtsSelection,
@@ -57,6 +60,30 @@ describe("project tags", () => {
 describe("settings scoped values", () => {
   beforeEach(() => {
     __resetSettingsForTests();
+  });
+
+  it("persists pending selection only for the current session and clears by matching session", () => {
+    const scopeKey = "chat:1:44";
+    setCurrentSession({ id: "ses-44", title: "Topic", directory: "/repo" }, scopeKey);
+    markPendingSessionSelection(scopeKey, "ses-44", "model");
+    markPendingSessionSelection(scopeKey, "ses-44", "agent");
+    expect(getPendingSessionSelection(scopeKey)).toEqual({ sessionId: "ses-44", model: true, agent: true });
+
+    clearPendingSessionSelection(scopeKey, "ses-other");
+    expect(getPendingSessionSelection(scopeKey)?.sessionId).toBe("ses-44");
+    clearPendingSessionSelection(scopeKey, "ses-44");
+    expect(getPendingSessionSelection(scopeKey)).toBeUndefined();
+  });
+
+  it("clears pending model independently from pending agent", () => {
+    const scopeKey = "chat:1:44";
+    setCurrentSession({ id: "ses-44", title: "Topic", directory: "/repo" }, scopeKey);
+    markPendingSessionSelection(scopeKey, "ses-44", "model");
+    markPendingSessionSelection(scopeKey, "ses-44", "agent");
+
+    clearPendingSessionSelection(scopeKey, "ses-44", "model");
+
+    expect(getPendingSessionSelection(scopeKey)).toEqual({ sessionId: "ses-44", agent: true });
   });
 
   it("stores tool output mode per scope and defaults to full", () => {
