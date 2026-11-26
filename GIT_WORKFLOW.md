@@ -28,11 +28,13 @@ state has changed or is ambiguous, stop and report it before writing.
 - Run tests, lint, build, TypeScript checks, and an independent review when
   they are part of the agreed acceptance criteria.
 - Include only task-related files and use a Conventional Commit message.
-- After the agreed checks pass and a fresh independent GO is recorded, the user
-  may explicitly authorize committing the exact change set on its feature
-  branch. That task-specific authorization permits only that feature-branch
-  commit; it does not authorize merging to `main`, pushing, releasing,
-  deploying, or restarting. It is not standing authorization for future tasks.
+- Once the task's change set is complete and verified, commit it on the task's
+  own feature branch without asking for a separate GO. Do not commit incomplete
+  or unverified work, or work the user explicitly said to leave uncommitted.
+- This standing task-scoped commit rule does not authorize integration to
+  `main`, release/tagging, pushing, deployment, or restarting. Follow the
+  release helper's integration prompt/approval flow when applicable; seek any
+  required authorization for those separate operations.
 - Keep the backoff feature uncommitted until it is separately decided.
 
 ## Integration requires separate authorization
