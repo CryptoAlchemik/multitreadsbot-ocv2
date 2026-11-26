@@ -158,6 +158,11 @@ If that works, your group workspace is ready.
 | `/server <alias|ip>`                | Onboard a new server through the restore wizard                 |
 | `/service start\|stop\|restart NAME` | Control one named service on the selected stack                 |
 | `/remote_se`                        | Create a scoped session topic in another forum supergroup       |
+| `/devops`                           | Open or create the dedicated DevOps topic and show dashboard    |
+| `/devops_check`                     | Trigger an immediate watchdog & dynamic model health check      |
+| `/devops_status`                    | Show stack health, active tasks, and sync status                |
+| `/devops_sync`                      | Preview and trigger GitHub task & issue synchronization         |
+| `/devops_report`                    | Generate and display 24h operational report                     |
 | `/help`                             | Show available commands                                         |
 
 Any normal text message in a session topic is treated as a prompt when no blocking interaction is active.
@@ -189,6 +194,18 @@ When Orchestration is active:
   - `ask`: The bot asks for Telegram confirmation on risky operations.
   - `custom`: Per-category controls (`allow`, `ask`, or `deny`) for file editing, shell commands, web access, and external directory access.
 - **Live Child Summaries**: Ongoing subagent activities stream back to the Telegram topic as real-time status updates and progress cards.
+
+## DevOps & Dynamic Model Monitoring
+
+The bot integrates with the host's `opencode-devops` tooling to provide system health monitoring, process watchdog alerts, and CliProxy dynamic model tracking inside a dedicated forum topic (**🛠 DevOps и состояние системы**).
+
+- **DevOps Dashboard**: Run `/devops` or `/devops_status` to view project counts, active/blocked tasks, watchdog health, and GitHub project board sync status.
+- **Process Watchdog**: Background watchdog checks run every 10 minutes to detect stalled sessions, hung processes, and MCP leaks without spamming repetitive notifications.
+- **Dynamic Model Monitoring**:
+  - Automatically tracks the OpenCode `cliproxy.dynamic-models` plugin health via `opencode-devops dynamic-model check`.
+  - Alerts the DevOps topic immediately if plugin failures, crashes, or discovery errors occur in the systemd journal or logs.
+  - Posts an alert whenever new models are detected in CliProxy with an interactive inline button: `🔍 Исследовать лимиты моделей`.
+  - Clicking the research button triggers an isolated one-shot OpenCode session (`runOneShotPrompt`) that analyzes the new models' rate limits (RPM/RPD/TPM), context window, output limits, thinking token rules, and Google AI Pro / CliProxy quota specifics, delivering a formatted technical report directly back into the DevOps topic.
 
 ## How This Fork Differs From Upstream
 
