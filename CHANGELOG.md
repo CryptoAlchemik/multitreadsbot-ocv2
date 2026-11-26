@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.60.1] - 2026-11-26
 
+Commits: `6d2035b`, `770ba0e`
+
 ### Added
 
 - Add CliProxy dynamic model monitoring to DevOps scheduler: notify on plugin errors, alert on newly discovered models in the DevOps forum topic, and provide an interactive action button to research model limits (RPM, RPD, TPM, context, thinking, Google AI Pro quota) via an isolated one-shot OpenCode session
