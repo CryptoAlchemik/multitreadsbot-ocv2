@@ -83,8 +83,12 @@ See [GIT_WORKFLOW.md](./GIT_WORKFLOW.md) for branch isolation, preservation,
 Git write preflight, and separate authorization requirements. The more
 specific release, versioning, and parallel-work rules below still apply.
 
-- **Commits:** Commit each completed, verified change set together with its version bump (see
-  Versioning). Do not create other commits unless the user explicitly asks.
+- **Commits:** Commit each completed, verified task change set on that task's own feature branch
+  without asking for a separate GO. Stage only task-owned paths; preserve unrelated/user changes.
+  Do not commit incomplete or unverified work, or work the user explicitly said to leave uncommitted.
+  A feature-branch commit does not authorize integration, release/tagging, pushing, or deployment;
+  follow the release helper's integration/approval flow when applicable. Version bumps and
+  changelog/tag updates remain part of integration onto `main`, not feature-branch commits.
 - **Commit messages:** Use [Conventional Commits](https://www.conventionalcommits.org/):
   `type(scope): summary`. Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `chore`, `ci`.
   Mark breaking changes with `!` (`feat!:`) or a `BREAKING CHANGE:` footer.
