@@ -36,6 +36,11 @@ jobs:
         run: git diff --exit-code -- package.json package-lock.json
       - name: Prepare canonical MCP download root for tests
         run: sudo install -d -o runner -g runner /var/opt/.mcp/mcp-telegram/downloads
+      - name: Prepare scratch directory and ffmpeg for tests
+        run: |
+          sudo install -d -o runner -g runner /var/opt/opencode-scratch
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - run: npm run build
       - run: npm run lint
       - name: Run full Vitest suite
