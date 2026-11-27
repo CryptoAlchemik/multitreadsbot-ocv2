@@ -296,7 +296,7 @@ describe("addServer", () => {
 
     expect(result.success).toBe(true);
     expect(calls).toHaveLength(6);
-    expect(calls.filter((call) => call.includes("scp"))).toHaveLength(2);
+    expect(calls.filter((call) => call.includes("scp"))).toHaveLength(1);
     expect(calls.join("\n")).not.toContain("/root/opencode-stack-age-key.txt");
     expect(calls[4]).toContain("status --json");
     expect(calls[5]).toContain("configure-remote-opencode-access.sh");
