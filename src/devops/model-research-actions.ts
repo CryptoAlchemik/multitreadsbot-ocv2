@@ -20,6 +20,18 @@ export interface ModelResearchAction {
   readonly createdAt: number;
 }
 
+type ModelResearchActionRow = {
+  readonly nonce: string;
+  readonly actor_id: number | null;
+  readonly chat_id: number;
+  readonly thread_id: number;
+  readonly message_id: number;
+  readonly models_json: string;
+  readonly expires_at: number;
+  readonly state: ModelResearchAction["state"];
+  readonly created_at: number;
+};
+
 export function newModelResearchNonce(): string {
   return randomBytes(12).toString("base64url");
 }
@@ -186,7 +198,7 @@ export class ModelResearchActionStore {
     readonly now: number;
   }): ModelResearchAction | null {
     return this.db.transaction((): ModelResearchAction | null => {
-      const row = this.db.prepare(`SELECT * FROM model_research_actions WHERE nonce = ?`).get(nonce) as any;
+      const row = this.db.prepare(`SELECT * FROM model_research_actions WHERE nonce = ?`).get(nonce) as ModelResearchActionRow | undefined;
       if (!row || row.state !== "pending" || row.expires_at <= scope.now) {
         return null;
       }
@@ -227,7 +239,7 @@ export class ModelResearchActionStore {
   }
 
   listPending(): readonly ModelResearchAction[] {
-    const rows = this.db.prepare(`SELECT * FROM model_research_actions WHERE state = 'pending'`).all() as any[];
+    const rows = this.db.prepare(`SELECT * FROM model_research_actions WHERE state = 'pending'`).all() as ModelResearchActionRow[];
     return rows.map((row) => ({
       nonce: row.nonce,
       actorId: row.actor_id,

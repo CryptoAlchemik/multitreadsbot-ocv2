@@ -8,6 +8,10 @@ on:
       - 'feat/**'
       - 'fix/**'
       - 'chore/**'
+      - 'ci/**'
+      - 'refactor/**'
+      - 'test/**'
+      - 'docs/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,7 +19,9 @@ concurrency:
 
 jobs:
   validate:
+    name: Validate (Node 20)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       NODE_OPTIONS: --max-old-space-size=2048
     steps:
@@ -26,8 +32,12 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-      - name: Verify lockfile is unchanged
-        run: git diff --exit-code -- package-lock.json
+      - name: Verify dependency manifests are unchanged
+        run: git diff --exit-code -- package.json package-lock.json
+      - name: Prepare canonical MCP download root for tests
+        run: sudo install -d -o runner -g runner /var/opt/.mcp/mcp-telegram/downloads
       - run: npm run build
       - run: npm run lint
-      - run: npm test -- --pool=forks --maxWorkers=2 --no-coverage
+      - name: Run full Vitest suite
+        if: always()
+        run: npm test -- --pool=forks --maxWorkers=2 --no-coverage
