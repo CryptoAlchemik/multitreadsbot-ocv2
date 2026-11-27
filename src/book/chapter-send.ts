@@ -1,7 +1,6 @@
-import { InlineKeyboard, InputFile, type Context } from "grammy";
+import { InlineKeyboard, InputFile, InputMediaBuilder, type Context } from "grammy";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { InputMediaBuilder } from "grammy";
 import { BOOK_CALLBACK_PREFIX, BOOK_AUDIO_SAMPLE_RATE } from "./types.js";
 import { getBookDataDir, type StoredBookState } from "./progress.js";
 import { BookSynthesisError } from "./synth-validate.js";
@@ -165,6 +164,53 @@ export async function sendFinalAlbumGroup(
   }
 }
 
+export async function sendTranslatedAlbumGroup(
+  api: Context["api"],
+  book: StoredBookState,
+  chapterIndexes: readonly number[],
+  groupIndex: number,
+): Promise<void> {
+  if (chapterIndexes.length === 0 || chapterIndexes.length > 10) throw new BookSynthesisError("Translated album group size is invalid", "INVALID_AUDIO");
+  const chapters = chapterIndexes.map((index) => book.chapters[index]);
+  if (chapters.some((chapter) => !chapter)) throw new BookSynthesisError("Translated album chapter missing", "INVALID_AUDIO");
+  const entries = await Promise.all(chapters.map(async (chapter) => {
+    const translated = book.translatedChapters?.[chapter.index];
+    if (!translated?.audioPath) throw new BookSynthesisError("Translated chapter audio missing", "INVALID_AUDIO");
+    const ogg = await fs.readFile(translated.audioPath);
+    if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Saved translated chapter OGG is invalid", "INVALID_AUDIO");
+    return { chapter, translated, ogg };
+  }));
+  const sendGroup = async (): Promise<void> => {
+  if (entries.length === 1) {
+    const entry = entries[0];
+    if (!entry) throw new BookSynthesisError("Translated album chapter missing", "INVALID_AUDIO");
+    await sendAudioFileWithRetry(api, book.chatId, new InputFile(entry.ogg, formatChapterAudioFileName({
+      chapterNumber: entry.chapter.index + 1,
+      chapterTitle: entry.chapter.title,
+      bookTitle: book.title,
+    })), {
+      message_thread_id: book.threadId,
+      title: truncateCodePoints(`${entry.chapter.title} (Russian)`, 64),
+      performer: truncateCodePoints(book.title, 64),
+      caption: t("book.translation.album_caption", { title: book.title, part: groupIndex + 1 }),
+      duration: Math.round(entry.translated.durationSec ?? 0),
+    });
+    return;
+  }
+  const media = entries.map(({ chapter, translated, ogg }, index) => InputMediaBuilder.audio(
+    new InputFile(ogg, formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title })),
+    {
+      title: truncateCodePoints(`${chapter.title} (Russian)`, 64),
+      performer: truncateCodePoints(book.title, 64),
+      duration: Math.round(translated.durationSec ?? 0),
+      ...(index === 0 ? { caption: t("book.translation.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
+    },
+  ));
+  await api.sendMediaGroup(book.chatId, media, { message_thread_id: book.threadId });
+  };
+  await sendGroup();
+}
+
 type ChapterAudio = {
   readonly name: string;
   readonly fileName: string;
@@ -190,12 +236,19 @@ async function sendChapterAudio(
   audio: ChapterAudio,
 ): Promise<void> {
   try {
+    const replyMarkup = audio.isFullChapter
+      ? new InlineKeyboard().text(
+          t("book.translation.translate_chapter", { chapter: chapterIndex + 1 }),
+          `${BOOK_CALLBACK_PREFIX}${book.id}:translate_chapter:${chapterIndex}`,
+        )
+      : undefined;
     const sent = await sendAudioFileWithRetry(api, book.chatId, new InputFile(audio.ogg, audio.fileName), {
       message_thread_id: book.threadId,
       title: truncateCodePoints(audio.name, 64),
       performer: truncateCodePoints(book.title, 64),
       caption: truncateCodePoints(audio.rawCaption, 1024, "…"),
       duration: Math.round(audio.durationSec),
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     });
     if (!Number.isSafeInteger(sent.message_id) || typeof sent.audio?.file_id !== "string") {
       logger.warn(`[BookDelivery] Telegram response omitted audio metadata for "${audio.name}"`);
@@ -207,6 +260,10 @@ async function sendChapterAudio(
       markChapterAudioIncomplete(book, chapterIndex);
       return;
     }
+    book.chapterAudioMessageIds = {
+      ...(book.chapterAudioMessageIds ?? {}),
+      [chapterIndex]: sent.message_id,
+    };
     book.telegramChapterAudio = [
       ...(book.telegramChapterAudio ?? []).filter((item) => item.chapterIndex !== chapterIndex),
       { chapterIndex, messageId: sent.message_id, fileId: sent.audio.file_id },

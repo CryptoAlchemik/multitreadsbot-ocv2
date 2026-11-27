@@ -54,11 +54,13 @@ export function buildAlbumBatches<T>(chapters: readonly T[]): readonly (readonly
   const batches: T[][] = [];
   for (let index = 0; index < chapters.length; index += 10) {
     const batch = chapters.slice(index, index + 10);
-    if (batch.length === 1 && batches.length > 0) {
+    if (batch.length === 1 && batches.length > 0 && batches.at(-1)?.length === 10) {
       const previous = batches.pop();
       if (previous) {
         const last = previous.at(-1);
-        if (last) batches.push([...previous.slice(0, -1)], [last, ...batch]);
+        if (last) {
+          batches.push(previous.slice(0, -1), [last, ...batch]);
+        }
       }
     } else {
       batches.push([...batch]);

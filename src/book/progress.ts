@@ -29,6 +29,19 @@ const booksByThread = new Map<string, string>(); // "chatId:threadId" -> bookId
 
 let storagePath: string | null = null;
 let persistTimer: NodeJS.Timeout | null = null;
+const failedSafetyCheckpoints = new Map<string, Set<number>>();
+
+function rememberFailedSafetyCheckpoints(): void {
+  for (const [bookId, book] of booksById) {
+    const groups = failedSafetyCheckpoints.get(bookId) ?? new Set<number>();
+    if (book.telegramChapterAudioInFlightGroup !== undefined) groups.add(book.telegramChapterAudioInFlightGroup);
+    for (const [chapterIndex, chapter] of Object.entries(book.translatedChapters ?? {})) {
+      if (chapter.inFlightGroup !== undefined) groups.add(Number(chapterIndex));
+    }
+    if (groups.size === 0) continue;
+    failedSafetyCheckpoints.set(bookId, groups);
+  }
+}
 
 function threadKey(chatId: number, threadId: number): string {
   return `${chatId}:${threadId}`;
@@ -51,6 +64,12 @@ function writeStateNow(critical = false): boolean {
     fs.renameSync(tmpPath, storagePath);
     return true;
   } catch (error) {
+    if (critical) rememberFailedSafetyCheckpoints();
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch (cleanupError) {
+      logger.warn("[BookProgress] Failed to remove temporary book state", cleanupError);
+    }
     logger.warn("[BookProgress] Failed to persist book state", error);
     if (critical) throw error;
     return false;
@@ -58,7 +77,7 @@ function writeStateNow(critical = false): boolean {
 }
 
 function schedulePersist(): void {
-  if (!storagePath || persistTimer) return;
+  if (!storagePath || persistTimer || failedSafetyCheckpoints.size > 0) return;
 
   persistTimer = setTimeout(() => {
     persistTimer = null;
@@ -68,7 +87,16 @@ function schedulePersist(): void {
 }
 
 export function initBookProgressState(filePath: string): void {
+  if (storagePath !== filePath) {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    booksById.clear();
+    booksByThread.clear();
+  }
   storagePath = filePath;
+  failedSafetyCheckpoints.clear();
 
   try {
     const raw = fs.readFileSync(filePath, "utf8");
@@ -95,10 +123,12 @@ export function initBookProgressState(filePath: string): void {
  * Single-line titles are restored here so pending chapters can be sent without a re-upload.
  */
 export function healStoredTitles(book: StoredBookState): StoredBookState {
-  if (!book.chapters) return { ...book, title: normalizeTitle(book.title ?? "") };
+  if (!book.chapters) return { ...book, title: normalizeTitle(book.title ?? ""), translationEnabled: book.translationEnabled ?? false, translatedChapters: book.translatedChapters ?? {} };
   return {
     ...book,
     title: normalizeTitle(book.title ?? ""),
+    translationEnabled: book.translationEnabled ?? false,
+    translatedChapters: book.translatedChapters ?? {},
     chapters: book.chapters.map((chapter) => ({
       ...chapter,
       title: normalizeTitle(chapter.title) || chapter.title,
@@ -111,7 +141,24 @@ export function flushBookProgressState(critical = false): void {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
-  writeStateNow(critical);
+  if (writeStateNow(critical) && critical) {
+    for (const [bookId, groups] of failedSafetyCheckpoints) {
+      const persistedBook = booksById.get(bookId);
+      for (const groupIndex of groups) {
+        const translatedInFlight = Object.values(persistedBook?.translatedChapters ?? {}).some((chapter) => chapter.inFlightGroup === groupIndex);
+        if (persistedBook?.telegramChapterAudioInFlightGroup === groupIndex) {
+          groups.delete(groupIndex);
+        } else if (translatedInFlight) {
+          continue;
+        } else if (
+          !persistedBook?.telegramChapterAudioAmbiguousGroups?.includes(groupIndex)
+        ) {
+          groups.delete(groupIndex);
+        }
+      }
+      if (groups.size === 0) failedSafetyCheckpoints.delete(bookId);
+    }
+  }
 }
 
 export function cancelScheduledBookProgressWrite(): void {
@@ -124,6 +171,7 @@ export function resetBookProgressState(): void {
   booksById.clear();
   booksByThread.clear();
   storagePath = null;
+  failedSafetyCheckpoints.clear();
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
@@ -143,7 +191,15 @@ export function saveBook(state: StoredBookState): void {
   state.updatedAt = Date.now();
   booksById.set(state.id, state);
   booksByThread.set(threadKey(state.chatId, state.threadId), state.id);
-  if (state.finalAlbumPhase !== "album_delivery_ambiguous" && state.finalAlbumPhase !== "manual_album_retry_requested") schedulePersist();
+  if (
+    state.finalAlbumPhase !== "album_delivery_ambiguous" &&
+    state.finalAlbumPhase !== "manual_album_retry_requested" &&
+    state.telegramChapterAudioInFlightGroup === undefined &&
+    !(state.telegramChapterAudioAmbiguousGroups?.length) &&
+    state.translatedAudioInFlightGroup === undefined &&
+    !(state.translatedAudioAmbiguousGroups?.length) &&
+    !Object.values(state.translatedChapters ?? {}).some((chapter) => chapter.inFlightGroup !== undefined || chapter.retryConfirmationRequired)
+  ) schedulePersist();
 }
 
 export function listBooks(): StoredBookState[] {
@@ -189,10 +245,19 @@ export function getBookDataDir(bookId: string): string {
   return path.join(scratchRoot, "book", bookId);
 }
 
-export async function cleanupBookFiles(bookId: string): Promise<void> {
+export async function cleanupBookFiles(bookId: string, options?: { retainChapterText?: boolean }): Promise<void> {
   const dir = getBookDataDir(bookId);
   try {
-    if (fs.existsSync(dir)) {
+    if (!fs.existsSync(dir)) return;
+    const book = booksById.get(bookId);
+    const retainText = options?.retainChapterText ?? (book !== undefined);
+    if (retainText) {
+      const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name === "chapters") continue;
+        await fs.promises.rm(path.join(dir, entry.name), { recursive: true, force: true });
+      }
+    } else {
       await fs.promises.rm(dir, { recursive: true, force: true });
     }
   } catch (error) {
@@ -236,6 +301,14 @@ export async function resumeRunningBooks(api: {
       continue;
     }
     const hasRunningChapter = book.chapters?.some((c) => c.status === "running");
+    for (const [chapterIndex, translated] of Object.entries(book.translatedChapters ?? {})) {
+      if (translated.state === "running") {
+        book.translatedChapters = {
+          ...(book.translatedChapters ?? {}),
+          [chapterIndex]: { ...translated, state: "failed" },
+        };
+      }
+    }
     if (book.status === "running" || hasRunningChapter) {
       if (book.chapters) {
         for (const chapter of book.chapters) {

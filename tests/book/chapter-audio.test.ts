@@ -7,6 +7,7 @@ import {
   isValidOggAudio,
   readCachedSubChunk,
   reconcileChapterCache,
+  translatedSubChunkWavPath,
   validateSubChunkWav,
 } from "../../src/book/chapter-audio.js";
 import { BookSynthesisError } from "../../src/book/synth-validate.js";
@@ -18,6 +19,12 @@ function makeWav(durationSec: number, sampleRate = 24000, channels = 1): Buffer 
 }
 
 describe("chapter-audio", () => {
+  it("uses distinct translated cache directories for different synthesis identities", async () => {
+    const first = translatedSubChunkWavPath("/book", 0, 0, "identity-one");
+    const second = translatedSubChunkWavPath("/book", 0, 0, "identity-two");
+    expect(first).not.toBe(second);
+    expect(first).toContain("identity-one");
+  });
   describe("isValidOggAudio", () => {
     it("accepts a fully decodable OGG and rejects truncated OGG payload", async () => {
       const valid = await encodePcmToOgg(Buffer.alloc(24000 * 2, 0), 24000);

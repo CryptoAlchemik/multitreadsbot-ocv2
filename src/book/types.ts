@@ -48,6 +48,29 @@ export interface TelegramChapterAudioState {
   readonly fileId?: string;
 }
 
+export interface BookTranslatorModel {
+  readonly providerID: string;
+  readonly modelID: string;
+}
+
+export interface TranslatedChapterState {
+  readonly language: "ru";
+  readonly model: BookTranslatorModel;
+  readonly sourceHash: string;
+  readonly synthesisCacheIdentity?: string;
+  readonly translatedText: string;
+  readonly state: "pending" | "running" | "failed" | "complete" | "delivery_ambiguous";
+  readonly completedSubChunks: readonly number[];
+  readonly translatedSubChunks?: Readonly<Record<number, string>>;
+  readonly translatedSubChunkIdentities?: Readonly<Record<number, string>>;
+  readonly audioPath?: string;
+  readonly durationSec?: number;
+  readonly sentGroups?: readonly number[];
+  readonly ambiguousGroups?: readonly number[];
+  readonly inFlightGroup?: number;
+  readonly retryConfirmationRequired?: boolean;
+}
+
 export interface BookState {
   id: string;
   chatId: number;
@@ -74,9 +97,25 @@ export interface BookState {
   telegramChapterAudio?: TelegramChapterAudio[];
   telegramChapterAudioState?: Record<number, TelegramChapterAudioState>;
   telegramChapterAudioSentGroups?: number[];
-  telegramChapterAudioDeliveryAmbiguous?: boolean;
+  telegramChapterAudioAmbiguousGroups?: number[];
+  telegramChapterAudioInFlightGroup?: number;
+  chapterAudioMessageIds?: Record<number, number>;
   sendIntermediateParts?: boolean;
   menuMessageId?: number;
+  translationRetryPromptMessageIds?: Record<number, number>;
+  translationAlbumRetryPromptMessageId?: number;
+  translationRemainingPromptMessageId?: number;
+  /** Default false for books saved before translation support. */
+  translationEnabled?: boolean;
+  translatorModel?: BookTranslatorModel;
+  translatedChapters?: Record<number, TranslatedChapterState>;
+  translatedAudioSentGroups?: number[];
+  translatedAudioAmbiguousGroups?: number[];
+  translatedAudioInFlightGroup?: number;
+  translatedAudioRetryConfirmationRequired?: boolean;
+  translatedAlbumPhase?: "publishing_translated_album" | "translated_album_delivery_ambiguous" | "completion_notification_pending" | "completion_checkpoint_ambiguous" | "completed_checkpoint_ambiguous" | "completed";
+  translatedAlbumComplete?: boolean;
+  postVoicingTranslationEnabled?: boolean;
   updatedAt: number;
 }
 
