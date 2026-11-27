@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
+import { GrammyError } from "grammy";
 import { runBookFlow, abortBookFlow, isBookFlowRunning, formatDuration } from "../../src/book/flow.js";
 import { saveBook, resetBookProgressState, getBook, getBookDataDir, initBookProgressState, flushBookProgressState, resumeRunningBooks } from "../../src/book/progress.js";
 import * as bookProgress from "../../src/book/progress.js";
@@ -26,7 +27,12 @@ vi.mock("../../src/book/synthesize.js", () => {
 import { synthesizeSubChunk, BookSynthesisError } from "../../src/book/synthesize.js";
 import { BookSynthesisError as ValidatedBookSynthesisError } from "../../src/book/synth-validate.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
+import { runOneShotPrompt } from "../../src/opencode/one-shot.js";
 import { spawn } from "node:child_process";
+import { deliverTranslatedBookAlbum, deliverTranslatedChapterAudio } from "../../src/book/chapter-delivery.js";
+import { translatedChapterCacheIdentity, translationSourceHash } from "../../src/book/translation.js";
+
+vi.mock("../../src/opencode/one-shot.js", () => ({ runOneShotPrompt: vi.fn() }));
 
 const validTestOgg = await new Promise<Buffer>((resolve, reject) => {
   const encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-f", "ogg", "pipe:1"]);
@@ -126,6 +132,456 @@ describe("book flow", () => {
 
     expect(vi.mocked(synthesizeSubChunk).mock.calls.map(([text]) => text).join("\n\n")).toBe("Opening\n\nRead this.");
     expect(api.sendAudio.mock.calls[0]?.[2].caption).toContain("Opening");
+  it("synthesizes and sends translated narration when translation is enabled", async () => {
+    vi.mocked(runOneShotPrompt).mockResolvedValue("Русский перевод главы");
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Source chapter text", "utf8");
+    saveSingleChapterBook({ translationEnabled: true, translatorModel: { providerID: "translator", modelID: "selected" } });
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(api.sendAudio).toHaveBeenCalledWith(-100, expect.anything(), expect.objectContaining({
+      caption: expect.stringContaining("Flow Book"),
+    }));
+    expect(synthesizeSubChunk).toHaveBeenCalledWith("Русский перевод главы", expect.anything());
+    expect(api.sendAudio).toHaveBeenCalledTimes(2);
+    expect(getBook(bookId)?.translatedChapters?.[0]).toMatchObject({ translatedText: "Русский перевод главы", model: { providerID: "translator", modelID: "selected" }, state: "complete", sentGroups: [0] });
+  });
+
+  it("publishes the original final album before offering the remaining translation", async () => {
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+    await fs.writeFile(path.join(bookDir, "audio", "ch1-full.ogg"), validTestOgg);
+    saveSingleChapterBook({
+      postVoicingTranslationEnabled: true,
+      nextChapterIndex: 2,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }, { index: 1, title: "Chapter 2", charCount: 18, status: "done" }],
+    });
+    const api = makeApi();
+    const events: string[] = [];
+    api.sendMediaGroup.mockImplementation(async () => { events.push("original album"); return []; });
+    api.sendMessage.mockImplementation(async () => { events.push("message"); return { message_id: 100 }; });
+
+    await runBookFlow(api, bookId);
+
+    expect(events[0]).toBe("original album");
+    expect(api.sendMediaGroup).toHaveBeenCalledOnce();
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("completed");
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendMessage.mock.calls[0]?.[2]).toMatchObject({ reply_markup: expect.anything(), message_thread_id: 50 });
+  });
+
+  it("recovers the original album before the translated follow-up from publishing state", async () => {
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+    await fs.writeFile(path.join(bookDir, "audio", "ch1-full.ogg"), validTestOgg);
+    saveSingleChapterBook({
+      postVoicingTranslationEnabled: true,
+      nextChapterIndex: 2,
+      finalAlbumPhase: "publishing_final_album",
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }, { index: 1, title: "Chapter 2", charCount: 18, status: "done" }],
+    });
+    const api = makeApi();
+    const events: string[] = [];
+    api.sendMediaGroup.mockImplementation(async () => { events.push("original album"); return []; });
+    api.sendMessage.mockImplementation(async () => { events.push("message"); return { message_id: 100 }; });
+
+    await runBookFlow(api, bookId);
+
+    expect(events.slice(0, 2)).toEqual(["original album", "message"]);
+    expect(api.sendMediaGroup).toHaveBeenCalledOnce();
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("completed");
+  });
+
+  it("does not offer translation when original final album delivery fails", async () => {
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+    await fs.writeFile(path.join(bookDir, "audio", "ch1-full.ogg"), validTestOgg);
+    saveSingleChapterBook({
+      postVoicingTranslationEnabled: true,
+      nextChapterIndex: 2,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }, { index: 1, title: "Chapter 2", charCount: 18, status: "done" }],
+    });
+    const api = makeApi();
+    api.sendMediaGroup.mockRejectedValueOnce(new Error("Telegram unavailable"));
+
+    await runBookFlow(api, bookId);
+
+    expect(api.sendMediaGroup).toHaveBeenCalledOnce();
+    expect(api.sendMessage.mock.calls.some(([, text]) => String(text).includes("Translate remaining"))).toBe(false);
+    expect(getBook(bookId)?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+  });
+
+  it("retains chapter source files after translated narration so post-voicing translation remains available", async () => {
+    saveSingleChapterBook({ translationEnabled: true });
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Original chapter text", "utf8");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+    vi.mocked(runOneShotPrompt).mockResolvedValue("Русский текст главы");
+    await runBookFlow(makeApi(), bookId);
+
+    await expect(fs.readFile(path.join(bookDir, "chapters", "chapter-0.txt"), "utf8")).resolves.toBe("Original chapter text");
+  });
+
+  it("retains chapter source files after normal original narration so post-voicing translation can read it", async () => {
+    saveSingleChapterBook({ translationEnabled: false, postVoicingTranslationEnabled: false });
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Original source chapter text", "utf8");
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+
+    const api = makeApi();
+    await runBookFlow(api, bookId);
+
+    expect(getBook(bookId)?.status).toBe("done");
+    // Source text should be preserved
+    await expect(fs.readFile(path.join(bookDir, "chapters", "chapter-0.txt"), "utf8")).resolves.toBe("Original source chapter text");
+    // Derived audio should have been cleaned up
+    expect(fsSync.existsSync(path.join(bookDir, "audio"))).toBe(false);
+  });
+
+  it("persists translationRemainingPromptMessageId when offering remaining translation on completion", async () => {
+    saveSingleChapterBook({
+      postVoicingTranslationEnabled: true,
+      nextChapterIndex: 1,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+    });
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+
+    const api = makeApi();
+    api.sendMessage.mockResolvedValueOnce({ message_id: 999 });
+
+    await runBookFlow(api, bookId);
+
+    const book = getBook(bookId);
+    expect(book?.translationRemainingPromptMessageId).toBe(999);
+  });
+
+  it("does not send remaining prompt when postVoicingTranslationEnabled is not enabled", async () => {
+    saveSingleChapterBook({
+      postVoicingTranslationEnabled: false,
+      nextChapterIndex: 1,
+      menuMessageId: 10,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+    });
+    await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
+    await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
+
+    const api = makeApi();
+    api.sendMessage.mockResolvedValueOnce({ message_id: 999 });
+
+    await runBookFlow(api, bookId);
+
+    const book = getBook(bookId);
+    expect(book?.translationRemainingPromptMessageId).toBeUndefined();
+    expect(api.sendMessage).toHaveBeenCalledWith(
+      -100,
+      expect.stringContaining("Flow Book"),
+      expect.anything(),
+    );
+  });
+
+  it("delivers translated album without original audio files in full translation mode without ENOENT", async () => {
+    vi.mocked(runOneShotPrompt).mockResolvedValue("Русский перевод главы");
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Source chapter text", "utf8");
+    // NOTE: do NOT create bookDir/audio/ch0-full.ogg! Only translated audio is synthesized!
+    saveSingleChapterBook({
+      translationEnabled: true,
+      translatorModel: { providerID: "translator", modelID: "selected" },
+    });
+
+    const api = makeApi();
+    const sentAudioCaptions: string[] = [];
+    api.sendAudio.mockImplementation(async (_chatId, _file, options) => {
+      sentAudioCaptions.push(options?.caption ?? "");
+      return { message_id: 100, audio: { file_id: "audio-file-1" } };
+    });
+
+    await runBookFlow(api, bookId);
+
+    const book = getBook(bookId);
+    expect(book?.status).toBe("done");
+    // Original final album must NOT be falsely marked complete
+    expect(book?.finalAlbumComplete).toBeFalsy();
+    expect(book?.finalAlbumPhase).not.toBe("completed");
+    // Translated album should be marked complete independently
+    expect(book?.translatedAlbumComplete).toBe(true);
+    // Completion message must NOT offer translate_remaining
+    const completionCall = api.sendMessage.mock.calls.find(([, text]) => !String(text).includes("failed"));
+    expect(completionCall?.[1]).not.toContain("Translate remaining");
+    expect(completionCall?.[2]?.reply_markup).toBeUndefined();
+    // Translated chapter audio AND translated album audio were sent
+    expect(api.sendAudio).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps definite rejected translated delivery ambiguous when clearing its checkpoint fails", async () => {
+    const statePath = path.join(bookDir, "book-state.json");
+    const audioPath = path.join(bookDir, "audio-ru", "ch0-full.ogg");
+    await fs.mkdir(path.dirname(audioPath), { recursive: true });
+    await fs.writeFile(audioPath, validTestOgg);
+    const translated = {
+      language: "ru" as const, model: { providerID: "translator", modelID: "selected" }, sourceHash: translationSourceHash("Source chapter text"),
+      translatedText: "Translated", state: "complete" as const, completedSubChunks: [0], audioPath,
+      synthesisCacheIdentity: translatedChapterCacheIdentity("Source chapter text", "Translated", { providerID: "translator", modelID: "selected" }, "gemini-3.8-flash-tts", "Kore"),
+      sentGroups: [],
+    };
+    saveSingleChapterBook({
+      status: "done", nextChapterIndex: 1,
+      translatorModel: { providerID: "translator", modelID: "selected" },
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+      translatedChapters: { 0: translated },
+    });
+    flushBookProgressState(true);
+    const api = makeApi();
+    api.sendAudio.mockRejectedValue(new GrammyError(
+      "Call to 'sendAudio' failed! (400: rejected)",
+      { ok: false, error_code: 400, description: "rejected" },
+      "sendAudio",
+      {},
+    ));
+    const originalRename = fsSync.renameSync.bind(fsSync);
+    let clearCheckpointFailed = false;
+    const rename = vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath) === statePath) {
+        const checkpoint = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { translatedChapters?: Record<string, { state?: string; inFlightGroup?: number }> }>;
+        };
+        const chapter = checkpoint.books[bookId]?.translatedChapters?.[0];
+        if (chapter?.state === "complete" && chapter.inFlightGroup === undefined && !chapter.retryConfirmationRequired && !clearCheckpointFailed) {
+          clearCheckpointFailed = true;
+          throw new Error("clear checkpoint failed");
+        }
+      }
+      return originalRename(oldPath, newPath);
+    });
+
+    await expect(deliverTranslatedChapterAudio(api, getBook(bookId)!, {
+      chapterIndex: 0, text: "Source chapter text", signal: new AbortController().signal,
+    })).rejects.toThrow();
+    expect(api.sendAudio).toHaveBeenCalledTimes(1);
+    rename.mockRestore();
+    expect(clearCheckpointFailed).toBe(true);
+
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const reloaded = getBook(bookId);
+    expect(reloaded?.translatedChapters?.[0]).toMatchObject({
+      state: "delivery_ambiguous", inFlightGroup: 0, retryConfirmationRequired: true, sentGroups: [],
+    });
+    const retryApi = makeApi();
+    await expect(deliverTranslatedChapterAudio(retryApi, reloaded!, {
+      chapterIndex: 0, text: "Source chapter text", signal: new AbortController().signal,
+    })).rejects.toThrow(/requires explicit confirmation/);
+    expect(retryApi.sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("keeps generic errors with a Telegram-like 4xx code ambiguous after translated delivery", async () => {
+    const statePath = path.join(bookDir, "book-state.json");
+    const audioPath = path.join(bookDir, "audio-ru", "ch0-full.ogg");
+    await fs.mkdir(path.dirname(audioPath), { recursive: true });
+    await fs.writeFile(audioPath, validTestOgg);
+    const translated = {
+      language: "ru" as const, model: { providerID: "translator", modelID: "selected" }, sourceHash: translationSourceHash("Source chapter text"),
+      translatedText: "Translated", state: "complete" as const, completedSubChunks: [0], audioPath,
+      synthesisCacheIdentity: translatedChapterCacheIdentity("Source chapter text", "Translated", { providerID: "translator", modelID: "selected" }, "gemini-3.8-flash-tts", "Kore"),
+      sentGroups: [],
+    };
+    saveSingleChapterBook({
+      status: "done", nextChapterIndex: 1,
+      translatorModel: { providerID: "translator", modelID: "selected" },
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+      translatedChapters: { 0: translated },
+    });
+    flushBookProgressState(true);
+    const api = makeApi();
+    api.sendAudio.mockRejectedValueOnce(Object.assign(new Error("custom transport failure"), { error_code: 400 }));
+
+    await expect(deliverTranslatedChapterAudio(api, getBook(bookId)!, {
+      chapterIndex: 0, text: "Source chapter text", signal: new AbortController().signal,
+    })).rejects.toThrow();
+    expect(api.sendAudio).toHaveBeenCalledTimes(1);
+    expect(getBook(bookId)?.translatedChapters?.[0]).toMatchObject({
+      state: "delivery_ambiguous", inFlightGroup: 0, retryConfirmationRequired: true, sentGroups: [],
+    });
+
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const reloaded = getBook(bookId);
+    expect(reloaded?.translatedChapters?.[0]).toMatchObject({
+      state: "delivery_ambiguous", inFlightGroup: 0, retryConfirmationRequired: true, sentGroups: [],
+    });
+  });
+
+  it.each([1, 2, 10, 11])("delivers %i translated chapters in independent Telegram album batches", async (count) => {
+    const chapters = Array.from({ length: count }, (_unused, index) => ({
+      index, title: `Chapter ${index + 1}`, charCount: 18, status: "done" as const,
+    }));
+    const translatedChapters = Object.fromEntries(chapters.map((chapter) => {
+      const audioPath = path.join(bookDir, "audio-ru", `ch${chapter.index}.ogg`);
+      return [chapter.index, {
+        language: "ru" as const,
+        model: { providerID: "translator", modelID: "selected" },
+        sourceHash: translationSourceHash(`Source ${chapter.index}`),
+        translatedText: `Translated ${chapter.index}`,
+        synthesisCacheIdentity: translatedChapterCacheIdentity(`Source ${chapter.index}`, `Translated ${chapter.index}`, { providerID: "translator", modelID: "selected" }, "gemini-3.8-flash-tts", "Kore"),
+        state: "complete" as const,
+        completedSubChunks: [0],
+        audioPath,
+        durationSec: 1,
+      }];
+    }));
+    await fs.mkdir(path.join(bookDir, "audio-ru"), { recursive: true });
+    for (const chapter of chapters) await fs.writeFile(translatedChapters[chapter.index].audioPath, validTestOgg);
+    saveSingleChapterBook({
+      status: "done", nextChapterIndex: count, translationEnabled: true,
+      translatorModel: { providerID: "translator", modelID: "selected" },
+      chapters, translatedChapters,
+    });
+    const api = makeApi();
+
+    await deliverTranslatedBookAlbum(api, getBook(bookId)!, new AbortController().signal);
+
+    const expectedBatches = count === 1 ? [1] : count === 11 ? [9, 2] : [count];
+    expect(api.sendAudio).toHaveBeenCalledTimes(expectedBatches.filter((size) => size === 1).length);
+    expect(api.sendMediaGroup.mock.calls.map(([,_media]) => _media.length)).toEqual(expectedBatches.filter((size) => size > 1));
+    expect(api.sendMediaGroup.mock.calls.every(([chatId]) => chatId === -100)).toBe(true);
+    expect(api.sendMediaGroup.mock.calls.flatMap(([, media]) => media)).toHaveLength(count - expectedBatches.filter((size) => size === 1).length);
+    expect(api.sendMediaGroup.mock.calls.length + api.sendAudio.mock.calls.length).toBe(expectedBatches.length);
+    expect(getBook(bookId)?.translatedAudioSentGroups).toEqual(expectedBatches.map((_batch, index) => index));
+  });
+
+  it("resumes translated album delivery from its acknowledged group without resending it", async () => {
+    const chapters = Array.from({ length: 11 }, (_unused, index) => ({
+      index, title: `Chapter ${index + 1}`, charCount: 18, status: "done" as const,
+    }));
+    const translatedChapters = Object.fromEntries(chapters.map((chapter) => {
+      const audioPath = path.join(bookDir, "audio-ru", `resume-${chapter.index}.ogg`);
+      return [chapter.index, {
+        language: "ru" as const, model: { providerID: "translator", modelID: "selected" },
+        sourceHash: translationSourceHash(`Source ${chapter.index}`), translatedText: `Translated ${chapter.index}`,
+        state: "complete" as const, completedSubChunks: [0], audioPath, durationSec: 1,
+      }];
+    }));
+    await fs.mkdir(path.join(bookDir, "audio-ru"), { recursive: true });
+    for (const chapter of chapters) await fs.writeFile(translatedChapters[chapter.index].audioPath, validTestOgg);
+    saveSingleChapterBook({
+      status: "done", nextChapterIndex: 11, chapters, translatedChapters,
+      translatedAudioSentGroups: [0], telegramChapterAudioSentGroups: [4],
+    });
+    const api = makeApi();
+
+    await deliverTranslatedBookAlbum(api, getBook(bookId)!, new AbortController().signal);
+
+    expect(api.sendMediaGroup).toHaveBeenCalledOnce();
+    expect(api.sendMediaGroup.mock.calls[0]?.[1]).toHaveLength(2);
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(getBook(bookId)?.translatedAudioSentGroups).toEqual([0, 1]);
+    expect(getBook(bookId)?.telegramChapterAudioSentGroups).toEqual([4]);
+  });
+
+  it("requires confirmation after a translated album request fails ambiguously and resumes only after confirmation", async () => {
+    const chapters = Array.from({ length: 2 }, (_unused, index) => ({
+      index, title: `Chapter ${index + 1}`, charCount: 18, status: "done" as const,
+    }));
+    const translatedChapters = Object.fromEntries(chapters.map((chapter) => {
+      const audioPath = path.join(bookDir, "audio-ru", `ambiguous-${chapter.index}.ogg`);
+      return [chapter.index, {
+        language: "ru" as const, model: { providerID: "translator", modelID: "selected" },
+        sourceHash: translationSourceHash(`Source ${chapter.index}`), translatedText: `Translated ${chapter.index}`,
+        state: "complete" as const, completedSubChunks: [0], audioPath, durationSec: 1,
+      }];
+    }));
+    await fs.mkdir(path.join(bookDir, "audio-ru"), { recursive: true });
+    for (const chapter of chapters) await fs.writeFile(translatedChapters[chapter.index].audioPath, validTestOgg);
+    saveSingleChapterBook({ status: "done", nextChapterIndex: 2, chapters, translatedChapters });
+    const api = makeApi();
+    api.sendMediaGroup.mockRejectedValueOnce(new Error("response lost"));
+
+    await expect(deliverTranslatedBookAlbum(api, getBook(bookId)!, new AbortController().signal)).rejects.toThrow(/ambiguous/);
+
+    expect(api.sendMediaGroup).toHaveBeenCalledOnce();
+    expect(getBook(bookId)).toMatchObject({ translatedAudioInFlightGroup: 0, translatedAudioAmbiguousGroups: [0], translatedAudioRetryConfirmationRequired: true });
+    await expect(deliverTranslatedBookAlbum(api, getBook(bookId)!, new AbortController().signal)).rejects.toThrow(/explicit retry confirmation/);
+    expect(api.sendMediaGroup).toHaveBeenCalledOnce();
+
+    const book = getBook(bookId);
+    if (!book) throw new Error("Book fixture missing");
+    book.translatedAudioRetryConfirmationRequired = false;
+    await deliverTranslatedBookAlbum(api, book, new AbortController().signal);
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(2);
+    expect(getBook(bookId)?.translatedAudioSentGroups).toEqual([0]);
+  });
+
+  it("requires explicit confirmation before retrying an ambiguous translated group", async () => {
+    const audioPath = path.join(bookDir, "audio-ru", "ambiguous.ogg");
+    await fs.mkdir(path.dirname(audioPath), { recursive: true });
+    await fs.writeFile(audioPath, validTestOgg);
+    saveSingleChapterBook({
+      status: "done", nextChapterIndex: 1,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+      translatedChapters: { 0: {
+        language: "ru", model: { providerID: "translator", modelID: "selected" },
+        sourceHash: translationSourceHash("Source 0"), translatedText: "Translated 0", state: "complete",
+        completedSubChunks: [0], audioPath, durationSec: 1,
+      } },
+      translatedAudioInFlightGroup: 0,
+    });
+    const api = makeApi();
+
+    await expect(deliverTranslatedBookAlbum(api, getBook(bookId)!, new AbortController().signal)).rejects.toThrow(/explicit retry confirmation/);
+
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+    expect(getBook(bookId)).toMatchObject({ translatedAudioInFlightGroup: 0, translatedAudioRetryConfirmationRequired: true, translatedAudioAmbiguousGroups: [0] });
+  });
+
+  it("persists successful earlier groups when a later translated album group fails ambiguously and retries only that group", async () => {
+    const chapters = Array.from({ length: 11 }, (_unused, index) => ({
+      index, title: `Chapter ${index + 1}`, charCount: 18, status: "done" as const,
+    }));
+    const translatedChapters = Object.fromEntries(chapters.map((chapter) => {
+      const audioPath = path.join(bookDir, "audio-ru", `part-ambig-${chapter.index}.ogg`);
+      return [chapter.index, {
+        language: "ru" as const, model: { providerID: "translator", modelID: "selected" },
+        sourceHash: translationSourceHash(`Source ${chapter.index}`), translatedText: `Translated ${chapter.index}`,
+        state: "complete" as const, completedSubChunks: [0], audioPath, durationSec: 1,
+      }];
+    }));
+    await fs.mkdir(path.join(bookDir, "audio-ru"), { recursive: true });
+    for (const chapter of chapters) await fs.writeFile(translatedChapters[chapter.index].audioPath, validTestOgg);
+    saveSingleChapterBook({ status: "done", nextChapterIndex: 11, chapters, translatedChapters });
+    const api = makeApi();
+    api.sendMediaGroup
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("batch 1 network dropped"));
+
+    await expect(deliverTranslatedBookAlbum(api, getBook(bookId)!, new AbortController().signal)).rejects.toThrow(/ambiguous/);
+
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(2);
+    expect(getBook(bookId)).toMatchObject({
+      translatedAudioSentGroups: [0],
+      translatedAudioInFlightGroup: 1,
+      translatedAudioAmbiguousGroups: [1],
+      translatedAudioRetryConfirmationRequired: true,
+    });
+
+    await expect(deliverTranslatedBookAlbum(api, getBook(bookId)!, new AbortController().signal)).rejects.toThrow(/explicit retry confirmation/);
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(2);
+
+    const book = getBook(bookId);
+    if (!book) throw new Error("Book fixture missing");
+    book.translatedAudioRetryConfirmationRequired = false;
+    api.sendMediaGroup.mockResolvedValueOnce([]);
+
+    await deliverTranslatedBookAlbum(api, book, new AbortController().signal);
+
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(3);
+    expect(api.sendMediaGroup.mock.calls[2]?.[1]).toHaveLength(2);
+    expect(getBook(bookId)?.translatedAudioSentGroups).toEqual([0, 1]);
+    expect(getBook(bookId)?.translatedAudioInFlightGroup).toBeUndefined();
+    expect(getBook(bookId)?.translatedAudioAmbiguousGroups).toBeUndefined();
   });
 
   it("does not resend an already delivered singleton album on retry", async () => {
@@ -936,6 +1392,38 @@ describe("book flow", () => {
     });
     expect(fullCaptions).toHaveLength(1);
     expect(synthesizeSubChunk).toHaveBeenCalledTimes(partCaptions.length);
+  });
+
+  it("attaches translate button only to full chapter audio and records its message_id in chapterAudioMessageIds", async () => {
+    const text = `${"A".repeat(4000)}\n\n${"B".repeat(4000)}`;
+    await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), text, "utf8");
+    saveSingleChapterBook({ sendIntermediateParts: true });
+
+    let messageIdCounter = 500;
+    const api = makeApi();
+    api.sendAudio.mockImplementation(async () => ({
+      message_id: messageIdCounter++,
+      audio: { file_id: `audio-file-${messageIdCounter}` },
+    }));
+
+    await runBookFlow(api, bookId);
+
+    const audioCalls = api.sendAudio.mock.calls;
+    const partCalls = audioCalls.filter((c) => String(c[2]?.caption).includes(" - part "));
+    const fullCalls = audioCalls.filter((c) => String(c[2]?.caption).includes(" - full chapter"));
+    expect(partCalls.length).toBeGreaterThanOrEqual(2);
+    expect(fullCalls).toHaveLength(1);
+    for (const call of partCalls) {
+      expect(call[2]?.reply_markup).toBeUndefined();
+    }
+    const fullCall = fullCalls[0];
+    expect(fullCall[2]?.reply_markup).toBeDefined();
+    const inlineKeyboard = (fullCall[2]?.reply_markup as { inline_keyboard: Array<Array<{ callback_data?: string }>> }).inline_keyboard;
+    expect(inlineKeyboard[0]?.[0]?.callback_data).toBe(`book:${bookId}:translate_chapter:0`);
+
+    const fullCallResult = await api.sendAudio.mock.results[audioCalls.indexOf(fullCall)]?.value as { message_id: number };
+    const book = getBook(bookId);
+    expect(book?.chapterAudioMessageIds?.[0]).toBe(fullCallResult.message_id);
   });
 
   it("skips intermediate parts and sends only full chapter audio when sendIntermediateParts is omitted or false", async () => {

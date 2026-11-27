@@ -24,8 +24,16 @@ export function subChunkWavPath(bookDir: string, chapterIndex: number, subIndex:
   return path.join(bookDir, "audio", `ch${chapterIndex}-sub${subIndex}.wav`);
 }
 
+export function translatedSubChunkWavPath(bookDir: string, chapterIndex: number, subIndex: number, identity: string): string {
+  return path.join(bookDir, "audio-ru", identity, `ch${chapterIndex}-sub${subIndex}.wav`);
+}
+
 export function fullChapterOggPath(bookDir: string, chapterIndex: number): string {
   return path.join(bookDir, "audio", `ch${chapterIndex}-full.ogg`);
+}
+
+export function translatedFullChapterOggPath(bookDir: string, chapterIndex: number, identity: string): string {
+  return path.join(bookDir, "audio-ru", identity, `ch${chapterIndex}-full.ogg`);
 }
 
 export async function isValidOggAudio(ogg: Buffer): Promise<boolean> {
@@ -143,6 +151,23 @@ export async function reconcileChapterCache(
     }
   }
 
+  return { cachedWavs, firstMissingIndex };
+}
+
+export async function reconcileTranslatedChapterCache(
+  bookDir: string,
+  chapterIndex: number,
+  subChunks: readonly string[],
+  identity: string,
+): Promise<ReconciledChapterCache> {
+  const cachedWavs: Buffer[] = [];
+  let firstMissingIndex = subChunks.length;
+  for (const [index, text] of subChunks.entries()) {
+    const filePath = translatedSubChunkWavPath(bookDir, chapterIndex, index, identity);
+    const cached = await readCachedSubChunk(filePath, text);
+    if (cached && index === cachedWavs.length) cachedWavs.push(cached);
+    else if (firstMissingIndex === subChunks.length) firstMissingIndex = index;
+  }
   return { cachedWavs, firstMissingIndex };
 }
 

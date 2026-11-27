@@ -83,6 +83,51 @@ describe("book menu", () => {
     expect(labels).toContain("📦 Parts: off");
   });
 
+  it("offers independent default-off Russian translation and a selected translator model", async () => {
+    const book = { ...sampleBook, status: "configuring" as const, translatorModel: { providerID: "cliproxy", modelID: "gpt-5.6" } };
+    const kb = await buildBookMenuKeyboard(book);
+    const buttons = kb.inline_keyboard.flat();
+
+    expect(buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:tr")?.text)
+      .toBe("🇷🇺 Also narrate new chapters in Russian");
+    expect(buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:tr:post")?.text)
+      .toBe("🇷🇺 Translation: off");
+    expect(buttons.some((button) => "callback_data" in button && button.callback_data === "book:testbook123:trmodel:cliproxy:gpt-5.6"))
+      .toBe(true);
+  });
+
+  it("keeps translator callback payload within Telegram's 64-byte UTF-8 limit for long model IDs", async () => {
+    const longModel = { providerID: "provider-with-a-long-name", modelID: "model/with/a/very/long/identifier-that-exceeds-telegram-callback-limits" };
+    const kb = await buildBookMenuKeyboard({ ...sampleBook, translatorModel: longModel });
+    const callbacks = kb.inline_keyboard.flat().flatMap((button) => "callback_data" in button ? [button.callback_data] : []);
+    expect(callbacks.every((callback) => Buffer.byteLength(callback, "utf8") <= 64)).toBe(true);
+  });
+
+  it("offers separate chapter and remaining-translation actions only after original synthesis completes", async () => {
+    const configuring = await buildBookMenuKeyboard(sampleBook);
+    expect(configuring.inline_keyboard.flat().some((button) => "callback_data" in button && button.callback_data.endsWith(":translate_remaining"))).toBe(false);
+    const completed = await buildBookMenuKeyboard({
+      ...sampleBook,
+      status: "done",
+      postVoicingTranslationEnabled: true,
+      chapters: sampleBook.chapters.map((chapter) => ({ ...chapter, status: "done" as const })),
+    });
+    const callbacks = completed.inline_keyboard.flat().flatMap((button) => "callback_data" in button ? [button.callback_data] : []);
+    expect(callbacks).toContain("book:testbook123:translate_remaining");
+    expect(callbacks).toContain("book:testbook123:translate_chapter:0");
+  });
+
+  it("hides post-voicing translation actions when the feature is disabled", async () => {
+    const completed = await buildBookMenuKeyboard({
+      ...sampleBook,
+      status: "done",
+      chapters: sampleBook.chapters.map((chapter) => ({ ...chapter, status: "done" as const })),
+      postVoicingTranslationEnabled: false,
+    });
+    const callbacks = completed.inline_keyboard.flat().flatMap((button) => "callback_data" in button ? [button.callback_data] : []);
+    expect(callbacks.some((callback) => callback.includes(":translate_"))).toBe(false);
+  });
+
   it("updates an already-sent menu after voice samples finish", async () => {
     const { startSamplesRun } = await import("../../src/book/menu.js");
     const editMessageText = vi.fn().mockResolvedValue(true);

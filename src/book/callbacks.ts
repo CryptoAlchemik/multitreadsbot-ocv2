@@ -1,7 +1,7 @@
-import { GrammyError, type Context } from "grammy";
+import { GrammyError, InlineKeyboard, type Context } from "grammy";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../tts/selection.js";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
-import { flushBookProgressState, getBook, saveBook, type StoredBookState } from "./progress.js";
+import { flushBookProgressState, getBook, getBookDataDir, saveBook, type StoredBookState } from "./progress.js";
 import { keyStore, loadCatalogForConfig } from "./key-gate.js";
 import type { GeminiKeyEntry } from "./key-pool.js";
 import { buildKeyChooserKeyboard } from "./key-menu.js";
@@ -12,14 +12,20 @@ import {
   getDefaultVoice,
   updateBookMenu,
 } from "./menu.js";
-import { abortBookFlow, isBookFlowRunning, releaseBookFlowReservation, reserveBookFlow, runBookFlow, runReservedBookFlow } from "./flow.js";
+import { abortBookFlow, isBookFlowRunning, publishBookAlbums, releaseBookFlowReservation, reserveBookFlow, runBookFlow, runReservedBookFlow } from "./flow.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { BookMergeError, mergeDeliveredBookAudio } from "./telegram-audio-merge.js";
+import type { BookTranslatorModel } from "./types.js";
+import { deliverTranslatedChapterAudio, deliverTranslatedChapter, deliverTranslatedBookAlbum } from "./chapter-delivery.js";
+import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { getModelSelectionLists } from "../model/manager.js";
+import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
 
 /** Actions the router handles; anything else is logged as "unknown" so client data never reaches logs. */
 const KNOWN_ACTIONS = new Set([
-  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip", "merge",
+  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip", "merge", "merge_confirm", "tr", "trmodel", "translate_chapter", "translate_remaining", "translated_retry", "translated_retry_confirm", "translated_album_retry_confirm",
 ]);
 let bookMergeActive = false;
 
@@ -137,7 +143,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
   }
 
   const payload = data.slice(BOOK_CALLBACK_PREFIX.length);
-  const [bookId, action, arg] = payload.split(":");
+  const [bookId, action, arg, ...modelParts] = payload.split(":");
   const book = getBook(bookId);
   if (!book) {
     await ctx
@@ -160,14 +166,90 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     return true;
   }
 
+  if (action === "tr" || action === "trmodel" || action?.startsWith("translate_") || action === "translated_retry" || action === "translated_retry_confirm" || action === "translated_album_retry_confirm") {
+    const message = ctx.callbackQuery?.message;
+    if (!message || message.chat.id !== book.chatId || message.message_thread_id !== book.threadId) {
+      await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+      return true;
+    }
+
+    if (action === "tr" || action === "trmodel" || action === "translate_remaining") {
+      const isAllowed = message.message_id === book.menuMessageId ||
+        (action === "translate_remaining" && book.translationRemainingPromptMessageId !== undefined && message.message_id === book.translationRemainingPromptMessageId);
+      if (!isAllowed) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+        return true;
+      }
+      if (action === "translate_remaining" && (book.status !== "done" || book.postVoicingTranslationEnabled !== true || book.translationEnabled === true)) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+        return true;
+      }
+    } else if (action === "translate_chapter") {
+      const chapterIndex = Number(arg);
+      const chapterAudioMessageId = book.chapterAudioMessageIds?.[chapterIndex] ?? book.telegramChapterAudioState?.[chapterIndex]?.messageId;
+      const isChapterAudioMsg = chapterAudioMessageId !== undefined && message.message_id === chapterAudioMessageId;
+      const isAllowed = message.message_id === book.menuMessageId || isChapterAudioMsg;
+      if (!isAllowed || book.status !== "done" || book.translationEnabled === true) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+        return true;
+      }
+      if (!isChapterAudioMsg && book.postVoicingTranslationEnabled !== true) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+        return true;
+      }
+      if (isChapterAudioMsg && book.postVoicingTranslationEnabled !== true) {
+        book.postVoicingTranslationEnabled = true;
+        saveBook(book);
+      }
+    } else if (action === "translated_retry_confirm") {
+      const chapterIndex = Number(arg);
+      const isAllowed = message.message_id === book.menuMessageId || message.message_id === book.translationRetryPromptMessageIds?.[chapterIndex];
+      if (!isAllowed || !book.translatedChapters?.[chapterIndex]?.retryConfirmationRequired || book.postVoicingTranslationEnabled !== true || book.translationEnabled === true) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+        return true;
+      }
+    } else if (action === "translated_album_retry_confirm") {
+      if (message.message_id !== book.translationAlbumRetryPromptMessageId || (book.translatedAudioInFlightGroup === undefined && !book.translatedAudioAmbiguousGroups?.length)) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+        return true;
+      }
+      book.translatedAudioRetryConfirmationRequired = false;
+      book.translatedAlbumPhase = "publishing_translated_album";
+      book.status = "running";
+      book.awaitingContinue = false;
+      saveBook(book);
+      await ctx.answerCallbackQuery({ text: t("book.translation.retry_confirmed") }).catch(() => {});
+      const retryController = reserveBookFlow(book.id);
+      if (!retryController) return true;
+      void publishBookAlbums(ctx.api, book, retryController)
+        .catch((error: unknown) => logger.warn("[BookCallback] Confirmed translated album retry failed", error))
+        .finally(() => releaseBookFlowReservation(book.id, retryController));
+      return true;
+    }
+  }
+
   const loggedAction = KNOWN_ACTIONS.has(action) ? action : "unknown";
   logger.debug(`[BookCallback] Handling action=${loggedAction}`);
 
   // Telegram accepts one answer per query: actions that answer with their own text must not answer blank first.
-  if (action !== "rotate" && action !== "keys" && action !== "k" && action !== "merge") await ctx.answerCallbackQuery().catch(() => {});
+  if (
+    action !== "rotate" &&
+    action !== "keys" &&
+    action !== "k" &&
+    action !== "merge" &&
+    action !== "merge_confirm" &&
+    action !== "trmodel" &&
+    action !== "translate_chapter" &&
+    action !== "translate_remaining" &&
+    action !== "translated_retry_confirm" &&
+    action !== "translated_album_retry_confirm"
+  ) {
+    await ctx.answerCallbackQuery().catch(() => {});
+  }
 
   switch (action) {
     case "m": {
+      if (Object.keys(book.translatedChapters ?? {}).length > 0) break;
       const idx = Number(arg);
       const model = GEMINI_TTS_MODELS[idx];
       if (model) {
@@ -184,6 +266,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "v": {
+      if (Object.keys(book.translatedChapters ?? {}).length > 0) break;
       const idx = Number(arg);
       const voice = GEMINI_TTS_VOICES[idx];
       if (voice) {
@@ -223,6 +306,60 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       book.sendIntermediateParts = !book.sendIntermediateParts;
       saveBook(book);
       await updateBookMenu(ctx, book);
+      break;
+    }
+    case "tr": {
+      if (arg === "post" || book.status === "done") {
+        book.postVoicingTranslationEnabled = !(book.postVoicingTranslationEnabled ?? false);
+      } else if (book.status === "configuring") {
+        book.translationEnabled = !(book.translationEnabled ?? false);
+      } else {
+        await ctx.answerCallbackQuery({ text: t("book.translation.model_locked"), show_alert: true }).catch(() => {});
+        break;
+      }
+      saveBook(book);
+      await updateBookMenu(ctx, book);
+      break;
+    }
+    case "trmodel": {
+      const translatorScope = createScopeKeyFromParams({ chatId: book.chatId, threadId: book.threadId, context: book.threadId === 1 ? SCOPE_CONTEXT.GROUP_GENERAL : SCOPE_CONTEXT.GROUP_TOPIC });
+      const models = await getModelSelectionLists(translatorScope);
+      const available = [...models.favorites, ...models.recent, ...models.available];
+      const key = arg?.startsWith("x") ? arg.slice(1) : undefined;
+      const selected = available.find((model) => key
+        ? createHash("sha256").update(JSON.stringify([model.providerID, model.modelID])).digest("hex") === key
+        : model.providerID === arg && model.modelID === modelParts.join(":"));
+      if (!selected) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.model_stale"), show_alert: true }).catch(() => {});
+        break;
+      }
+      const narrationStarted = book.status === "running" || book.status === "paused" || (book.status !== "configuring" && Boolean(book.translationEnabled));
+      const hasTranslationStarted = narrationStarted || Object.values(book.translatedChapters ?? {}).some((chapter) => chapter.state !== "pending");
+      if (hasTranslationStarted) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.model_locked"), show_alert: true }).catch(() => {});
+        break;
+      }
+      const translatorModel: BookTranslatorModel = { providerID: selected.providerID, modelID: selected.modelID };
+      book.translatorModel = translatorModel;
+      saveBook(book);
+      await updateBookMenu(ctx, book);
+      await ctx.answerCallbackQuery({ text: t("book.translation.model_selected") }).catch(() => {});
+      break;
+    }
+    case "translate_chapter": {
+      await runTranslatedChapterAction(ctx, book, Number(arg));
+      break;
+    }
+    case "translate_remaining": {
+      await runTranslatedRemainingAction(ctx, book);
+      break;
+    }
+    case "translated_retry_confirm": {
+      const chapterIndex = Number(arg);
+      const chapter = book.translatedChapters?.[chapterIndex];
+      if (!chapter) break;
+      await ctx.answerCallbackQuery({ text: t("book.translation.retry_confirmed") }).catch(() => {});
+      await runTranslatedChapterAction(ctx, book, chapterIndex, true);
       break;
     }
     case "keys": {
@@ -339,13 +476,9 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         await ctx.answerCallbackQuery({ text: t("book.merge.unavailable"), show_alert: true }).catch(() => {});
         break;
       }
-      if (book.telegramChapterAudioSentGroups?.length) {
-        await ctx.answerCallbackQuery({ text: t("book.merge.sent"), show_alert: true }).catch(() => {});
-        break;
-      }
       const callbackMessage = ctx.callbackQuery?.message;
       if (!callbackMessage || callbackMessage.chat.id !== book.chatId ||
-        ("message_thread_id" in callbackMessage && callbackMessage.message_thread_id !== book.threadId)) {
+        callbackMessage.message_thread_id !== book.threadId) {
         await ctx.answerCallbackQuery({ text: t("book.merge.unavailable"), show_alert: true }).catch(() => {});
         break;
       }
@@ -357,31 +490,40 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         await ctx.answerCallbackQuery({ text: t("book.merge.busy"), show_alert: true }).catch(() => {});
         break;
       }
-      const reservation = reserveBookFlow(bookId);
-      if (!reservation) {
+      if (book.telegramChapterAudioAmbiguousGroups?.length || book.telegramChapterAudioInFlightGroup !== undefined) {
+        try {
+          await ctx.api.sendMessage(book.chatId, t("book.merge.confirm_recovery"), {
+            message_thread_id: book.threadId,
+             reply_markup: new InlineKeyboard().text(t("book.merge.confirm_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:merge_confirm:all_ambiguous`),
+          });
+          await ctx.answerCallbackQuery().catch(() => {});
+        } catch (error) {
+          logger.warn("[BookCallback] Could not send chapter audio recovery warning", error);
+          await ctx.answerCallbackQuery({ text: t("book.merge.failed"), show_alert: true }).catch(() => {});
+        }
+        break;
+      }
+      await performChapterAudioMerge(ctx, book, bookId);
+      break;
+    }
+    case "merge_confirm": {
+      const callbackMessage = ctx.callbackQuery?.message;
+      if (arg !== "all_ambiguous") {
+        await ctx.answerCallbackQuery({ text: t("book.merge.unavailable"), show_alert: true }).catch(() => {});
+        break;
+      }
+      if (book.status !== "done" || book.finalAlbumPhase !== "completed" ||
+        (!book.telegramChapterAudioAmbiguousGroups?.length && book.telegramChapterAudioInFlightGroup === undefined) ||
+        !callbackMessage || callbackMessage.chat.id !== book.chatId ||
+        callbackMessage.message_thread_id !== book.threadId) {
+        await ctx.answerCallbackQuery({ text: t("book.merge.unavailable"), show_alert: true }).catch(() => {});
+        break;
+      }
+      if (bookMergeActive || isBookFlowRunning(bookId)) {
         await ctx.answerCallbackQuery({ text: t("book.merge.busy"), show_alert: true }).catch(() => {});
         break;
       }
-      bookMergeActive = true;
-      try {
-        await ctx.answerCallbackQuery().catch(() => {});
-        await mergeDeliveredBookAudio(ctx.api, book);
-        await ctx.api.sendMessage(book.chatId, t("book.merge.sent"), { message_thread_id: book.threadId });
-      } catch (error) {
-        const outcome = error instanceof BookMergeError && error.kind === "ambiguous" ? "ambiguous" : "failed";
-        logger.error(`[BookCallback] Chapter audio repost ${outcome}`, error);
-        const messageKey = error instanceof BookMergeError && error.kind === "too_large"
-          ? "book.merge.too_large"
-          : outcome === "ambiguous" ? "book.merge.ambiguous" : "book.merge.failed";
-        try {
-          await ctx.api.sendMessage(book.chatId, t(messageKey), { message_thread_id: book.threadId });
-        } catch (notificationError) {
-          logger.warn("[BookCallback] Could not notify topic about audiobook merge outcome", notificationError);
-        }
-      } finally {
-        bookMergeActive = false;
-        releaseBookFlowReservation(bookId, reservation);
-      }
+      await performChapterAudioMerge(ctx, book, bookId, true);
       break;
     }
     default:
@@ -389,4 +531,162 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
   }
 
   return true;
+}
+
+async function runTranslatedChapterAction(ctx: Context, book: StoredBookState, chapterIndex: number, confirmedRetry = false): Promise<void> {
+  const chapter = book.chapters[chapterIndex];
+  if (!Number.isInteger(chapterIndex) || !chapter || chapter.status !== "done" || book.status !== "done") {
+    await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+    return;
+  }
+  if (book.translatedChapters?.[chapterIndex]?.retryConfirmationRequired && !confirmedRetry) {
+    const prompt = await ctx.api.sendMessage(book.chatId, t("book.translation.retry_prompt", { chapter: chapter.title }), {
+      message_thread_id: book.threadId,
+      reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:translated_retry_confirm:${chapterIndex}`),
+    }).catch((error: unknown) => {
+      logger.warn("[BookCallback] Could not request explicit translation retry", error);
+      return undefined;
+    });
+    if (prompt) {
+      book.translationRetryPromptMessageIds = { ...(book.translationRetryPromptMessageIds ?? {}), [chapterIndex]: prompt.message_id };
+      saveBook(book);
+    }
+    await ctx.answerCallbackQuery().catch(() => {});
+    return;
+  }
+  const controller = reserveBookFlow(book.id);
+  if (!controller) {
+    await ctx.answerCallbackQuery({ text: t("book.translation.busy"), show_alert: true }).catch(() => {});
+    return;
+  }
+  let completed = false;
+  try {
+    await ctx.answerCallbackQuery().catch((error: unknown) => logger.debug("[BookCallback] Translation callback answer failed", error));
+    const chapterText = await fs.readFile(`${getBookDataDir(book.id)}/chapters/chapter-${chapter.index}.txt`, "utf8");
+    await deliverTranslatedChapterAudio(ctx.api, book, { chapterIndex, text: chapterText, signal: controller.signal, confirmedRetry });
+    completed = true;
+    await ctx.api.sendMessage(book.chatId, t("book.translation.sent", { chapter: chapter.title }), { message_thread_id: book.threadId });
+  } catch (error) {
+    logger.warn("[BookCallback] Post-voicing translation failed", error);
+    const requiresConfirmation = Boolean(book.translatedChapters?.[chapterIndex]?.retryConfirmationRequired);
+    if (requiresConfirmation) {
+      await ctx.api.sendMessage(book.chatId, t("book.translation.retry_prompt", { chapter: chapter.title }), {
+        message_thread_id: book.threadId,
+        reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:translated_retry_confirm:${chapterIndex}`),
+      }).catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translation retry", notificationError));
+    } else {
+      await ctx.api.sendMessage(book.chatId, t("book.translation.failed", { chapter: chapter.title }), { message_thread_id: book.threadId })
+        .catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translation failure", notificationError));
+    }
+  } finally {
+    releaseBookFlowReservation(book.id, controller);
+    if (completed) await updateBookMenu(ctx, book);
+  }
+}
+
+async function runTranslatedRemainingAction(ctx: Context, book: StoredBookState): Promise<void> {
+  if (book.status !== "done" || book.postVoicingTranslationEnabled !== true || book.translationEnabled === true) {
+    await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+    return;
+  }
+  const controller = reserveBookFlow(book.id);
+  if (!controller) {
+    await ctx.answerCallbackQuery({ text: t("book.translation.busy"), show_alert: true }).catch(() => {});
+    return;
+  }
+  try {
+    await ctx.answerCallbackQuery().catch((error: unknown) => logger.debug("[BookCallback] Translation callback answer failed", error));
+    if (book.translatedAudioInFlightGroup !== undefined || book.translatedAudioAmbiguousGroups?.length) {
+      const prompt = await ctx.api.sendMessage(book.chatId, t("book.translation.album_retry_prompt"), {
+        message_thread_id: book.threadId,
+        reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:translated_album_retry_confirm`),
+      }).catch((notificationError: unknown) => {
+        logger.warn("[BookCallback] Could not request translated album retry", notificationError);
+        return undefined;
+      });
+      if (prompt) {
+        book.translationAlbumRetryPromptMessageId = prompt.message_id;
+        saveBook(book);
+      }
+      return;
+    }
+    for (const chapter of book.chapters) {
+      if (chapter.status !== "done") continue;
+      const existing = book.translatedChapters?.[chapter.index];
+      if (existing?.state === "complete" && existing.audioPath) continue;
+      if (existing?.inFlightGroup !== undefined || existing?.ambiguousGroups?.length || existing?.retryConfirmationRequired || existing?.state === "delivery_ambiguous") {
+        const prompt = await ctx.api.sendMessage(book.chatId, t("book.translation.retry_prompt", { chapter: chapter.title }), {
+          message_thread_id: book.threadId,
+          reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:translated_retry_confirm:${chapter.index}`),
+        }).catch((notificationError: unknown) => {
+          logger.warn("[BookCallback] Could not request explicit translation retry", notificationError);
+          return undefined;
+        });
+        if (prompt) {
+          book.translationRetryPromptMessageIds = { ...(book.translationRetryPromptMessageIds ?? {}), [chapter.index]: prompt.message_id };
+          saveBook(book);
+        }
+        return;
+      }
+      try {
+        const text = await fs.readFile(`${getBookDataDir(book.id)}/chapters/chapter-${chapter.index}.txt`, "utf8");
+        await deliverTranslatedChapter(ctx.api, book, { chapterIndex: chapter.index, text, signal: controller.signal });
+      } catch (error) {
+        logger.warn("[BookCallback] Remaining-chapter translation stopped", error);
+        if (book.translatedChapters?.[chapter.index]?.retryConfirmationRequired) {
+          await ctx.api.sendMessage(book.chatId, t("book.translation.retry_prompt", { chapter: chapter.title }), {
+            message_thread_id: book.threadId,
+            reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:translated_retry_confirm:${chapter.index}`),
+          }).catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translation retry", notificationError));
+        } else {
+          await ctx.api.sendMessage(book.chatId, t("book.translation.failed", { chapter: chapter.title }), { message_thread_id: book.threadId })
+            .catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translation failure", notificationError));
+        }
+        return;
+      }
+    }
+    await deliverTranslatedBookAlbum(ctx.api, book, controller.signal);
+  } finally {
+    releaseBookFlowReservation(book.id, controller);
+    await updateBookMenu(ctx, book);
+  }
+}
+
+async function performChapterAudioMerge(ctx: Context, book: StoredBookState, bookId: string, explicitRecovery = false): Promise<void> {
+  const reservation = reserveBookFlow(bookId);
+  if (!reservation || bookMergeActive || isBookFlowRunning(bookId)) {
+    if (reservation) releaseBookFlowReservation(bookId, reservation);
+    await ctx.answerCallbackQuery({ text: t("book.merge.busy"), show_alert: true }).catch(() => {});
+    return;
+  }
+  bookMergeActive = true;
+  let mergeSucceeded = false;
+  let mergeError: unknown;
+  try {
+    await ctx.answerCallbackQuery().catch(() => {});
+    if (explicitRecovery) {
+      const uncertain = new Set([...(book.telegramChapterAudioAmbiguousGroups ?? []), ...(book.telegramChapterAudioInFlightGroup === undefined ? [] : [book.telegramChapterAudioInFlightGroup])]);
+      await mergeDeliveredBookAudio(ctx.api, book, uncertain);
+    } else {
+      await mergeDeliveredBookAudio(ctx.api, book);
+    }
+    mergeSucceeded = true;
+  } catch (error) {
+    mergeError = error;
+  } finally {
+    bookMergeActive = false;
+    releaseBookFlowReservation(bookId, reservation);
+  }
+  if (!mergeSucceeded) {
+    const outcome = mergeError instanceof BookMergeError && mergeError.kind === "ambiguous" ? "ambiguous" : "failed";
+    logger.error(`[BookCallback] Chapter audio repost ${outcome}`, mergeError);
+    const messageKey = mergeError instanceof BookMergeError && mergeError.kind === "too_large"
+      ? "book.merge.too_large"
+      : outcome === "ambiguous" ? "book.merge.ambiguous" : "book.merge.failed";
+    await ctx.api.sendMessage(book.chatId, t(messageKey), { message_thread_id: book.threadId })
+      .catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify topic about audiobook merge outcome", notificationError));
+    return;
+  }
+  await ctx.api.sendMessage(book.chatId, t("book.merge.sent"), { message_thread_id: book.threadId })
+    .catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify topic about successful audiobook merge", notificationError));
 }

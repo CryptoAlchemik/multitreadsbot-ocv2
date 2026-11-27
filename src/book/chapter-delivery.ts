@@ -1,26 +1,33 @@
 import fs from "node:fs/promises";
-import type { Context } from "grammy";
-import type { BookChapterProgress } from "./types.js";
-import { getBookDataDir, saveBook, type StoredBookState } from "./progress.js";
+import path from "node:path";
+import { GrammyError, InputFile, type Context } from "grammy";
+import { buildAlbumBatches } from "./final-album.js";
+import { BOOK_AUDIO_SAMPLE_RATE, type BookChapterProgress, type TranslatedChapterState } from "./types.js";
+import { flushBookProgressState, getBookDataDir, saveBook, type StoredBookState } from "./progress.js";
 import { splitIntoSubchunks } from "./chunk.js";
 import { synthesizeSubChunk } from "./synthesize.js";
 import { BookSynthesisError } from "./synth-validate.js";
-import { concatWavToPcm } from "./audio-join.js";
+import { concatWavToPcm, encodePcmToOgg } from "./audio-join.js";
 import {
   assertChapterDuration,
   discardChapterAudio,
   fullChapterOggPath,
   isValidOggAudio,
   pcmDurationSec,
+  translatedFullChapterOggPath,
   reconcileChapterCache,
+  reconcileTranslatedChapterCache,
   subChunkWavPath,
+  translatedSubChunkWavPath,
   validateSubChunkWav,
   writeSubChunkWav,
 } from "./chapter-audio.js";
-import { createStatusReporter, sendFullChapter, sendPart, sendSavedFullChapter } from "./chapter-send.js";
-import { normalizeTitle } from "./text-utils.js";
+import { createStatusReporter, sendFullChapter, sendPart, sendSavedFullChapter, sendTranslatedAlbumGroup } from "./chapter-send.js";
+import { formatChapterAudioFileName, normalizeTitle, sendAudioFileWithRetry, truncateCodePoints } from "./text-utils.js";
+import { t } from "../i18n/index.js";
 import { formatBookProgressLabel } from "./progress-label.js";
 import { sanitizeMarkdownForTts } from "../bot/utils/tts-markdown-sanitizer.js";
+import { BOOK_TRANSLATION_LANGUAGE, currentTranslatorModel, translationSourceHash, translatedChapterCacheIdentity, translatedSubChunks } from "./translation.js";
 
 const PART_SILENCE_MS = 400;
 
@@ -28,6 +35,13 @@ export interface ChapterDeliveryOptions {
   readonly chapterIndex: number;
   readonly text: string;
   readonly signal: AbortSignal;
+}
+
+export interface TranslatedChapterDeliveryOptions {
+  readonly chapterIndex: number;
+  readonly text: string;
+  readonly signal: AbortSignal;
+  readonly confirmedRetry?: boolean;
 }
 
 interface ChapterContext {
@@ -216,4 +230,349 @@ async function synthesizeAndSave(
   const wavPath = subChunkWavPath(ctx.bookDir, ctx.chapterIndex, target.index);
   await writeSubChunkWav(wavPath, result.wav);
   return result.wav;
+}
+
+export async function deliverTranslatedChapter(
+  api: Context["api"],
+  book: StoredBookState,
+  options: TranslatedChapterDeliveryOptions,
+): Promise<void> {
+  const { chapterIndex, text, signal } = options;
+  const chapter = book.chapters[chapterIndex];
+  if (!chapter) throw new BookSynthesisError(`Chapter ${chapterIndex} not found in book`, "INVALID_AUDIO");
+  const translator = book.translatorModel ?? currentTranslatorModel(`${book.chatId}:${book.threadId}`);
+  book.translatorModel = translator;
+  const sourceHash = translationSourceHash(text);
+  const existing = book.translatedChapters?.[chapter.index];
+  const current = existing?.language === BOOK_TRANSLATION_LANGUAGE && existing.sourceHash === sourceHash &&
+    existing.model.providerID === translator.providerID && existing.model.modelID === translator.modelID
+    ? existing
+    : undefined;
+  const sourceChunks = splitIntoSubchunks(text.trim());
+  if (!sourceChunks.length) throw new BookSynthesisError("No subchunks produced from text", "INVALID_AUDIO");
+  if (current?.retryConfirmationRequired || current?.state === "delivery_ambiguous") {
+    const confirmedRetry = options.confirmedRetry === true;
+    if (!confirmedRetry) {
+      throw new BookSynthesisError("Translated delivery retry requires explicit confirmation", "TELEGRAM_SEND");
+    }
+    const cleared = { ...current, state: "complete" as const, inFlightGroup: undefined, ambiguousGroups: [], retryConfirmationRequired: false };
+    book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: cleared };
+    saveBook(book);
+    try {
+      flushBookProgressState(true);
+    } catch (error) {
+      book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: current };
+      saveBook(book);
+      throw new BookSynthesisError("Translated delivery retry confirmation could not be persisted", "TELEGRAM_SEND", undefined, error);
+    }
+  }
+  let state: TranslatedChapterState = {
+    language: BOOK_TRANSLATION_LANGUAGE,
+    model: translator,
+    sourceHash,
+    translatedText: current?.translatedText ?? "",
+    state: "running",
+    completedSubChunks: current?.completedSubChunks ?? [],
+    translatedSubChunks: current?.translatedSubChunks ?? {},
+    translatedSubChunkIdentities: current?.translatedSubChunkIdentities ?? {},
+  };
+  book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: state };
+  saveBook(book);
+
+  const translation = await translatedSubChunks(sourceChunks, translator, `${book.chatId}:${book.threadId}`, {
+    cached: state.translatedSubChunks,
+    cacheIdentities: state.translatedSubChunkIdentities,
+    onTranslated: (index, translatedText, identity) => {
+      const translatedSubChunks = { ...(state.translatedSubChunks ?? {}), [index]: translatedText };
+      const translatedSubChunkIdentities = { ...(state.translatedSubChunkIdentities ?? {}), [index]: identity };
+      state = {
+        ...state,
+        translatedText: sourceChunks.map((_chunk, chunkIndex) => translatedSubChunks[chunkIndex] ?? "").filter(Boolean).join("\n\n"),
+        translatedSubChunks,
+        translatedSubChunkIdentities,
+      };
+      book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: state };
+      saveBook(book);
+    },
+  });
+  state = { ...state, translatedText: translation.texts.join("\n\n"), translatedSubChunks: translation.translated, translatedSubChunkIdentities: translation.identities };
+  state = {
+    ...state,
+    synthesisCacheIdentity: translatedChapterCacheIdentity(
+      text,
+      translation.texts.join("\n\n"),
+      translator,
+      book.voice?.model ?? "gemini-3.8-flash-tts",
+      book.voice?.voice ?? "Kore",
+    ),
+  };
+  book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: state };
+  saveBook(book);
+
+  const translatedChunks = [...translation.texts];
+  const bookDir = getBookDataDir(book.id);
+  const synthesisIdentity = state.synthesisCacheIdentity ?? translatedChapterCacheIdentity(
+    text,
+    translation.texts.join("\n\n"),
+    translator,
+    book.voice?.model ?? "gemini-3.8-flash-tts",
+    book.voice?.voice ?? "Kore",
+  );
+  const { cachedWavs, firstMissingIndex } = await reconcileTranslatedChapterCache(bookDir, chapter.index, translatedChunks, synthesisIdentity);
+  const wavs: Buffer[] = [...cachedWavs];
+  for (let index = firstMissingIndex; index < translatedChunks.length; index++) {
+    if (signal.aborted) throw new BookSynthesisError("Synthesis aborted", "ABORTED");
+    const translatedText = translatedChunks[index];
+    if (!translatedText) throw new BookSynthesisError("Translated subchunk missing", "INVALID_AUDIO");
+    const result = await synthesizeSubChunk(translatedText, {
+      model: book.voice?.model ?? "gemini-3.8-flash-tts",
+      voice: book.voice?.voice ?? "Kore",
+      signal,
+      keyId: book.geminiKeyId,
+    });
+    await writeSubChunkWav(translatedSubChunkWavPath(bookDir, chapter.index, index, synthesisIdentity), result.wav);
+    wavs.push(result.wav);
+    book.translatedChapters = {
+      ...(book.translatedChapters ?? {}),
+      [chapter.index]: { ...state, completedSubChunks: [...new Set([...state.completedSubChunks, index])] },
+    };
+    saveBook(book);
+  }
+  if (wavs.length !== translatedChunks.length) throw new BookSynthesisError("Translated audio is incomplete", "INVALID_AUDIO");
+  for (const [index, wav] of wavs.entries()) {
+    const translatedText = translatedChunks[index];
+    if (!wav || !translatedText) throw new BookSynthesisError("Translated subchunk missing", "INVALID_AUDIO");
+    validateSubChunkWav(wav, translatedText);
+  }
+  const pcm = concatWavToPcm(wavs, PART_SILENCE_MS);
+  assertChapterDuration(pcmDurationSec(pcm), state.translatedText);
+  const fullOggPath = translatedFullChapterOggPath(bookDir, chapter.index, synthesisIdentity);
+  const ogg = await encodePcmToOgg(pcm, BOOK_AUDIO_SAMPLE_RATE);
+  if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Encoded translated chapter OGG is invalid", "INVALID_AUDIO");
+  await fs.mkdir(path.dirname(fullOggPath), { recursive: true });
+  await fs.writeFile(fullOggPath, ogg);
+  book.translatedChapters = {
+    ...(book.translatedChapters ?? {}),
+    [chapter.index]: { ...state, state: "complete", audioPath: fullOggPath, durationSec: pcmDurationSec(pcm), completedSubChunks: translatedChunks.map((_chunk, index) => index) },
+  };
+  saveBook(book);
+}
+
+export async function deliverTranslatedChapterAudio(
+  api: Context["api"],
+  book: StoredBookState,
+  options: TranslatedChapterDeliveryOptions,
+): Promise<void> {
+  const { chapterIndex, text, signal } = options;
+  const chapter = book.chapters[chapterIndex];
+  if (!chapter) throw new BookSynthesisError(`Chapter ${chapterIndex} not found in book`, "INVALID_AUDIO");
+  const record = book.translatedChapters?.[chapter.index];
+  const currentTranslator = book.translatorModel ?? currentTranslatorModel(`${book.chatId}:${book.threadId}`);
+  const translatedText = record?.translatedText ?? "";
+  const expectedSynthesisIdentity = translatedChapterCacheIdentity(
+    text,
+    translatedText,
+    currentTranslator,
+    book.voice?.model ?? "gemini-3.8-flash-tts",
+    book.voice?.voice ?? "Kore",
+  );
+  const validRecord = record && translatedText && record.language === BOOK_TRANSLATION_LANGUAGE && record.sourceHash === translationSourceHash(text) &&
+    record.model.providerID === currentTranslator.providerID && record.model.modelID === currentTranslator.modelID &&
+    record.synthesisCacheIdentity === expectedSynthesisIdentity && record.state === "complete" && Boolean(record.audioPath);
+  if (!validRecord || record?.retryConfirmationRequired) {
+    await deliverTranslatedChapter(api, book, options);
+  }
+  const completed = book.translatedChapters?.[chapter.index];
+  if (!completed?.audioPath) throw new BookSynthesisError("Translated chapter audio is not ready", "INVALID_AUDIO");
+  if (signal.aborted) throw new BookSynthesisError("Synthesis aborted", "ABORTED");
+  if (!(await isValidOggAudio(await fs.readFile(completed.audioPath)))) throw new BookSynthesisError("Saved translated chapter OGG is invalid", "INVALID_AUDIO");
+  const previous = new Set(completed.sentGroups ?? []);
+  const uncertain = new Set([...(completed.ambiguousGroups ?? []), ...(completed.inFlightGroup === undefined ? [] : [completed.inFlightGroup])]);
+  const groupIndex = chapter.index;
+  if (previous.has(groupIndex) && !uncertain.has(groupIndex)) return;
+  if (uncertain.has(groupIndex) && completed.retryConfirmationRequired && !options.confirmedRetry) throw new BookSynthesisError("Translated audio delivery is ambiguous; explicit retry confirmation required", "TELEGRAM_SEND");
+  const latest = book.translatedChapters?.[chapter.index];
+  if (!latest) throw new BookSynthesisError("Translated chapter state is missing", "INVALID_AUDIO");
+  const previousState = latest;
+  book.translatedChapters = {
+    ...(book.translatedChapters ?? {}),
+    [chapter.index]: { ...latest, inFlightGroup: groupIndex },
+  };
+  saveBook(book);
+  try {
+    flushBookProgressState(true);
+  } catch (error) {
+    book.translatedChapters = {
+      ...(book.translatedChapters ?? {}),
+      [chapter.index]: uncertain.has(groupIndex)
+        ? { ...previousState, state: "delivery_ambiguous", inFlightGroup: groupIndex, ambiguousGroups: [...new Set([...(previousState.ambiguousGroups ?? []), groupIndex])], retryConfirmationRequired: true }
+        : previousState,
+    };
+    saveBook(book);
+    throw new BookSynthesisError("Translated retry could not persist its pre-send checkpoint", "TELEGRAM_SEND", undefined, error);
+  }
+  if (uncertain.has(groupIndex)) {
+    const confirmedState = {
+      ...previousState,
+      inFlightGroup: groupIndex,
+      ambiguousGroups: (previousState.ambiguousGroups ?? []).filter((group) => group !== groupIndex),
+      retryConfirmationRequired: false,
+    };
+    book.translatedChapters = {
+      ...(book.translatedChapters ?? {}),
+      [chapter.index]: confirmedState,
+    };
+    saveBook(book);
+    try {
+      flushBookProgressState(true);
+    } catch (error) {
+      book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: previousState };
+      saveBook(book);
+      throw new BookSynthesisError("Translated retry confirmation could not be persisted before send", "TELEGRAM_SEND", undefined, error);
+    }
+  }
+  try {
+    const audioBytes = await fs.readFile(completed.audioPath);
+    await sendAudioFileWithRetry(api, book.chatId, new InputFile(audioBytes, formatChapterAudioFileName({
+      chapterNumber: chapter.index + 1,
+      chapterTitle: chapter.title,
+      bookTitle: book.title,
+    })), {
+      message_thread_id: book.threadId,
+      title: truncateCodePoints(`${chapter.title} (Russian)`, 64),
+      performer: truncateCodePoints(book.title, 64),
+      caption: t("book.translation.audio_caption", { chapter: chapter.title }),
+      duration: Math.round(completed.durationSec ?? 0),
+    });
+    const deliveryState = book.translatedChapters?.[chapter.index];
+    if (!deliveryState) throw new BookSynthesisError("Translated delivery state is missing", "INVALID_AUDIO");
+    book.translatedChapters = {
+      ...(book.translatedChapters ?? {}),
+      [chapter.index]: { ...deliveryState, state: "complete", sentGroups: [...new Set([...(deliveryState.sentGroups ?? []), groupIndex])].sort((left, right) => left - right), ambiguousGroups: (deliveryState.ambiguousGroups ?? []).filter((group) => group !== groupIndex), inFlightGroup: undefined, retryConfirmationRequired: false },
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+  } catch (error) {
+    const definiteRejection = error instanceof GrammyError;
+    const uncertainState = book.translatedChapters?.[chapter.index];
+    if (uncertainState && !definiteRejection) book.translatedChapters = {
+      ...(book.translatedChapters ?? {}),
+      [chapter.index]: { ...uncertainState, state: "delivery_ambiguous", ambiguousGroups: [...new Set([...(uncertainState.ambiguousGroups ?? []), groupIndex])], inFlightGroup: groupIndex, retryConfirmationRequired: true },
+    };
+    saveBook(book);
+    try {
+      flushBookProgressState(true);
+    } catch (checkpointError) {
+      throw new BookSynthesisError("Translated audio delivery outcome is uncertain; recovery state was not saved", "TELEGRAM_SEND", undefined, checkpointError);
+    }
+    if (definiteRejection && uncertainState) {
+      const rejected = {
+        ...uncertainState,
+        state: "complete" as const,
+        inFlightGroup: undefined,
+        ambiguousGroups: (uncertainState.ambiguousGroups ?? []).filter((group) => group !== groupIndex),
+        retryConfirmationRequired: false,
+      };
+      book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: rejected };
+      saveBook(book);
+      try {
+        flushBookProgressState(true);
+      } catch (checkpointError) {
+        const retryRequired = {
+          ...rejected,
+          state: "delivery_ambiguous" as const,
+          inFlightGroup: groupIndex,
+          ambiguousGroups: [...new Set([...(rejected.ambiguousGroups ?? []), groupIndex])],
+          retryConfirmationRequired: true,
+        };
+        book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: retryRequired };
+        saveBook(book);
+        try {
+          flushBookProgressState(true);
+        } catch (safetyCheckpointError) {
+          throw new BookSynthesisError("Definite rejection recovery checkpoint failed; delivery remains ambiguous", "TELEGRAM_SEND", undefined, safetyCheckpointError);
+        }
+        throw new BookSynthesisError("Definite rejection could not be durably cleared; retry confirmation required", "TELEGRAM_SEND", undefined, checkpointError);
+      }
+      throw new BookSynthesisError("Translated audio was rejected by Telegram", "TELEGRAM_SEND", undefined, error);
+    }
+    throw new BookSynthesisError("Translated audio delivery failed or is uncertain", "TELEGRAM_SEND", undefined, error);
+  }
+}
+
+export async function deliverTranslatedBookAlbum(
+  api: Context["api"],
+  book: StoredBookState,
+  signal: AbortSignal,
+): Promise<void> {
+  const chapters = book.chapters.filter((chapter) => {
+    const translated = book.translatedChapters?.[chapter.index];
+    return translated?.state === "complete" && translated.audioPath !== undefined;
+  });
+  const batches = buildAlbumBatches(chapters);
+  const sentGroups = new Set(book.translatedAudioSentGroups ?? []);
+  const ambiguousGroups = new Set(book.translatedAudioAmbiguousGroups ?? []);
+  if (book.translatedAudioInFlightGroup !== undefined && book.translatedAudioRetryConfirmationRequired === undefined) {
+    ambiguousGroups.add(book.translatedAudioInFlightGroup);
+    book.translatedAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+    book.translatedAudioRetryConfirmationRequired = true;
+    saveBook(book);
+    try { flushBookProgressState(true); } catch (error) {
+      throw new BookSynthesisError("Could not persist interrupted translated album state", "TELEGRAM_SEND", undefined, error);
+    }
+    throw new BookSynthesisError("Interrupted translated album requires explicit retry confirmation", "TELEGRAM_SEND");
+  }
+  const confirmedRetryGroup = book.translatedAudioRetryConfirmationRequired === false
+    ? book.translatedAudioInFlightGroup
+    : undefined;
+  if (book.translatedAudioInFlightGroup !== undefined && confirmedRetryGroup === undefined) {
+    ambiguousGroups.add(book.translatedAudioInFlightGroup);
+    throw new BookSynthesisError("Translated album delivery requires explicit retry confirmation", "TELEGRAM_SEND");
+  }
+  for (const [groupIndex, batch] of batches.entries()) {
+    if (sentGroups.has(groupIndex) && !ambiguousGroups.has(groupIndex)) continue;
+    if (signal.aborted) throw new BookSynthesisError("Synthesis aborted", "ABORTED");
+    const confirmed = ambiguousGroups.has(groupIndex) && confirmedRetryGroup === groupIndex;
+    if (ambiguousGroups.has(groupIndex) && !confirmed) throw new BookSynthesisError("Translated album delivery requires explicit retry confirmation", "TELEGRAM_SEND");
+    book.translatedAudioInFlightGroup = groupIndex;
+    saveBook(book);
+    try {
+      flushBookProgressState(true);
+    } catch (error) {
+      throw new BookSynthesisError("Could not persist translated album pre-send checkpoint", "TELEGRAM_SEND", undefined, error);
+    }
+    try {
+      await sendTranslatedAlbumGroup(api, book, batch.map((chapter) => chapter.index), groupIndex);
+    } catch (error) {
+      ambiguousGroups.add(groupIndex);
+      book.translatedAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+      book.translatedAudioRetryConfirmationRequired = true;
+      saveBook(book);
+      try { flushBookProgressState(true); } catch (checkpointError) {
+        throw new BookSynthesisError("Translated album outcome uncertain and checkpoint failed", "TELEGRAM_SEND", undefined, checkpointError);
+      }
+      throw new BookSynthesisError("Translated album delivery is ambiguous", "TELEGRAM_SEND", undefined, error);
+    }
+    sentGroups.add(groupIndex);
+    ambiguousGroups.delete(groupIndex);
+    book.translatedAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
+    book.translatedAudioAmbiguousGroups = ambiguousGroups.size ? [...ambiguousGroups].sort((left, right) => left - right) : undefined;
+    delete book.translatedAudioInFlightGroup;
+    book.translatedAudioRetryConfirmationRequired = false;
+    saveBook(book);
+    try { flushBookProgressState(true); } catch (error) {
+      sentGroups.delete(groupIndex);
+      ambiguousGroups.add(groupIndex);
+      book.translatedAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
+      book.translatedAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+      book.translatedAudioInFlightGroup = groupIndex;
+      book.translatedAudioRetryConfirmationRequired = true;
+      saveBook(book);
+      throw new BookSynthesisError("Translated album accepted but its checkpoint failed", "TELEGRAM_SEND", undefined, error);
+    }
+  }
+  book.translatedAlbumComplete = true;
+  book.translatedAlbumPhase = "completed";
+  saveBook(book);
+  try { flushBookProgressState(true); } catch {}
 }

@@ -12,6 +12,12 @@ import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { keyStore } from "./key-gate.js";
 import { formatKeyRotationLabel } from "./key-menu.js";
+import { getModelSelectionLists } from "../model/manager.js";
+import type { FavoriteModel } from "../model/types.js";
+import { formatModelForButton } from "../model/types.js";
+import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
+import { createHash } from "node:crypto";
+
 
 export interface BookMenuOptions {
   dmBlocked?: boolean;
@@ -62,6 +68,61 @@ export async function buildBookMenuKeyboard(book: StoredBookState, options: Book
   }
   keyboard.row();
 
+  if (book.status === "configuring") {
+    keyboard.text(
+      book.translationEnabled ? `${t("book.translation.start_toggle")}: on` : t("book.translation.start_toggle"),
+      `${BOOK_CALLBACK_PREFIX}${book.id}:tr`,
+    ).row();
+    keyboard.text(
+      book.postVoicingTranslationEnabled ? t("book.button.translation_on") : t("book.button.translation_off"),
+      `${BOOK_CALLBACK_PREFIX}${book.id}:tr:post`,
+    ).row();
+  } else {
+    keyboard.text(
+      book.postVoicingTranslationEnabled ? t("book.button.translation_on") : t("book.button.translation_off"),
+      `${BOOK_CALLBACK_PREFIX}${book.id}:tr`,
+    ).row();
+  }
+  const translatorScope = createScopeKeyFromParams({
+    chatId: book.chatId,
+    threadId: book.threadId,
+    context: book.threadId === 1 ? SCOPE_CONTEXT.GROUP_GENERAL : SCOPE_CONTEXT.GROUP_TOPIC,
+  });
+  const translatorModels = await getModelSelectionLists(translatorScope);
+  const currentTranslator = book.translatorModel;
+  const choices = uniqueModels([
+    ...translatorModels.favorites,
+    ...translatorModels.recent,
+    ...translatorModels.available,
+    ...(currentTranslator ? [currentTranslator] : []),
+  ]);
+  for (const model of choices) {
+    const selected = currentTranslator?.providerID === model.providerID && currentTranslator.modelID === model.modelID;
+    const fullCallback = `${BOOK_CALLBACK_PREFIX}${book.id}:trmodel:${model.providerID}:${model.modelID}`;
+    let callback = fullCallback;
+    if (Buffer.byteLength(fullCallback, "utf8") > 64) {
+      const key = createHash("sha256").update(JSON.stringify([model.providerID, model.modelID])).digest("hex");
+      callback = `${BOOK_CALLBACK_PREFIX}${book.id}:trmodel:x${key}`;
+      if (Buffer.byteLength(callback, "utf8") > 64) continue;
+    }
+    keyboard.text(
+      `${selected ? "✅ " : ""}${formatModelForButton(model.providerID, model.modelID)}`,
+      callback,
+    ).row();
+  }
+  if (book.status === "done" && book.postVoicingTranslationEnabled === true) {
+    const completedWithoutTranslation = book.chapters.filter((chapter) => chapter.status === "done" && book.translatedChapters?.[chapter.index]?.state !== "complete");
+    if (completedWithoutTranslation.length > 0) {
+      keyboard.text(t("book.translation.translate_remaining"), `${BOOK_CALLBACK_PREFIX}${book.id}:translate_remaining`).row();
+    }
+    for (const chapter of book.chapters) {
+      if (chapter.status !== "done") continue;
+      const translated = book.translatedChapters?.[chapter.index];
+      if (translated?.state === "complete") continue;
+      keyboard.text(t("book.translation.translate_chapter", { chapter: chapter.index + 1 }), `${BOOK_CALLBACK_PREFIX}${book.id}:translate_chapter:${chapter.index}`).row();
+    }
+  }
+
   // Voice selection rows (rows of 3)
   for (let i = 0; i < GEMINI_TTS_VOICES.length; i++) {
     const voice = GEMINI_TTS_VOICES[i];
@@ -87,8 +148,14 @@ export async function buildBookMenuKeyboard(book: StoredBookState, options: Book
   const keyLabel = await getBookKeyButtonLabel().catch(() => t("book.button.keys", { available: 0, total: 0 }));
   keyboard.text(keyLabel, `${BOOK_CALLBACK_PREFIX}${book.id}:keys`);
   keyboard.row();
-  keyboard.text(t("book.button.start"), `${BOOK_CALLBACK_PREFIX}${book.id}:start`);
+  if (book.status === "configuring") {
+    keyboard.text(t("book.button.start"), `${BOOK_CALLBACK_PREFIX}${book.id}:start`);
+  }
   return keyboard;
+}
+
+function uniqueModels(models: readonly FavoriteModel[]): FavoriteModel[] {
+  return [...new Map(models.map((model) => [`${model.providerID}/${model.modelID}`, model])).values()];
 }
 
 export function buildBookMenuText(book: StoredBookState, options: BookMenuOptions = {}): string {

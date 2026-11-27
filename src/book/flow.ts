@@ -16,7 +16,7 @@ import { BookSynthesisError } from "./synth-validate.js";
 import { BookGeminiKeyCoolingError, BookGeminiKeyUnavailableError } from "./key-gate.js";
 import { formatCooldownAvailability } from "./key-cooldown-time.js";
 import { config } from "../config.js";
-import { deliverChapter } from "./chapter-delivery.js";
+import { deliverChapter, deliverTranslatedChapterAudio, deliverTranslatedBookAlbum } from "./chapter-delivery.js";
 import { formatDuration } from "./text-utils.js";
 import { formatBookError } from "./error-format.js";
 import { t } from "../i18n/index.js";
@@ -62,28 +62,92 @@ export async function runBookFlow(api: Context["api"], bookId: string): Promise<
   }
 }
 
+async function hasOriginalAudioFiles(book: StoredBookState): Promise<boolean> {
+  const bookDir = getBookDataDir(book.id);
+  for (const chapter of book.chapters) {
+    try {
+      await fs.access(fullChapterOggPath(bookDir, chapter.index));
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export async function publishBookAlbums(
+  api: Context["api"],
+  book: StoredBookState,
+  controller: AbortController,
+): Promise<void> {
+  if (!book.translationEnabled) {
+    const hasOriginal = await hasOriginalAudioFiles(book);
+    if (hasOriginal && !book.finalAlbumComplete) {
+      if (book.finalAlbumPhase !== "publishing_final_album") {
+        book.finalAlbumPhase = "publishing_final_album";
+        saveBook(book);
+      }
+      flushBookProgressState(true);
+      const delivered = await publishFinalAlbum(api, book);
+      if (!delivered) return;
+      book.finalAlbumComplete = true;
+      saveBook(book);
+    }
+  }
+
+  const hasTranslated =
+    book.translationEnabled ||
+    Object.values(book.translatedChapters ?? {}).some((chapter) => chapter.state === "complete" && chapter.audioPath);
+
+  if (hasTranslated && !book.translatedAlbumComplete) {
+    if (book.translatedAlbumPhase !== "publishing_translated_album") {
+      book.translatedAlbumPhase = "publishing_translated_album";
+      saveBook(book);
+    }
+    flushBookProgressState(true);
+    await deliverTranslatedBookAlbum(api, book, controller.signal);
+    book.translatedAlbumComplete = true;
+    book.translatedAlbumPhase = "completed";
+    saveBook(book);
+  }
+
+  await completeBook(api, book);
+}
+
 export async function runReservedBookFlow(api: Context["api"], bookId: string, controller: AbortController): Promise<void> {
   if (activeControllers.get(bookId) !== controller) return;
   try {
     while (!controller.signal.aborted) {
       const book = getBook(bookId);
       if (!book) break;
-      if (book.finalAlbumPhase === "album_delivery_ambiguous") break;
-      if (book.finalAlbumPhase === "completion_checkpoint_ambiguous" || book.finalAlbumPhase === "completed_checkpoint_ambiguous") {
+      if (
+        book.finalAlbumPhase === "album_delivery_ambiguous" ||
+        book.translatedAlbumPhase === "translated_album_delivery_ambiguous" ||
+        book.translatedAudioRetryConfirmationRequired
+      ) {
+        break;
+      }
+      if (
+        book.finalAlbumPhase === "completion_checkpoint_ambiguous" ||
+        book.finalAlbumPhase === "completed_checkpoint_ambiguous" ||
+        book.translatedAlbumPhase === "completion_checkpoint_ambiguous" ||
+        book.translatedAlbumPhase === "completed_checkpoint_ambiguous"
+      ) {
         await retryCompletionCheckpoint(api, book);
         break;
       }
-      if (book.finalAlbumPhase === "completion_notification_pending") {
+      if (
+        book.finalAlbumPhase === "completion_notification_pending" ||
+        book.translatedAlbumPhase === "completion_notification_pending"
+      ) {
         await notifyBookCompletion(api, book);
         break;
       }
-      if (book.finalAlbumPhase === "publishing_final_album" || book.nextChapterIndex >= book.chapters.length) {
-        book.finalAlbumPhase = "publishing_final_album";
-        saveBook(book);
-        flushBookProgressState(true);
-        const delivered = await publishFinalAlbum(api, book);
-        if (!delivered) break;
-        await completeBook(api, book);
+      if (
+        book.finalAlbumPhase === "publishing_final_album" ||
+        book.translatedAlbumPhase === "publishing_translated_album" ||
+        book.nextChapterIndex >= book.chapters.length
+      ) {
+        await publishBookAlbums(api, book, controller);
         break;
       }
 
@@ -103,14 +167,10 @@ export async function runReservedBookFlow(api: Context["api"], bookId: string, c
       const updated = getBook(bookId);
       if (!updated) break;
       updated.nextChapterIndex += 1;
-      if (updated.nextChapterIndex >= updated.chapters.length) updated.finalAlbumPhase = "publishing_final_album";
       saveBook(updated);
 
       if (updated.nextChapterIndex >= updated.chapters.length) {
-        flushBookProgressState(true);
-        const delivered = await publishFinalAlbum(api, updated);
-        if (!delivered) break;
-        await completeBook(api, updated);
+        await publishBookAlbums(api, updated, controller);
         break;
       }
 
@@ -127,6 +187,28 @@ export async function runReservedBookFlow(api: Context["api"], bookId: string, c
     }
   } catch (err) {
     const failedBook = getBook(bookId);
+    if (err instanceof BookSynthesisError && (err.message.includes("Translated album") || failedBook?.translatedAudioRetryConfirmationRequired)) {
+      if (failedBook) {
+        failedBook.translatedAlbumPhase = "translated_album_delivery_ambiguous";
+        failedBook.status = "paused";
+        failedBook.awaitingContinue = true;
+        failedBook.autoContinue = false;
+        saveBook(failedBook);
+        try { flushBookProgressState(true); } catch {}
+        const prompt = await api.sendMessage(failedBook.chatId, t("book.translation.album_retry_prompt"), {
+          message_thread_id: failedBook.threadId,
+          reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${failedBook.id}:translated_album_retry_confirm`),
+        }).catch((error) => {
+          logger.warn("[BookFlow] Could not request translated album retry", error);
+          return undefined;
+        });
+        if (prompt) {
+          failedBook.translationAlbumRetryPromptMessageId = prompt.message_id;
+          saveBook(failedBook);
+        }
+      }
+      return;
+    }
     if (err instanceof BookSynthesisError && err.code === "ALBUM_FENCE_CHECKPOINT" && failedBook) {
       await pauseAmbiguousAlbumDelivery(api, failedBook, err, "book.status.album_checkpoint_ambiguous");
       return;
@@ -186,30 +268,80 @@ async function pauseAmbiguousAlbumDelivery(
 }
 
 async function completeBook(api: Context["api"], book: StoredBookState): Promise<void> {
-  book.finalAlbumPhase = "completion_notification_pending";
-  saveBook(book);
-  try {
-    flushBookProgressState(true);
-  } catch (error) {
+  const originalDelivered = Boolean(book.finalAlbumComplete);
+  const translatedDelivered = Boolean(book.translatedAlbumComplete);
+  if (originalDelivered) {
     book.finalAlbumPhase = "completion_notification_pending";
     saveBook(book);
-    throw new BookSynthesisError("Album was delivered but completion-pending checkpoint failed", "COMPLETION_CHECKPOINT", undefined, error);
+    try {
+      flushBookProgressState(true);
+    } catch (error) {
+      book.finalAlbumPhase = "completion_notification_pending";
+      saveBook(book);
+      throw new BookSynthesisError("Album was delivered but completion-pending checkpoint failed", "COMPLETION_CHECKPOINT", undefined, error);
+    }
+  } else if (translatedDelivered) {
+    book.translatedAlbumPhase = "completion_notification_pending";
+    saveBook(book);
+    try {
+      flushBookProgressState(true);
+    } catch (error) {
+      book.translatedAlbumPhase = "completion_notification_pending";
+      saveBook(book);
+      throw new BookSynthesisError("Translated album was delivered but completion-pending checkpoint failed", "COMPLETION_CHECKPOINT", undefined, error);
+    }
   }
   await notifyBookCompletion(api, book);
 }
 
-async function notifyBookCompletion(api: Context["api"], book: StoredBookState): Promise<void> {
-  const completionKeyboard = new InlineKeyboard().text(
-      t("book.button.resend_chapters"),
-    `${BOOK_CALLBACK_PREFIX}${book.id}:merge`,
-  );
-  await api.sendMessage(book.chatId, t("book.status.completed", { title: book.title }), {
+export async function notifyBookCompletion(api: Context["api"], book: StoredBookState): Promise<void> {
+  const allChaptersTranslated =
+    book.chapters.length > 0 &&
+    book.chapters.every((chapter) => book.translatedChapters?.[chapter.index]?.state === "complete");
+
+  const hasOriginalAudio = !book.translationEnabled && Boolean(book.finalAlbumComplete || (book.telegramChapterAudio && book.telegramChapterAudio.length > 0));
+
+  const completionKeyboard = hasOriginalAudio
+    ? new InlineKeyboard().text(
+        t("book.button.resend_chapters"),
+        `${BOOK_CALLBACK_PREFIX}${book.id}:merge`,
+      )
+    : undefined;
+
+  let messageText: string;
+  let replyMarkup: InlineKeyboard | undefined;
+
+  if (book.translationEnabled || allChaptersTranslated || (!book.translationEnabled && !book.postVoicingTranslationEnabled)) {
+    messageText = t("book.status.completed", { title: book.title });
+    replyMarkup = completionKeyboard;
+  } else {
+    messageText = t("book.translation.remaining_prompt");
+    replyMarkup = new InlineKeyboard().text(
+      t("book.translation.translate_remaining"),
+      `${BOOK_CALLBACK_PREFIX}${book.id}:translate_remaining`,
+    );
+  }
+
+  const sent = await api.sendMessage(book.chatId, messageText, {
     message_thread_id: book.threadId,
-    reply_markup: completionKeyboard,
+    ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
   });
+
+  if (!book.translationEnabled && !allChaptersTranslated && book.postVoicingTranslationEnabled) {
+    if (sent && typeof sent === "object" && "message_id" in sent && typeof (sent as { message_id: unknown }).message_id === "number") {
+      book.translationRemainingPromptMessageId = (sent as { message_id: number }).message_id;
+    }
+  }
+
   book.status = "done";
-  book.finalAlbumPhase = "completed";
-  book.finalAlbumComplete = true;
+  if (!book.translationEnabled && (book.finalAlbumComplete || (await hasOriginalAudioFiles(book)))) {
+    book.finalAlbumPhase = "completed";
+    book.finalAlbumComplete = true;
+  }
+  if (book.translationEnabled || allChaptersTranslated) {
+    book.translatedAlbumComplete = true;
+    book.translatedAlbumPhase = "completed";
+  }
   saveBook(book);
   try {
     flushBookProgressState(true);
@@ -217,8 +349,14 @@ async function notifyBookCompletion(api: Context["api"], book: StoredBookState):
     book.status = "paused";
     book.awaitingContinue = true;
     book.autoContinue = false;
-    book.finalAlbumPhase = "completed_checkpoint_ambiguous";
-    book.finalAlbumComplete = false;
+    if (book.finalAlbumComplete) {
+      book.finalAlbumPhase = "completed_checkpoint_ambiguous";
+      book.finalAlbumComplete = false;
+    }
+    if (book.translatedAlbumComplete) {
+      book.translatedAlbumPhase = "completed_checkpoint_ambiguous";
+      book.translatedAlbumComplete = false;
+    }
     saveBook(book);
     try {
       flushBookProgressState(true);
@@ -239,6 +377,17 @@ async function retryCompletionCheckpoint(api: Context["api"], book: StoredBookSt
       flushBookProgressState(true);
     } catch (error) {
       book.finalAlbumPhase = "completion_checkpoint_ambiguous";
+      throw new BookSynthesisError("Could not persist completion retry state", "COMPLETION_CHECKPOINT", undefined, error);
+    }
+  }
+  if (book.translatedAlbumPhase === "completion_checkpoint_ambiguous") {
+    book.translatedAlbumPhase = "completion_notification_pending";
+    cancelScheduledBookProgressWrite();
+    saveBook(book);
+    try {
+      flushBookProgressState(true);
+    } catch (error) {
+      book.translatedAlbumPhase = "completion_checkpoint_ambiguous";
       throw new BookSynthesisError("Could not persist completion retry state", "COMPLETION_CHECKPOINT", undefined, error);
     }
   }
@@ -401,7 +550,11 @@ async function processChapter(
   const chapterPath = path.join(getBookDataDir(book.id), "chapters", `chapter-${chapter.index}.txt`);
   const fullText = await fs.readFile(chapterPath, "utf8");
 
-  await deliverChapter(api, book, { chapterIndex, text: fullText, signal });
+  if (book.translationEnabled) {
+    await deliverTranslatedChapterAudio(api, book, { chapterIndex, text: fullText, signal });
+  } else {
+    await deliverChapter(api, book, { chapterIndex, text: fullText, signal });
+  }
 
   chapter.status = "done";
   saveBook(book);
