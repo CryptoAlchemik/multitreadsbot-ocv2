@@ -1,13 +1,17 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CommandExecutor } from "../../../src/server/onboarding/executor.js";
 import type { OnboardingKitProvider } from "../../../src/server/onboarding/kit-provider.js";
 import { addServer } from "../../../src/server/onboarding/service.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+beforeEach(() => {
+  vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "");
 });
 
 async function makeRestoreKit(dir: string, withFollowUpScript: boolean): Promise<string> {

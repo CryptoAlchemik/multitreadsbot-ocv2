@@ -307,6 +307,7 @@ describe("bot/commands/sessions", () => {
   });
 
   it("lists and sorts sessions from every Git worktree in the same project", async () => {
+    const worktreePath = process.cwd();
     mocked.gitWorktreeContextMock.mockResolvedValue({
       mainProjectPath: "/repo",
       activeWorktreePath: "/repo",
@@ -314,7 +315,7 @@ describe("bot/commands/sessions", () => {
       isLinkedWorktree: false,
       worktrees: [
         { path: "/repo", branch: "main", isCurrent: true, isMain: true },
-        { path: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag", branch: "feat/feature", isCurrent: false, isMain: false },
+        { path: worktreePath, branch: "feat/feature", isCurrent: false, isMain: false },
       ],
     });
     mocked.sessionListMock
@@ -342,7 +343,7 @@ describe("bot/commands/sessions", () => {
       limit: 10,
     });
     expect(mocked.sessionListMock).toHaveBeenNthCalledWith(2, {
-      directory: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag",
+      directory: worktreePath,
       parentID: null,
       limit: 10,
     });
