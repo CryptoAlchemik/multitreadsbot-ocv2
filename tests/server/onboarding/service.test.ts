@@ -10,13 +10,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+let ageIdentityAvailable = true;
+
 beforeEach(() => {
+  ageIdentityAvailable = true;
   vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "");
   const realAccess = fs.access.bind(fs);
   const access = vi.spyOn(fs, "access");
   access.mockImplementation(async (filePath, ...args) => {
     if (filePath === "/root/opencode-stack-age-key.txt") {
-      return Promise.resolve();
+      if (ageIdentityAvailable) {
+        return Promise.resolve();
+      }
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     }
     return realAccess(filePath, ...args);
   });
@@ -125,7 +131,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(8);
     expect(calls[0]).toContain("root@203.0.113.10 true");
     expect(calls[1]).toContain("mkdir");
     expect(calls[2]).toContain("rsync");
@@ -263,8 +269,37 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(7);
+    expect(calls[4]).toContain("/root/opencode-stack-age-key.txt");
+    expect(calls[4]).toContain("root@203.0.113.10:/root/opencode-stack-age-key.txt");
     expect(calls.join("\n")).not.toContain("TELEGRAM_BOT_ENABLED");
+  });
+
+  test("does not copy age identity when it is unavailable", async () => {
+    const { dir, serversFilePath, sshKeyPath } = await makeFixture();
+    ageIdentityAvailable = false;
+    const calls: string[] = [];
+    const kitProvider: OnboardingKitProvider = {
+      runWizard: vi.fn(async () => ({ ok: true, events: [] })),
+    };
+    const executor: CommandExecutor = {
+      execFile: vi.fn(async (file, args) => {
+        calls.push([file, ...args].join(" "));
+        return { stdout: "{}", stderr: "" };
+      }),
+    };
+
+    const result = await addServer(
+      { ip: "203.0.113.10", sshKeyPath, remoteBotMode: "keep" },
+      { serversFilePath, executor, sshConfigPath: path.join(dir, "ssh_config"), kitProvider },
+    );
+
+    expect(result.success).toBe(true);
+    expect(calls).toHaveLength(6);
+    expect(calls.filter((call) => call.includes("scp"))).toHaveLength(2);
+    expect(calls.join("\n")).not.toContain("/root/opencode-stack-age-key.txt");
+    expect(calls[4]).toContain("status --json");
+    expect(calls[5]).toContain("configure-remote-opencode-access.sh");
   });
 
   test("writes remote bot token env when new-token mode is requested", async () => {
