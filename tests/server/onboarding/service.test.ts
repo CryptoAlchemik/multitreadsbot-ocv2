@@ -6,22 +6,19 @@ import type { CommandExecutor } from "../../../src/server/onboarding/executor.js
 import type { OnboardingKitProvider } from "../../../src/server/onboarding/kit-provider.js";
 import { addServer } from "../../../src/server/onboarding/service.js";
 
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  return {
-    ...actual,
-    promises: {
-      ...actual.promises,
-    },
-  };
-});
-
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 beforeEach(() => {
-  vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "/tmp/fake-opencode-stack-age-key.txt");
+  vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "");
+  const access = vi.spyOn(fs, "access");
+  access.mockImplementation(async (filePath, ...args) => {
+    if (filePath === "/root/opencode-stack-age-key.txt") {
+      return Promise.resolve();
+    }
+    return access.wrappedMethod(filePath, ...args);
+  });
 });
 
 async function makeRestoreKit(dir: string, withFollowUpScript: boolean): Promise<string> {
@@ -132,22 +129,22 @@ describe("addServer", () => {
     expect(calls[1]).toContain("mkdir");
     expect(calls[2]).toContain("rsync");
     expect(calls[3]).toContain("scp");
-    expect(calls[4]).toContain("scp");
-    expect(calls[5]).toContain("/tmp/fake-opencode-stack-age-key.txt");
+    expect(calls[4]).toContain("/root/opencode-stack-age-key.txt");
+    expect(calls[4]).toContain("root@203.0.113.10:/root/opencode-stack-age-key.txt");
     expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
-    expect(calls[6]).toContain("TELEGRAM_BOT_ENABLED");
-    expect(calls[7]).toContain("status --json");
-    expect(calls[8]).toContain("configure-remote-opencode-access.sh");
-    expect(calls[8]).toContain("--id server-203-0-113-10");
-    expect(calls[8]).toContain("--local-port 14410");
-    expect(calls[8]).toContain("--skip-registry");
+    expect(calls[5]).toContain("TELEGRAM_BOT_ENABLED");
+    expect(calls[6]).toContain("status --json");
+    expect(calls[7]).toContain("configure-remote-opencode-access.sh");
+    expect(calls[7]).toContain("--id server-203-0-113-10");
+    expect(calls[7]).toContain("--local-port 14410");
+    expect(calls[7]).toContain("--skip-registry");
     expect(kitProvider.runWizard).toHaveBeenCalledWith(
       executor,
       expect.objectContaining({
         sshAlias: "opencode-203-0-113-10",
         selectionPath: "/var/opt/opencode-stack-backup/restore-selection.json",
         credentialsPath: "/var/opt/opencode-stack-configs.tar.age",
-        identityPath: "/tmp/fake-opencode-stack-age-key.txt",
+        identityPath: "/root/opencode-stack-age-key.txt",
         dryRun: false,
         serverAlias: "opencode-203-0-113-10",
       }),
