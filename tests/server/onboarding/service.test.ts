@@ -12,12 +12,13 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "");
+  const realAccess = fs.access.bind(fs);
   const access = vi.spyOn(fs, "access");
   access.mockImplementation(async (filePath, ...args) => {
     if (filePath === "/root/opencode-stack-age-key.txt") {
       return Promise.resolve();
     }
-    return access.wrappedMethod(filePath, ...args);
+    return realAccess(filePath, ...args);
   });
 });
 
