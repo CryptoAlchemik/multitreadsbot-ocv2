@@ -19,10 +19,35 @@ versioning, and parallel-work instructions in `AGENTS.md` remain in force.
 
 ## Tests
 
-- Fast local unit checks: `npm test -- --pool=forks --maxWorkers=1 --no-file-parallelism --no-coverage`.
+- Before a focused local Vitest run, verify the shell's actual cgroup from
+  `/proc/self/cgroup` and the mounted cgroup-v2 path. Fail closed without running
+  tests if it is inside `/system.slice/opencode-v2.service` or its descendants;
+  restarting that service also kills the bot. Run only from a separate system
+  manager transient scope whose effective `memory.max` is `3221225472` and
+  `memory.swap.max` is `0`; verify both values at the shell's resolved cgroup
+  path immediately before starting tests. If either check is unavailable or
+  differs, do not run locally. The focused command is
+  `npm test -- --pool=forks --maxWorkers=1 --no-file-parallelism --no-coverage`.
 - Hosted CI runs the full Vitest suite with two fork workers and a 2048 MiB Node heap; it does not replace or filter tests.
 - Shell tests under `tests/*.test.sh` are standalone scripts, not part of the npm/Vitest test command. Run a relevant script explicitly when changing its behavior; do not add service-management scripts to bot CI because they exercise unrelated host operations.
 - Keep `package.json` and `package-lock.json` coordinated in a dependency-change task. This CI task does not authorize either manifest to change. `npm ci` plus the workflow's manifest diff check ensures dependency installation does not rewrite either file.
+- A dependency or lockfile change outside the task's explicitly intended
+  manifest changes is independent work and requires separate user approval
+  before editing. Do not bundle or infer approval for it. Ordinary release
+  helper version bumps that intentionally update `package.json` and
+  `package-lock.json` together are part of that authorized release operation,
+  not independent lockfile work.
+
+### Workflow trigger topology caveat
+
+The current concurrency group is keyed by workflow and ref, and
+`cancel-in-progress: true` cancels older runs only when another run has that
+same group. A `push` run and a `pull_request` run can therefore both execute
+for the same change when their refs differ; this setting is not cross-trigger
+deduplication. For a future workflow change, prefer `pull_request` plus pushes
+to `main` and dedicated CI-candidate branches that do not have PRs, so one
+change is not needlessly validated by both triggers. Do not change triggers as
+part of this documentation update.
 
 ## Preflight Git writes
 

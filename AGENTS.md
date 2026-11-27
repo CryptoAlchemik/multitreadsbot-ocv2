@@ -93,6 +93,12 @@ specific release, versioning, and parallel-work rules below still apply.
   resolving conflicts, review the combined `package.json` and regenerate the
   lockfile once with npm; do not resolve lockfile conflicts by accepting one
   branch's file wholesale.
+- Obtain separate user approval before making an independent dependency or
+  lockfile change that is outside the task's explicitly intended manifest
+  changes. Do not infer that approval from an unrelated task. The ordinary
+  release helper's paired version updates to `package.json` and
+  `package-lock.json` are part of that authorized release operation, not
+  independent lockfile changes.
 - Changing the package manager or lockfile policy itself requires explicit
   approval before making that change.
 
