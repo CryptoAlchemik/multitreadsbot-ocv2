@@ -83,6 +83,19 @@ See [GIT_WORKFLOW.md](./GIT_WORKFLOW.md) for branch isolation, preservation,
 Git write preflight, and separate authorization requirements. The more
 specific release, versioning, and parallel-work rules below still apply.
 
+#### npm lockfile policy
+
+- `package-lock.json` is the canonical dependency lockfile for this npm project.
+- Change it only for an intentional dependency or package-metadata change, using
+  the npm version/tooling selected by the project. Never edit it manually or
+  copy it from another repository/worktree.
+- Coordinate overlapping lockfile changes across branches and worktrees. When
+  resolving conflicts, review the combined `package.json` and regenerate the
+  lockfile once with npm; do not resolve lockfile conflicts by accepting one
+  branch's file wholesale.
+- Changing the package manager or lockfile policy itself requires explicit
+  approval before making that change.
+
 - **Commits:** Commit each completed, verified change set together with its version bump (see
   Versioning). Do not create other commits unless the user explicitly asks.
 - **Commit messages:** Use [Conventional Commits](https://www.conventionalcommits.org/):
