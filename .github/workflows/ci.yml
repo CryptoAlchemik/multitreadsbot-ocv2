@@ -36,4 +36,6 @@ jobs:
         run: git diff --exit-code -- package.json package-lock.json
       - run: npm run build
       - run: npm run lint
-      - run: npm test -- --pool=forks --maxWorkers=2 --no-coverage
+      - name: Run full Vitest suite
+        if: always()
+        run: npm test -- --pool=forks --maxWorkers=2 --no-coverage
