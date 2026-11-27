@@ -12,6 +12,14 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "");
+  const access = vi.spyOn(fs, "access");
+  access.mockImplementation(async (filePath, ...args) => {
+    if (filePath === "/root/opencode-stack-age-key.txt") {
+      const error = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      throw error;
+    }
+    return access.wrappedMethod(filePath, ...args);
+  });
 });
 
 async function makeRestoreKit(dir: string, withFollowUpScript: boolean): Promise<string> {
