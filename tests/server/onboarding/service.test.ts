@@ -6,20 +6,29 @@ import type { CommandExecutor } from "../../../src/server/onboarding/executor.js
 import type { OnboardingKitProvider } from "../../../src/server/onboarding/kit-provider.js";
 import { addServer } from "../../../src/server/onboarding/service.js";
 
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    promises: {
+      ...actual.promises,
+      access: async (filePath: Parameters<typeof actual.promises.access>[0], ...args: Parameters<typeof actual.promises.access> extends [unknown, ...infer Rest] ? Rest : never) => {
+        if (filePath === "/root/opencode-stack-age-key.txt") {
+          const error = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+          throw error;
+        }
+        return actual.promises.access(filePath, ...args);
+      },
+    },
+  };
+});
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 beforeEach(() => {
   vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "");
-  const access = vi.spyOn(fs, "access");
-  access.mockImplementation(async (filePath, ...args) => {
-    if (filePath === "/root/opencode-stack-age-key.txt") {
-      const error = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-      throw error;
-    }
-    return access.wrappedMethod(filePath, ...args);
-  });
 });
 
 async function makeRestoreKit(dir: string, withFollowUpScript: boolean): Promise<string> {
