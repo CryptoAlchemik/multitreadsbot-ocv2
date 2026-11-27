@@ -12,13 +12,6 @@ vi.mock("node:fs", async (importOriginal) => {
     ...actual,
     promises: {
       ...actual.promises,
-      access: async (filePath: Parameters<typeof actual.promises.access>[0], ...args: Parameters<typeof actual.promises.access> extends [unknown, ...infer Rest] ? Rest : never) => {
-        if (filePath === "/root/opencode-stack-age-key.txt") {
-          const error = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-          throw error;
-        }
-        return actual.promises.access(filePath, ...args);
-      },
     },
   };
 });
@@ -28,7 +21,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "");
+  vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "/tmp/fake-opencode-stack-age-key.txt");
 });
 
 async function makeRestoreKit(dir: string, withFollowUpScript: boolean): Promise<string> {
@@ -140,19 +133,21 @@ describe("addServer", () => {
     expect(calls[2]).toContain("rsync");
     expect(calls[3]).toContain("scp");
     expect(calls[4]).toContain("scp");
+    expect(calls[5]).toContain("/tmp/fake-opencode-stack-age-key.txt");
     expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
-    expect(calls[5]).toContain("TELEGRAM_BOT_ENABLED");
-    expect(calls[6]).toContain("status --json");
-    expect(calls[7]).toContain("configure-remote-opencode-access.sh");
-    expect(calls[7]).toContain("--id server-203-0-113-10");
-    expect(calls[7]).toContain("--local-port 14410");
-    expect(calls[7]).toContain("--skip-registry");
+    expect(calls[6]).toContain("TELEGRAM_BOT_ENABLED");
+    expect(calls[7]).toContain("status --json");
+    expect(calls[8]).toContain("configure-remote-opencode-access.sh");
+    expect(calls[8]).toContain("--id server-203-0-113-10");
+    expect(calls[8]).toContain("--local-port 14410");
+    expect(calls[8]).toContain("--skip-registry");
     expect(kitProvider.runWizard).toHaveBeenCalledWith(
       executor,
       expect.objectContaining({
         sshAlias: "opencode-203-0-113-10",
         selectionPath: "/var/opt/opencode-stack-backup/restore-selection.json",
         credentialsPath: "/var/opt/opencode-stack-configs.tar.age",
+        identityPath: "/tmp/fake-opencode-stack-age-key.txt",
         dryRun: false,
         serverAlias: "opencode-203-0-113-10",
       }),
@@ -270,7 +265,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(8);
     expect(calls.join("\n")).not.toContain("TELEGRAM_BOT_ENABLED");
   });
 
@@ -321,7 +316,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
     expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
     expect(kitProvider.runWizard).toHaveBeenCalledWith(
       executor,
