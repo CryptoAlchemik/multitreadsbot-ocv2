@@ -125,7 +125,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(7);
     expect(calls[0]).toContain("root@203.0.113.10 true");
     expect(calls[1]).toContain("mkdir");
     expect(calls[2]).toContain("rsync");
@@ -314,7 +314,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(5);
     expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
     expect(kitProvider.runWizard).toHaveBeenCalledWith(
       executor,
