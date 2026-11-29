@@ -1,10 +1,31 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CommandExecutor } from "../../../src/server/onboarding/executor.js";
 import type { OnboardingKitProvider } from "../../../src/server/onboarding/kit-provider.js";
 import { addServer } from "../../../src/server/onboarding/service.js";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    promises: {
+      ...actual.promises,
+      access: async (filePath: Parameters<typeof actual.promises.access>[0], ...args: Parameters<typeof actual.promises.access> extends [unknown, ...infer Rest] ? Rest : never) => {
+        if (filePath === "/root/opencode-stack-age-key.txt") {
+          const error = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+          throw error;
+        }
+        return actual.promises.access(filePath, ...args);
+      },
+    },
+  };
+});
+
+beforeEach(() => {
+  vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", "");
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -113,19 +134,18 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(7);
     expect(calls[0]).toContain("root@203.0.113.10 true");
     expect(calls[1]).toContain("mkdir");
     expect(calls[2]).toContain("rsync");
     expect(calls[3]).toContain("scp");
-    expect(calls[4]).toContain("scp");
     expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
-    expect(calls[5]).toContain("TELEGRAM_BOT_ENABLED");
-    expect(calls[6]).toContain("status --json");
-    expect(calls[7]).toContain("configure-remote-opencode-access.sh");
-    expect(calls[7]).toContain("--id server-203-0-113-10");
-    expect(calls[7]).toContain("--local-port 14410");
-    expect(calls[7]).toContain("--skip-registry");
+    expect(calls[4]).toContain("TELEGRAM_BOT_ENABLED");
+    expect(calls[5]).toContain("status --json");
+    expect(calls[6]).toContain("configure-remote-opencode-access.sh");
+    expect(calls[6]).toContain("--id server-203-0-113-10");
+    expect(calls[6]).toContain("--local-port 14410");
+    expect(calls[6]).toContain("--skip-registry");
     expect(kitProvider.runWizard).toHaveBeenCalledWith(
       executor,
       expect.objectContaining({
@@ -249,7 +269,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(6);
     expect(calls.join("\n")).not.toContain("TELEGRAM_BOT_ENABLED");
   });
 
@@ -300,7 +320,7 @@ describe("addServer", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(4);
     expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
     expect(kitProvider.runWizard).toHaveBeenCalledWith(
       executor,
