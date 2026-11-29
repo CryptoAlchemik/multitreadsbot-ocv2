@@ -1,11 +1,13 @@
 import { InputFile, InputMediaBuilder, type Context } from "grammy";
+import fs from "node:fs/promises";
 import { GrammyError } from "grammy";
 import { t } from "../i18n/index.js";
-import { flushBookProgressState, saveBook, type StoredBookState } from "./progress.js";
+import { flushBookProgressState, getBookDataDir, saveBook, type StoredBookState } from "./progress.js";
 import { validateTelegramAudioRecords } from "./telegram-audio-records.js";
 import { buildAlbumBatches } from "./final-album.js";
-import { truncateCodePoints } from "./text-utils.js";
+import { formatChapterAudioFileName, truncateCodePoints } from "./text-utils.js";
 import { logger } from "../utils/logger.js";
+import { fullChapterOggPath, isValidOggAudio } from "./chapter-audio.js";
 
 export class BookMergeError extends Error {
   constructor(readonly kind: "invalid" | "too_large" | "ambiguous" | "failed", message: string) {
@@ -14,7 +16,40 @@ export class BookMergeError extends Error {
   }
 }
 
-export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredBookState, retryAmbiguousGroups: ReadonlySet<number> = new Set()): Promise<void> {
+async function buildMediaGroup(
+  book: StoredBookState,
+  chapters: readonly StoredBookState["chapters"][number][],
+  records: NonNullable<ReturnType<typeof validateTelegramAudioRecords>>,
+  groupIndex: number,
+) {
+  return Promise.all(chapters.map(async (chapter, position) => {
+    const record = records[chapter.index];
+    if (!record) throw new BookMergeError("invalid", "Chapter audio record is missing");
+    return InputMediaBuilder.audio(await getAlbumMedia(book, chapter, record), {
+      title: truncateCodePoints(chapter.title, 64),
+      performer: truncateCodePoints(book.title, 64),
+      ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
+    });
+  }));
+}
+
+async function getAlbumMedia(
+  book: StoredBookState,
+  chapter: StoredBookState["chapters"][number],
+  record: NonNullable<ReturnType<typeof validateTelegramAudioRecords>>[number],
+): Promise<string | InputFile> {
+  if (record.fileId) return record.fileId;
+  let ogg: Buffer;
+  try {
+    ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
+  } catch {
+    throw new BookMergeError("invalid", `Chapter ${chapter.index + 1} was delivered (message ${record.messageId}) but reusable Telegram metadata and saved OGG are unavailable`);
+  }
+  if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for delivered chapter ${chapter.index + 1} is invalid`);
+  return new InputFile(ogg, formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title }));
+}
+
+export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredBookState, retryAmbiguousGroups: ReadonlySet<number> = new Set()): Promise<{ complete: boolean }> {
   const records = validateTelegramAudioRecords(book.telegramChapterAudio, book.telegramChapterAudioState, book.chapters.length);
   if (!records || book.chapters.some((chapter, index) => chapter.index !== index)) {
     throw new BookMergeError("invalid", "Chapter audio records are incomplete");
@@ -22,6 +57,7 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
   const batches = buildAlbumBatches(book.chapters);
   const sentGroups = new Set(book.telegramChapterAudioSentGroups ?? []);
   const ambiguousGroups = new Set(book.telegramChapterAudioAmbiguousGroups ?? []);
+  const mediaGroups = new Map<number, Awaited<ReturnType<typeof buildMediaGroup>>>();
   const interruptedGroup = book.telegramChapterAudioInFlightGroup;
   const interruptedRetryConfirmed = interruptedGroup !== undefined && retryAmbiguousGroups.has(interruptedGroup);
   const interruptedWasAmbiguous = interruptedGroup !== undefined && ambiguousGroups.has(interruptedGroup);
@@ -31,8 +67,9 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
   );
   const blockedInterruptedGroup = interruptedGroup !== undefined && !interruptedRetryConfirmed;
   if (blockedInterruptedGroup) {
-      if (!interruptedWasAmbiguous) {
-        book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+    if (!interruptedWasAmbiguous) {
+      book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+      book.telegramChapterAudioInFlightGroup = interruptedGroup;
       saveBook(book);
       try {
         flushBookProgressState(true);
@@ -47,7 +84,6 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
     sentGroups.delete(groupIndex);
     ambiguousGroups.add(groupIndex);
     book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
-    ambiguousGroups.add(groupIndex);
     book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
     book.telegramChapterAudioInFlightGroup = groupIndex;
     saveBook(book);
@@ -67,65 +103,81 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
       throw new BookMergeError("ambiguous", error instanceof Error ? error.message : "Could not checkpoint confirmed audio retry");
     }
   }
-  let ambiguityDuringRun = false;
   let blockedByOldAmbiguity = false;
   let failedGroup: number | undefined;
-  let failedBeforeSend = false;
   for (const [groupIndex, batch] of batches.entries()) {
-    if (sentGroups.has(groupIndex) && !ambiguousGroups.has(groupIndex)) continue;
+    if (
+      sentGroups.has(groupIndex) &&
+      !ambiguousGroups.has(groupIndex) &&
+      !confirmedRetryGroups.has(groupIndex) &&
+      interruptedGroup !== groupIndex
+    ) continue;
     if (ambiguousGroups.has(groupIndex) && !confirmedRetryGroups.has(groupIndex) && groupIndex !== interruptedGroup) {
       blockedByOldAmbiguity = true;
       continue;
     }
     if (confirmedRetryGroups.has(groupIndex) && interruptedGroup !== groupIndex) ambiguousGroups.add(groupIndex);
-    const interruptedGroupBeforeRequest = interruptedGroup;
-    const media = batch.map((chapter, position) => {
-      const record = records[chapter.index];
-      if (!record) throw new BookMergeError("invalid", "Chapter audio record is missing");
-      return {
-        record,
-        item: InputMediaBuilder.audio(new InputFile(record.fileId), {
-          title: truncateCodePoints(chapter.title, 64),
-          performer: truncateCodePoints(book.title, 64),
-          ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
-        }),
-      };
-    });
-    if (!interruptedRetryConfirmed && !confirmedRetryGroups.has(groupIndex)) ambiguousGroups.delete(groupIndex);
-    book.telegramChapterAudioAmbiguousGroups = ambiguousGroups.size > 0 ? [...ambiguousGroups].sort((left, right) => left - right) : undefined;
-    book.telegramChapterAudioInFlightGroup = groupIndex;
-    saveBook(book);
-    try {
-      flushBookProgressState(true);
-    } catch (error) {
-      ambiguousGroups.delete(groupIndex);
-      delete book.telegramChapterAudioInFlightGroup;
-      book.telegramChapterAudioAmbiguousGroups = ambiguousGroups.size > 0 ? [...ambiguousGroups].sort((left, right) => left - right) : undefined;
+    let items = mediaGroups.get(groupIndex);
+    if (!items) {
+      book.telegramChapterAudioInFlightGroup = groupIndex;
       saveBook(book);
       try {
         flushBookProgressState(true);
-      } catch (persistError) {
-        logger.error("[BookMerge] Could not persist retry checkpoint after flush failure", persistError);
+      } catch (error) {
+        if (interruptedGroup === undefined && !interruptedRetryConfirmed && !interruptedWasAmbiguous && !confirmedRetryGroups.has(groupIndex)) {
+          delete book.telegramChapterAudioInFlightGroup;
+          saveBook(book);
+          throw new BookMergeError("failed", error instanceof Error ? error.message : "Could not checkpoint audio group");
+        }
+        throw new BookMergeError("ambiguous", error instanceof Error ? error.message : "Could not checkpoint audio group");
       }
-      if (interruptedGroupBeforeRequest !== groupIndex) {
-        throw new BookMergeError("failed", error instanceof Error ? error.message : "Could not checkpoint audio group");
+      try {
+        items = await buildMediaGroup(book, batch, records, groupIndex);
+      } catch (error) {
+        const preserveAmbiguity = interruptedRetryConfirmed || interruptedWasAmbiguous || confirmedRetryGroups.has(groupIndex) || ambiguousGroups.has(groupIndex);
+        if (!preserveAmbiguity && error instanceof BookMergeError && error.kind === "invalid") {
+          delete book.telegramChapterAudioInFlightGroup;
+          book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+          saveBook(book);
+          try {
+            flushBookProgressState(true);
+          } catch (persistError) {
+            book.telegramChapterAudioInFlightGroup = groupIndex;
+            ambiguousGroups.add(groupIndex);
+            book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+            saveBook(book);
+            logger.error("[BookMerge] Could not persist pre-send media failure checkpoint", persistError);
+            throw new BookMergeError("ambiguous", persistError instanceof Error ? persistError.message : "Could not checkpoint unavailable media");
+          }
+          throw new BookMergeError("failed", error.message);
+        }
+        ambiguousGroups.add(groupIndex);
+        book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+        saveBook(book);
+        try {
+          flushBookProgressState(true);
+        } catch (persistError) {
+          logger.error("[BookMerge] Could not persist manual recovery block for unavailable media", persistError);
+        }
+        throw error;
       }
-      failedBeforeSend = true;
-      break;
+      mediaGroups.set(groupIndex, items);
     }
+    if (!interruptedRetryConfirmed && !confirmedRetryGroups.has(groupIndex)) ambiguousGroups.delete(groupIndex);
+    book.telegramChapterAudioAmbiguousGroups = ambiguousGroups.size > 0 ? [...ambiguousGroups].sort((left, right) => left - right) : undefined;
     const sendGroup = async (): Promise<void> => {
-      if (media.length === 1) {
+      if (items.length === 1) {
         const chapter = batch[0];
-        const item = media[0];
+        const item = items[0];
         if (!chapter || !item) throw new BookMergeError("invalid", "Single chapter audio is missing");
-        await api.sendAudio(book.chatId, new InputFile(item.record.fileId), {
+        await api.sendAudio(book.chatId, item.media, {
           message_thread_id: book.threadId,
           title: truncateCodePoints(chapter.title, 64),
           performer: truncateCodePoints(book.title, 64),
           caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }),
         });
       } else {
-        await api.sendMediaGroup(book.chatId, media.map(({ item }) => item), { message_thread_id: book.threadId });
+        await api.sendMediaGroup(book.chatId, items, { message_thread_id: book.threadId });
       }
     };
     try {
@@ -134,16 +186,25 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
       if (isDefiniteTelegramRejection(error)) {
         const explicitRetry = confirmedRetryGroups.has(groupIndex);
         if (explicitRetry) {
-          ambiguousGroups.delete(groupIndex);
-          delete book.telegramChapterAudioInFlightGroup;
+          book.telegramChapterAudioInFlightGroup = groupIndex;
+          ambiguousGroups.add(groupIndex);
+          book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+          book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
+          saveBook(book);
+          try {
+            flushBookProgressState(true);
+          } catch (persistError) {
+            logger.error("[BookMerge] Could not persist rejected confirmed retry marker", persistError);
+            throw new BookMergeError("ambiguous", persistError instanceof Error ? persistError.message : "Could not checkpoint rejected audio retry");
+          }
+          failedGroup = groupIndex;
+          break;
         } else {
           delete book.telegramChapterAudioInFlightGroup;
           ambiguousGroups.delete(groupIndex);
         }
         book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
-        book.telegramChapterAudioAmbiguousGroups = explicitRetry
-          ? [...ambiguousGroups].sort((left, right) => left - right)
-          : ambiguousGroups.size > 0 ? [...ambiguousGroups].sort((left, right) => left - right) : [];
+        book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
         saveBook(book);
         try {
           flushBookProgressState(true);
@@ -168,13 +229,13 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
       } catch (persistError) {
         logger.error("[BookMerge] Could not persist ambiguous audio group", persistError);
       }
-      ambiguityDuringRun = true;
-      break;
+      throw new BookMergeError("ambiguous", error instanceof Error ? error.message : "Some Telegram delivery outcomes are unknown");
     }
     sentGroups.add(groupIndex);
     ambiguousGroups.delete(groupIndex);
     book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
-    book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+    book.telegramChapterAudioAmbiguousGroups =
+      ambiguousGroups.size > 0 ? [...ambiguousGroups].sort((left, right) => left - right) : undefined;
     delete book.telegramChapterAudioInFlightGroup;
     saveBook(book);
     try {
@@ -182,26 +243,38 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
     } catch (error) {
       // The pre-request in-flight checkpoint remains durable; recovery treats it as ambiguous.
       sentGroups.delete(groupIndex);
+      ambiguousGroups.add(groupIndex);
       book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
       book.telegramChapterAudioInFlightGroup = groupIndex;
-      ambiguousGroups.add(groupIndex);
       book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
       saveBook(book);
       try {
         flushBookProgressState(true);
       } catch (persistError) {
         logger.error("[BookMerge] Could not persist ambiguous sent audio checkpoint", persistError);
+        if (confirmedRetryGroups.has(groupIndex)) {
+          book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
+          book.telegramChapterAudioInFlightGroup = groupIndex;
+          book.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
+          saveBook(book);
+          try {
+            flushBookProgressState(true);
+          } catch (retryPersistError) {
+            logger.error("[BookMerge] Could not persist fail-closed confirmed retry state", retryPersistError);
+          }
+        }
       }
       throw new BookMergeError("ambiguous", error instanceof Error ? error.message : "Could not checkpoint sent audio group");
     }
   }
-  if (ambiguityDuringRun || blockedByOldAmbiguity) {
-    throw new BookMergeError("ambiguous", "Some Telegram delivery outcomes are unknown");
-  }
-  if (failedBeforeSend) throw new BookMergeError("failed", "Could not checkpoint audio group");
+  if (ambiguousGroups.size === 0) book.telegramChapterAudioAmbiguousGroups = [];
   if (failedGroup !== undefined) {
     throw new BookMergeError("failed", "Telegram rejected audio group");
   }
+  if (ambiguousGroups.size > 0 || book.telegramChapterAudioInFlightGroup !== undefined || blockedByOldAmbiguity) {
+    throw new BookMergeError("ambiguous", "Some Telegram delivery outcomes are unknown");
+  }
+  return { complete: true };
 }
 
 function isDefiniteTelegramRejection(error: unknown): boolean {

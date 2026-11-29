@@ -1,11 +1,13 @@
 import type { Context } from "grammy";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { handleBookCallback } from "../../src/book/callbacks.js";
-import { saveBook, resetBookProgressState, getBook, initBookProgressState, flushBookProgressState } from "../../src/book/progress.js";
+import { saveBook, resetBookProgressState, getBook, initBookProgressState, flushBookProgressState, getBookDataDir } from "../../src/book/progress.js";
 import { mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
 import * as telegramAudioMerge from "../../src/book/telegram-audio-merge.js";
+import * as chapterDelivery from "../../src/book/chapter-delivery.js";
 import { t } from "../../src/i18n/index.js";
 import fsSync from "node:fs";
+import path from "node:path";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../../src/tts/selection.js";
 
 vi.mock("../../src/book/samples.js", () => ({
@@ -22,15 +24,17 @@ vi.mock("../../src/book/flow.js", () => ({
   reserveBookFlow: vi.fn().mockReturnValue(new AbortController()),
   releaseBookFlowReservation: vi.fn(),
   runReservedBookFlow: vi.fn().mockResolvedValue(undefined),
+  publishBookAlbums: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { runBookFlow, abortBookFlow, reserveBookFlow, releaseBookFlowReservation, runReservedBookFlow } from "../../src/book/flow.js";
+import { runBookFlow, abortBookFlow, reserveBookFlow, releaseBookFlowReservation, runReservedBookFlow, publishBookAlbums } from "../../src/book/flow.js";
 
 describe("book callbacks", () => {
   beforeEach(() => {
     resetBookProgressState();
     vi.mocked(reserveBookFlow).mockReturnValue(new AbortController());
     vi.mocked(runReservedBookFlow).mockResolvedValue(undefined);
+    vi.mocked(publishBookAlbums).mockResolvedValue(undefined);
     vi.mocked(getSamplesStatus).mockResolvedValue({ userId: 42, sentVoices: [], missingVoices: [] });
     vi.mocked(ensureVoiceSamplesSent).mockResolvedValue({
       sent: ["Kore"],
@@ -869,5 +873,452 @@ describe("book callbacks", () => {
     // Skip
     await handleBookCallback(makeContext("book:b1:skip", 42));
     expect(getBook("b1")?.nextChapterIndex).toBe(1);
+  });
+
+  it("persists translated chapter retry prompt message_id across store reload, accepts exact prompt id, and rejects wrong id/thread/user", async () => {
+    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-tr-retry-${process.pid}.json`;
+    initBookProgressState(statePath);
+    const book = {
+      id: "b-tr-retry", chatId: 100, threadId: 200, userId: 42,
+      title: "My Book", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" as const }],
+      nextChapterIndex: 1, awaitingContinue: false, status: "done" as const,
+      postVoicingTranslationEnabled: true,
+      menuMessageId: 10,
+      translatedChapters: {
+        0: {
+          language: "ru",
+          model: { providerID: "p", modelID: "m" },
+          sourceHash: "hash",
+          state: "delivery_ambiguous" as const,
+          retryConfirmationRequired: true,
+          inFlightGroup: 0,
+          ambiguousGroups: [0],
+        },
+      },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+
+    const dir = getBookDataDir(book.id);
+    fsSync.mkdirSync(path.join(dir, "chapters"), { recursive: true });
+    fsSync.writeFileSync(path.join(dir, "chapters", "chapter-0.txt"), "Chapter 1 text content", "utf8");
+
+    try {
+      // 1. Trigger retry prompt via translate_chapter:0
+      const promptCtx = makeContext("book:b-tr-retry:translate_chapter:0");
+      Object.assign(promptCtx.callbackQuery, { message: { message_id: 10, chat: { id: 100 }, message_thread_id: 200 } });
+      const sendMessage = vi.fn().mockResolvedValue({ message_id: 8881 });
+      Object.assign(promptCtx.api, { sendMessage });
+
+      await handleBookCallback(promptCtx);
+
+      expect(sendMessage).toHaveBeenCalledWith(100, expect.stringContaining("Chapter 1"), expect.objectContaining({
+        message_thread_id: 200,
+        reply_markup: expect.anything(),
+      }));
+
+      // Reload store from disk to verify prompt message_id was durably written together with ambiguous sentinel
+      resetBookProgressState();
+      initBookProgressState(statePath);
+      const reloaded = getBook("b-tr-retry");
+      expect(reloaded?.translationRetryPromptMessageIds?.[0]).toBe(8881);
+      expect(reloaded?.translatedChapters?.[0]?.retryConfirmationRequired).toBe(true);
+
+      // 2. Reject wrong user (999)
+      const wrongUserCtx = makeContext("book:b-tr-retry:translated_retry_confirm:0", 999, 200, 8881, 100);
+      await handleBookCallback(wrongUserCtx);
+      expect(wrongUserCtx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: t("book.not_your_book"), show_alert: true }));
+
+      // 3. Reject wrong thread (999)
+      const wrongThreadCtx = makeContext("book:b-tr-retry:translated_retry_confirm:0", 42, 999, 8881, 100);
+      await handleBookCallback(wrongThreadCtx);
+      expect(wrongThreadCtx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: t("book.translation.action_unavailable"), show_alert: true }));
+
+      // 4. Reject wrong message id (9999)
+      const wrongMsgCtx = makeContext("book:b-tr-retry:translated_retry_confirm:0", 42, 200, 9999, 100);
+      await handleBookCallback(wrongMsgCtx);
+      expect(wrongMsgCtx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: t("book.translation.action_unavailable"), show_alert: true }));
+
+      // 5. Accept exact prompt id (8881)
+      const deliverSpy = vi.spyOn(chapterDelivery, "deliverTranslatedChapterAudio").mockResolvedValueOnce(undefined);
+      const exactCtx = makeContext("book:b-tr-retry:translated_retry_confirm:0", 42, 200, 8881, 100);
+      const exactSend = vi.fn().mockResolvedValue({ message_id: 9001 });
+      Object.assign(exactCtx.api, { sendMessage: exactSend });
+
+      await handleBookCallback(exactCtx);
+
+      expect(exactCtx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: t("book.translation.retry_confirmed") }));
+      expect(deliverSpy).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ chapterIndex: 0, confirmedRetry: true }));
+      deliverSpy.mockRestore();
+    } finally {
+      fsSync.rmSync(dir, { recursive: true, force: true });
+      try { fsSync.unlinkSync(statePath); } catch {}
+    }
+  });
+
+  it("stores prompt message_id in catch path when translation action encounters ambiguous send failure", async () => {
+    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-catch-retry-${process.pid}.json`;
+    initBookProgressState(statePath);
+    const book = {
+      id: "b-catch-retry", chatId: 100, threadId: 200, userId: 42,
+      title: "My Book", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" as const }],
+      nextChapterIndex: 1, awaitingContinue: false, status: "done" as const,
+      postVoicingTranslationEnabled: true,
+      menuMessageId: 10,
+      translatedChapters: {
+        0: {
+          language: "ru",
+          model: { providerID: "p", modelID: "m" },
+          sourceHash: "hash",
+          state: "complete" as const,
+          retryConfirmationRequired: false,
+        },
+      },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+
+    const dir = getBookDataDir(book.id);
+    fsSync.mkdirSync(path.join(dir, "chapters"), { recursive: true });
+    fsSync.writeFileSync(path.join(dir, "chapters", "chapter-0.txt"), "Chapter text content", "utf8");
+
+    try {
+      // deliverTranslatedChapterAudio fails and sets retryConfirmationRequired: true in book state
+      const deliverSpy = vi.spyOn(chapterDelivery, "deliverTranslatedChapterAudio").mockImplementation(async (_api, b) => {
+        b.translatedChapters = {
+          ...(b.translatedChapters ?? {}),
+          0: {
+            language: "ru",
+            model: { providerID: "p", modelID: "m" },
+            sourceHash: "hash",
+            state: "delivery_ambiguous" as const,
+            retryConfirmationRequired: true,
+            inFlightGroup: 0,
+            ambiguousGroups: [0],
+          },
+        };
+        saveBook(b);
+        throw new Error("Telegram timeout");
+      });
+
+      const ctx = makeContext("book:b-catch-retry:translate_chapter:0");
+      Object.assign(ctx.callbackQuery, { message: { message_id: 10, chat: { id: 100 }, message_thread_id: 200 } });
+      const sendMessage = vi.fn().mockResolvedValue({ message_id: 8882 });
+      Object.assign(ctx.api, { sendMessage });
+
+      await handleBookCallback(ctx);
+
+      expect(sendMessage).toHaveBeenCalledWith(100, expect.stringContaining("Chapter 1"), expect.objectContaining({
+        message_thread_id: 200,
+        reply_markup: expect.anything(),
+      }));
+
+      // Reload store from disk
+      resetBookProgressState();
+      initBookProgressState(statePath);
+      const reloaded = getBook("b-catch-retry");
+      expect(reloaded?.translationRetryPromptMessageIds?.[0]).toBe(8882);
+      expect(reloaded?.translatedChapters?.[0]?.retryConfirmationRequired).toBe(true);
+      deliverSpy.mockRestore();
+    } finally {
+      fsSync.rmSync(dir, { recursive: true, force: true });
+      try { fsSync.unlinkSync(statePath); } catch {}
+    }
+  });
+
+  it("preserves in-memory prompt message_id and ambiguous markers if persistence flush fails", async () => {
+    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-flush-fail-${process.pid}.json`;
+    initBookProgressState(statePath);
+    const book = {
+      id: "b-flush-fail", chatId: 100, threadId: 200, userId: 42,
+      title: "My Book", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" as const }],
+      nextChapterIndex: 1, awaitingContinue: false, status: "done" as const,
+      postVoicingTranslationEnabled: true,
+      menuMessageId: 10,
+      translatedChapters: {
+        0: {
+          language: "ru",
+          model: { providerID: "p", modelID: "m" },
+          sourceHash: "hash",
+          state: "delivery_ambiguous" as const,
+          retryConfirmationRequired: true,
+          inFlightGroup: 0,
+          ambiguousGroups: [0],
+        },
+      },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+
+    const renameSync = fsSync.renameSync;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath) === statePath) throw new Error("disk full");
+      return renameSync(oldPath, newPath);
+    });
+
+    const ctx = makeContext("book:b-flush-fail:translate_chapter:0");
+    Object.assign(ctx.callbackQuery, { message: { message_id: 10, chat: { id: 100 }, message_thread_id: 200 } });
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 8883 });
+    Object.assign(ctx.api, { sendMessage });
+
+    await handleBookCallback(ctx);
+
+    const inMemoryBook = getBook("b-flush-fail");
+    // Prompt message ID should still be stored in memory
+    expect(inMemoryBook?.translationRetryPromptMessageIds?.[0]).toBe(8883);
+    // Ambiguous markers must NOT be cleared
+    expect(inMemoryBook?.translatedChapters?.[0]?.retryConfirmationRequired).toBe(true);
+    expect(inMemoryBook?.translatedChapters?.[0]?.state).toBe("delivery_ambiguous");
+    expect(inMemoryBook?.translatedChapters?.[0]?.inFlightGroup).toBe(0);
+    expect(inMemoryBook?.translatedChapters?.[0]?.ambiguousGroups).toEqual([0]);
+
+    vi.restoreAllMocks();
+    try { fsSync.unlinkSync(statePath); } catch {}
+  });
+
+  it("allows full-book translationEnabled=true to confirm retry for failed/paused chapter without rejecting due to postVoicingTranslationEnabled", async () => {
+    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-full-retry-${process.pid}.json`;
+    initBookProgressState(statePath);
+    const book = {
+      id: "b-full-retry", chatId: 100, threadId: 200, userId: 42,
+      title: "Full Translation Book", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [
+        { index: 0, title: "Chapter 1", charCount: 30, status: "failed" as const },
+        { index: 1, title: "Chapter 2", charCount: 30, status: "pending" as const },
+      ],
+      nextChapterIndex: 0, awaitingContinue: true, status: "paused" as const,
+      translationEnabled: true,
+      postVoicingTranslationEnabled: false,
+      translationRetryPromptMessageIds: { 0: 7771 },
+      translatedChapters: {
+        0: {
+          language: "ru",
+          model: { providerID: "p", modelID: "m" },
+          sourceHash: "hash",
+          state: "delivery_ambiguous" as const,
+          retryConfirmationRequired: true,
+          inFlightGroup: 0,
+          ambiguousGroups: [0],
+        },
+      },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+
+    const dir = getBookDataDir(book.id);
+    fsSync.mkdirSync(path.join(dir, "chapters"), { recursive: true });
+    fsSync.writeFileSync(path.join(dir, "chapters", "chapter-0.txt"), "Full translation chapter 1", "utf8");
+
+    try {
+      const deliverSpy = vi.spyOn(chapterDelivery, "deliverTranslatedChapterAudio").mockResolvedValueOnce(undefined);
+      const exactCtx = makeContext("book:b-full-retry:translated_retry_confirm:0", 42, 200, 7771, 100);
+      const exactSend = vi.fn().mockResolvedValue({ message_id: 9002 });
+      Object.assign(exactCtx.api, { sendMessage: exactSend });
+
+      await handleBookCallback(exactCtx);
+
+      expect(exactCtx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: t("book.translation.retry_confirmed") }));
+      expect(deliverSpy).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ chapterIndex: 0, confirmedRetry: true }));
+
+      const updated = getBook("b-full-retry");
+      expect(updated?.chapters[0]?.status).toBe("done");
+      expect(updated?.nextChapterIndex).toBe(1);
+      deliverSpy.mockRestore();
+    } finally {
+      fsSync.rmSync(dir, { recursive: true, force: true });
+      try { fsSync.unlinkSync(statePath); } catch {}
+    }
+  });
+
+  it("persists translated album retry prompt message_id across reload and preserves ambiguity fields", async () => {
+    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-album-retry-${process.pid}.json`;
+    initBookProgressState(statePath);
+    const book = {
+      id: "b-album-retry", chatId: 100, threadId: 200, userId: 42,
+      title: "My Album Book", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" as const }],
+      nextChapterIndex: 1, awaitingContinue: false, status: "done" as const,
+      postVoicingTranslationEnabled: true,
+      translationEnabled: false,
+      menuMessageId: 10,
+      translatedAlbumPhase: "translated_album_delivery_ambiguous" as const,
+      translatedAudioRetryConfirmationRequired: true,
+      translatedAudioInFlightGroup: 0,
+      translatedAudioAmbiguousGroups: [0],
+      translatedChapters: {
+        0: {
+          language: "ru",
+          model: { providerID: "p", modelID: "m" },
+          sourceHash: "hash",
+          state: "complete" as const,
+          audioPath: "/fake/path.ogg",
+        },
+      },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+
+    const ctx = makeContext("book:b-album-retry:translate_remaining");
+    Object.assign(ctx.callbackQuery, { message: { message_id: 10, chat: { id: 100 }, message_thread_id: 200 } });
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 8884 });
+    Object.assign(ctx.api, { sendMessage });
+
+    await handleBookCallback(ctx);
+
+    expect(sendMessage).toHaveBeenCalledWith(100, t("book.translation.album_retry_prompt"), expect.objectContaining({
+      message_thread_id: 200,
+      reply_markup: expect.anything(),
+    }));
+
+    // Reload store from disk
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const reloaded = getBook("b-album-retry");
+    expect(reloaded?.translationAlbumRetryPromptMessageId).toBe(8884);
+    expect(reloaded?.translatedAudioInFlightGroup).toBe(0);
+    expect(reloaded?.translatedAudioAmbiguousGroups).toEqual([0]);
+
+    // Confirm album retry from exact message_id 8884
+    const confirmCtx = makeContext("book:b-album-retry:translated_album_retry_confirm", 42, 200, 8884, 100);
+    await handleBookCallback(confirmCtx);
+    expect(confirmCtx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: t("book.translation.retry_confirmed") }));
+
+    try { fsSync.unlinkSync(statePath); } catch {}
+  });
+
+  it("finalizes the translated album when the post-delivery notification fails", async () => {
+    const book = {
+      id: "b-notification-failure", chatId: 100, threadId: 200, userId: 42,
+      title: "Notification Book", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" as const }],
+      nextChapterIndex: 0, awaitingContinue: false, status: "done" as const,
+      translationEnabled: true, menuMessageId: 10, translationRetryPromptMessageIds: { 0: 999 },
+      translatedChapters: { 0: { language: "ru", model: { providerID: "p", modelID: "m" }, sourceHash: "hash", state: "delivery_ambiguous", retryConfirmationRequired: true } },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    const dir = getBookDataDir(book.id);
+    fsSync.mkdirSync(path.join(dir, "chapters"), { recursive: true });
+    fsSync.writeFileSync(path.join(dir, "chapters", "chapter-0.txt"), "Chapter text", "utf8");
+    const delivered = vi.spyOn(chapterDelivery, "deliverTranslatedChapterAudio").mockImplementation(async (_api, currentBook) => {
+      currentBook.translatedChapters = { 0: { language: "ru", model: { providerID: "p", modelID: "m" }, sourceHash: "hash", state: "complete", audioPath: "/audio.ogg" } };
+    });
+    const ctx = makeContext(`book:${book.id}:translated_retry_confirm:0`, 42, 200, 999, 100);
+    const sendMessage = vi.fn().mockRejectedValue(new Error("Telegram notification failed"));
+    Object.assign(ctx.api, { sendMessage });
+
+    try {
+      await handleBookCallback(ctx);
+      expect(delivered).toHaveBeenCalledOnce();
+      expect(publishBookAlbums).toHaveBeenCalledOnce();
+      expect(getBook(book.id)?.translatedChapters?.[0]?.state).toBe("complete");
+    } finally {
+      delivered.mockRestore();
+      fsSync.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("restores a stable book status after a confirmed translated retry fails", async () => {
+    const book = {
+      id: "b-retry-failure", chatId: 100, threadId: 200, userId: 42,
+      title: "Retry Book", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 20, status: "done" as const }],
+      nextChapterIndex: 1, awaitingContinue: false, status: "done" as const,
+      postVoicingTranslationEnabled: true,
+      menuMessageId: 10,
+      translationRetryPromptMessageIds: { 0: 777 },
+      translatedChapters: { 0: { language: "ru" as const, model: { providerID: "p", modelID: "m" }, sourceHash: "hash", state: "delivery_ambiguous" as const, retryConfirmationRequired: true, inFlightGroup: 0, ambiguousGroups: [0] } },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    const dir = getBookDataDir(book.id);
+    fsSync.mkdirSync(path.join(dir, "chapters"), { recursive: true });
+    fsSync.writeFileSync(path.join(dir, "chapters", "chapter-0.txt"), "Chapter 1 text", "utf8");
+    vi.spyOn(chapterDelivery, "deliverTranslatedChapterAudio").mockRejectedValueOnce(new Error("Telegram rejected"));
+    const confirm = makeContext(`book:${book.id}:translated_retry_confirm:0`, 42, 200, 777, 100);
+    const retryPromptSend = vi.fn().mockResolvedValue({ message_id: 778 });
+    Object.assign(confirm.api, { sendMessage: retryPromptSend });
+
+    await handleBookCallback(confirm);
+
+    expect(getBook(book.id)?.status).toBe("done");
+    expect(getBook(book.id)?.translatedChapters?.[0]?.retryConfirmationRequired).toBe(true);
+    expect(getBook(book.id)?.translationRetryPromptMessageIds?.[0]).toBe(778);
+
+    const next = makeContext(`book:${book.id}:translated_retry_confirm:0`, 42, 200, 778, 100);
+    Object.assign(next.api, { sendMessage: vi.fn().mockResolvedValue({ message_id: 779 }) });
+    await handleBookCallback(next);
+    expect(chapterDelivery.deliverTranslatedChapterAudio).toHaveBeenCalledTimes(2);
+    expect(next.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ text: t("book.translation.retry_confirmed") }));
+  });
+
+  it("restores stable status when a confirmed translated album retry fails", async () => {
+    const book = {
+      id: "b-album-retry-failure", chatId: 100, threadId: 200, userId: 42,
+      title: "Album Retry", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 20, status: "done" as const }],
+      nextChapterIndex: 1, awaitingContinue: false, status: "done" as const,
+      menuMessageId: 10, translationAlbumRetryPromptMessageId: 777,
+      translatedAlbumPhase: "translated_album_delivery_ambiguous" as const,
+      translatedAudioRetryConfirmationRequired: true,
+      translatedAudioInFlightGroup: 0,
+      translatedAudioAmbiguousGroups: [0],
+      translatedChapters: { 0: { language: "ru" as const, model: { providerID: "p", modelID: "m" }, sourceHash: "hash", state: "complete" as const, audioPath: "/fake.ogg" } },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    vi.mocked(publishBookAlbums).mockRejectedValueOnce(new Error("album rejection"));
+    const ctx = makeContext(`book:${book.id}:translated_album_retry_confirm`, 42, 200, 777, 100);
+
+    await handleBookCallback(ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(getBook(book.id)?.translatedAudioRetryConfirmationRequired).toBe(true);
+    expect(getBook(book.id)?.translatedAudioInFlightGroup).toBe(0);
+    expect(getBook(book.id)?.translatedAudioAmbiguousGroups).toEqual([0]);
+  });
+
+  it("does not resend a chapter after delivery metadata persistence fails", async () => {
+    const book = {
+      id: "b-metadata-persistence", chatId: 100, threadId: 200, userId: 42,
+      title: "Metadata Book", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" as const }],
+      nextChapterIndex: 0, awaitingContinue: false, status: "done" as const,
+      postVoicingTranslationEnabled: true, chapterAudioMessageIds: { 0: 1001 }, menuMessageId: 10, updatedAt: Date.now(),
+    };
+    saveBook(book);
+    const dir = getBookDataDir(book.id);
+    fsSync.mkdirSync(path.join(dir, "chapters"), { recursive: true });
+    fsSync.writeFileSync(path.join(dir, "chapters", "chapter-0.txt"), "Chapter text", "utf8");
+    const delivered = vi.spyOn(chapterDelivery, "deliverTranslatedChapterAudio").mockImplementation(async (_api, currentBook) => {
+      currentBook.translatedChapters = { 0: { language: "ru", model: { providerID: "p", modelID: "m" }, sourceHash: "hash", state: "complete", audioPath: "/audio.ogg" } };
+    });
+    const ctx = makeContext(`book:${book.id}:translate_chapter:0`, 42, 200, 1001, 100);
+    const renameSync = fsSync.renameSync;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp")) throw new Error("disk full");
+      return renameSync(oldPath, newPath);
+    });
+    const sendMessage = vi.fn().mockRejectedValue(new Error("Telegram notification failed"));
+    Object.assign(ctx.api, { sendMessage });
+
+    try {
+      await handleBookCallback(ctx);
+      expect(delivered).toHaveBeenCalledOnce();
+      expect(publishBookAlbums).not.toHaveBeenCalled();
+      expect(getBook(book.id)?.chapters[0]?.status).toBe("done");
+    } finally {
+      delivered.mockRestore();
+      vi.restoreAllMocks();
+      fsSync.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

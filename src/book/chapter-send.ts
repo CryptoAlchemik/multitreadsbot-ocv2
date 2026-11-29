@@ -252,8 +252,6 @@ async function sendChapterAudio(
     });
     if (!Number.isSafeInteger(sent.message_id) || typeof sent.audio?.file_id !== "string") {
       logger.warn(`[BookDelivery] Telegram response omitted audio metadata for "${audio.name}"`);
-      if (audio.isFullChapter) markChapterAudioIncomplete(book, chapterIndex);
-      return;
     }
     if (!audio.isFullChapter) {
       if (book.telegramChapterAudioState?.[chapterIndex]?.complete) return;
@@ -266,22 +264,17 @@ async function sendChapterAudio(
     };
     book.telegramChapterAudio = [
       ...(book.telegramChapterAudio ?? []).filter((item) => item.chapterIndex !== chapterIndex),
-      { chapterIndex, messageId: sent.message_id, fileId: sent.audio.file_id },
+      { chapterIndex, messageId: sent.message_id, ...(typeof sent.audio?.file_id === "string" ? { fileId: sent.audio.file_id } : {}) },
     ].sort((left, right) => left.chapterIndex - right.chapterIndex);
     const registry: Record<number, TelegramChapterAudioState> = { ...(book.telegramChapterAudioState ?? {}) };
-    registry[chapterIndex] = { complete: true, messageId: sent.message_id, fileId: sent.audio.file_id };
+    registry[chapterIndex] = { complete: true, messageId: sent.message_id, ...(typeof sent.audio?.file_id === "string" ? { fileId: sent.audio.file_id } : {}) };
     book.telegramChapterAudioState = registry;
     try {
       saveBook(book);
       flushBookProgressState(true);
     } catch (persistError) {
-      try {
-        markChapterAudioIncomplete(book, chapterIndex);
-      } catch (recoveryError) {
-        logger.error("[BookDelivery] Could not persist incomplete merge readiness after Telegram delivery", recoveryError);
-      }
-      logger.error("[BookDelivery] Chapter audio was sent but merge readiness could not be persisted", persistError);
-      throw new BookSynthesisError("Chapter audio was sent but its merge record could not be persisted", "TELEGRAM_SEND", undefined, persistError);
+      logger.error("[BookDelivery] Chapter audio was sent but delivery metadata could not be persisted; keeping success state in memory to avoid same-process resend", persistError);
+      return;
     }
   } catch (err) {
     logger.error(`[BookDelivery] Failed to send "${audio.name}"`, err);
