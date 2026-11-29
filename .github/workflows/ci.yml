@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - 'feat/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate (Node 20)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=2048
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - name: Verify dependency manifests are unchanged
+        run: git diff --exit-code -- package.json package-lock.json
+      - name: Prepare canonical MCP download root for tests
+        run: sudo install -d -o runner -g runner /var/opt/.mcp/mcp-telegram/downloads
+      - name: Prepare scratch directory and ffmpeg for tests
+        run: |
+          sudo install -d -o runner -g runner /var/opt/opencode-scratch
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - run: npm run build
+      - run: npm run lint
+      - name: Run full Vitest suite
+        if: always()
+        run: npm test -- --pool=forks --maxWorkers=2 --no-coverage
