@@ -1,7 +1,7 @@
 export interface TelegramAudioRecord {
   readonly chapterIndex: number;
   readonly messageId: number;
-  readonly fileId: string;
+  readonly fileId?: string;
 }
 
 export function validateTelegramAudioRecords(
@@ -11,7 +11,7 @@ export function validateTelegramAudioRecords(
 ): readonly TelegramAudioRecord[] | null {
   if (!records || records.length !== chapterCount) return null;
   for (const [index, record] of records.entries()) {
-    if (record.chapterIndex !== index || !record.fileId || !Number.isSafeInteger(record.messageId)) return null;
+    if (record.chapterIndex !== index || !Number.isSafeInteger(record.messageId)) return null;
     const state = states?.[index];
     if (state && (!state.complete || state.fileId !== record.fileId || state.messageId !== record.messageId)) return null;
     if (states && !state) return null;

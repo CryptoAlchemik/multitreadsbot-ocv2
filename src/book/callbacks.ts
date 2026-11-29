@@ -204,7 +204,8 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     } else if (action === "translated_retry_confirm") {
       const chapterIndex = Number(arg);
       const isAllowed = message.message_id === book.menuMessageId || message.message_id === book.translationRetryPromptMessageIds?.[chapterIndex];
-      if (!isAllowed || !book.translatedChapters?.[chapterIndex]?.retryConfirmationRequired || book.postVoicingTranslationEnabled !== true || book.translationEnabled === true) {
+      const isTranslationActive = book.translationEnabled === true || book.postVoicingTranslationEnabled === true;
+      if (!isAllowed || !book.translatedChapters?.[chapterIndex]?.retryConfirmationRequired || !isTranslationActive) {
         await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
         return true;
       }
@@ -215,14 +216,33 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       }
       book.translatedAudioRetryConfirmationRequired = false;
       book.translatedAlbumPhase = "publishing_translated_album";
+      const priorStatus = book.status;
+      const priorAwaitingContinue = book.awaitingContinue;
       book.status = "running";
       book.awaitingContinue = false;
       saveBook(book);
+      try {
+        flushBookProgressState(true);
+      } catch (flushError) {
+        logger.warn("[BookCallback] Failed to flush book progress after confirming translated album retry", flushError);
+      }
       await ctx.answerCallbackQuery({ text: t("book.translation.retry_confirmed") }).catch(() => {});
       const retryController = reserveBookFlow(book.id);
       if (!retryController) return true;
       void publishBookAlbums(ctx.api, book, retryController)
-        .catch((error: unknown) => logger.warn("[BookCallback] Confirmed translated album retry failed", error))
+        .catch((error: unknown) => {
+          logger.warn("[BookCallback] Confirmed translated album retry failed", error);
+          book.translatedAudioRetryConfirmationRequired = true;
+          book.translatedAlbumPhase = "translated_album_delivery_ambiguous";
+          book.status = priorStatus;
+          book.awaitingContinue = priorAwaitingContinue;
+          saveBook(book);
+          try {
+            flushBookProgressState(true);
+          } catch (flushError) {
+            logger.warn("[BookCallback] Failed to flush stable status after album retry", flushError);
+          }
+        })
         .finally(() => releaseBookFlowReservation(book.id, retryController));
       return true;
     }
@@ -454,6 +474,8 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         }
         void runReservedBookFlow(ctx.api, bookId, reservation)
           .finally(() => releaseBookFlowReservation(bookId, reservation));
+      } else if (book.translationEnabled && book.translatedChapters?.[book.nextChapterIndex]?.retryConfirmationRequired) {
+        await runTranslatedChapterAction(ctx, book, book.nextChapterIndex, false);
       } else if (!isBookFlowRunning(bookId)) {
         void runBookFlow(ctx.api, bookId);
       }
@@ -535,7 +557,24 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
 
 async function runTranslatedChapterAction(ctx: Context, book: StoredBookState, chapterIndex: number, confirmedRetry = false): Promise<void> {
   const chapter = book.chapters[chapterIndex];
-  if (!Number.isInteger(chapterIndex) || !chapter || chapter.status !== "done" || book.status !== "done") {
+  if (!Number.isInteger(chapterIndex) || !chapter) {
+    await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+    return;
+  }
+  const isPostVoicing = Boolean(book.postVoicingTranslationEnabled && !book.translationEnabled);
+  if (isPostVoicing) {
+    if (chapter.status !== "done" || book.status !== "done") {
+      await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+      return;
+    }
+  } else if (book.translationEnabled) {
+    const isAllowedBook = book.status === "done" || book.status === "paused";
+    const isAllowedChapter = chapter.status === "done" || chapter.status === "failed" || chapter.status === "pending";
+    if (!isAllowedBook || !isAllowedChapter) {
+      await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+      return;
+    }
+  } else {
     await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
     return;
   }
@@ -550,6 +589,11 @@ async function runTranslatedChapterAction(ctx: Context, book: StoredBookState, c
     if (prompt) {
       book.translationRetryPromptMessageIds = { ...(book.translationRetryPromptMessageIds ?? {}), [chapterIndex]: prompt.message_id };
       saveBook(book);
+      try {
+        flushBookProgressState(true);
+      } catch (flushError) {
+        logger.warn("[BookCallback] Failed to flush book progress after translation retry prompt", flushError);
+      }
     }
     await ctx.answerCallbackQuery().catch(() => {});
     return;
@@ -560,20 +604,60 @@ async function runTranslatedChapterAction(ctx: Context, book: StoredBookState, c
     return;
   }
   let completed = false;
+  const priorStatus = book.status;
+  const priorAwaitingContinue = book.awaitingContinue;
   try {
     await ctx.answerCallbackQuery().catch((error: unknown) => logger.debug("[BookCallback] Translation callback answer failed", error));
     const chapterText = await fs.readFile(`${getBookDataDir(book.id)}/chapters/chapter-${chapter.index}.txt`, "utf8");
     await deliverTranslatedChapterAudio(ctx.api, book, { chapterIndex, text: chapterText, signal: controller.signal, confirmedRetry });
     completed = true;
-    await ctx.api.sendMessage(book.chatId, t("book.translation.sent", { chapter: chapter.title }), { message_thread_id: book.threadId });
+    if (book.translationEnabled) {
+      chapter.status = "done";
+      if (book.nextChapterIndex === chapterIndex) {
+        book.nextChapterIndex = chapterIndex + 1;
+      }
+      saveBook(book);
+      try {
+        flushBookProgressState(true);
+      } catch (flushError) {
+        logger.warn("[BookCallback] Failed to flush book progress after completing chapter delivery", flushError);
+      }
+    }
+    await ctx.api.sendMessage(book.chatId, t("book.translation.sent", { chapter: chapter.title }), { message_thread_id: book.threadId })
+      .catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translated chapter delivery", notificationError));
+    if (book.translationEnabled && book.nextChapterIndex >= book.chapters.length) {
+      await publishBookAlbums(ctx.api, book, controller);
+    }
   } catch (error) {
     logger.warn("[BookCallback] Post-voicing translation failed", error);
+    if (confirmedRetry) {
+      book.status = priorStatus;
+      book.awaitingContinue = priorAwaitingContinue;
+      saveBook(book);
+      try {
+        flushBookProgressState(true);
+      } catch (flushError) {
+        logger.warn("[BookCallback] Failed to flush stable status after translated retry", flushError);
+      }
+    }
     const requiresConfirmation = Boolean(book.translatedChapters?.[chapterIndex]?.retryConfirmationRequired);
     if (requiresConfirmation) {
-      await ctx.api.sendMessage(book.chatId, t("book.translation.retry_prompt", { chapter: chapter.title }), {
+      const prompt = await ctx.api.sendMessage(book.chatId, t("book.translation.retry_prompt", { chapter: chapter.title }), {
         message_thread_id: book.threadId,
         reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:translated_retry_confirm:${chapterIndex}`),
-      }).catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translation retry", notificationError));
+      }).catch((notificationError: unknown) => {
+        logger.warn("[BookCallback] Could not notify translation retry", notificationError);
+        return undefined;
+      });
+      if (prompt) {
+        book.translationRetryPromptMessageIds = { ...(book.translationRetryPromptMessageIds ?? {}), [chapterIndex]: prompt.message_id };
+        saveBook(book);
+        try {
+          flushBookProgressState(true);
+        } catch (flushError) {
+          logger.warn("[BookCallback] Failed to flush book progress after translation retry prompt", flushError);
+        }
+      }
     } else {
       await ctx.api.sendMessage(book.chatId, t("book.translation.failed", { chapter: chapter.title }), { message_thread_id: book.threadId })
         .catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translation failure", notificationError));
@@ -606,7 +690,13 @@ async function runTranslatedRemainingAction(ctx: Context, book: StoredBookState)
       });
       if (prompt) {
         book.translationAlbumRetryPromptMessageId = prompt.message_id;
+        book.translatedAudioRetryConfirmationRequired = true;
         saveBook(book);
+        try {
+          flushBookProgressState(true);
+        } catch (flushError) {
+          logger.warn("[BookCallback] Failed to flush book progress after translated album retry prompt", flushError);
+        }
       }
       return;
     }
@@ -625,6 +715,11 @@ async function runTranslatedRemainingAction(ctx: Context, book: StoredBookState)
         if (prompt) {
           book.translationRetryPromptMessageIds = { ...(book.translationRetryPromptMessageIds ?? {}), [chapter.index]: prompt.message_id };
           saveBook(book);
+          try {
+            flushBookProgressState(true);
+          } catch (flushError) {
+            logger.warn("[BookCallback] Failed to flush book progress after translation retry prompt", flushError);
+          }
         }
         return;
       }
@@ -634,10 +729,22 @@ async function runTranslatedRemainingAction(ctx: Context, book: StoredBookState)
       } catch (error) {
         logger.warn("[BookCallback] Remaining-chapter translation stopped", error);
         if (book.translatedChapters?.[chapter.index]?.retryConfirmationRequired) {
-          await ctx.api.sendMessage(book.chatId, t("book.translation.retry_prompt", { chapter: chapter.title }), {
+          const prompt = await ctx.api.sendMessage(book.chatId, t("book.translation.retry_prompt", { chapter: chapter.title }), {
             message_thread_id: book.threadId,
             reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:translated_retry_confirm:${chapter.index}`),
-          }).catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translation retry", notificationError));
+          }).catch((notificationError: unknown) => {
+            logger.warn("[BookCallback] Could not notify translation retry", notificationError);
+            return undefined;
+          });
+          if (prompt) {
+            book.translationRetryPromptMessageIds = { ...(book.translationRetryPromptMessageIds ?? {}), [chapter.index]: prompt.message_id };
+            saveBook(book);
+            try {
+              flushBookProgressState(true);
+            } catch (flushError) {
+              logger.warn("[BookCallback] Failed to flush book progress after translation retry prompt", flushError);
+            }
+          }
         } else {
           await ctx.api.sendMessage(book.chatId, t("book.translation.failed", { chapter: chapter.title }), { message_thread_id: book.threadId })
             .catch((notificationError: unknown) => logger.warn("[BookCallback] Could not notify translation failure", notificationError));
@@ -666,9 +773,11 @@ async function performChapterAudioMerge(ctx: Context, book: StoredBookState, boo
     await ctx.answerCallbackQuery().catch(() => {});
     if (explicitRecovery) {
       const uncertain = new Set([...(book.telegramChapterAudioAmbiguousGroups ?? []), ...(book.telegramChapterAudioInFlightGroup === undefined ? [] : [book.telegramChapterAudioInFlightGroup])]);
-      await mergeDeliveredBookAudio(ctx.api, book, uncertain);
+      const result = await mergeDeliveredBookAudio(ctx.api, book, uncertain);
+      if (!result.complete) throw new BookMergeError("ambiguous", "Some Telegram delivery outcomes are unknown");
     } else {
-      await mergeDeliveredBookAudio(ctx.api, book);
+      const result = await mergeDeliveredBookAudio(ctx.api, book);
+      if (!result.complete) throw new BookMergeError("ambiguous", "Some Telegram delivery outcomes are unknown");
     }
     mergeSucceeded = true;
   } catch (error) {

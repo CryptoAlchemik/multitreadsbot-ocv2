@@ -39,7 +39,7 @@ export interface BookChapterProgress {
 export interface TelegramChapterAudio {
   readonly chapterIndex: number;
   readonly messageId: number;
-  readonly fileId: string;
+  readonly fileId?: string;
 }
 
 export interface TelegramChapterAudioState {

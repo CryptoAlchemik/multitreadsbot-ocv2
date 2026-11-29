@@ -30,11 +30,31 @@ const booksByThread = new Map<string, string>(); // "chatId:threadId" -> bookId
 let storagePath: string | null = null;
 let persistTimer: NodeJS.Timeout | null = null;
 const failedSafetyCheckpoints = new Map<string, Set<number>>();
+const safetyCheckpointSnapshots = new Map<string, Map<number, {
+  sentGroups: number[] | undefined;
+  ambiguousGroups: number[] | undefined;
+}>>();
+const failedFinalAlbumSafetyCheckpoints = new Set<string>();
 
-function rememberFailedSafetyCheckpoints(): void {
-  for (const [bookId, book] of booksById) {
+function rememberFailedSafetyCheckpoints(
+  books: ReadonlyMap<string, StoredBookState> = booksById,
+): void {
+  for (const [bookId, book] of books) {
+    if (book.finalAlbumPhase === "album_delivery_ambiguous" && !book.finalAlbumSentGroups?.length) {
+      failedFinalAlbumSafetyCheckpoints.add(bookId);
+    }
     const groups = failedSafetyCheckpoints.get(bookId) ?? new Set<number>();
-    if (book.telegramChapterAudioInFlightGroup !== undefined) groups.add(book.telegramChapterAudioInFlightGroup);
+    if (book.telegramChapterAudioInFlightGroup !== undefined)
+      {
+        const groupIndex = book.telegramChapterAudioInFlightGroup;
+        groups.add(groupIndex);
+        const snapshots = safetyCheckpointSnapshots.get(bookId) ?? new Map();
+        if (!snapshots.has(groupIndex)) snapshots.set(groupIndex, {
+          sentGroups: book.telegramChapterAudioSentGroups,
+          ambiguousGroups: book.telegramChapterAudioAmbiguousGroups,
+        });
+        safetyCheckpointSnapshots.set(bookId, snapshots);
+      }
     for (const [chapterIndex, chapter] of Object.entries(book.translatedChapters ?? {})) {
       if (chapter.inFlightGroup !== undefined) groups.add(Number(chapterIndex));
     }
@@ -43,28 +63,93 @@ function rememberFailedSafetyCheckpoints(): void {
   }
 }
 
+function preserveFailedSafetyCheckpoints(
+  books: ReadonlyMap<string, StoredBookState>,
+): Map<string, StoredBookState> {
+  return new Map(
+    [...books].map(([bookId, book]) => {
+      const protectedBook = { ...book };
+      if (failedFinalAlbumSafetyCheckpoints.has(bookId)) {
+        protectedBook.finalAlbumPhase = "album_delivery_ambiguous";
+        protectedBook.status = "paused";
+        protectedBook.awaitingContinue = true;
+        protectedBook.autoContinue = false;
+      }
+      const ambiguousGroups = new Set(protectedBook.telegramChapterAudioAmbiguousGroups ?? []);
+      for (const groupIndex of failedSafetyCheckpoints.get(bookId) ?? []) {
+        protectedBook.telegramChapterAudioInFlightGroup = groupIndex;
+        ambiguousGroups.add(groupIndex);
+        const safetySnapshot = safetyCheckpointSnapshots.get(bookId)?.get(groupIndex);
+        if (safetySnapshot) {
+          const sentGroups = new Set(safetySnapshot.sentGroups ?? []);
+          sentGroups.delete(groupIndex);
+          protectedBook.telegramChapterAudioSentGroups = [...sentGroups].sort(
+            (left, right) => left - right,
+          );
+          for (const ambiguousGroup of safetySnapshot.ambiguousGroups ?? []) {
+            ambiguousGroups.add(ambiguousGroup);
+          }
+        }
+      }
+      if (ambiguousGroups.size > 0)
+        protectedBook.telegramChapterAudioAmbiguousGroups = [...ambiguousGroups].sort(
+          (left, right) => left - right,
+        );
+      return [bookId, protectedBook];
+    }),
+  );
+}
+
 function threadKey(chatId: number, threadId: number): string {
   return `${chatId}:${threadId}`;
 }
 
-function writeStateNow(critical = false): boolean {
+function writeStateNow(critical = false): Map<string, StoredBookState> | false {
   if (!storagePath) {
     if (critical) throw new Error("Book progress storage is not initialized");
     return false;
   }
 
-  const state: PersistedState = {
-    books: Object.fromEntries(booksById),
-  };
+  const snapshot = preserveFailedSafetyCheckpoints(booksById);
+  const state: PersistedState = { books: Object.fromEntries(snapshot) };
   const tmpPath = `${storagePath}.tmp`;
 
   try {
     fs.mkdirSync(path.dirname(storagePath), { recursive: true });
     fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
     fs.renameSync(tmpPath, storagePath);
-    return true;
+    return snapshot;
   } catch (error) {
-    if (critical) rememberFailedSafetyCheckpoints();
+    if (critical)
+      rememberFailedSafetyCheckpoints(
+        preserveFailedSafetyCheckpoints(new Map(Object.entries(state.books))),
+      );
+    if (critical) {
+      for (const [bookId, book] of Object.entries(state.books)) {
+        const groupIndex = book.telegramChapterAudioInFlightGroup;
+        if (groupIndex === undefined) continue;
+        const sentGroups = new Set(book.telegramChapterAudioSentGroups ?? []);
+        sentGroups.delete(groupIndex);
+        const ambiguousGroups = new Set(book.telegramChapterAudioAmbiguousGroups ?? []);
+        ambiguousGroups.add(groupIndex);
+        for (const safetyGroup of failedSafetyCheckpoints.get(bookId) ?? []) {
+          ambiguousGroups.add(safetyGroup);
+        }
+        const snapshots = safetyCheckpointSnapshots.get(bookId) ?? new Map();
+        snapshots.set(groupIndex, {
+          sentGroups: [...sentGroups].sort((left, right) => left - right),
+          ambiguousGroups: [...ambiguousGroups].sort((left, right) => left - right),
+        });
+        safetyCheckpointSnapshots.set(bookId, snapshots);
+      }
+    }
+    if (critical) {
+      for (const book of Object.values(state.books)) {
+        if (book.finalAlbumPhase === "publishing_final_album" || (book.finalAlbumPhase === "album_delivery_ambiguous" && !book.finalAlbumSentGroups?.length)) {
+          failedFinalAlbumSafetyCheckpoints.add(book.id);
+        }
+      }
+    }
     try {
       fs.rmSync(tmpPath, { force: true });
     } catch (cleanupError) {
@@ -96,7 +181,9 @@ export function initBookProgressState(filePath: string): void {
     booksByThread.clear();
   }
   storagePath = filePath;
-  failedSafetyCheckpoints.clear();
+    failedSafetyCheckpoints.clear();
+    safetyCheckpointSnapshots.clear();
+  failedFinalAlbumSafetyCheckpoints.clear();
 
   try {
     const raw = fs.readFileSync(filePath, "utf8");
@@ -123,7 +210,13 @@ export function initBookProgressState(filePath: string): void {
  * Single-line titles are restored here so pending chapters can be sent without a re-upload.
  */
 export function healStoredTitles(book: StoredBookState): StoredBookState {
-  if (!book.chapters) return { ...book, title: normalizeTitle(book.title ?? ""), translationEnabled: book.translationEnabled ?? false, translatedChapters: book.translatedChapters ?? {} };
+  if (!book.chapters)
+    return {
+      ...book,
+      title: normalizeTitle(book.title ?? ""),
+      translationEnabled: book.translationEnabled ?? false,
+      translatedChapters: book.translatedChapters ?? {},
+    };
   return {
     ...book,
     title: normalizeTitle(book.title ?? ""),
@@ -141,22 +234,36 @@ export function flushBookProgressState(critical = false): void {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
-  if (writeStateNow(critical) && critical) {
+  const persistedSnapshot = writeStateNow(critical);
+  if (persistedSnapshot && critical) {
     for (const [bookId, groups] of failedSafetyCheckpoints) {
-      const persistedBook = booksById.get(bookId);
+      const persistedBook = persistedSnapshot.get(bookId);
+      const sourceBook = booksById.get(bookId);
       for (const groupIndex of groups) {
-        const translatedInFlight = Object.values(persistedBook?.translatedChapters ?? {}).some((chapter) => chapter.inFlightGroup === groupIndex);
-        if (persistedBook?.telegramChapterAudioInFlightGroup === groupIndex) {
+        const translatedInFlight = Object.values(persistedBook?.translatedChapters ?? {}).some(
+          (chapter) => chapter.inFlightGroup === groupIndex,
+        );
+        if (sourceBook?.telegramChapterAudioInFlightGroup === groupIndex) {
           groups.delete(groupIndex);
+          safetyCheckpointSnapshots.get(bookId)?.delete(groupIndex);
         } else if (translatedInFlight) {
           continue;
         } else if (
-          !persistedBook?.telegramChapterAudioAmbiguousGroups?.includes(groupIndex)
+          persistedBook?.telegramChapterAudioInFlightGroup !== groupIndex ||
+          !persistedBook.telegramChapterAudioAmbiguousGroups?.includes(groupIndex)
         ) {
           groups.delete(groupIndex);
+          safetyCheckpointSnapshots.get(bookId)?.delete(groupIndex);
         }
       }
+      if (groups.size === 0) safetyCheckpointSnapshots.delete(bookId);
       if (groups.size === 0) failedSafetyCheckpoints.delete(bookId);
+    }
+    for (const bookId of failedFinalAlbumSafetyCheckpoints) {
+      const persistedBook = persistedSnapshot.get(bookId);
+      if (persistedBook?.finalAlbumPhase === "album_delivery_ambiguous" && persistedBook.status === "paused") {
+        failedFinalAlbumSafetyCheckpoints.delete(bookId);
+      }
     }
   }
 }
@@ -172,6 +279,8 @@ export function resetBookProgressState(): void {
   booksByThread.clear();
   storagePath = null;
   failedSafetyCheckpoints.clear();
+  safetyCheckpointSnapshots.clear();
+  failedFinalAlbumSafetyCheckpoints.clear();
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
@@ -195,11 +304,14 @@ export function saveBook(state: StoredBookState): void {
     state.finalAlbumPhase !== "album_delivery_ambiguous" &&
     state.finalAlbumPhase !== "manual_album_retry_requested" &&
     state.telegramChapterAudioInFlightGroup === undefined &&
-    !(state.telegramChapterAudioAmbiguousGroups?.length) &&
+    !state.telegramChapterAudioAmbiguousGroups?.length &&
     state.translatedAudioInFlightGroup === undefined &&
-    !(state.translatedAudioAmbiguousGroups?.length) &&
-    !Object.values(state.translatedChapters ?? {}).some((chapter) => chapter.inFlightGroup !== undefined || chapter.retryConfirmationRequired)
-  ) schedulePersist();
+    !state.translatedAudioAmbiguousGroups?.length &&
+    !Object.values(state.translatedChapters ?? {}).some(
+      (chapter) => chapter.inFlightGroup !== undefined || chapter.retryConfirmationRequired,
+    )
+  )
+    schedulePersist();
 }
 
 export function listBooks(): StoredBookState[] {
@@ -245,12 +357,15 @@ export function getBookDataDir(bookId: string): string {
   return path.join(scratchRoot, "book", bookId);
 }
 
-export async function cleanupBookFiles(bookId: string, options?: { retainChapterText?: boolean }): Promise<void> {
+export async function cleanupBookFiles(
+  bookId: string,
+  options?: { retainChapterText?: boolean },
+): Promise<void> {
   const dir = getBookDataDir(bookId);
   try {
     if (!fs.existsSync(dir)) return;
     const book = booksById.get(bookId);
-    const retainText = options?.retainChapterText ?? (book !== undefined);
+    const retainText = options?.retainChapterText ?? book !== undefined;
     if (retainText) {
       const entries = await fs.promises.readdir(dir, { withFileTypes: true });
       for (const entry of entries) {
@@ -266,37 +381,45 @@ export async function cleanupBookFiles(bookId: string, options?: { retainChapter
 }
 
 export async function resumeRunningBooks(api: {
-  sendMessage: (
-    chatId: number,
-    text: string,
-    other?: Record<string, unknown>,
-  ) => Promise<unknown>;
+  sendMessage: (chatId: number, text: string, other?: Record<string, unknown>) => Promise<unknown>;
 }): Promise<number> {
   let resumedCount = 0;
 
   for (const book of booksById.values()) {
-    if (book.finalAlbumPhase === "publishing_final_album" || book.finalAlbumPhase === "manual_album_retry_requested") {
+    if (
+      book.finalAlbumPhase === "publishing_final_album" ||
+      book.finalAlbumPhase === "manual_album_retry_requested" ||
+      book.finalAlbumPhase === "album_delivery_ambiguous"
+    ) {
       book.finalAlbumPhase = "album_delivery_ambiguous";
       book.status = "paused";
       book.awaitingContinue = true;
       book.autoContinue = false;
       saveBook(book);
-      flushBookProgressState(true);
-      const retryKeyboard = new InlineKeyboard().text(
-        t("book.button.retry"),
-        `${BOOK_CALLBACK_PREFIX}${book.id}:retry`,
-      );
+      let durable = false;
       try {
-        await api.sendMessage(
-          book.chatId,
-          t("book.status.album_checkpoint_ambiguous"),
-          {
-            message_thread_id: book.threadId,
-            reply_markup: retryKeyboard,
-          },
-        );
+        flushBookProgressState(true);
+        durable = true;
       } catch (error) {
-        logger.warn(`[BookProgress] Failed to notify topic ${book.threadId} about manual album retry`, error);
+        logger.error("[BookProgress] Could not persist ambiguous album startup recovery", error);
+      }
+      try {
+        await api.sendMessage(book.chatId, t(
+          durable ? "book.status.album_checkpoint_ambiguous" : "book.status.album_checkpoint_unpersisted",
+        ), {
+          message_thread_id: book.threadId,
+          ...(durable ? {
+            reply_markup: new InlineKeyboard().text(
+              t("book.button.retry"),
+              `${BOOK_CALLBACK_PREFIX}${book.id}:retry`,
+            ),
+          } : {}),
+        });
+      } catch (error) {
+        logger.warn(
+          `[BookProgress] Failed to notify topic ${book.threadId} about manual album retry`,
+          error,
+        );
       }
       continue;
     }

@@ -22,6 +22,8 @@ import { formatBookError } from "./error-format.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { buildAlbumBatches, validateAlbumMetadata } from "./final-album.js";
+import { mergeDeliveredBookAudio } from "./telegram-audio-merge.js";
+import { validateTelegramAudioRecords } from "./telegram-audio-records.js";
 import { fullChapterOggPath, isValidOggAudio } from "./chapter-audio.js";
 import { sendFinalAlbumGroup } from "./chapter-send.js";
 
@@ -66,12 +68,28 @@ async function hasOriginalAudioFiles(book: StoredBookState): Promise<boolean> {
   const bookDir = getBookDataDir(book.id);
   for (const chapter of book.chapters) {
     try {
-      await fs.access(fullChapterOggPath(bookDir, chapter.index));
+      const ogg = await fs.readFile(fullChapterOggPath(bookDir, chapter.index));
+      if (!(await isValidOggAudio(ogg))) return false;
     } catch {
       return false;
     }
   }
   return true;
+}
+
+async function hasRecoverableChapterAudio(book: StoredBookState): Promise<boolean> {
+  const records = validateTelegramAudioRecords(book.telegramChapterAudio, book.telegramChapterAudioState, book.chapters.length);
+  if (!records || book.chapters.some((chapter, index) => chapter.index !== index)) return false;
+  const bookDir = getBookDataDir(book.id);
+  return Promise.all(book.chapters.map(async (chapter, index) => {
+    if (records[index]?.fileId) return true;
+    try {
+      const ogg = await fs.readFile(fullChapterOggPath(bookDir, chapter.index));
+      return await isValidOggAudio(ogg);
+    } catch {
+      return false;
+    }
+  })).then((available) => available.every(Boolean));
 }
 
 export async function publishBookAlbums(
@@ -81,15 +99,28 @@ export async function publishBookAlbums(
 ): Promise<void> {
   if (!book.translationEnabled) {
     const hasOriginal = await hasOriginalAudioFiles(book);
-    if (hasOriginal && !book.finalAlbumComplete) {
+    const records = validateTelegramAudioRecords(book.telegramChapterAudio, book.telegramChapterAudioState, book.chapters.length);
+    const hasCompleteFileIds = Boolean(records?.every((record) => Boolean(record.fileId)));
+    const hasRecoverable = book.finalAlbumPhase !== "completion_notification_pending" &&
+      (hasOriginal || await hasRecoverableChapterAudio(book));
+    if (hasRecoverable && !book.finalAlbumComplete) {
       if (book.finalAlbumPhase !== "publishing_final_album") {
         book.finalAlbumPhase = "publishing_final_album";
         saveBook(book);
       }
       flushBookProgressState(true);
-      const delivered = await publishFinalAlbum(api, book);
+      const hasPriorDelivery = Boolean(book.telegramChapterAudioSentGroups?.length || book.telegramChapterAudioAmbiguousGroups?.length || book.telegramChapterAudioInFlightGroup !== undefined);
+      const canMergeDelivered = Boolean(records && (hasPriorDelivery || !hasCompleteFileIds || !hasOriginal));
+      let delivered: boolean;
+      if (canMergeDelivered) {
+        const result = await mergeDeliveredBookAudio(api, book);
+        delivered = result.complete;
+      } else {
+        delivered = await publishFinalAlbum(api, book);
+      }
       if (!delivered) return;
       book.finalAlbumComplete = true;
+      book.finalAlbumPhase = "completed";
       saveBook(book);
     }
   }
@@ -135,6 +166,7 @@ export async function runReservedBookFlow(api: Context["api"], bookId: string, c
         await retryCompletionCheckpoint(api, book);
         break;
       }
+      if (book.finalAlbumComplete && book.telegramChapterAudioAmbiguousGroups?.length) break;
       if (
         book.finalAlbumPhase === "completion_notification_pending" ||
         book.translatedAlbumPhase === "completion_notification_pending"
@@ -205,6 +237,11 @@ export async function runReservedBookFlow(api: Context["api"], bookId: string, c
         if (prompt) {
           failedBook.translationAlbumRetryPromptMessageId = prompt.message_id;
           saveBook(failedBook);
+          try {
+            flushBookProgressState(true);
+          } catch (flushError) {
+            logger.warn("[BookFlow] Failed to flush book progress after translated album retry prompt", flushError);
+          }
         }
       }
       return;
@@ -220,8 +257,13 @@ export async function runReservedBookFlow(api: Context["api"], bookId: string, c
       return;
     }
     if (err instanceof BookSynthesisError && err.code === "ALBUM_CHECKPOINT" && failedBook?.finalAlbumPhase === "album_delivery_ambiguous") {
-      const durable = err.message.includes("safety checkpoint durable=true");
-      await pauseAmbiguousAlbumDelivery(api, failedBook, err, "book.status.album_checkpoint_ambiguous", durable);
+      await pauseAmbiguousAlbumDelivery(
+        api,
+        failedBook,
+        err,
+        "book.status.album_checkpoint_ambiguous",
+        err.message.includes("safety checkpoint durable=true"),
+      );
       return;
     }
     if (failedBook?.finalAlbumPhase === "album_delivery_ambiguous") {

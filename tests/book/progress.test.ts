@@ -22,7 +22,10 @@ describe("book progress persistence", () => {
 
   beforeEach(() => {
     resetBookProgressState();
-    tmpFile = path.join(os.tmpdir(), `book-state-test-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
+    tmpFile = path.join(
+      os.tmpdir(),
+      `book-state-test-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
+    );
   });
 
   afterEach(() => {
@@ -72,24 +75,29 @@ describe("book progress persistence", () => {
 
   it("defaults legacy books to translation off with separate translated chapter progress", () => {
     initBookProgressState(tmpFile);
-    fs.writeFileSync(tmpFile, JSON.stringify({ books: {
-      legacy: {
-        id: "legacy",
-        chatId: 100,
-        threadId: 200,
-        userId: 42,
-        title: "Legacy",
-        format: "txt",
-        sourcePath: "",
-        voice: null,
-        chapters: [{ index: 0, title: "A", charCount: 10, status: "done" }],
-        nextChapterIndex: 1,
-        awaitingContinue: false,
-        updatedAt: Date.now(),
-        chapterProgress: { chapterIndex: 1, subChunkCount: 1, sentParts: 1, fullSent: true },
-        finalAlbumSentGroups: [0],
-      },
-    } }));
+    fs.writeFileSync(
+      tmpFile,
+      JSON.stringify({
+        books: {
+          legacy: {
+            id: "legacy",
+            chatId: 100,
+            threadId: 200,
+            userId: 42,
+            title: "Legacy",
+            format: "txt",
+            sourcePath: "",
+            voice: null,
+            chapters: [{ index: 0, title: "A", charCount: 10, status: "done" }],
+            nextChapterIndex: 1,
+            awaitingContinue: false,
+            updatedAt: Date.now(),
+            chapterProgress: { chapterIndex: 1, subChunkCount: 1, sentParts: 1, fullSent: true },
+            finalAlbumSentGroups: [0],
+          },
+        },
+      }),
+    );
 
     resetBookProgressState();
     initBookProgressState(tmpFile);
@@ -119,61 +127,87 @@ describe("book progress persistence", () => {
     const loaded = getBook("legacy");
     expect(loaded?.translatorModel).toEqual({ providerID: "cliproxy", modelID: "gpt-5.5" });
     expect(loaded?.translatedChapters?.[0]?.translatedText).toBe("Перевод");
-    expect(loaded?.chapterProgress).toEqual({ chapterIndex: 1, subChunkCount: 1, sentParts: 1, fullSent: true });
+    expect(loaded?.chapterProgress).toEqual({
+      chapterIndex: 1,
+      subChunkCount: 1,
+      sentParts: 1,
+      fullSent: true,
+    });
     expect(loaded?.finalAlbumSentGroups).toEqual([0]);
   });
 
   it("suppresses delayed persistence while translated delivery has an in-flight fence", () => {
     initBookProgressState(tmpFile);
     const book: StoredBookState = {
-      id: "translated-fence", chatId: 100, threadId: 200, userId: 42, title: "Fence", format: "txt",
-      sourcePath: "", voice: null, chapters: [{ index: 0, title: "A", charCount: 10, status: "done" }],
-      nextChapterIndex: 1, awaitingContinue: false, updatedAt: Date.now(),
-      translatedChapters: { 0: { language: "ru", model: { providerID: "p", modelID: "m" }, sourceHash: "h", translatedText: "t", state: "complete", completedSubChunks: [0], inFlightGroup: 0 } },
+      id: "translated-fence",
+      chatId: 100,
+      threadId: 200,
+      userId: 42,
+      title: "Fence",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [{ index: 0, title: "A", charCount: 10, status: "done" }],
+      nextChapterIndex: 1,
+      awaitingContinue: false,
+      updatedAt: Date.now(),
+      translatedChapters: {
+        0: {
+          language: "ru",
+          model: { providerID: "p", modelID: "m" },
+          sourceHash: "h",
+          translatedText: "t",
+          state: "complete",
+          completedSubChunks: [0],
+          inFlightGroup: 0,
+        },
+      },
     };
 
     saveBook(book);
     flushBookProgressState(true);
-    const durable = JSON.parse(fs.readFileSync(tmpFile, "utf8")) as { books: Record<string, StoredBookState> };
+    const durable = JSON.parse(fs.readFileSync(tmpFile, "utf8")) as {
+      books: Record<string, StoredBookState>;
+    };
     expect(durable.books[book.id]?.translatedChapters?.[0]?.inFlightGroup).toBe(0);
   });
 
   it.each(["writeFileSync", "renameSync"] as const)(
     "preserves the last durable target when %s fails",
     (operation) => {
-    initBookProgressState(tmpFile);
-    const book: StoredBookState = {
-      id: "durable-book",
-      chatId: 100,
-      threadId: 200,
-      userId: 42,
-      title: "Durable Book",
-      format: "txt",
-      sourcePath: "",
-      voice: null,
-      chapters: [],
-      nextChapterIndex: 0,
-      awaitingContinue: false,
-      updatedAt: Date.now(),
-    };
-    saveBook(book);
-    flushBookProgressState(true);
-    const original = fs.readFileSync(tmpFile, "utf8");
+      initBookProgressState(tmpFile);
+      const book: StoredBookState = {
+        id: "durable-book",
+        chatId: 100,
+        threadId: 200,
+        userId: 42,
+        title: "Durable Book",
+        format: "txt",
+        sourcePath: "",
+        voice: null,
+        chapters: [],
+        nextChapterIndex: 0,
+        awaitingContinue: false,
+        updatedAt: Date.now(),
+      };
+      saveBook(book);
+      flushBookProgressState(true);
+      const original = fs.readFileSync(tmpFile, "utf8");
 
-    book.title = "Uncommitted Update";
-    saveBook(book);
-    const failure = new Error(`${operation} failed`);
-    const spy = vi.spyOn(fs, operation).mockImplementationOnce(() => {
-      throw failure;
-    });
-    expect(() => flushBookProgressState(true)).toThrow(failure);
-    spy.mockRestore();
+      book.title = "Uncommitted Update";
+      saveBook(book);
+      const failure = new Error(`${operation} failed`);
+      const spy = vi.spyOn(fs, operation).mockImplementationOnce(() => {
+        throw failure;
+      });
+      expect(() => flushBookProgressState(true)).toThrow(failure);
+      spy.mockRestore();
 
-    expect(fs.readFileSync(tmpFile, "utf8")).toBe(original);
-    expect(fs.existsSync(`${tmpFile}.tmp`)).toBe(false);
-    resetBookProgressState();
-    initBookProgressState(tmpFile);
-    expect(getBook("durable-book")?.title).toBe("Durable Book");
+      expect(fs.readFileSync(tmpFile, "utf8")).toBe(original);
+      expect(fs.existsSync(`${tmpFile}.tmp`)).toBe(false);
+      resetBookProgressState();
+      initBookProgressState(tmpFile);
+      expect(getBook("durable-book")?.title).toBe("Durable Book");
     },
   );
 
@@ -191,6 +225,8 @@ describe("book progress persistence", () => {
       chapters: [],
       nextChapterIndex: 0,
       awaitingContinue: false,
+      telegramChapterAudioInFlightGroup: 2,
+      telegramChapterAudioAmbiguousGroups: [2],
       updatedAt: Date.now(),
     });
     saveBook({
@@ -219,24 +255,63 @@ describe("book progress persistence", () => {
     const nextFile = `${tmpFile}.next`;
     initBookProgressState(tmpFile);
     saveBook({
-      id: "old-book", chatId: 1, threadId: 1, userId: 1, title: "Old", format: "txt",
-      sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false, updatedAt: Date.now(),
+      id: "old-book",
+      chatId: 1,
+      threadId: 1,
+      userId: 1,
+      title: "Old",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      updatedAt: Date.now(),
     });
-    const write = vi.spyOn(fs, "writeFileSync").mockImplementationOnce(() => { throw new Error("disk full"); });
+    const write = vi.spyOn(fs, "writeFileSync").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
     expect(() => flushBookProgressState(true)).toThrow("disk full");
     write.mockRestore();
 
-    fs.writeFileSync(nextFile, JSON.stringify({ books: { "next-book": {
-      id: "next-book", chatId: 2, threadId: 2, userId: 2, title: "Next", format: "txt",
-      sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false, updatedAt: Date.now(),
-    } } }));
+    fs.writeFileSync(
+      nextFile,
+      JSON.stringify({
+        books: {
+          "next-book": {
+            id: "next-book",
+            chatId: 2,
+            threadId: 2,
+            userId: 2,
+            title: "Next",
+            format: "txt",
+            sourcePath: "",
+            voice: null,
+            chapters: [],
+            nextChapterIndex: 0,
+            awaitingContinue: false,
+            updatedAt: Date.now(),
+          },
+        },
+      }),
+    );
     initBookProgressState(nextFile);
 
     expect(getBook("old-book")).toBeUndefined();
     expect(getBook("next-book")?.title).toBe("Next");
     saveBook({
-      id: "new-book", chatId: 3, threadId: 3, userId: 3, title: "New", format: "txt",
-      sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false, updatedAt: Date.now(),
+      id: "new-book",
+      chatId: 3,
+      threadId: 3,
+      userId: 3,
+      title: "New",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      updatedAt: Date.now(),
     });
     flushBookProgressState(true);
     expect(JSON.parse(fs.readFileSync(nextFile, "utf8")).books["old-book"]).toBeUndefined();
@@ -247,23 +322,126 @@ describe("book progress persistence", () => {
     vi.useFakeTimers();
     initBookProgressState(tmpFile);
     const unsafeBook: StoredBookState = {
-      id: "unsafe-book", chatId: 1, threadId: 10, userId: 1, title: "Unsafe", format: "txt",
-      sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false,
-      telegramChapterAudioInFlightGroup: 2, telegramChapterAudioAmbiguousGroups: [2], updatedAt: Date.now(),
+      id: "unsafe-book",
+      chatId: 1,
+      threadId: 10,
+      userId: 1,
+      title: "Unsafe",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      telegramChapterAudioInFlightGroup: 2,
+      telegramChapterAudioAmbiguousGroups: [2],
+      updatedAt: Date.now(),
     };
     saveBook(unsafeBook);
     const originalRename = fs.renameSync;
-    const rename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => { throw new Error("disk full"); });
+    const rename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
     expect(() => flushBookProgressState(true)).toThrow("disk full");
     rename.mockRestore();
 
     saveBook({
-      id: "unrelated-book", chatId: 3, threadId: 30, userId: 3, title: "Unrelated", format: "txt",
-      sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false, updatedAt: Date.now(),
+      id: "unrelated-book",
+      chatId: 3,
+      threadId: 30,
+      userId: 3,
+      title: "Unrelated",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      updatedAt: Date.now(),
     });
     flushBookProgressState(true);
     await vi.advanceTimersByTimeAsync(1_000);
     vi.useRealTimers();
+
+    resetBookProgressState();
+    initBookProgressState(tmpFile);
+    expect(getBook("unsafe-book")).toMatchObject({
+      telegramChapterAudioInFlightGroup: 2,
+      telegramChapterAudioAmbiguousGroups: [2],
+    });
+  });
+
+  it("retains a failed checkpoint when a later flush omits its markers", () => {
+    initBookProgressState(tmpFile);
+    const book: StoredBookState = {
+      id: "unsafe-book",
+      chatId: 1,
+      threadId: 10,
+      userId: 1,
+      title: "Unsafe",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      telegramChapterAudioInFlightGroup: 2,
+      telegramChapterAudioAmbiguousGroups: [2],
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+    const failedRename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    expect(() => flushBookProgressState(true)).toThrow("disk full");
+    failedRename.mockRestore();
+
+    delete book.telegramChapterAudioInFlightGroup;
+    book.telegramChapterAudioAmbiguousGroups = [];
+    saveBook(book);
+    flushBookProgressState(true);
+
+    resetBookProgressState();
+    initBookProgressState(tmpFile);
+    expect(getBook("unsafe-book")).toMatchObject({
+      telegramChapterAudioInFlightGroup: 2,
+      telegramChapterAudioAmbiguousGroups: [2],
+    });
+  });
+
+  it("keeps a copied safety checkpoint durable after repeated unchanged source flushes", () => {
+    initBookProgressState(tmpFile);
+    const book: StoredBookState = {
+      id: "unsafe-book",
+      chatId: 1,
+      threadId: 10,
+      userId: 1,
+      title: "Unsafe",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      telegramChapterAudioInFlightGroup: 2,
+      telegramChapterAudioAmbiguousGroups: [2],
+      updatedAt: Date.now(),
+    };
+    const failedRename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    book.telegramChapterAudioInFlightGroup = 2;
+    book.telegramChapterAudioAmbiguousGroups = [2];
+    saveBook(book);
+    expect(() => flushBookProgressState(true)).toThrow("disk full");
+    failedRename.mockRestore();
+
+    delete book.telegramChapterAudioInFlightGroup;
+    book.telegramChapterAudioAmbiguousGroups = [];
+    saveBook(book);
+    flushBookProgressState(true);
+    flushBookProgressState(true);
 
     resetBookProgressState();
     initBookProgressState(tmpFile);
@@ -314,7 +492,9 @@ describe("book progress persistence", () => {
     expect(sentMessages.length).toBe(1);
     expect(sentMessages[0].chatId).toBe(-100123);
     expect(sentMessages[0].other.message_thread_id).toBe(55);
-    expect(sentMessages[0].other.reply_markup.inline_keyboard[0][0].callback_data).toBe("book:b_running:next");
+    expect(sentMessages[0].other.reply_markup.inline_keyboard[0][0].callback_data).toBe(
+      "book:b_running:next",
+    );
   });
 
   it("cleans up stale books untouched for >30 days", () => {
@@ -373,9 +553,19 @@ describe("book progress persistence", () => {
       const bookId = "b_cleanup_postvoice";
       initBookProgressState(tmpFile);
       saveBook({
-        id: bookId, chatId: 1, threadId: 1, userId: 1, title: "Book", format: "txt",
-        sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false,
-        postVoicingTranslationEnabled: true, updatedAt: Date.now(),
+        id: bookId,
+        chatId: 1,
+        threadId: 1,
+        userId: 1,
+        title: "Book",
+        format: "txt",
+        sourcePath: "",
+        voice: null,
+        chapters: [],
+        nextChapterIndex: 0,
+        awaitingContinue: false,
+        postVoicingTranslationEnabled: true,
+        updatedAt: Date.now(),
       });
       const bookDir = getBookDataDir(bookId);
       fs.mkdirSync(path.join(bookDir, "chapters"), { recursive: true });
@@ -396,9 +586,19 @@ describe("book progress persistence", () => {
       const bookId = "b_cleanup_trans_enabled";
       initBookProgressState(tmpFile);
       saveBook({
-        id: bookId, chatId: 1, threadId: 1, userId: 1, title: "Book", format: "txt",
-        sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false,
-        translationEnabled: true, updatedAt: Date.now(),
+        id: bookId,
+        chatId: 1,
+        threadId: 1,
+        userId: 1,
+        title: "Book",
+        format: "txt",
+        sourcePath: "",
+        voice: null,
+        chapters: [],
+        nextChapterIndex: 0,
+        awaitingContinue: false,
+        translationEnabled: true,
+        updatedAt: Date.now(),
       });
       const bookDir = getBookDataDir(bookId);
       fs.mkdirSync(path.join(bookDir, "chapters"), { recursive: true });
@@ -418,8 +618,17 @@ describe("book progress persistence", () => {
       const bookId = "b_cleanup_standard";
       initBookProgressState(tmpFile);
       saveBook({
-        id: bookId, chatId: 1, threadId: 1, userId: 1, title: "Book", format: "txt",
-        sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false,
+        id: bookId,
+        chatId: 1,
+        threadId: 1,
+        userId: 1,
+        title: "Book",
+        format: "txt",
+        sourcePath: "",
+        voice: null,
+        chapters: [],
+        nextChapterIndex: 0,
+        awaitingContinue: false,
         updatedAt: Date.now(),
       });
       const bookDir = getBookDataDir(bookId);
@@ -452,9 +661,19 @@ describe("book progress persistence", () => {
       const bookId = "b_cleanup_force_all";
       initBookProgressState(tmpFile);
       saveBook({
-        id: bookId, chatId: 1, threadId: 1, userId: 1, title: "Book", format: "txt",
-        sourcePath: "", voice: null, chapters: [], nextChapterIndex: 0, awaitingContinue: false,
-        postVoicingTranslationEnabled: true, updatedAt: Date.now(),
+        id: bookId,
+        chatId: 1,
+        threadId: 1,
+        userId: 1,
+        title: "Book",
+        format: "txt",
+        sourcePath: "",
+        voice: null,
+        chapters: [],
+        nextChapterIndex: 0,
+        awaitingContinue: false,
+        postVoicingTranslationEnabled: true,
+        updatedAt: Date.now(),
       });
       const bookDir = getBookDataDir(bookId);
       fs.mkdirSync(path.join(bookDir, "chapters"), { recursive: true });
