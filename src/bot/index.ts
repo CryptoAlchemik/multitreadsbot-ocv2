@@ -167,6 +167,7 @@ import { handleWhisperModelTextInput } from "./commands/whisper-model-text.js";
 import {
   getTranscribeMediaInput,
   handleTranscribeCallback,
+  handleLargeMediaConfirmation,
   handleTranscribeMedia,
 } from "../transcribe/handler.js";
 import { isTranscribeTopicContext } from "../transcribe/topic.js";
@@ -2002,6 +2003,7 @@ export function createBot(): Bot<Context> {
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledTts = (await handleTtsCallback(ctx)) || (await handleTtsConfigCallback(ctx));
       const handledTranscribe = await handleTranscribeCallback(ctx);
+      const handledLargeMediaConfirmation = await handleLargeMediaConfirmation(ctx);
       const handledWhisperModel = await handleWhisperModelCallback(ctx);
       const handledBook = await handleBookCallback(ctx);
       const handledToolview = await handleToolviewCallback(ctx);
@@ -2058,6 +2060,7 @@ export function createBot(): Bot<Context> {
         !handledCompactConfirm &&
         !handledTts &&
         !handledTranscribe &&
+        !handledLargeMediaConfirmation &&
         !handledWhisperModel &&
         !handledBook &&
         !handledToolview &&

@@ -3,22 +3,58 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { McpCallTool, McpTextContent, McpToolResult } from "./mcp-media.js";
 import { config } from "../config.js";
 
+function isLocalEndpoint(endpoint: string): URL {
+  const url = new URL(endpoint);
+  if (url.protocol !== "http:" || (url.hostname !== "127.0.0.1" && url.hostname !== "::1" && url.hostname !== "localhost")) {
+    throw new Error("MCP Telegram media endpoint must be a local shared endpoint");
+  }
+  return url;
+}
+
+const LARGE_MEDIA_CAPABILITY_KEY = "mcp-telegram/media-download-capabilities";
+const LARGE_MEDIA_CAPABILITY = { schema_version: 1, confirmed_large_max_bytes: 1073741824 } as const;
+
+function advertisesConfirmedLargeMedia(tool: { readonly _meta?: Record<string, unknown> }): boolean {
+  const metadata: unknown = tool._meta?.[LARGE_MEDIA_CAPABILITY_KEY];
+  if (typeof metadata !== "object" || metadata === null) return false;
+  return "schema_version" in metadata && metadata.schema_version === LARGE_MEDIA_CAPABILITY.schema_version
+    && "confirmed_large_max_bytes" in metadata
+    && metadata.confirmed_large_max_bytes === LARGE_MEDIA_CAPABILITY.confirmed_large_max_bytes;
+}
+
+export async function supportsConfirmedLargeMedia(endpoint = config.transcribe.mcpTelegramUrl): Promise<boolean> {
+  const client = new Client({ name: "transcribe-media", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(isLocalEndpoint(endpoint));
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools({});
+    const startTool = tools.find((tool) => tool.name === "media_download_start");
+    return startTool ? advertisesConfirmedLargeMedia(startTool) : false;
+  } finally {
+    await client.close();
+  }
+}
+
 /** Calls the shared local MCP server; it never starts a second Telegram session. */
 export async function callMcpTelegramTool(
   request: Parameters<McpCallTool>[0],
   endpoint = config.transcribe.mcpTelegramUrl,
   options: { readonly signal?: AbortSignal; readonly timeoutMs?: number } = {},
 ): Promise<McpToolResult> {
-  const url = new URL(endpoint);
-  if (url.protocol !== "http:" || (url.hostname !== "127.0.0.1" && url.hostname !== "::1" && url.hostname !== "localhost")) {
-    throw new Error("MCP Telegram media endpoint must be a local shared endpoint");
-  }
+  const url = isLocalEndpoint(endpoint);
   const client = new Client({ name: "transcribe-media", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(url);
   const closeTransportOnAbort = (): void => { void transport.close(); };
   try {
     await client.connect(transport);
     options.signal?.throwIfAborted();
+    const tools = await client.listTools({});
+    const startTool = tools.tools.find((tool) => tool.name === "media_download_start");
+    const largeMediaSupported = startTool ? advertisesConfirmedLargeMedia(startTool) : false;
+    const requestsLargeMedia = request.name === "media_download_start" && "confirmed_large_media" in request.arguments && request.arguments.confirmed_large_media === true;
+    if (requestsLargeMedia && !largeMediaSupported) {
+      throw new Error("MCP Telegram does not advertise large media confirmation support");
+    }
     options.signal?.addEventListener("abort", closeTransportOnAbort, { once: true });
     const toolCall = client.callTool(request, undefined, {
       signal: options.signal,
@@ -32,6 +68,7 @@ export async function callMcpTelegramTool(
     return {
       isError: result.isError === true,
       content,
+      largeMediaSupported,
     };
   } finally {
     options.signal?.removeEventListener("abort", closeTransportOnAbort);
