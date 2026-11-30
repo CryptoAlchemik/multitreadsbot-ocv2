@@ -391,6 +391,39 @@ describe("chapter audio repost", () => {
     },
   );
 
+  it("keeps a confirmed successful retry ambiguous after both post-send flushes fail and reload", async () => {
+    const filePath = statePath();
+    initBookProgressState(filePath);
+    const book = makeBook(1);
+    book.telegramChapterAudioInFlightGroup = 0;
+    book.telegramChapterAudioAmbiguousGroups = [0];
+    saveBook(book);
+    flushBookProgressState(true);
+    const api = makeApi();
+    const originalRename = fsSync.renameSync;
+    let renames = 0;
+    const rename = vi.spyOn(fsSync, "renameSync").mockImplementation((...args) => {
+      renames += 1;
+      if (renames >= 3) throw new Error("disk unavailable");
+      return originalRename(...args);
+    });
+
+    await expect(mergeDeliveredBookAudio(api as never, book, new Set([0]))).rejects.toMatchObject({ kind: "ambiguous" });
+    rename.mockRestore();
+    expect(api.sendAudio).toHaveBeenCalledTimes(1);
+
+    resetBookProgressState();
+    initBookProgressState(filePath);
+    const recoveredBook = getBook(book.id);
+    expect(recoveredBook?.telegramChapterAudioInFlightGroup).toBe(0);
+    const ordinaryApi = makeApi();
+    await expect(mergeDeliveredBookAudio(ordinaryApi as never, recoveredBook!)).rejects.toMatchObject({ kind: "ambiguous" });
+    expect(ordinaryApi.sendAudio).not.toHaveBeenCalled();
+    const confirmedApi = makeApi();
+    await mergeDeliveredBookAudio(confirmedApi as never, recoveredBook!, new Set([0]));
+    expect(confirmedApi.sendAudio).toHaveBeenCalledTimes(1);
+  });
+
   it("persists the ambiguous sent group before returning when its sent checkpoint cannot flush", async () => {
     const filePath = statePath();
     initBookProgressState(filePath);

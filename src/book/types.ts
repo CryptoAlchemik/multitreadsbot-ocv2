@@ -110,6 +110,7 @@ export interface BookState {
   translatorModel?: BookTranslatorModel;
   translatedChapters?: Record<number, TranslatedChapterState>;
   translatedAudioSentGroups?: number[];
+  translatedAudioSafetyGroups?: number[];
   translatedAudioAmbiguousGroups?: number[];
   translatedAudioInFlightGroup?: number;
   translatedAudioRetryConfirmationRequired?: boolean;

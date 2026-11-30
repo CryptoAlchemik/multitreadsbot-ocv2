@@ -210,7 +210,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         return true;
       }
     } else if (action === "translated_album_retry_confirm") {
-      if (message.message_id !== book.translationAlbumRetryPromptMessageId || (book.translatedAudioInFlightGroup === undefined && !book.translatedAudioAmbiguousGroups?.length)) {
+      if (message.message_id !== book.translationAlbumRetryPromptMessageId || (book.translatedAudioInFlightGroup === undefined && !book.translatedAudioAmbiguousGroups?.length && !book.translatedAudioSafetyGroups?.length)) {
         await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
         return true;
       }
@@ -225,6 +225,11 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         flushBookProgressState(true);
       } catch (flushError) {
         logger.warn("[BookCallback] Failed to flush book progress after confirming translated album retry", flushError);
+        book.translatedAudioRetryConfirmationRequired = true;
+        book.status = priorStatus;
+        book.awaitingContinue = priorAwaitingContinue;
+        saveBook(book);
+        return true;
       }
       await ctx.answerCallbackQuery({ text: t("book.translation.retry_confirmed") }).catch(() => {});
       const retryController = reserveBookFlow(book.id);
@@ -680,7 +685,7 @@ async function runTranslatedRemainingAction(ctx: Context, book: StoredBookState)
   }
   try {
     await ctx.answerCallbackQuery().catch((error: unknown) => logger.debug("[BookCallback] Translation callback answer failed", error));
-    if (book.translatedAudioInFlightGroup !== undefined || book.translatedAudioAmbiguousGroups?.length) {
+    if (book.translatedAudioInFlightGroup !== undefined || book.translatedAudioAmbiguousGroups?.length || book.translatedAudioSafetyGroups?.length) {
       const prompt = await ctx.api.sendMessage(book.chatId, t("book.translation.album_retry_prompt"), {
         message_thread_id: book.threadId,
         reply_markup: new InlineKeyboard().text(t("book.translation.retry_button"), `${BOOK_CALLBACK_PREFIX}${book.id}:translated_album_retry_confirm`),

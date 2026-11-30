@@ -1286,6 +1286,40 @@ describe("book callbacks", () => {
     expect(getBook(book.id)?.translatedAudioAmbiguousGroups).toEqual([0]);
   });
 
+  it("does not dispatch a confirmed translated album retry when confirmation persistence fails", async () => {
+    const book = {
+      id: "b-album-confirm-flush-failure", chatId: 100, threadId: 200, userId: 42,
+      title: "Album Retry", format: "txt" as const, sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 20, status: "done" as const }],
+      nextChapterIndex: 1, awaitingContinue: false, status: "done" as const,
+      menuMessageId: 10, translationAlbumRetryPromptMessageId: 777,
+      translatedAlbumPhase: "translated_album_delivery_ambiguous" as const,
+      translatedAudioRetryConfirmationRequired: true,
+      translatedAudioInFlightGroup: 0,
+      translatedAudioAmbiguousGroups: [0],
+      translatedAudioSafetyGroups: [0],
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    const rename = vi.spyOn(fsSync, "renameSync").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    const ctx = makeContext(`book:${book.id}:translated_album_retry_confirm`, 42, 200, 777, 100);
+
+    try {
+      await handleBookCallback(ctx);
+
+      expect(publishBookAlbums).not.toHaveBeenCalled();
+      expect(getBook(book.id)).toMatchObject({
+        translatedAudioRetryConfirmationRequired: true,
+        translatedAudioSafetyGroups: [0],
+        status: "done",
+      });
+    } finally {
+      rename.mockRestore();
+    }
+  });
+
   it("does not resend a chapter after delivery metadata persistence fails", async () => {
     const book = {
       id: "b-metadata-persistence", chatId: 100, threadId: 200, userId: 42,
