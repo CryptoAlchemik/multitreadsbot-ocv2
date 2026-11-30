@@ -132,6 +132,7 @@ describe("book flow", () => {
 
     expect(vi.mocked(synthesizeSubChunk).mock.calls.map(([text]) => text).join("\n\n")).toBe("Opening\n\nRead this.");
     expect(api.sendAudio.mock.calls[0]?.[2].caption).toContain("Opening");
+  });
   it("synthesizes and sends translated narration when translation is enabled", async () => {
     vi.mocked(runOneShotPrompt).mockResolvedValue("Русский перевод главы");
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Source chapter text", "utf8");
