@@ -855,7 +855,7 @@ describe("book flow", () => {
     await Promise.all(chapters.map((chapter) => fs.writeFile(path.join(bookDir, "audio", `ch${chapter.index}-full.ogg`), validTestOgg)));
     saveSingleChapterBook({ chapters, nextChapterIndex: chapters.length });
     const checkpoint = vi.spyOn(fsSync, "writeFileSync");
-    checkpoint.mockImplementationOnce(() => { throw new Error("disk full"); });
+    checkpoint.mockImplementation(() => { throw new Error("disk full"); });
 
     const api = makeApi();
     await runBookFlow(api, bookId);
