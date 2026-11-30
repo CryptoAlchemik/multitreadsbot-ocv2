@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.60.2] - 2026-11-30
+
+### Fixed
+
+- add book chapter audio merge and Russian audiobook translation
+
 ## [0.60.1] - 2026-11-26
 
 Commits: `6d2035b`, `770ba0e`
@@ -710,7 +716,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.2...HEAD
+[0.60.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.1...v0.60.2
 [0.60.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.59.0...v0.60.0
 [0.59.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.58.0...v0.59.0
