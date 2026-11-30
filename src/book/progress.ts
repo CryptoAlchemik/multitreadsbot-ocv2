@@ -29,8 +29,9 @@ const booksByThread = new Map<string, string>(); // "chatId:threadId" -> bookId
 
 let storagePath: string | null = null;
 let persistTimer: NodeJS.Timeout | null = null;
-const failedSafetyCheckpoints = new Map<string, Set<number>>();
-const safetyCheckpointSnapshots = new Map<string, Map<number, {
+type SafetyCheckpoint = `original:${number}` | `translated:${number}`;
+const failedSafetyCheckpoints = new Map<string, Set<SafetyCheckpoint>>();
+const safetyCheckpointSnapshots = new Map<string, Map<SafetyCheckpoint, {
   sentGroups: number[] | undefined;
   ambiguousGroups: number[] | undefined;
 }>>();
@@ -43,20 +44,21 @@ function rememberFailedSafetyCheckpoints(
     if (book.finalAlbumPhase === "album_delivery_ambiguous" && !book.finalAlbumSentGroups?.length) {
       failedFinalAlbumSafetyCheckpoints.add(bookId);
     }
-    const groups = failedSafetyCheckpoints.get(bookId) ?? new Set<number>();
+    const groups = failedSafetyCheckpoints.get(bookId) ?? new Set<SafetyCheckpoint>();
     if (book.telegramChapterAudioInFlightGroup !== undefined)
       {
         const groupIndex = book.telegramChapterAudioInFlightGroup;
-        groups.add(groupIndex);
+        const checkpoint: SafetyCheckpoint = `original:${groupIndex}`;
+        groups.add(checkpoint);
         const snapshots = safetyCheckpointSnapshots.get(bookId) ?? new Map();
-        if (!snapshots.has(groupIndex)) snapshots.set(groupIndex, {
+        if (!snapshots.has(checkpoint)) snapshots.set(checkpoint, {
           sentGroups: book.telegramChapterAudioSentGroups,
           ambiguousGroups: book.telegramChapterAudioAmbiguousGroups,
         });
         safetyCheckpointSnapshots.set(bookId, snapshots);
       }
     for (const [chapterIndex, chapter] of Object.entries(book.translatedChapters ?? {})) {
-      if (chapter.inFlightGroup !== undefined) groups.add(Number(chapterIndex));
+      if (chapter.inFlightGroup !== undefined) groups.add(`translated:${Number(chapterIndex)}`);
     }
     if (groups.size === 0) continue;
     failedSafetyCheckpoints.set(bookId, groups);
@@ -69,6 +71,21 @@ function preserveFailedSafetyCheckpoints(
   return new Map(
     [...books].map(([bookId, book]) => {
       const protectedBook = { ...book };
+      const translatedSafetyGroups = new Set(protectedBook.translatedAudioSafetyGroups ?? []);
+      if (protectedBook.translatedAudioInFlightGroup !== undefined &&
+          protectedBook.translatedAudioSafetyGroups?.includes(protectedBook.translatedAudioInFlightGroup)) {
+        translatedSafetyGroups.add(protectedBook.translatedAudioInFlightGroup);
+      }
+      if (translatedSafetyGroups.size > 0) {
+        protectedBook.translatedAudioSafetyGroups = [...translatedSafetyGroups].sort((a, b) => a - b);
+        protectedBook.translatedAudioAmbiguousGroups = [...new Set([
+          ...(protectedBook.translatedAudioAmbiguousGroups ?? []),
+          ...translatedSafetyGroups,
+        ])].sort((a, b) => a - b);
+        if (protectedBook.translatedAudioRetryConfirmationRequired !== false) {
+          protectedBook.translatedAudioRetryConfirmationRequired = true;
+        }
+      }
       if (failedFinalAlbumSafetyCheckpoints.has(bookId)) {
         protectedBook.finalAlbumPhase = "album_delivery_ambiguous";
         protectedBook.status = "paused";
@@ -76,10 +93,20 @@ function preserveFailedSafetyCheckpoints(
         protectedBook.autoContinue = false;
       }
       const ambiguousGroups = new Set(protectedBook.telegramChapterAudioAmbiguousGroups ?? []);
-      for (const groupIndex of failedSafetyCheckpoints.get(bookId) ?? []) {
+      for (const checkpoint of failedSafetyCheckpoints.get(bookId) ?? []) {
+        const [type, indexText] = checkpoint.split(":");
+        const groupIndex = Number(indexText);
+        if (type === "translated") {
+          const chapter = protectedBook.translatedChapters?.[groupIndex];
+          if (chapter) protectedBook.translatedChapters = {
+            ...protectedBook.translatedChapters,
+            [groupIndex]: { ...chapter, inFlightGroup: groupIndex },
+          };
+          continue;
+        }
         protectedBook.telegramChapterAudioInFlightGroup = groupIndex;
         ambiguousGroups.add(groupIndex);
-        const safetySnapshot = safetyCheckpointSnapshots.get(bookId)?.get(groupIndex);
+        const safetySnapshot = safetyCheckpointSnapshots.get(bookId)?.get(checkpoint);
         if (safetySnapshot) {
           const sentGroups = new Set(safetySnapshot.sentGroups ?? []);
           sentGroups.delete(groupIndex);
@@ -133,10 +160,12 @@ function writeStateNow(critical = false): Map<string, StoredBookState> | false {
         const ambiguousGroups = new Set(book.telegramChapterAudioAmbiguousGroups ?? []);
         ambiguousGroups.add(groupIndex);
         for (const safetyGroup of failedSafetyCheckpoints.get(bookId) ?? []) {
-          ambiguousGroups.add(safetyGroup);
+          if (safetyGroup.startsWith("original:")) {
+            ambiguousGroups.add(Number(safetyGroup.slice("original:".length)));
+          }
         }
         const snapshots = safetyCheckpointSnapshots.get(bookId) ?? new Map();
-        snapshots.set(groupIndex, {
+        snapshots.set(`original:${groupIndex}`, {
           sentGroups: [...sentGroups].sort((left, right) => left - right),
           ambiguousGroups: [...ambiguousGroups].sort((left, right) => left - right),
         });
@@ -239,21 +268,25 @@ export function flushBookProgressState(critical = false): void {
     for (const [bookId, groups] of failedSafetyCheckpoints) {
       const persistedBook = persistedSnapshot.get(bookId);
       const sourceBook = booksById.get(bookId);
-      for (const groupIndex of groups) {
-        const translatedInFlight = Object.values(persistedBook?.translatedChapters ?? {}).some(
-          (chapter) => chapter.inFlightGroup === groupIndex,
-        );
-        if (sourceBook?.telegramChapterAudioInFlightGroup === groupIndex) {
-          groups.delete(groupIndex);
-          safetyCheckpointSnapshots.get(bookId)?.delete(groupIndex);
-        } else if (translatedInFlight) {
-          continue;
+      for (const checkpoint of groups) {
+        const [type, indexText] = checkpoint.split(":");
+        const groupIndex = Number(indexText);
+        if (type === "translated") {
+          const translatedInFlight = Object.values(persistedBook?.translatedChapters ?? {}).some(
+            (chapter) => chapter.inFlightGroup === groupIndex,
+          );
+          if (translatedInFlight) continue;
+          groups.delete(checkpoint);
+          safetyCheckpointSnapshots.get(bookId)?.delete(checkpoint);
+        } else if (sourceBook?.telegramChapterAudioInFlightGroup === groupIndex) {
+          groups.delete(checkpoint);
+          safetyCheckpointSnapshots.get(bookId)?.delete(checkpoint);
         } else if (
           persistedBook?.telegramChapterAudioInFlightGroup !== groupIndex ||
           !persistedBook.telegramChapterAudioAmbiguousGroups?.includes(groupIndex)
         ) {
-          groups.delete(groupIndex);
-          safetyCheckpointSnapshots.get(bookId)?.delete(groupIndex);
+          groups.delete(checkpoint);
+          safetyCheckpointSnapshots.get(bookId)?.delete(checkpoint);
         }
       }
       if (groups.size === 0) safetyCheckpointSnapshots.delete(bookId);
@@ -297,6 +330,13 @@ export function getBookByThread(chatId: number, threadId: number): StoredBookSta
 }
 
 export function saveBook(state: StoredBookState): void {
+  if (state.translatedAudioInFlightGroup !== undefined) {
+    const safetyGroups = new Set(state.translatedAudioSafetyGroups ?? []);
+    if (state.translatedAudioRetryConfirmationRequired === true || state.translatedAudioAmbiguousGroups?.includes(state.translatedAudioInFlightGroup)) {
+      safetyGroups.add(state.translatedAudioInFlightGroup);
+    }
+    state.translatedAudioSafetyGroups = [...safetyGroups].sort((a, b) => a - b);
+  }
   state.updatedAt = Date.now();
   booksById.set(state.id, state);
   booksByThread.set(threadKey(state.chatId, state.threadId), state.id);

@@ -511,7 +511,7 @@ export async function deliverTranslatedBookAlbum(
   });
   const batches = buildAlbumBatches(chapters);
   const sentGroups = new Set(book.translatedAudioSentGroups ?? []);
-  const ambiguousGroups = new Set(book.translatedAudioAmbiguousGroups ?? []);
+  const ambiguousGroups = new Set([...(book.translatedAudioAmbiguousGroups ?? []), ...(book.translatedAudioSafetyGroups ?? [])]);
   if (book.translatedAudioInFlightGroup !== undefined && book.translatedAudioRetryConfirmationRequired === undefined) {
     ambiguousGroups.add(book.translatedAudioInFlightGroup);
     book.translatedAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
@@ -525,6 +525,12 @@ export async function deliverTranslatedBookAlbum(
   const confirmedRetryGroup = book.translatedAudioRetryConfirmationRequired === false
     ? book.translatedAudioInFlightGroup
     : undefined;
+  const unconfirmedSafetyGroups = (book.translatedAudioSafetyGroups ?? []).filter((group) => group !== confirmedRetryGroup);
+  if (unconfirmedSafetyGroups.length > 0) {
+    book.translatedAudioAmbiguousGroups = [...new Set([...(book.translatedAudioAmbiguousGroups ?? []), ...unconfirmedSafetyGroups])].sort((a, b) => a - b);
+    book.translatedAudioRetryConfirmationRequired = true;
+    throw new BookSynthesisError("Translated album delivery requires explicit retry confirmation", "TELEGRAM_SEND");
+  }
   if (book.translatedAudioInFlightGroup !== undefined && confirmedRetryGroup === undefined) {
     ambiguousGroups.add(book.translatedAudioInFlightGroup);
     throw new BookSynthesisError("Translated album delivery requires explicit retry confirmation", "TELEGRAM_SEND");
@@ -558,6 +564,7 @@ export async function deliverTranslatedBookAlbum(
     book.translatedAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
     book.translatedAudioAmbiguousGroups = ambiguousGroups.size ? [...ambiguousGroups].sort((left, right) => left - right) : undefined;
     delete book.translatedAudioInFlightGroup;
+    book.translatedAudioSafetyGroups = (book.translatedAudioSafetyGroups ?? []).filter((group) => group !== groupIndex);
     book.translatedAudioRetryConfirmationRequired = false;
     saveBook(book);
     try { flushBookProgressState(true); } catch (error) {
@@ -566,6 +573,7 @@ export async function deliverTranslatedBookAlbum(
       book.translatedAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
       book.translatedAudioAmbiguousGroups = [...ambiguousGroups].sort((left, right) => left - right);
       book.translatedAudioInFlightGroup = groupIndex;
+      book.translatedAudioSafetyGroups = [...new Set([...(book.translatedAudioSafetyGroups ?? []), groupIndex])].sort((a, b) => a - b);
       book.translatedAudioRetryConfirmationRequired = true;
       saveBook(book);
       throw new BookSynthesisError("Translated album accepted but its checkpoint failed", "TELEGRAM_SEND", undefined, error);
@@ -574,5 +582,16 @@ export async function deliverTranslatedBookAlbum(
   book.translatedAlbumComplete = true;
   book.translatedAlbumPhase = "completed";
   saveBook(book);
-  try { flushBookProgressState(true); } catch {}
+  try {
+    flushBookProgressState(true);
+  } catch (error) {
+    book.translatedAlbumComplete = false;
+    book.translatedAlbumPhase = "translated_album_delivery_ambiguous";
+    book.translatedAudioSafetyGroups = [...new Set([...(book.translatedAudioSafetyGroups ?? []), ...(book.translatedAudioSentGroups ?? [])])].sort((left, right) => left - right);
+    saveBook(book);
+    try { flushBookProgressState(true); } catch (safetyError) {
+      throw new BookSynthesisError("Translated album completion and safety checkpoints failed; delivery requires explicit retry confirmation", "TELEGRAM_SEND", undefined, safetyError);
+    }
+    throw new BookSynthesisError("Translated album completion could not be persisted", "TELEGRAM_SEND", undefined, error);
+  }
 }

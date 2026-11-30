@@ -486,6 +486,54 @@ describe("book flow", () => {
     expect(getBook(bookId)?.telegramChapterAudioSentGroups).toEqual([4]);
   });
 
+  it("requires explicit confirmation when both translated-album completion checkpoints fail after Telegram accepts the album", async () => {
+    const statePath = path.join(bookDir, "book-state.json");
+    const audioPath = path.join(bookDir, "audio-ru", "completion-checkpoint.ogg");
+    await fs.mkdir(path.dirname(audioPath), { recursive: true });
+    await fs.writeFile(audioPath, validTestOgg);
+    saveSingleChapterBook({
+      status: "done", nextChapterIndex: 1, translationEnabled: true,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+      translatedChapters: { 0: {
+        language: "ru", model: { providerID: "translator", modelID: "selected" },
+        sourceHash: translationSourceHash("Source"), translatedText: "Translated",
+        synthesisCacheIdentity: translatedChapterCacheIdentity("Source", "Translated", { providerID: "translator", modelID: "selected" }, "gemini-3.8-flash-tts", "Kore"),
+        state: "complete", completedSubChunks: [0], audioPath, durationSec: 1,
+      } },
+    });
+    flushBookProgressState(true);
+    const api = makeApi();
+    const originalRename = fsSync.renameSync.bind(fsSync);
+    let failedCompletionWrites = 0;
+    vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
+      if (String(oldPath).endsWith(".tmp") && String(newPath) === statePath && failedCompletionWrites < 2) {
+        const snapshot = JSON.parse(fsSync.readFileSync(String(oldPath), "utf8")) as {
+          books: Record<string, { translatedAlbumComplete?: boolean; translatedAlbumPhase?: string; translatedAudioSentGroups?: number[] }>;
+        };
+        const book = snapshot.books[bookId];
+        const completionState = book?.translatedAlbumComplete === true && book.translatedAlbumPhase === "completed";
+        if (completionState && book?.translatedAudioSentGroups?.length && failedCompletionWrites < 2) {
+          failedCompletionWrites += 1;
+          throw new Error("completion checkpoint failed");
+        }
+      }
+      return originalRename(oldPath, newPath);
+    });
+
+    await expect(deliverTranslatedBookAlbum(api, getBook(bookId)!, new AbortController().signal)).rejects.toThrow(/completion could not be persisted/);
+    expect(api.sendAudio).toHaveBeenCalledOnce();
+    expect(failedCompletionWrites).toBe(1);
+    vi.restoreAllMocks();
+    resetBookProgressState();
+    initBookProgressState(statePath);
+    const reloaded = getBook(bookId);
+    expect(reloaded?.translatedAlbumComplete).not.toBe(true);
+    expect(reloaded?.translatedAlbumPhase).toBe("translated_album_delivery_ambiguous");
+    const retryApi = makeApi();
+    await expect(deliverTranslatedBookAlbum(retryApi, reloaded!, new AbortController().signal)).rejects.toThrow(/explicit retry confirmation/);
+    expect(retryApi.sendAudio).not.toHaveBeenCalled();
+  });
+
   it("requires confirmation after a translated album request fails ambiguously and resumes only after confirmation", async () => {
     const chapters = Array.from({ length: 2 }, (_unused, index) => ({
       index, title: `Chapter ${index + 1}`, charCount: 18, status: "done" as const,
@@ -540,6 +588,38 @@ describe("book flow", () => {
     expect(api.sendAudio).not.toHaveBeenCalled();
     expect(api.sendMediaGroup).not.toHaveBeenCalled();
     expect(getBook(bookId)).toMatchObject({ translatedAudioInFlightGroup: 0, translatedAudioRetryConfirmationRequired: true, translatedAudioAmbiguousGroups: [0] });
+  });
+
+  it("persists the translated album safety group before sending and only clears it after completion flush", async () => {
+    const audioPath = path.join(bookDir, "audio-ru", "safety.ogg");
+    await fs.mkdir(path.dirname(audioPath), { recursive: true });
+    await fs.writeFile(audioPath, validTestOgg);
+    saveSingleChapterBook({
+      status: "done", nextChapterIndex: 1,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }],
+      translatedChapters: { 0: {
+        language: "ru", model: { providerID: "translator", modelID: "selected" },
+        sourceHash: translationSourceHash("Source 0"), translatedText: "Translated 0", state: "complete",
+        completedSubChunks: [0], audioPath, durationSec: 1,
+      } },
+      translatedAudioSafetyGroups: [0],
+      translatedAudioInFlightGroup: 0,
+      translatedAudioAmbiguousGroups: [0],
+      translatedAudioRetryConfirmationRequired: true,
+    });
+    const book = getBook(bookId);
+    if (!book) throw new Error("Book fixture missing");
+    const api = makeApi();
+
+    await expect(deliverTranslatedBookAlbum(api, book, new AbortController().signal)).rejects.toThrow(/explicit retry confirmation/);
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+
+    book.translatedAudioRetryConfirmationRequired = false;
+    await deliverTranslatedBookAlbum(api, book, new AbortController().signal);
+
+    expect(getBook(bookId)?.translatedAudioSafetyGroups).toEqual([]);
+    expect(getBook(bookId)?.translatedAlbumComplete).toBe(true);
   });
 
   it("persists successful earlier groups when a later translated album group fails ambiguously and retries only that group", async () => {

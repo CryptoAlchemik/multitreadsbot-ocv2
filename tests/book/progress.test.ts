@@ -451,6 +451,209 @@ describe("book progress persistence", () => {
     });
   });
 
+  it("does not let a translated in-flight checkpoint clear a failed original-audio checkpoint", () => {
+    initBookProgressState(tmpFile);
+    const book: StoredBookState = {
+      id: "overlapping-book",
+      chatId: 1,
+      threadId: 10,
+      userId: 1,
+      title: "Overlap",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      telegramChapterAudioInFlightGroup: 1,
+      telegramChapterAudioAmbiguousGroups: [1],
+      translatedChapters: {},
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    const failedRename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    expect(() => flushBookProgressState(true)).toThrow("disk full");
+    failedRename.mockRestore();
+
+    delete book.telegramChapterAudioInFlightGroup;
+    book.telegramChapterAudioAmbiguousGroups = [];
+    book.translatedChapters = { 2: {
+      language: "ru",
+      model: { providerID: "test", modelID: "test" },
+      sourceHash: "source",
+      translatedText: "translated",
+      state: "delivery_ambiguous",
+      completedSubChunks: [],
+      inFlightGroup: 2,
+    } };
+    saveBook(book);
+    flushBookProgressState(true);
+
+    resetBookProgressState();
+    initBookProgressState(tmpFile);
+    expect(getBook(book.id)).toMatchObject({
+      telegramChapterAudioInFlightGroup: 1,
+      telegramChapterAudioAmbiguousGroups: [1],
+      translatedChapters: { 2: { inFlightGroup: 2 } },
+    });
+  });
+
+  it("does not let an original-audio marker clear a failed translated checkpoint", () => {
+    initBookProgressState(tmpFile);
+    const book: StoredBookState = {
+      id: "translated-checkpoint-book",
+      chatId: 1,
+      threadId: 10,
+      userId: 1,
+      title: "Translated",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      telegramChapterAudioInFlightGroup: 2,
+      telegramChapterAudioAmbiguousGroups: [2],
+      translatedChapters: { 2: {
+        language: "ru",
+        model: { providerID: "test", modelID: "test" },
+        sourceHash: "source",
+        translatedText: "translated",
+        state: "delivery_ambiguous",
+        completedSubChunks: [],
+        inFlightGroup: 2,
+      } },
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    const failedRename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    expect(() => flushBookProgressState(true)).toThrow("disk full");
+    failedRename.mockRestore();
+
+    delete book.translatedChapters?.[2]?.inFlightGroup;
+    saveBook(book);
+    flushBookProgressState(true);
+
+    resetBookProgressState();
+    initBookProgressState(tmpFile);
+    expect(getBook(book.id)).toMatchObject({
+      telegramChapterAudioInFlightGroup: 2,
+      translatedChapters: { 2: { inFlightGroup: 2 } },
+    });
+  });
+
+  it("retains translated album ambiguity after both recovery writes fail and a later save succeeds", () => {
+    initBookProgressState(tmpFile);
+    const book: StoredBookState = {
+      id: "translated-album-safety-book",
+      chatId: 1,
+      threadId: 10,
+      userId: 1,
+      title: "Translated album safety",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      translatedAudioSentGroups: [],
+      translatedAudioInFlightGroup: 4,
+      translatedAudioAmbiguousGroups: [4],
+      translatedAudioRetryConfirmationRequired: true,
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+
+    const failedRenames = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw new Error("disk unavailable");
+    });
+    expect(() => flushBookProgressState(true)).toThrow("disk unavailable");
+    expect(() => flushBookProgressState(true)).toThrow("disk unavailable");
+    failedRenames.mockRestore();
+
+    book.title = "Ordinary later update";
+    delete book.translatedAudioInFlightGroup;
+    book.translatedAudioAmbiguousGroups = undefined;
+    book.translatedAudioRetryConfirmationRequired = undefined;
+    book.translatedAudioInFlightGroup = 5;
+    saveBook(book);
+    flushBookProgressState(true);
+    delete book.translatedAudioInFlightGroup;
+    saveBook(book);
+    flushBookProgressState(true);
+
+    resetBookProgressState();
+    initBookProgressState(tmpFile);
+    expect(getBook(book.id)).toMatchObject({
+      translatedAudioSafetyGroups: [4],
+      translatedAudioSentGroups: [],
+    });
+  });
+
+  it("loads legacy book state without translated album safety groups", () => {
+    fs.writeFileSync(tmpFile, JSON.stringify({ books: {
+      legacy: {
+        id: "legacy",
+        chatId: 1,
+        threadId: 10,
+        userId: 1,
+        title: "Legacy",
+        format: "txt",
+        sourcePath: "",
+        voice: null,
+        chapters: [],
+        nextChapterIndex: 0,
+        awaitingContinue: false,
+        updatedAt: Date.now(),
+      },
+    } }));
+
+    initBookProgressState(tmpFile);
+
+    expect(getBook("legacy")?.translatedAudioSafetyGroups).toBeUndefined();
+  });
+
+  it("preserves exact translated album retry confirmation while retaining the safety fence", () => {
+    initBookProgressState(tmpFile);
+    const book: StoredBookState = {
+      id: "confirmed-translated-safety-book",
+      chatId: 1,
+      threadId: 10,
+      userId: 1,
+      title: "Confirmed translated safety",
+      format: "txt",
+      sourcePath: "",
+      voice: null,
+      chapters: [],
+      nextChapterIndex: 0,
+      awaitingContinue: false,
+      translatedAudioSafetyGroups: [4],
+      translatedAudioInFlightGroup: 4,
+      translatedAudioAmbiguousGroups: [4],
+      translatedAudioRetryConfirmationRequired: true,
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    flushBookProgressState(true);
+
+    book.translatedAudioRetryConfirmationRequired = false;
+    saveBook(book);
+    flushBookProgressState(true);
+
+    resetBookProgressState();
+    initBookProgressState(tmpFile);
+    expect(getBook(book.id)).toMatchObject({
+      translatedAudioSafetyGroups: [4],
+      translatedAudioAmbiguousGroups: [4],
+      translatedAudioRetryConfirmationRequired: false,
+    });
+  });
+
   it("recovers running books on boot", async () => {
     initBookProgressState(tmpFile);
     saveBook({
