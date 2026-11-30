@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.61.0] - 2026-11-30
 
+Commits: `8aa454f`, `81b623b`, `c9bfcde`, `a690cce`, `5c6d59b`, `3bb031d`, `1ce5e7f`, `9c2346a`, `d26ae36`
+
 ### Added
 
 - Support confirmed large-media transcription through MCP downloads
