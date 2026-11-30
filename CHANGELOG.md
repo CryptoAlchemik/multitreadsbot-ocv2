@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.60.2] - 2026-11-30
 
+Commits: `d9f84bf`, `cfd0075`, `f2bcec5`, `08e5c1b`, `4067859`, `7e37e87`, `ccc6163`
+
 ### Fixed
 
 - add book chapter audio merge and Russian audiobook translation
