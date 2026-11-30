@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-11-30
+
+### Added
+
+- Support confirmed large-media transcription through MCP downloads
+
 ## [0.60.2] - 2026-11-30
 
 Commits: `d9f84bf`, `cfd0075`, `f2bcec5`, `08e5c1b`, `4067859`, `7e37e87`, `ccc6163`
@@ -718,7 +724,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.61.0...HEAD
+[0.61.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.2...v0.61.0
 [0.60.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.1...v0.60.2
 [0.60.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.59.0...v0.60.0
