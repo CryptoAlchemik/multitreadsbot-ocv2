@@ -48,6 +48,11 @@ at the expected `HEAD`, the target commit is the expected one with no unrelated
 commits, and untracked file names do not collide. Use fast-forward-only
 integration; stop if any condition differs.
 
+## Wiki and documentation changes
+
+- Wiki/documentation changes for this project are made on `main` and committed
+  immediately (no feature branch), with only the wiki paths staged.
+
 ## Release and service changes are separate
 
 Commit or merge authorization does not authorize a release, build, or service
