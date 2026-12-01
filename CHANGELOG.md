@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.62.0] - 2026-12-01
 
+Commits: `e8e86b4`, `7000a69`
+
 ### Added
 
 - Stack helper defaults point to the external /var/opt/opencode-stack-scripts helper
