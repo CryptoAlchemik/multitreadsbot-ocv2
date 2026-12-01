@@ -1,6 +1,7 @@
 import type { Update, UserFromGetMe } from "grammy/types";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantRunState, assistantRunState } from "../../src/bot/assistant-run-state.js";
+import { persistDeliveryOrigin } from "../../src/settings/manager.js";
 
 const mocked = vi.hoisted(() => ({
   getCurrentProject: vi.fn(),
@@ -22,6 +23,7 @@ const mocked = vi.hoisted(() => ({
   handleTranscribeCommand: vi.fn(),
   sessionsCommand: vi.fn(),
   getTranscribeSettings: vi.fn(() => ({})),
+  ttsResponse: vi.fn(),
   sendMessage: vi.fn(),
 }));
 
@@ -113,6 +115,11 @@ vi.mock("../../src/model/manager.js", () => ({
 vi.mock("../../src/bot/utils/file-download.js", () => ({
   downloadTelegramFile: mocked.downloadTelegramFile,
   toDataUri: vi.fn().mockReturnValue("data:image/jpeg;base64,cGhvdG8="),
+}));
+
+vi.mock("../../src/bot/utils/send-tts-response.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../src/bot/utils/send-tts-response.js")>(),
+  sendTtsResponseForSession: mocked.ttsResponse,
 }));
 
 const TEST_USER_ID = 777;
@@ -236,6 +243,8 @@ describe("bot prompt routing", () => {
   }, 60_000);
 
   beforeEach(() => {
+    mocked.ttsResponse.mockReset();
+    mocked.ttsResponse.mockResolvedValue(false);
     mocked.getClientForServer.mockReset();
     mocked.getClientForServer.mockResolvedValue({ client: {} });
     mocked.handleRemoteSeInput.mockResolvedValue(false);
@@ -346,17 +355,65 @@ describe("assistant run metadata routing", () => {
     const { __testing } = await import("../../src/bot/index.js");
     const route = { serverId: "unknown-server", sessionId: "tts-failure" };
     assistantRunState.startRun(route, { startedAt: 1 });
+    await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+    const bot = await createTestBot();
+    bot.api.config.use(async (_prev, method) => {
+      if (method === "sendMessage") return { ok: true, result: { message_id: 1 } } as never;
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
 
     await __testing.deliverAssistantCompletion(route, "Completion text", "assistant-tts-failure");
 
     expect(assistantRunState.getRun(route)).toBeNull();
+    expect(mocked.ttsResponse).toHaveBeenCalledOnce();
+    expect(mocked.ttsResponse.mock.calls[0]?.[0]).toMatchObject({ chatId: 55, threadId: null });
+  });
+
+  it("does not resend a text chunk after recovery restores an exhausted attempt budget", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { claimAssistantDelivery, getAssistantDeliveries, persistAssistantChunkAttempt, persistAssistantChunkRetry, markAssistantDeliveryRetryable } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "retry-cap-recovery" };
+    await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+    await claimAssistantDelivery(route.serverId, route.sessionId, "assistant-retry-cap");
+    await persistAssistantChunkAttempt(route.serverId, route.sessionId, "assistant-retry-cap", 0, 4);
+    await persistAssistantChunkRetry(route.serverId, route.sessionId, "assistant-retry-cap", 4);
+    await markAssistantDeliveryRetryable(route.serverId, route.sessionId, "assistant-retry-cap");
+    expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-retry-cap")?.attemptsByChunk?.["0"]).toBe(4);
+
+    const bot = await createTestBot();
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 1 });
+    bot.api.config.use(async (_prev, method, payload) => {
+      if (method === "sendMessage") {
+        sendMessage(payload);
+        return { ok: true, result: { message_id: 1 } } as never;
+      }
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+    assistantRunState.startRun(route, { startedAt: 1 });
+
+    await expect(__testing.deliverAssistantCompletion(route, "Recovered text", "assistant-retry-cap"))
+      .rejects.toThrow("Assistant delivery retry limit reached for chunk 0");
+
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not run optional TTS when the completion route has no target", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const route = { serverId: "unknown-server", sessionId: "no-tts-target" };
+    assistantRunState.startRun(route, { startedAt: 1 });
+
+    await __testing.deliverAssistantCompletion(route, "Completion text", "assistant-no-tts-target");
+
+    expect(mocked.ttsResponse).not.toHaveBeenCalled();
   });
 
   it("emits tracked completions with the stable identity after aggregation", async () => {
     vi.useFakeTimers();
     const [
       { __testing, cleanupBotRuntime },
-      { setDeliveryOrigin, __resetSettingsForTests },
+      { persistDeliveryOrigin, __resetSettingsForTests },
       { setRuntimeMode },
       { summaryAggregator },
     ] = await Promise.all([
@@ -367,7 +424,7 @@ describe("assistant run metadata routing", () => {
     ]);
     setRuntimeMode("installed");
     __resetSettingsForTests();
-    setDeliveryOrigin({
+    await persistDeliveryOrigin({
       serverId: "default",
       sessionId: "recovered",
       chatId: 55,
