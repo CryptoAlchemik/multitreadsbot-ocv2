@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.61.1] - 2026-12-01
 
+Commits: `50a40c2`, `0b76f1c`
+
 ### Fixed
 
 - Restore reply keyboard on streamed replies and synchronize scoped model and agent selection
