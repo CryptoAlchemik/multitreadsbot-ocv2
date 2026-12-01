@@ -292,6 +292,21 @@ describe("downloadLargeMediaWithMcp", () => {
     }
   });
 
+  it.skipIf(charDeviceSkipReason !== undefined)("rejects an out-of-root device before opening it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-root-"));
+    const outside = await mkdtemp(join(tmpdir(), "transcribe-mcp-outside-"));
+    const devicePath = join(outside, "device.ogg");
+    execFileSync("mknod", [devicePath, "c", "1", "3"]);
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(syncPathCall(devicePath), "-1", 42, vi.fn(), { downloadRoot: root }, { kind: "sync" }),
+      ).rejects.toThrow("outside the trusted download root");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(!hasMkfifo)("rejects a synchronous FIFO without blocking on open", async () => {
     const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-fifo-"));
     const fifoPath = join(root, "media.ogg");

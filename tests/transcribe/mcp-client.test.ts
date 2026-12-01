@@ -358,6 +358,40 @@ describe("callMcpTelegramTool HTTP integration", () => {
     }
   });
 
+  it("rediscovers the adapter after an isError tool result", async () => {
+    let listCount = 0;
+    let callCount = 0;
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        if (rpc.method === "tools/list") listCount += 1;
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "media_download_start", inputSchema: { type: "object", properties: {} } }, { name: "media_download_status", inputSchema: { type: "object", properties: {} } }] }
+            : rpc.method === "tools/call" ? { isError: ++callCount === 1 } : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    const endpoint = `http://127.0.0.1:${address.port}/mcp`;
+    try {
+      await expect(discoverMediaDownloadAdapterFromEndpoint(endpoint)).resolves.toEqual({ kind: "legacy" });
+      await expect(callMcpTelegramMediaTool({ name: "media_download_start", arguments: { entity: "-1", message_id: 1 } }, endpoint)).resolves.toMatchObject({ isError: true });
+      expect(listCount).toBe(1);
+      await expect(discoverMediaDownloadAdapterFromEndpoint(endpoint)).resolves.toEqual({ kind: "legacy" });
+      expect(listCount).toBe(2);
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
   it("keeps a newer discovery when an older failed discovery settles later", async () => {
     let listCount = 0;
     let holdFirstList = true;

@@ -182,6 +182,7 @@ export async function callMcpTelegramMediaTool(
     const content: McpTextContent[] = Array.isArray(result.content)
       ? result.content.flatMap((item) => item.type === "text" ? [{ type: "text" as const, text: item.text }] : [])
       : [];
+    if (result.isError === true && mediaAdapterByEndpoint.get(endpoint) === observedDiscovery) mediaAdapterByEndpoint.delete(endpoint);
     return {
       isError: result.isError === true,
       content,
