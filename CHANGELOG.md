@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.63.1] - 2026-12-01
 
+Commits: `81ac81a`, `5726ee0`, `41a35d8`
+
 ### Added
 
 - Document bot service lifecycle on the production host
