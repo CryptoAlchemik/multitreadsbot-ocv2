@@ -991,6 +991,7 @@ export const en = {
   "devops.button.refresh": "♻️ Refresh Dashboard",
   "devops.alert.findings_changed": "🚨 <b>Watchdog findings changed</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog recovered</b>: no findings.",
+  "devops.alert.publish_failure": "⚠️ <b>GitHub issue publication failed</b>\nHost: <code>{host}</code>\nKind: <code>{kind}</code>\nAction: <code>{action}</code>\nPID: <code>{pid}</code>\nError: <code>{errorClass}</code>\nDetails: {message}",
   "devops.command.unavailable": "❌ DevOps integration unavailable.",
   "devops.command.topic_active":
     "🛠 <b>DevOps &amp; System Health</b>\n\nForum topic active (thread ID: <code>{threadId}</code>).\nNew here? Press 📖 Guide. Usual flow: 📋 Status → 🔍 Check → 🔄 Sync (preview, then confirm).",

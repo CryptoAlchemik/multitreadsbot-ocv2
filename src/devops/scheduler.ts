@@ -4,6 +4,7 @@ import type { DevopsSettings, WatchdogCheckResult } from "./types.js";
 import { renderWatchdogFinding } from "./formatter.js";
 import { logger } from "../utils/logger.js";
 import { t } from "../i18n/index.js";
+import { AlertOutboxConsumer, type AlertOutbox } from "./alert-outbox.js";
 
 function eventsSignature(result: WatchdogCheckResult): string {
   return result.events
@@ -16,12 +17,16 @@ export class DevopsScheduler {
   private timer: NodeJS.Timeout | null = null;
   private isRunningCheck = false;
   private lastAlertSignature = "";
+  private readonly alertOutbox: AlertOutbox;
 
   constructor(
     private readonly client: DevopsCliClient,
     private readonly topicManager: DevopsTopicManager,
     private readonly settings: Partial<DevopsSettings> = {},
-  ) {}
+    alertOutbox?: AlertOutbox,
+  ) {
+    this.alertOutbox = alertOutbox ?? new AlertOutboxConsumer(topicManager);
+  }
 
   start(): void {
     if (this.timer) {
@@ -58,6 +63,7 @@ export class DevopsScheduler {
 
     try {
       const checkResult = await this.client.watchdogCheck();
+      await this.alertOutbox.tick();
       const status = await this.client.status();
       await this.topicManager.updatePinnedDashboard(status, checkResult);
 

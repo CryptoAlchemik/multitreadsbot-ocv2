@@ -265,6 +265,7 @@ export const fr: I18nDictionary = {
   "devops.button.refresh": "♻️ Actualiser le tableau de bord",
   "devops.alert.findings_changed": "🚨 <b>Les constats watchdog ont changé</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog rétabli</b> : aucun constat.",
+  "devops.alert.publish_failure": "⚠️ <b>Échec de publication de l’issue GitHub</b>\nHôte : <code>{host}</code>\nType : <code>{kind}</code>\nAction : <code>{action}</code>\nPID : <code>{pid}</code>\nErreur : <code>{errorClass}</code>\nDétails : {message}",
   "devops.command.unavailable": "❌ Intégration DevOps indisponible.",
   "devops.command.topic_active": "🛠 <b>DevOps &amp; état du système</b>\n\nSujet du forum actif (ID du fil : <code>{threadId}</code>).\nUtilisez les boutons ci-dessous pour lancer des vérifications, synchroniser les tâches ou voir le rapport :",
   "devops.command.topic_failed": "❌ Impossible d’accéder au sujet DevOps.",
