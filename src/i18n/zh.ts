@@ -209,6 +209,7 @@ export const zh: I18nDictionary = {
   "tts.enabled": "🔊 已全局启用语音回复。",
   "tts.not_configured": "⚠️ 语音回复暂不可用。请先设置 `TTS_API_URL` 和 `TTS_API_KEY`。",
   "tts.disabled": "🔇 已全局关闭语音回复。",
+  "delivery.retry_exhausted": "⚠️ 多次尝试后仍无法送达回复。请重新发送您的最后一条消息。",
   "tts.failed": "⚠️ 生成语音回复失败。",
   "tts.card.gemini_key": "Gemini 密钥：{key}",
   "tts.card.button.choose_key": "🔑 Gemini 密钥",

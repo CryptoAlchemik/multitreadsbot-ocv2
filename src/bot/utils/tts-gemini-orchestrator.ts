@@ -20,6 +20,7 @@ import { formatCooldownAvailability } from "../../book/key-cooldown-time.js";
 import {
   convertForDelivery,
   deliverSpeech,
+  recordSentAudio,
 } from "./send-tts-response.js";
 import {
   registerRetryOperation,
@@ -128,6 +129,7 @@ export async function orchestrateGeminiTts({
 
   for (let i = startingChunkIndex; i < chunks.length; i++) {
     const chunk = chunks[i];
+    let messageId: number | null = null;
     try {
       const synthesized = await synthesizeSpeech(chunk, { apiKeyOverride: apiKey });
       const speech = await convertForDelivery(
@@ -136,11 +138,8 @@ export async function orchestrateGeminiTts({
         sessionRoute.sessionId,
         convertAudio,
       );
-      const messageId = await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
-      if (messageId !== null) {
-        await onAudioMessage?.(messageId);
-        await durableRecord?.(messageId);
-      } else {
+      messageId = await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      if (messageId === null) {
         return { outcome: "provider_failure" };
       }
 
@@ -235,6 +234,8 @@ export async function orchestrateGeminiTts({
         status: error instanceof TtsProviderError ? error.status : undefined,
       };
     }
+
+    await recordSentAudio(messageId, i, onAudioMessage, durableRecord);
   }
 
   if (retryToken) {

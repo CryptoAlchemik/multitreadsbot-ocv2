@@ -232,6 +232,20 @@ interface SpeakChunksParams {
   durableRecord?: (messageId: number) => Promise<void>;
 }
 
+export async function recordSentAudio(
+  messageId: number,
+  chunkIndex: number,
+  onAudioMessage: ((messageId: number) => Promise<void>) | undefined,
+  durableRecord: ((messageId: number) => Promise<void>) | undefined,
+): Promise<void> {
+  try {
+    await onAudioMessage?.(messageId);
+    await durableRecord?.(messageId);
+  } catch (error) {
+    logger.error(`[TTS] Audio chunk ${chunkIndex} was sent but its durable record could not be saved`, error);
+  }
+}
+
 async function speakChunks({
   api,
   sessionRoute,
@@ -269,7 +283,7 @@ async function speakChunks({
   }
 
   try {
-    for (const chunk of chunks) {
+    for (const [chunkIndex, chunk] of chunks.entries()) {
       const synthesized = await synthesizeSpeechImpl(chunk);
       const speech = await convertForDelivery(
         synthesized,
@@ -278,12 +292,10 @@ async function speakChunks({
         convertAudioImpl,
       );
       const messageId = await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
-      if (messageId !== null) {
-        await onAudioMessage?.(messageId);
-        await durableRecord?.(messageId);
-      } else {
+      if (messageId === null) {
         return false;
       }
+      await recordSentAudio(messageId, chunkIndex, onAudioMessage, durableRecord);
     }
 
     logger.info(`[TTS] Sent audio reply for session ${sessionRoute.sessionId}`);

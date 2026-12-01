@@ -866,6 +866,27 @@ function prepareDocumentCaption(caption: string): string {
   return `${normalizedCaption.slice(0, TELEGRAM_DOCUMENT_CAPTION_MAX_LENGTH - 3)}...`;
 }
 
+async function markAssistantDeliveryExhaustedAndNotify(
+  route: SessionRoute,
+  openCodeMessageId: string,
+  target: { chatId: number; threadId: number | null },
+): Promise<void> {
+  const becameExhausted = await markAssistantDeliveryExhausted(route.serverId, route.sessionId, openCodeMessageId);
+  if (!becameExhausted) return;
+  try {
+    await botInstance?.api.sendMessage(target.chatId, t("delivery.retry_exhausted"), getThreadSendOptions(target.threadId));
+  } catch (error) {
+    logger.error("[Delivery] could not send retry exhaustion notice", {
+      serverId: route.serverId,
+      sessionId: route.sessionId,
+      openCodeMessageId,
+      chatId: target.chatId,
+      threadId: target.threadId,
+      error,
+    });
+  }
+}
+
 async function deliverAssistantCompletion(
   sessionRoute: SessionRoute | string,
   messageText: string,
@@ -1047,7 +1068,7 @@ async function deliverAssistantCompletion(
       let attempt = storedDelivery?.attemptsByChunk?.[String(index)] ?? 0;
 
       if (attempt >= MAX_ATTEMPTS) {
-        await markAssistantDeliveryExhausted(route.serverId, route.sessionId, openCodeMessageId);
+        await markAssistantDeliveryExhaustedAndNotify(route, openCodeMessageId, target);
         logger.error("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "retry_exhausted" });
         throw new Error(`Assistant delivery retry limit reached for chunk ${index}`);
       }
@@ -1087,7 +1108,7 @@ async function deliverAssistantCompletion(
             errorCategory,
           });
           if (attempt >= MAX_ATTEMPTS) {
-            await markAssistantDeliveryExhausted(route.serverId, route.sessionId, openCodeMessageId);
+            await markAssistantDeliveryExhaustedAndNotify(route, openCodeMessageId, target);
             logger.error("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "retry_exhausted" });
             throw error;
           }

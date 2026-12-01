@@ -232,6 +232,7 @@ export const de: I18nDictionary = {
   "tts.not_configured":
     "⚠️ Audioantworten sind nicht verfugbar. Setze zuerst `TTS_API_URL` und `TTS_API_KEY`.",
   "tts.disabled": "🔇 Audioantworten global deaktiviert.",
+  "delivery.retry_exhausted": "⚠️ Die Antwort konnte nach mehreren Versuchen nicht zugestellt werden. Bitte senden Sie Ihre letzte Nachricht erneut.",
   "tts.failed": "⚠️ Audioreply konnte nicht erzeugt werden.",
   "tts.card.gemini_key": "Gemini-Schlüssel: {key}",
   "tts.card.button.choose_key": "🔑 Gemini-Schlüssel",
