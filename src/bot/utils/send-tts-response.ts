@@ -247,21 +247,25 @@ async function speakChunks({
   durableRecord,
 }: SpeakChunksParams): Promise<boolean> {
   if (getEffectiveTtsProvider() === "gemini") {
-    const outcome = await orchestrateGeminiTts({
-      api,
-      sessionRoute,
-      chatId,
-      threadId,
-      actorId,
-      chunks,
-      synthesizeSpeech: synthesizeSpeechImpl,
-      audioFormat,
-      convertAudio: convertAudioImpl,
-      onAudioMessage,
-      durableDelivery,
-      durableRecord,
-    });
-    return outcome.outcome === "success";
+    try {
+      const outcome = await orchestrateGeminiTts({
+        api,
+        sessionRoute,
+        chatId,
+        threadId,
+        actorId,
+        chunks,
+        synthesizeSpeech: synthesizeSpeechImpl,
+        audioFormat,
+        convertAudio: convertAudioImpl,
+        onAudioMessage,
+        durableRecord,
+      });
+      return outcome.outcome === "success";
+    } catch (error) {
+      logger.warn(`[TTS] Gemini audio reply failed for session ${sessionRoute.sessionId}`, error);
+      return false;
+    }
   }
 
   try {
@@ -367,17 +371,10 @@ export async function deliverSpeech(
   const options = { ...getThreadSendOptions(threadId) };
 
   if (sendVoice) {
-    try {
-      const sent = await sendWithRateLimitRetry(sessionId, () =>
-        sendVoice.call(api, chatId, new InputFile(speech.buffer, speech.filename), options),
-      );
-      return typeof sent === "object" && sent !== null && "message_id" in sent && typeof sent.message_id === "number" ? sent.message_id : null;
-    } catch (error) {
-      if (classifyTelegramDeliveryError(error) !== "permanent") {
-        throw error;
-      }
-      logger.warn(`[TTS] sendVoice rejected; falling back to sendAudio`, { chatId, error });
-    }
+    const sent = await sendWithRateLimitRetry(sessionId, () =>
+      sendVoice.call(api, chatId, new InputFile(speech.buffer, speech.filename), options),
+    );
+    return typeof sent === "object" && sent !== null && "message_id" in sent && typeof sent.message_id === "number" ? sent.message_id : null;
   }
 
   const sent = await sendWithRateLimitRetry(sessionId, () =>
@@ -411,7 +408,6 @@ async function sendWithRateLimitRetry(
       throw error;
     }
   }
-  throw new Error("TTS send retry limit reached");
 }
 
 export async function convertForDelivery(

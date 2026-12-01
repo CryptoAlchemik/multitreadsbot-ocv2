@@ -25,6 +25,45 @@ const mocked = vi.hoisted(() => ({
   getTranscribeSettings: vi.fn(() => ({})),
   ttsResponse: vi.fn(),
   sendMessage: vi.fn(),
+  streamedMessageIds: [] as number[],
+}));
+
+vi.mock("../../src/bot/streaming/live-stream.js", () => ({
+  LiveStream: class {
+    getLastDeliveredMessageIds(): readonly number[] {
+      return [...mocked.streamedMessageIds];
+    }
+
+    async finalizeCurrentMessage(): Promise<boolean> {
+      const finalized = mocked.streamedMessageIds.length > 0;
+      mocked.streamedMessageIds = [];
+      return finalized;
+    }
+
+    clearAll(): void {}
+
+    async flushSession(): Promise<void> {}
+
+    async cleanupAfterFinalDelivery(): Promise<void> {}
+
+    async sealCurrentMessage(): Promise<void> {}
+
+    async updateAssistant(): Promise<void> {}
+
+    async completeAssistant(): Promise<void> {}
+
+    async breakServiceBoundary(): Promise<void> {}
+
+    replaceServiceByPrefix(): void {}
+
+    showThinking(): void {}
+
+    pushServiceUpdate(): void {}
+
+    getCurrentMessageId(): number | null {
+      return null;
+    }
+  },
 }));
 
 vi.mock("../../src/settings/manager.js", async (importOriginal) => {
@@ -353,6 +392,7 @@ describe("assistant run metadata routing", () => {
 
   it("keeps optional TTS failure outside the durable text-delivery decision", async () => {
     const { __testing } = await import("../../src/bot/index.js");
+    const { getAssistantDeliveries } = await import("../../src/settings/manager.js");
     const route = { serverId: "unknown-server", sessionId: "tts-failure" };
     assistantRunState.startRun(route, { startedAt: 1 });
     await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
@@ -363,11 +403,35 @@ describe("assistant run metadata routing", () => {
     });
     __testing.bindBotInstance(bot);
 
+    let deliveredStatusAtTts: string | undefined;
+    mocked.ttsResponse.mockImplementationOnce(async () => {
+      deliveredStatusAtTts = getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-tts-failure")?.status;
+      return false;
+    });
+
     await __testing.deliverAssistantCompletion(route, "Completion text", "assistant-tts-failure");
 
+    expect(deliveredStatusAtTts).toBe("delivered");
     expect(assistantRunState.getRun(route)).toBeNull();
     expect(mocked.ttsResponse).toHaveBeenCalledOnce();
     expect(mocked.ttsResponse.mock.calls[0]?.[0]).toMatchObject({ chatId: 55, threadId: null });
+    expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-tts-failure")?.status).toBe("delivered");
+  });
+
+  it("persists the streamed Telegram message ID when the stream is finalized in place", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { getAssistantDeliveries } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "stream-message-id" };
+    await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+    const bot = await createTestBot();
+    bot.api.config.use(async () => ({ ok: true, result: { message_id: 1 } }) as never);
+    __testing.bindBotInstance(bot);
+    mocked.streamedMessageIds = [101];
+    assistantRunState.startRun(route, { startedAt: 1 });
+
+    await __testing.deliverAssistantCompletion(route, "Streamed answer", "assistant-stream-message-id");
+
+    expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-stream-message-id")?.telegramMessageIds).toEqual([101]);
   });
 
   it("does not resend a text chunk after recovery restores an exhausted attempt budget", async () => {
@@ -399,14 +463,46 @@ describe("assistant run metadata routing", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  it("keeps an exhausted completion non-delivered and not successful on repeated calls", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { claimAssistantDelivery, getAssistantDeliveries, persistAssistantChunkAttempt, persistAssistantChunkRetry, markAssistantDeliveryRetryable } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "retry-cap-exhausted" };
+    await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+    await claimAssistantDelivery(route.serverId, route.sessionId, "assistant-exhausted");
+    await persistAssistantChunkAttempt(route.serverId, route.sessionId, "assistant-exhausted", 0, 4);
+    await persistAssistantChunkRetry(route.serverId, route.sessionId, "assistant-exhausted", 4);
+    await markAssistantDeliveryRetryable(route.serverId, route.sessionId, "assistant-exhausted");
+    const bot = await createTestBot();
+    __testing.bindBotInstance(bot);
+    assistantRunState.startRun(route, { startedAt: 1 });
+
+    await expect(__testing.deliverAssistantCompletion(route, "Exhausted text", "assistant-exhausted"))
+      .rejects.toThrow("Assistant delivery retry limit reached for chunk 0");
+    await expect(__testing.deliverAssistantCompletion(route, "Exhausted text", "assistant-exhausted"))
+      .rejects.toThrow("Assistant delivery retry limit reached");
+
+    expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-exhausted")?.status).toBe("exhausted");
+  });
+
   it("does not run optional TTS when the completion route has no target", async () => {
     const { __testing } = await import("../../src/bot/index.js");
+    const { getAssistantDeliveries } = await import("../../src/settings/manager.js");
     const route = { serverId: "unknown-server", sessionId: "no-tts-target" };
+    const bot = await createTestBot();
+    const sendMessage = vi.fn();
+    bot.api.config.use(async (_prev, method, payload) => {
+      if (method === "sendMessage") sendMessage(payload);
+      return { ok: true, result: { message_id: 1 } } as never;
+    });
+    __testing.bindBotInstance(bot);
     assistantRunState.startRun(route, { startedAt: 1 });
 
     await __testing.deliverAssistantCompletion(route, "Completion text", "assistant-no-tts-target");
 
+    expect(sendMessage).not.toHaveBeenCalled();
     expect(mocked.ttsResponse).not.toHaveBeenCalled();
+    expect(assistantRunState.getRun(route)).toBeNull();
+    expect(getAssistantDeliveries().some((record) => record.openCodeMessageId === "assistant-no-tts-target")).toBe(false);
   });
 
   it("emits tracked completions with the stable identity after aggregation", async () => {

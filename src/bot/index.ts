@@ -213,6 +213,7 @@ import {
   getDeliveryOrigin,
   markAssistantDeliveryUnresolved,
   markAssistantDeliveryRetryable,
+  markAssistantDeliveryExhausted,
   persistAssistantChunkRetry,
   persistAssistantChunkAttempt,
   persistAssistantChunkMessage,
@@ -920,6 +921,20 @@ async function deliverAssistantCompletion(
   }
 
   const claim = await claimAssistantDelivery(route.serverId, route.sessionId, openCodeMessageId);
+  if (claim === "exhausted") {
+    clearPromptResponseMode(route);
+    assistantRunState.clearRun(route, "delivery_exhausted");
+    logger.error("[Delivery] completion retry budget exhausted", {
+      serverId: route.serverId,
+      sessionId: route.sessionId,
+      openCodeMessageId,
+      chatId: target.chatId,
+      threadId: target.threadId,
+      path: deliveryPath,
+      result: "retry_exhausted",
+    });
+    throw new Error("Assistant delivery retry limit reached; completion is exhausted");
+  }
   if (claim !== "claimed") {
     logger.info("[Delivery] dedupe decision", {
       serverId: route.serverId,
@@ -970,6 +985,7 @@ async function deliverAssistantCompletion(
     });
 
     if (formattedParts.length === 1) {
+      const streamedMessageIds = liveStream.getLastDeliveredMessageIds(route);
       const finalizedInPlace = await liveStream.finalizeCurrentMessage(route, {
         format,
         includeKeyboard: keyboardManager.isInitialized(target.scopeKey),
@@ -987,7 +1003,7 @@ async function deliverAssistantCompletion(
             record.sessionId === route.sessionId &&
             record.openCodeMessageId === openCodeMessageId,
         );
-        const knownMessageIds = [...(existingDelivery?.telegramMessageIds ?? []), ...liveStream.getLastDeliveredMessageIds(route)];
+        const knownMessageIds = [...(existingDelivery?.telegramMessageIds ?? []), ...streamedMessageIds];
         await persistAssistantDeliveryCompletion(
           route.serverId,
           route.sessionId,
@@ -1031,6 +1047,8 @@ async function deliverAssistantCompletion(
       let attempt = storedDelivery?.attemptsByChunk?.[String(index)] ?? 0;
 
       if (attempt >= MAX_ATTEMPTS) {
+        await markAssistantDeliveryExhausted(route.serverId, route.sessionId, openCodeMessageId);
+        logger.error("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "retry_exhausted" });
         throw new Error(`Assistant delivery retry limit reached for chunk ${index}`);
       }
 
@@ -1068,7 +1086,12 @@ async function deliverAssistantCompletion(
             result: errorCategory === "permanent" ? "permanent_failure" : "retrying",
             errorCategory,
           });
-          if (errorCategory === "permanent" || attempt >= MAX_ATTEMPTS) {
+          if (attempt >= MAX_ATTEMPTS) {
+            await markAssistantDeliveryExhausted(route.serverId, route.sessionId, openCodeMessageId);
+            logger.error("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "retry_exhausted" });
+            throw error;
+          }
+          if (errorCategory === "permanent") {
             logger.warn("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "failed" });
             throw error;
           }

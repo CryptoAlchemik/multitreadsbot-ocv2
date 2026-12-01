@@ -183,7 +183,7 @@ export interface AssistantDelivery {
   readonly serverId: string;
   readonly sessionId: string;
   readonly openCodeMessageId: string;
-  readonly status: "claimed" | "retryable" | "unresolved" | "delivered";
+  readonly status: "claimed" | "retryable" | "unresolved" | "exhausted" | "delivered";
   readonly attempts: number;
   readonly telegramMessageIds: readonly number[];
   readonly attemptsByChunk?: Readonly<Record<string, number>>;
@@ -1213,7 +1213,7 @@ function sanitizeAssistantDeliveries(value: unknown): AssistantDelivery[] | unde
         typeof item.serverId === "string" &&
         typeof item.sessionId === "string" &&
         typeof item.openCodeMessageId === "string" &&
-        (item.status === "claimed" || item.status === "retryable" || item.status === "unresolved" || item.status === "delivered") &&
+        (item.status === "claimed" || item.status === "retryable" || item.status === "unresolved" || item.status === "exhausted" || item.status === "delivered") &&
         typeof item.attempts === "number" && Number.isSafeInteger(item.attempts) && item.attempts >= 0 &&
         Array.isArray(item.telegramMessageIds),
     )
@@ -2214,13 +2214,14 @@ export async function claimAssistantDelivery(
   serverId: string,
   sessionId: string,
   messageId: string,
-): Promise<"claimed" | "already_claimed" | "delivered"> {
+): Promise<"claimed" | "already_claimed" | "delivered" | "exhausted"> {
   if (!messageId.trim() || !guardWritableSettings("assistant delivery claim")) return "already_claimed";
   return mutateAndPersistDelivery(() => {
     currentSettings.assistantDeliveries ??= [];
     const deliveries = currentSettings.assistantDeliveries;
     const record = deliveries.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
     if (record?.status === "delivered") return "delivered";
+    if (record?.status === "exhausted") return "exhausted";
     if (record?.status === "unresolved" || record?.status === "claimed") return "already_claimed";
     if (!record && deliveries.length >= MAX_ASSISTANT_DELIVERIES && !deliveries.some((item) => item.status === "delivered")) {
       throw new Error("Assistant delivery capacity reached; retryable records were preserved");
@@ -2268,6 +2269,14 @@ export async function markAssistantDeliveryRetryable(serverId: string, sessionId
     const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
     if (!record) throw new Error("Assistant delivery record not found");
     (record as MutableAssistantDelivery).status = "retryable";
+  });
+}
+
+export async function markAssistantDeliveryExhausted(serverId: string, sessionId: string, messageId: string): Promise<void> {
+  await mutateAndPersistDelivery(() => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (!record) throw new Error("Assistant delivery record not found");
+    (record as MutableAssistantDelivery).status = "exhausted";
   });
 }
 

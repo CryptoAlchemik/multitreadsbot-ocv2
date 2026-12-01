@@ -63,7 +63,6 @@ export interface OrchestrateGeminiTtsParams {
   convertAudio?: typeof defaultConvertAudio;
   now?: number;
   onAudioMessage?: (messageId: number) => Promise<void>;
-  durableDelivery?: boolean;
   durableRecord?: (messageId: number) => Promise<void>;
 }
 
@@ -87,7 +86,6 @@ export async function orchestrateGeminiTts({
   convertAudio = defaultConvertAudio,
   now = Date.now(),
   onAudioMessage,
-  durableDelivery,
   durableRecord,
 }: OrchestrateGeminiTtsParams): Promise<GeminiOrchestrationOutcome> {
   const lease = await resolveTtsKeyLease(now);
@@ -150,7 +148,6 @@ export async function orchestrateGeminiTts({
         releaseRetryOperation(retryToken, i + 1, now);
       }
     } catch (error) {
-      if (durableDelivery) throw error;
       logger.warn(`[TTS] Failed synthesis for chunk ${i}`, error);
       const rateLimit = await recordTtsRateLimit(keyId, error, new Date(now));
 

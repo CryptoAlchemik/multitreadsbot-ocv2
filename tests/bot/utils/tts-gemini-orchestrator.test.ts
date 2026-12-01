@@ -156,6 +156,35 @@ describe("TTS Gemini orchestrator", () => {
     expect(op?.actorId).toBe(42);
   });
 
+  it("records a 429 cooldown in durable delivery mode instead of only rethrowing", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const error429 = new TtsProviderError("Quota exceeded", 429, undefined, 120);
+    const recordSpy = vi.spyOn(geminiPool, "recordTtsRateLimit").mockResolvedValue({
+      handled: true,
+      durable: true,
+      decision: { cooldownUntil: new Date(Date.now() + 120000).toISOString(), source: "retry-after" },
+    });
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Durable quota chunk"],
+      synthesizeSpeech: vi.fn().mockRejectedValue(error429),
+    });
+
+    expect(recordSpy).toHaveBeenCalledOnce();
+    expect(result.outcome).toBe("rate_limited");
+  });
+
   it("fail-closed on 429 cooldown persist failure: shows store unavailable and NO retry controls", async () => {
     vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
       ok: true,
@@ -213,7 +242,6 @@ describe("TTS Gemini orchestrator", () => {
       synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
       convertAudio: ((speech: any) => speech) as any,
       onAudioMessage,
-      durableDelivery: true,
       durableRecord,
     });
 
@@ -245,7 +273,6 @@ describe("TTS Gemini orchestrator", () => {
       synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
       convertAudio: ((speech: any) => speech) as any,
       onAudioMessage,
-      durableDelivery: true,
       durableRecord,
     });
 
