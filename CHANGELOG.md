@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.62.1] - 2026-12-01
 
+Commits: `54e22ac`, `bd270b9`
+
 ### Added
 
 - Project wiki with feature, module and tunnel guides
