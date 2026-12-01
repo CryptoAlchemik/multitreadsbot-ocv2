@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdtemp, open, realpath, rm } from "node:fs/promises";
+import { lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 export interface McpTextContent {
@@ -288,6 +288,8 @@ async function trustedCompletePath(
   if (pathRelative === "" || pathRelative === ".." || pathRelative.startsWith(`..${sep}`)) {
     throw new Error("Completed media path is outside the trusted download root");
   }
+  const pathStat = await lstat(canonical);
+  if (!pathStat.isFile()) throw new Error("Completed media path is outside the trusted download root");
   const handle = await open(canonical, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const file = await handle.stat();
