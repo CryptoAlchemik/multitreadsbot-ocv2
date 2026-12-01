@@ -395,6 +395,7 @@ export async function deliverSpeech(
   return typeof sent === "object" && sent !== null && "message_id" in sent && typeof sent.message_id === "number" ? sent.message_id : null;
 }
 
+// Retrying an ambiguous failure is at-least-once: Telegram may have accepted the voice before the response was lost, so a retry can duplicate it.
 async function sendWithRateLimitRetry(
   sessionId: string,
   send: () => Promise<unknown>,

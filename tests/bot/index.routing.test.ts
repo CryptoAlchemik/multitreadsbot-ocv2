@@ -1,3 +1,4 @@
+import { GrammyError } from "grammy";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantRunState, assistantRunState } from "../../src/bot/assistant-run-state.js";
@@ -542,6 +543,67 @@ describe("assistant run metadata routing", () => {
     expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-notice-fails")?.status).toBe("exhausted");
     expect(errorSpy.mock.calls.some(([message]) => String(message).includes("exhaustion notice"))).toBe(true);
     errorSpy.mockRestore();
+  });
+
+  it("finalizes an exhausted pending completion as terminal instead of reporting it undelivered", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { claimAssistantDelivery, persistAssistantChunkAttempt, persistAssistantChunkRetry, markAssistantDeliveryRetryable } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "finalize-exhausted" };
+    await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+    await claimAssistantDelivery(route.serverId, route.sessionId, "assistant-finalize-exhausted");
+    await persistAssistantChunkAttempt(route.serverId, route.sessionId, "assistant-finalize-exhausted", 0, 4);
+    await persistAssistantChunkRetry(route.serverId, route.sessionId, "assistant-finalize-exhausted", 4);
+    await markAssistantDeliveryRetryable(route.serverId, route.sessionId, "assistant-finalize-exhausted");
+    const bot = await createTestBot();
+    __testing.bindBotInstance(bot);
+    assistantRunState.startRun(route, { startedAt: 1 });
+    __testing.sessionOutputCoordinator.dispatch({
+      kind: "assistant_complete",
+      sessionRoute: route,
+      sessionId: route.sessionId,
+      messageId: "assistant-finalize-exhausted",
+      text: "Exhausted text",
+    });
+
+    await expect(__testing.finalizeSessionDelivery(route, "Exhausted text")).resolves.toBe(true);
+  });
+
+  it("logs only normalized fields when pending completion delivery fails with a Telegram error", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const route = { serverId: "unknown-server", sessionId: "finalize-redacted" };
+    await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+    const bot = await createTestBot();
+    bot.api.config.use(async (_prev, method) => {
+      if (method === "sendMessage") {
+        throw new GrammyError(
+          "Call to 'sendMessage' failed! (400: Bad Request: chat not found)",
+          { ok: false, error_code: 400, description: "Bad Request: chat not found" },
+          "sendMessage",
+          { chat_id: 55, text: "SENTINEL_SECRET_TEXT" },
+        );
+      }
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+    assistantRunState.startRun(route, { startedAt: 1 });
+    const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(logger, level).mockImplementation(() => undefined),
+    );
+    __testing.sessionOutputCoordinator.dispatch({
+      kind: "assistant_complete",
+      sessionRoute: route,
+      sessionId: route.sessionId,
+      messageId: "assistant-finalize-redacted",
+      text: "SENTINEL_SECRET_TEXT",
+    });
+
+    const finalized = await __testing.finalizeSessionDelivery(route, "SENTINEL_SECRET_TEXT");
+
+    const loggedArgs = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
+    spies.forEach((spy) => spy.mockRestore());
+    expect(finalized).toBe(false);
+    expect(loggedArgs).toContain("[Bot] Failed to deliver pending assistant completion");
+    expect(loggedArgs).not.toContain("SENTINEL_SECRET_TEXT");
   });
 
   it("does not run optional TTS when the completion route has no target", async () => {

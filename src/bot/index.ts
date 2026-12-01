@@ -500,6 +500,13 @@ function getToolStreamKey(callId: string): string {
   return `${TOOL_STREAM_PREFIX}:${callId}`;
 }
 
+class DeliveryExhaustedError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "DeliveryExhaustedError";
+  }
+}
+
 async function finalizeSessionDelivery(
   sessionRoute: SessionRoute | string,
   pendingCompletionText: string | null,
@@ -521,9 +528,14 @@ async function finalizeSessionDelivery(
       )
         .then(() => true)
         .catch((error) => {
+          // Exhaustion is terminal: already logged and notified, so finalization closes.
+          if (error instanceof DeliveryExhaustedError) return true;
+          const errorCode = Reflect.get(Object(error), "error_code");
           logger.error("[Bot] Failed to deliver pending assistant completion", {
             sessionRoute: route,
-            error,
+            errorName: error instanceof Error ? error.name : typeof error,
+            ...(typeof errorCode === "number" ? { error_code: errorCode } : {}),
+            errorCategory: classifyTelegramDeliveryError(error),
           });
           return false;
         });
@@ -845,6 +857,8 @@ function shouldSilentlyIgnoreGroupGeneralPrompt(ctx: Context): boolean {
 
 export const __testing = {
   deliverAssistantCompletion,
+  finalizeSessionDelivery,
+  sessionOutputCoordinator,
   bindBotInstance,
   ensureGeneralTopicName,
   isGroupGeneralControlScope,
@@ -866,6 +880,8 @@ function prepareDocumentCaption(caption: string): string {
   return `${normalizedCaption.slice(0, TELEGRAM_DOCUMENT_CAPTION_MAX_LENGTH - 3)}...`;
 }
 
+// The exhausted status is persisted before the notice is sent, so a crash between the two
+// never repeats the notice (at-most-once).
 async function markAssistantDeliveryExhaustedAndNotify(
   route: SessionRoute,
   openCodeMessageId: string,
@@ -954,7 +970,7 @@ async function deliverAssistantCompletion(
       path: deliveryPath,
       result: "retry_exhausted",
     });
-    throw new Error("Assistant delivery retry limit reached; completion is exhausted");
+    throw new DeliveryExhaustedError("Assistant delivery retry limit reached; completion is exhausted");
   }
   if (claim !== "claimed") {
     logger.info("[Delivery] dedupe decision", {
@@ -1070,7 +1086,7 @@ async function deliverAssistantCompletion(
       if (attempt >= MAX_ATTEMPTS) {
         await markAssistantDeliveryExhaustedAndNotify(route, openCodeMessageId, target);
         logger.error("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "retry_exhausted" });
-        throw new Error(`Assistant delivery retry limit reached for chunk ${index}`);
+        throw new DeliveryExhaustedError(`Assistant delivery retry limit reached for chunk ${index}`);
       }
 
       while (attempt < MAX_ATTEMPTS) {
@@ -1110,7 +1126,7 @@ async function deliverAssistantCompletion(
           if (attempt >= MAX_ATTEMPTS) {
             await markAssistantDeliveryExhaustedAndNotify(route, openCodeMessageId, target);
             logger.error("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "retry_exhausted" });
-            throw error;
+            throw new DeliveryExhaustedError(`Assistant delivery retry limit reached for chunk ${index}`, { cause: error });
           }
           if (errorCategory === "permanent") {
             logger.warn("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "failed" });

@@ -83,6 +83,34 @@ describe("TTS Gemini orchestrator", () => {
     );
   });
 
+  it("invalidates the retry operation and notifies the user when delivery yields no message ID", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const invalidateSpy = vi.spyOn(retryRegistry, "invalidateRetryOperation");
+    fakeApi.sendAudio = vi.fn().mockResolvedValue({});
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Hello world"],
+      retryToken: "retry-token-null",
+      synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
+      convertAudio: ((speech: any) => speech) as any,
+    });
+
+    expect(result.outcome).toBe("provider_failure");
+    expect(invalidateSpy).toHaveBeenCalledWith("retry-token-null");
+    expect(fakeApi.sendMessage).toHaveBeenCalledWith(100, t("tts.failed"), expect.any(Object));
+  });
+
   it("handles cooling key at preflight: makes zero synthesis calls and displays availability", async () => {
     const until = new Date(Date.now() + 60000).toISOString();
     vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
