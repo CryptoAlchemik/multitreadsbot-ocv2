@@ -17,7 +17,14 @@ import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA
 
 const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path }) }] });
 const hasMkfifo = spawnSync("sh", ["-c", "command -v mkfifo"]).status === 0;
-const canMknodCharDevice = spawnSync("sh", ["-c", "command -v mknod && [ \"$(id -u)\" = 0 ]"]).status === 0;
+// /tmp can be mounted nodev on some hosts; device nodes are created under the scratch directory instead.
+const deviceScratchParent = "/var/opt/opencode-scratch";
+const charDeviceSkipReason = (() => {
+  if (spawnSync("sh", ["-c", "command -v mknod"]).status !== 0) return "mknod is not installed";
+  if (process.getuid?.() !== 0) return "mknod for a character device requires root";
+  const probe = spawnSync("sh", ["-c", `d=$(mktemp -d "${deviceScratchParent}/vitest-chardev-probe-XXXXXX") && mknod "$d/c" c 1 3; s=$?; rm -rf "$d"; exit $s`]);
+  return probe.status === 0 ? undefined : "mknod in the scratch directory failed (EPERM or unsupported filesystem)";
+})();
 
 describe("downloadLargeMediaWithMcp", () => {
   it("preserves the server-owned artifact when consumption fails", async () => {
@@ -313,8 +320,8 @@ describe("downloadLargeMediaWithMcp", () => {
     }
   });
 
-  it.skipIf(!canMknodCharDevice)("rejects a synchronous character device that opens without blocking", async () => {
-    const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-chardev-"));
+  it.skipIf(charDeviceSkipReason !== undefined)(`rejects a synchronous character device that opens without blocking${charDeviceSkipReason ? ` (skipped: ${charDeviceSkipReason})` : ""}`, async () => {
+    const root = await mkdtemp(join(deviceScratchParent, "vitest-chardev-"));
     const devicePath = join(root, "device.ogg");
     execFileSync("mknod", [devicePath, "c", "1", "3"]);
     const consume = vi.fn();

@@ -7,6 +7,7 @@ import { LargeMediaConfirmationStore } from "../../src/transcribe/confirmation-s
 import { handleLargeMediaConfirmation } from "../../src/transcribe/handler.js";
 import { ConfirmedLargeMediaUnsupportedError } from "../../src/transcribe/mcp-media.js";
 import { t } from "../../src/i18n/index.js";
+import { logger } from "../../src/utils/logger.js";
 
 describe("large media confirmation callback", () => {
   it("updates an interrupted confirmation prompt after restart instead of leaving its button active", async () => {
@@ -48,6 +49,7 @@ describe("large media confirmation callback", () => {
       api: { editMessageText: vi.fn().mockResolvedValue(true), deleteMessage: vi.fn().mockResolvedValue(true) },
     } as unknown as Context;
     const transcribe = vi.fn();
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
       await expect(handleLargeMediaConfirmation(context, {
         confirmationStore: store,
@@ -62,7 +64,9 @@ describe("large media confirmation callback", () => {
       expect(transcribe).not.toHaveBeenCalled();
       expect(store.get(record.token)?.state).toBe("failed");
       expect(context.api.editMessageText).toHaveBeenCalledWith(-10099, expect.any(Number), expect.stringContaining(t("transcribe.large_unsupported")));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("confirmed_large_media_unsupported"));
     } finally {
+      warn.mockRestore();
       store.close();
       await rm(directory, { recursive: true, force: true });
     }

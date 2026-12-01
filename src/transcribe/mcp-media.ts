@@ -136,6 +136,7 @@ export class MediaTooLargeError extends Error {
 
 export class ConfirmedLargeMediaUnsupportedError extends Error {
   readonly name = "ConfirmedLargeMediaUnsupportedError";
+  readonly code = "confirmed_large_media_unsupported";
 
   constructor() {
     super("Confirmed large media requires the asynchronous MCP download adapter");
