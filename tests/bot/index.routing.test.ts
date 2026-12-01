@@ -606,6 +606,53 @@ describe("assistant run metadata routing", () => {
     expect(loggedArgs).not.toContain("SENTINEL_SECRET_TEXT");
   });
 
+  it("logs only normalized fields when a queued delivery task fails", async () => {
+    const { logger } = await import("../../src/utils/logger.js");
+    const { SessionOutputCoordinator } = await import("../../src/bot/session-output-coordinator.js");
+    const error = Object.assign(new Error("request carried SECRET_TEXT"), { error_code: 429 });
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    const coordinator = new SessionOutputCoordinator({
+      settleMs: 1,
+      onFinalizeSession: vi.fn().mockResolvedValue(true),
+      onFinalDeliveryCommitted: vi.fn().mockResolvedValue(undefined),
+      handlers: {
+        onAssistantUpdate: vi.fn(), onAssistantComplete: vi.fn(), onTool: vi.fn(), onSubagent: vi.fn(),
+        onToolFile: vi.fn(), onQuestion: vi.fn(), onPermission: vi.fn(), onThinking: vi.fn(),
+        onSessionError: vi.fn(), onSessionRetry: vi.fn(),
+      },
+    });
+    coordinator.enqueue("s1", async () => { throw error; });
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledOnce());
+
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("SECRET_TEXT");
+    expect(errorSpy.mock.calls[0]?.[1]).toMatchObject({ errorName: "Error", errorCategory: "ambiguous", error_code: 429 });
+    errorSpy.mockRestore();
+  });
+
+  it("logs exhausted reconciliation as terminal without invoking the safe-task error handler", async () => {
+    const { __testing, __testingReconciledDelivery } = await import("../../src/bot/index.js");
+    const { logger } = await import("../../src/utils/logger.js");
+    const { claimAssistantDelivery, persistAssistantChunkAttempt, persistAssistantChunkRetry, markAssistantDeliveryRetryable } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "reconcile-exhausted" };
+    const messageId = "assistant-reconcile-exhausted";
+    await persistDeliveryOrigin({ ...route, chatId: 55, threadId: null });
+    const bot = await createTestBot();
+    __testing.bindBotInstance(bot);
+    await claimAssistantDelivery(route.serverId, route.sessionId, messageId);
+    await persistAssistantChunkAttempt(route.serverId, route.sessionId, messageId, 0, 4);
+    await persistAssistantChunkRetry(route.serverId, route.sessionId, messageId, 4);
+    await markAssistantDeliveryRetryable(route.serverId, route.sessionId, messageId);
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    await expect(__testingReconciledDelivery(route, "Exhausted text", messageId)).resolves.toBeUndefined();
+    expect(errorSpy.mock.calls.some(([message]) => String(message).includes("safeBackgroundTask"))).toBe(false);
+    expect(warnSpy.mock.calls.some(([message]) => String(message).includes("reconciled completion exhausted"))).toBe(true);
+    expect(warnSpy.mock.calls.find(([message]) => String(message).includes("reconciled completion exhausted"))?.[1])
+      .toMatchObject({ errorName: "DeliveryExhaustedError", errorCategory: "ambiguous", sessionRoute: route });
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
   it("does not run optional TTS when the completion route has no target", async () => {
     const { __testing } = await import("../../src/bot/index.js");
     const { getAssistantDeliveries } = await import("../../src/settings/manager.js");

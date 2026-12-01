@@ -855,6 +855,8 @@ function shouldSilentlyIgnoreGroupGeneralPrompt(ctx: Context): boolean {
   return isGroupGeneralControlScope(ctx);
 }
 
+export const __testingReconciledDelivery = handleReconciledAssistantCompletion;
+
 export const __testing = {
   deliverAssistantCompletion,
   finalizeSessionDelivery,
@@ -866,6 +868,23 @@ export const __testing = {
   isUnconfiguredGroupScope,
   shouldSilentlyIgnoreGroupGeneralPrompt,
 };
+
+async function handleReconciledAssistantCompletion(
+  route: SessionRoute,
+  text: string,
+  messageId: string,
+): Promise<void> {
+  try {
+    await deliverAssistantCompletion(route, text, messageId, "reconciled");
+  } catch (error) {
+    if (!(error instanceof DeliveryExhaustedError)) throw error;
+    logger.warn("[Delivery] reconciled completion exhausted", {
+      sessionRoute: route,
+      errorName: error.name,
+      errorCategory: classifyTelegramDeliveryError(error),
+    });
+  }
+}
 
 function prepareDocumentCaption(caption: string): string {
   const normalizedCaption = caption.trim();
@@ -1899,11 +1918,10 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
                 : "";
               if (text && assistant.type === "assistant") {
                 if (record.status === "unresolved") await markAssistantDeliveryRetryable(record.serverId, record.sessionId, record.openCodeMessageId);
-                await deliverAssistantCompletion(
+                await handleReconciledAssistantCompletion(
                   { serverId: connectedServerId, sessionId: record.sessionId },
                   text,
                   record.openCodeMessageId,
-                  "reconciled",
                 );
               }
             }
@@ -1929,11 +1947,10 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
           safeBackgroundTask({
             taskName: "assistant.delivery.reconcile",
             task: async () => {
-              await deliverAssistantCompletion(
+              await handleReconciledAssistantCompletion(
                 { serverId: completionServerId, sessionId: sessionID },
                 completionEvent.data.text,
                 assistantMessageID,
-                "reconciled",
               );
             },
             onError: (error) => logger.warn("[Delivery] reconciliation failed", {

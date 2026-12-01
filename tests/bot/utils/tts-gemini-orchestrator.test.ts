@@ -111,6 +111,24 @@ describe("TTS Gemini orchestrator", () => {
     expect(fakeApi.sendMessage).toHaveBeenCalledWith(100, t("tts.failed"), expect.any(Object));
   });
 
+  it("logs provider failures without raw error details", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true, keyId: "key-1", apiKey: "secret-gemini-key", isPrimary: true, label: "Primary key",
+    });
+    const error = new TtsProviderError("provider leaked SECRET_TEXT", 503, "SECRET_TEXT");
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any, sessionRoute, chatId: 100, threadId: null, chunks: ["Hello"],
+      synthesizeSpeech: vi.fn().mockRejectedValue(error),
+    });
+
+    expect(result.outcome).toBe("provider_failure");
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("SECRET_TEXT");
+    expect(warnSpy.mock.calls[0]?.[1]).toMatchObject({ errorName: "TtsProviderError", errorCategory: "provider", error_code: 503 });
+    warnSpy.mockRestore();
+  });
+
   it("handles cooling key at preflight: makes zero synthesis calls and displays availability", async () => {
     const until = new Date(Date.now() + 60000).toISOString();
     vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
