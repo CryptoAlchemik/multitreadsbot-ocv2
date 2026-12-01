@@ -142,6 +142,8 @@ export async function orchestrateGeminiTts({
       if (messageId !== null) {
         await onAudioMessage?.(messageId);
         await durableRecord?.(messageId);
+      } else {
+        return { outcome: "provider_failure" };
       }
 
       if (retryToken) {

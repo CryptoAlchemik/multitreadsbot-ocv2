@@ -14,7 +14,6 @@ import {
   muteServerAvailabilityNotifications,
   setServerUnavailable,
   getDeliveryOrigin,
-  setDeliveryOrigin,
   claimAssistantDelivery,
   getAssistantDeliveries,
   persistAssistantChunkRetry,
@@ -112,7 +111,7 @@ describe("settings server availability", () => {
   it("persists route origins and delivery IDs by server-scoped message identity", async () => {
     // Given: colliding session IDs on separate servers and a private-chat origin.
     // Given: colliding session IDs on distinct servers and one Telegram origin.
-    setDeliveryOrigin({
+    await persistDeliveryOrigin({
       serverId: "staging",
       sessionId: "same",
       chatId: 77,
@@ -121,7 +120,7 @@ describe("settings server availability", () => {
       messageId: 9,
     });
     await __waitForSettingsWritesForTests();
-    setDeliveryOrigin({ serverId: "other", sessionId: "same", chatId: 88, threadId: 5 });
+    await persistDeliveryOrigin({ serverId: "other", sessionId: "same", chatId: 88, threadId: 5 });
     await __waitForSettingsWritesForTests();
     expect(getDeliveryOrigin("staging", "same")?.chatId).toBe(77);
     expect(getDeliveryOrigin("other", "same")?.threadId).toBe(5);
@@ -141,6 +140,46 @@ describe("settings server availability", () => {
     expect(getDeliveryOrigin("staging", "same")).toMatchObject({ updateId: 8, messageId: 9 });
     // Then: the origin and acknowledged Telegram ID survive reload.
     expect(getAssistantDeliveries()[0]?.telegramMessageIds).toEqual([123]);
+  });
+
+  it("preserves per-chunk attempt counts when a delivery is reclaimed", async () => {
+    await persistDeliveryOrigin({ serverId: "staging", sessionId: "retry", chatId: 77, threadId: null });
+    await claimAssistantDelivery("staging", "retry", "msg");
+    await persistAssistantChunkAttempt("staging", "retry", "msg", 0, 3);
+    await persistAssistantChunkRetry("staging", "retry", "msg", 3);
+    await __resetSettingsForTests();
+    await loadSettings();
+
+    expect(await claimAssistantDelivery("staging", "retry", "msg")).toBe("claimed");
+    expect(getAssistantDeliveries()[0]?.attemptsByChunk?.["0"]).toBe(3);
+  });
+
+  it("preserves acknowledged chunk IDs when a retryable delivery is reclaimed", async () => {
+    await persistDeliveryOrigin({ serverId: "staging", sessionId: "reclaim-ids", chatId: 77, threadId: null });
+    await claimAssistantDelivery("staging", "reclaim-ids", "msg");
+    await persistAssistantChunkMessage("staging", "reclaim-ids", "msg", 0, 901);
+    await persistAssistantChunkRetry("staging", "reclaim-ids", "msg", 1);
+
+    expect(await claimAssistantDelivery("staging", "reclaim-ids", "msg")).toBe("claimed");
+    expect(getAssistantDeliveries()[0]?.telegramMessageIds).toEqual([901]);
+  });
+
+  it("rejects an attempt checkpoint beyond the finite retry cap", async () => {
+    await persistDeliveryOrigin({ serverId: "staging", sessionId: "retry-cap", chatId: 77, threadId: null });
+    await claimAssistantDelivery("staging", "retry-cap", "msg");
+    await persistAssistantChunkAttempt("staging", "retry-cap", "msg", 0, 4);
+    await persistAssistantChunkRetry("staging", "retry-cap", "msg", 4);
+    await __resetSettingsForTests();
+    await loadSettings();
+
+    expect(await claimAssistantDelivery("staging", "retry-cap", "msg")).toBe("claimed");
+    expect(getAssistantDeliveries()[0]?.attemptsByChunk?.["0"]).toBe(4);
+  });
+
+  it("rejects malformed per-chunk attempt checkpoints", async () => {
+    await persistDeliveryOrigin({ serverId: "staging", sessionId: "retry-invalid", chatId: 77, threadId: null });
+    await claimAssistantDelivery("staging", "retry-invalid", "msg");
+    await expect(persistAssistantChunkAttempt("staging", "retry-invalid", "msg", 0, 0)).rejects.toThrow();
   });
 
   it("keeps unrelated setting writes best-effort while delivery writes reject disk errors", async () => {
@@ -169,9 +208,18 @@ describe("settings server availability", () => {
     await expect(__waitForSettingsWritesForTests()).resolves.toBeUndefined();
   });
 
+  it("rejects delivery-origin write failures through the supported async setter", async () => {
+    const invalidDirectory = path.join(tempHome, "origin-not-a-directory");
+    await writeFile(invalidDirectory, "blocker");
+    process.env.OPENCODE_TELEGRAM_HOME = invalidDirectory;
+    __resetSettingsForTests();
+    await loadSettings();
+    await expect(persistDeliveryOrigin({ serverId: "staging", sessionId: "origin-failure", chatId: 77, threadId: null })).rejects.toThrow();
+  });
+
   it("ignores malformed optional delivery records while loading existing settings", async () => {
     // Given: otherwise valid settings with malformed new optional fields.
-    setDeliveryOrigin({
+    await persistDeliveryOrigin({
       serverId: "staging",
       sessionId: "kept",
       chatId: 77,
@@ -266,7 +314,7 @@ describe("settings server availability", () => {
 
   it("serializes synchronous delivery-origin mutations with queued delivery snapshots", async () => {
     await claimAssistantDelivery("staging", "sync-origin", "assistant-sync-origin");
-    setDeliveryOrigin({ serverId: "staging", sessionId: "sync-origin", chatId: 710, threadId: null });
+    await persistDeliveryOrigin({ serverId: "staging", sessionId: "sync-origin", chatId: 710, threadId: null });
     await persistAssistantChunkMessage("staging", "sync-origin", "assistant-sync-origin", 0, 711);
 
     const saved = JSON.parse(await readFile(path.join(tempHome, "settings.json"), "utf8")) as {

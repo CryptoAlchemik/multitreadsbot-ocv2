@@ -192,6 +192,68 @@ describe("TTS Gemini orchestrator", () => {
     expect(fakeApi.editMessageReplyMarkup).not.toHaveBeenCalled();
   });
 
+  it("passes durable checkpoint callbacks to the real audio send with the Telegram message ID", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const onAudioMessage = vi.fn().mockResolvedValue(undefined);
+    const durableRecord = vi.fn().mockResolvedValue(undefined);
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Durable chunk"],
+      synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
+      convertAudio: ((speech: any) => speech) as any,
+      onAudioMessage,
+      durableDelivery: true,
+      durableRecord,
+    });
+
+    expect(result.outcome).toBe("success");
+    expect(onAudioMessage).toHaveBeenCalledWith(111);
+    expect(durableRecord).toHaveBeenCalledWith(111);
+  });
+
+  it("does not checkpoint durable audio when Telegram returns no message ID", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    fakeApi.sendAudio = vi.fn().mockResolvedValue({});
+    fakeApi.sendVoice = undefined;
+    const onAudioMessage = vi.fn().mockResolvedValue(undefined);
+    const durableRecord = vi.fn().mockResolvedValue(undefined);
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Unconfirmed chunk"],
+      synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
+      convertAudio: ((speech: any) => speech) as any,
+      onAudioMessage,
+      durableDelivery: true,
+      durableRecord,
+    });
+
+    expect(result.outcome).toBe("provider_failure");
+    expect(onAudioMessage).not.toHaveBeenCalled();
+    expect(durableRecord).not.toHaveBeenCalled();
+  });
+
   it("skips already acknowledged chunks during retry", async () => {
     vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
       ok: true,

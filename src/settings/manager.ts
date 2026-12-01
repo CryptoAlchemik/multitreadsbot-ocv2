@@ -2189,24 +2189,6 @@ export function getDeliveryOrigin(serverId: string, sessionId: string): Delivery
   return origin ? { ...origin } : undefined;
 }
 
-export function setDeliveryOrigin(origin: DeliveryOrigin): void {
-  if (!guardWritableSettings("delivery origin update")) return;
-  if (!isValidTelegramChatId(origin.chatId) || (origin.threadId !== null && !isValidTelegramMessageId(origin.threadId)) ||
-      (origin.updateId !== undefined && !isValidTelegramUpdateId(origin.updateId)) ||
-      (origin.messageId !== undefined && !isValidTelegramMessageId(origin.messageId)) ||
-      (origin.scopeKey !== undefined && !parseScopeKey(origin.scopeKey))) throw new Error("Invalid Telegram delivery origin");
-  void enqueueDeliveryMutation(() => {
-    const origins = currentSettings.deliveryOrigins ?? [];
-    const existing = origins.some((item) => item.serverId === origin.serverId && item.sessionId === origin.sessionId);
-    if (!existing && origins.length >= MAX_DELIVERY_ORIGINS) throw new Error("Delivery origin capacity reached; existing routes were preserved");
-    currentSettings.deliveryOrigins = existing
-      ? origins.map((item) => item.serverId === origin.serverId && item.sessionId === origin.sessionId ? { ...origin } : item)
-      : [...origins, { ...origin }];
-  }, null).then(() => writeSettingsFile(structuredClone(currentSettings))).catch((error: unknown) => {
-    logger.error("[SettingsManager] Failed to persist delivery origin", error);
-  });
-}
-
 export async function persistDeliveryOrigin(origin: DeliveryOrigin): Promise<void> {
   if (!guardWritableSettings("delivery origin update")) {
     throw new Error("Delivery origin settings are not writable");
@@ -2245,10 +2227,17 @@ export async function claimAssistantDelivery(
     }
     const origin = getDeliveryOrigin(serverId, sessionId);
     const createdRecord: AssistantDelivery = {
-      serverId, sessionId, openCodeMessageId: messageId, status: "claimed", attempts: 0, telegramMessageIds: [],
+      serverId,
+      sessionId,
+      openCodeMessageId: messageId,
+      status: "claimed",
+      attempts: record?.attempts ?? 0,
+      telegramMessageIds: record ? [...record.telegramMessageIds] : [],
+      ...(record?.attemptsByChunk ? { attemptsByChunk: { ...record.attemptsByChunk } } : {}),
+      ...(record?.telegramTtsMessageId ? { telegramTtsMessageId: record.telegramTtsMessageId } : {}),
       ...(origin ? { route: { chatId: origin.chatId, threadId: origin.threadId } } : {}),
     };
-    if (record) (record as MutableAssistantDelivery).status = "claimed";
+    if (record) Object.assign(record, createdRecord);
     else deliveries.push(createdRecord);
     if (deliveries.length > MAX_ASSISTANT_DELIVERIES) {
       const removableIndex = deliveries.findIndex((item) => item.status === "delivered");

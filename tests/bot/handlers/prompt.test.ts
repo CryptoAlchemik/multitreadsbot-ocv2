@@ -69,7 +69,6 @@ vi.mock("../../../src/settings/manager.js", () => ({
   setCurrentProject: mocked.setCurrentProjectMock,
   isTtsEnabled: mocked.isTtsEnabledMock,
   getOrchestrationSettings: vi.fn(() => undefined),
-  setDeliveryOrigin: vi.fn(),
 }));
 
 vi.mock("../../../src/agent/manager.js", () => ({

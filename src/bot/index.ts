@@ -943,7 +943,13 @@ async function deliverAssistantCompletion(
 
   syncKeyboardContextFromPinnedState(target.scopeKey);
 
-  const telegramMessageIds: number[] = [];
+  const telegramMessageIds = [
+    ...(getAssistantDeliveries().find(
+      (record) => record.serverId === route.serverId &&
+        record.sessionId === route.sessionId &&
+        record.openCodeMessageId === openCodeMessageId,
+    )?.telegramMessageIds ?? []),
+  ];
   try {
     const activeBot = botInstance;
     if (!activeBot) {
@@ -1021,8 +1027,12 @@ async function deliverAssistantCompletion(
     );
     for (const index of chunkIndexes) {
       const isLastPart = index === finalParts.length - 1;
-      let attempt = 0;
       const MAX_ATTEMPTS = MAX_429_RETRIES + 1;
+      let attempt = storedDelivery?.attemptsByChunk?.[String(index)] ?? 0;
+
+      if (attempt >= MAX_ATTEMPTS) {
+        throw new Error(`Assistant delivery retry limit reached for chunk ${index}`);
+      }
 
       while (attempt < MAX_ATTEMPTS) {
         let sentMessageId: number;

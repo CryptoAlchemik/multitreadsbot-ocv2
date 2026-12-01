@@ -13,7 +13,8 @@ import { config, type TtsAudioFormat } from "../../config.js";
 import type { SessionRoute } from "../../session/route.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
-import { getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
+import { classifyTelegramDeliveryError, getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
+import { MAX_429_RETRIES } from "../telegram-rate-limiter.js";
 import { getEffectiveTtsProvider } from "../../tts/selection.js";
 import { orchestrateGeminiTts } from "./tts-gemini-orchestrator.js";
 import { sanitizeMarkdownForTts } from "./tts-markdown-sanitizer.js";
@@ -276,14 +277,19 @@ async function speakChunks({
       if (messageId !== null) {
         await onAudioMessage?.(messageId);
         await durableRecord?.(messageId);
+      } else {
+        return false;
       }
     }
 
     logger.info(`[TTS] Sent audio reply for session ${sessionRoute.sessionId}`);
     return true;
-    } catch (error) {
-      if (durableDelivery) throw error;
-      logger.warn(`[TTS] Failed to send audio reply for session ${sessionRoute.sessionId}`, error);
+  } catch (error) {
+    if (durableDelivery) {
+      logger.warn(`[TTS] Optional durable-reply audio failed for session ${sessionRoute.sessionId}`, error);
+      return false;
+    }
+    logger.warn(`[TTS] Failed to send audio reply for session ${sessionRoute.sessionId}`, error);
 
     await api
       .sendMessage(chatId, describeTtsFailure(error), {
@@ -367,7 +373,10 @@ export async function deliverSpeech(
       );
       return typeof sent === "object" && sent !== null && "message_id" in sent && typeof sent.message_id === "number" ? sent.message_id : null;
     } catch (error) {
-      logger.warn(`[TTS] sendVoice failed; falling back to sendAudio`, { chatId, error });
+      if (classifyTelegramDeliveryError(error) !== "permanent") {
+        throw error;
+      }
+      logger.warn(`[TTS] sendVoice rejected; falling back to sendAudio`, { chatId, error });
     }
   }
 
@@ -381,21 +390,28 @@ async function sendWithRateLimitRetry(
   sessionId: string,
   send: () => Promise<unknown>,
 ): Promise<unknown> {
-  while (true) {
+  for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt += 1) {
     try {
       return await send();
     } catch (error) {
       const retryAfterMs = getTelegramRetryAfterMs(error);
-      if (!retryAfterMs) {
+      if (retryAfterMs) {
+        if (attempt < MAX_429_RETRIES) {
+          logger.info(`[TTS] Telegram rate limit; retrying audio reply in ${retryAfterMs}ms`, {
+            sessionId,
+          });
+          await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
+          continue;
+        }
         throw error;
       }
-
-      logger.info(`[TTS] Telegram rate limit; retrying audio reply in ${retryAfterMs}ms`, {
-        sessionId,
-      });
-      await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
+      if (attempt < MAX_429_RETRIES && classifyTelegramDeliveryError(error) === "ambiguous") {
+        continue;
+      }
+      throw error;
     }
   }
+  throw new Error("TTS send retry limit reached");
 }
 
 export async function convertForDelivery(
