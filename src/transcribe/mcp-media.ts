@@ -287,7 +287,7 @@ async function trustedCompletePath(
   if (pathRelative === "" || pathRelative === ".." || pathRelative.startsWith(`..${sep}`)) {
     throw new Error("Completed media path is outside the trusted download root");
   }
-  const handle = await open(canonical, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const handle = await open(canonical, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const file = await handle.stat();
     const openedPath = await realpath(`/proc/self/fd/${handle.fd}`);

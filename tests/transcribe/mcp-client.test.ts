@@ -235,6 +235,40 @@ describe("callMcpTelegramTool HTTP integration", () => {
     }
   });
 
+  it("passes a confirmed large-media request when the start tool advertises support", async () => {
+    const methods: string[] = [];
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        methods.push(rpc.method);
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "media_download_start", _meta: { "mcp-telegram/media-download-capabilities": { schema_version: 1, confirmed_large_max_bytes: 1073741824 } }, inputSchema: { type: "object", properties: {} } }] }
+            : rpc.method === "tools/call"
+              ? { content: [{ type: "text", text: JSON.stringify({ job_id: "large-job", state: "queued" }) }] }
+              : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    try {
+      await expect(callMcpTelegramMediaTool(
+        { name: "media_download_start", arguments: { entity: "-1", message_id: 1, confirmed_large_media: true } },
+        `http://127.0.0.1:${address.port}/mcp`,
+      )).resolves.toMatchObject({ isError: false, content: [{ type: "text", text: JSON.stringify({ job_id: "large-job", state: "queued" }) }] });
+      expect(methods).toContain("tools/call");
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
   it("reselects the adapter after a connection drops during a tool call", async () => {
     let listCount = 0;
     let dropCall = false;
@@ -319,6 +353,58 @@ describe("callMcpTelegramTool HTTP integration", () => {
       dropInitialize = false;
       await expect(discoverMediaDownloadAdapterFromEndpoint(endpoint)).resolves.toEqual({ kind: "sync" });
       expect(listCount).toBe(3);
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it("keeps a newer discovery when an older failed discovery settles later", async () => {
+    let listCount = 0;
+    let holdFirstList = true;
+    let heldSocket: { destroy(): void } | undefined;
+    let resolveFirstListArrived: (() => void) | undefined;
+    const firstListArrived = new Promise<void>((resolve) => { resolveFirstListArrived = resolve; });
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        if (rpc.method === "tools/call") {
+          request.socket.destroy();
+          return;
+        }
+        if (rpc.method === "tools/list") {
+          listCount += 1;
+          if (holdFirstList) {
+            holdFirstList = false;
+            heldSocket = request.socket;
+            resolveFirstListArrived?.();
+            return;
+          }
+        }
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "download_media", inputSchema: { type: "object", required: ["entity", "message_id"], properties: { entity: { type: "string" }, message_id: { type: "integer" } } }, outputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } } } }] }
+            : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    const endpoint = `http://127.0.0.1:${address.port}/mcp`;
+    try {
+      const older = discoverMediaDownloadAdapterFromEndpoint(endpoint);
+      await firstListArrived;
+      await expect(callMcpTelegramMediaTool({ name: "download_media", arguments: { entity: "-1", message_id: 1 } }, endpoint)).rejects.toThrow();
+      await expect(discoverMediaDownloadAdapterFromEndpoint(endpoint)).resolves.toEqual({ kind: "sync" });
+      heldSocket?.destroy();
+      await expect(older).rejects.toThrow();
+      await expect(discoverMediaDownloadAdapterFromEndpoint(endpoint)).resolves.toEqual({ kind: "sync" });
+      expect(listCount).toBe(2);
     } finally {
       await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
     }
