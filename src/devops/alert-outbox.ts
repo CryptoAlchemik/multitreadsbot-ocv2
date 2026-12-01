@@ -157,7 +157,7 @@ export class AlertOutboxConsumer {
     lines.pop();
     if (!text.endsWith("\n")) lines.pop();
     for (const line of lines) {
-      const nextOffset = offset + Buffer.byteLength(`${line}\n`);
+      const nextOffset = offset + Buffer.byteLength(`${line}\n`, "utf8");
       let raw: unknown;
       try {
         raw = JSON.parse(line);
