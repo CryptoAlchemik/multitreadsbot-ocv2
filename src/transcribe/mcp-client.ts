@@ -75,8 +75,8 @@ async function discoverMediaDownloadAdapterOnEndpoint(endpoint: string): Promise
 export function discoverMediaDownloadAdapterFromEndpoint(endpoint = config.transcribe.mcpTelegramUrl): Promise<MediaDownloadAdapter> {
   const cached = mediaAdapterByEndpoint.get(endpoint);
   if (cached) return cached;
-  const discovery = discoverMediaDownloadAdapterOnEndpoint(endpoint).catch((error: unknown) => {
-    mediaAdapterByEndpoint.delete(endpoint);
+  const discovery: Promise<MediaDownloadAdapter> = discoverMediaDownloadAdapterOnEndpoint(endpoint).catch((error: unknown) => {
+    if (mediaAdapterByEndpoint.get(endpoint) === discovery) mediaAdapterByEndpoint.delete(endpoint);
     throw error;
   });
   mediaAdapterByEndpoint.set(endpoint, discovery);

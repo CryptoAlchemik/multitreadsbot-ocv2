@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
 import {
   mkdir,
@@ -15,6 +16,8 @@ import { join } from "node:path";
 import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
 
 const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path }) }] });
+const hasMkfifo = spawnSync("sh", ["-c", "command -v mkfifo"]).status === 0;
+const canMknodCharDevice = spawnSync("sh", ["-c", "command -v mknod && [ \"$(id -u)\" = 0 ]"]).status === 0;
 
 describe("downloadLargeMediaWithMcp", () => {
   it("preserves the server-owned artifact when consumption fails", async () => {
@@ -275,6 +278,49 @@ describe("downloadLargeMediaWithMcp", () => {
     try {
       await expect(
         downloadLargeMediaWithMcp(syncPathCall(directory), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" }),
+      ).rejects.toThrow("outside the trusted download root");
+      expect(consume).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!hasMkfifo)("rejects a synchronous FIFO without blocking on open", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-fifo-"));
+    const fifoPath = join(root, "media.ogg");
+    execFileSync("mkfifo", [fifoPath]);
+    const consume = vi.fn();
+    let timer: NodeJS.Timeout | undefined;
+    let timedOut = false;
+    const hang = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(new Error("opening the FIFO blocked"));
+      }, 2_000);
+    });
+    try {
+      await expect(
+        Promise.race([
+          downloadLargeMediaWithMcp(syncPathCall(fifoPath), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" }),
+          hang,
+        ]),
+      ).rejects.toThrow("outside the trusted download root");
+      expect(consume).not.toHaveBeenCalled();
+    } finally {
+      clearTimeout(timer);
+      if (timedOut) await (await open(fifoPath, "w")).close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!canMknodCharDevice)("rejects a synchronous character device that opens without blocking", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-chardev-"));
+    const devicePath = join(root, "device.ogg");
+    execFileSync("mknod", [devicePath, "c", "1", "3"]);
+    const consume = vi.fn();
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(syncPathCall(devicePath), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" }),
       ).rejects.toThrow("outside the trusted download root");
       expect(consume).not.toHaveBeenCalled();
     } finally {

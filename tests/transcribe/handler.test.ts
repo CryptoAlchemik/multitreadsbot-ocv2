@@ -692,6 +692,7 @@ describe("handleTranscribeMedia", () => {
       isSttConfigured: () => true,
       mcpCallTool: callTool,
       mcpDownloadRoot: "/trusted/downloads",
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
       downloadLargeMedia: vi.fn(async (_call, _entity, _id, consume) => consume(path)),
       transcribeAudio,
     });
@@ -711,6 +712,7 @@ describe("handleTranscribeMedia", () => {
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
       downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
       mcpCallTool: vi.fn(),
       readLargeMedia: vi.fn().mockResolvedValue(Buffer.alloc(0)),
       transcribeAudio,
