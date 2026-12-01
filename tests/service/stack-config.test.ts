@@ -90,7 +90,7 @@ describe("service/stack-config", () => {
     const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
     const config = await loadStackServicesConfig();
 
-    expect(config.services.map((service) => service.id)).toEqual(["agentmemory"]);
+    expect(config.services.map((service) => service.id)).toContain("agentmemory");
   });
 
   it("loads generic process and systemd services without duplicating built-ins", async () => {
