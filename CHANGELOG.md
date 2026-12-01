@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.61.1] - 2026-12-01
+
+### Fixed
+
+- Restore reply keyboard on streamed replies and synchronize scoped model and agent selection
+
 ## [0.61.0] - 2026-11-30
 
 Commits: `8aa454f`, `81b623b`, `c9bfcde`, `a690cce`, `5c6d59b`, `3bb031d`, `1ce5e7f`, `9c2346a`, `d26ae36`
@@ -726,7 +732,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.61.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.61.1...HEAD
+[0.61.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.61.0...v0.61.1
 [0.61.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.2...v0.61.0
 [0.60.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.1...v0.60.2
 [0.60.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.60.0...v0.60.1
