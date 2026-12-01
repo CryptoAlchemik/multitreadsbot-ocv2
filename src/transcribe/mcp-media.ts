@@ -134,6 +134,14 @@ export class MediaTooLargeError extends Error {
   }
 }
 
+export class ConfirmedLargeMediaUnsupportedError extends Error {
+  readonly name = "ConfirmedLargeMediaUnsupportedError";
+
+  constructor() {
+    super("Confirmed large media requires the asynchronous MCP download adapter");
+  }
+}
+
 function isServerErrorCode(code: string): code is ServerErrorCode {
   return Object.hasOwn(SERVER_ERROR_MESSAGES, code);
 }
@@ -377,6 +385,7 @@ export async function downloadLargeMediaWithMcp<T>(
     return awaitCallTool(callTool(request, { signal: options.signal, timeoutMs }), options.signal);
   };
   if (adapter.kind === "sync") {
+    if (options.confirmedLargeMedia === true) throw new ConfirmedLargeMediaUnsupportedError();
     const result = await callToolBounded({ name: "download_media", arguments: { entity, message_id: messageId } });
     if (result.isError) throw new Error("download_media failed");
     const payload = result.structuredContent ?? (() => {

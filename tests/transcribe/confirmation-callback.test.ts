@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { LargeMediaConfirmationStore } from "../../src/transcribe/confirmation-store.js";
 import { handleLargeMediaConfirmation } from "../../src/transcribe/handler.js";
+import { ConfirmedLargeMediaUnsupportedError } from "../../src/transcribe/mcp-media.js";
 import { t } from "../../src/i18n/index.js";
 
 describe("large media confirmation callback", () => {
@@ -27,6 +28,40 @@ describe("large media confirmation callback", () => {
       expect(context.editMessageReplyMarkup).toHaveBeenCalledWith({ reply_markup: undefined });
       expect(context.editMessageText).toHaveBeenCalledWith(t("transcribe.large_interrupted"));
       expect(context.answerCallbackQuery).toHaveBeenCalledOnce();
+    } finally {
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed with the unsupported message when a confirmed job meets a synchronous-only server", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "large-confirm-sync-only-"));
+    const store = new LargeMediaConfirmationStore(join(directory, "confirm.sqlite"));
+    const record = store.createPending({ chatId: -10099, threadId: 54, messageId: 71, fileId: "file-reference", filename: "audio.mp3", declaredSizeBytes: 600, now: Date.now() });
+    store.bindPromptMessage(record.token, 88);
+    const context = {
+      callbackQuery: { data: `tl:${record.token}`, message: { message_id: 88, message_thread_id: 54, chat: { id: -10099, type: "supergroup" } } },
+      chat: { id: -10099, type: "supergroup" },
+      answerCallbackQuery: vi.fn(),
+      editMessageReplyMarkup: vi.fn().mockResolvedValue(true),
+      reply: vi.fn().mockResolvedValue({ message_id: 72 }),
+      api: { editMessageText: vi.fn().mockResolvedValue(true), deleteMessage: vi.fn().mockResolvedValue(true) },
+    } as unknown as Context;
+    const transcribe = vi.fn();
+    try {
+      await expect(handleLargeMediaConfirmation(context, {
+        confirmationStore: store,
+        isSttConfigured: () => true,
+        supportsLargeMedia: async () => true,
+        discoverMediaAdapter: async () => ({ kind: "sync" as const }),
+        downloadLargeMedia: async () => {
+          throw new ConfirmedLargeMediaUnsupportedError();
+        },
+        transcribeAudio: transcribe,
+      })).resolves.toBe(true);
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(store.get(record.token)?.state).toBe("failed");
+      expect(context.api.editMessageText).toHaveBeenCalledWith(-10099, expect.any(Number), expect.stringContaining(t("transcribe.large_unsupported")));
     } finally {
       store.close();
       await rm(directory, { recursive: true, force: true });
@@ -79,6 +114,7 @@ describe("large media confirmation callback", () => {
         isSttConfigured: () => true,
         supportsLargeMedia: async () => true,
         mcpCallTool: callTool as never,
+        discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
         downloadLargeMedia: async (call, entity, messageId, consume, options) => {
           await call({ name: "media_download_start", arguments: { entity, message_id: messageId, confirmed_large_media: options.confirmedLargeMedia } });
           return consume(mediaPath);
