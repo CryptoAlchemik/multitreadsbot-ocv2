@@ -69,6 +69,7 @@ vi.mock("../../../src/settings/manager.js", () => ({
   setCurrentProject: mocked.setCurrentProjectMock,
   isTtsEnabled: mocked.isTtsEnabledMock,
   getOrchestrationSettings: vi.fn(() => undefined),
+  setDeliveryOrigin: vi.fn(),
 }));
 
 vi.mock("../../../src/agent/manager.js", () => ({
@@ -218,6 +219,7 @@ vi.mock("../../../src/interaction/constants.js", () => ({
 
 vi.mock("../../../src/topic/manager.js", () => ({
   getTopicBindingByScopeKey: mocked.getTopicBindingByScopeKeyMock,
+  persistSessionDeliveryOrigin: vi.fn().mockResolvedValue(undefined),
   updateTopicBindingProjectByScopeKey: mocked.updateTopicBindingProjectMock,
 }));
 

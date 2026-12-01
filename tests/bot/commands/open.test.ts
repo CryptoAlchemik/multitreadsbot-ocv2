@@ -31,6 +31,7 @@ const mocked = vi.hoisted(() => ({
 
 vi.mock("node:fs/promises", () => ({
   mkdir: mocked.mkdirMock,
+  writeFile: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("../../../src/topic/title-sync.js", () => ({

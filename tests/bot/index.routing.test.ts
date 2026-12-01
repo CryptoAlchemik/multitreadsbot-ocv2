@@ -15,12 +15,14 @@ const mocked = vi.hoisted(() => ({
   getModelCapabilities: vi.fn(),
   supportsInput: vi.fn(),
   getClientForScope: vi.fn(),
+  getClientForServer: vi.fn(),
   getStoredModel: vi.fn(),
   downloadTelegramFile: vi.fn(),
   handleTranscribeMedia: vi.fn(),
   handleTranscribeCommand: vi.fn(),
   sessionsCommand: vi.fn(),
   getTranscribeSettings: vi.fn(() => ({})),
+  sendMessage: vi.fn(),
 }));
 
 vi.mock("../../src/settings/manager.js", async (importOriginal) => {
@@ -30,6 +32,11 @@ vi.mock("../../src/settings/manager.js", async (importOriginal) => {
     getCurrentProject: mocked.getCurrentProject,
     getTranscribeSettings: mocked.getTranscribeSettings,
   };
+});
+
+vi.mock("../../src/opencode/events.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/opencode/events.js")>();
+  return { ...actual, subscribeToServerEvents: mocked.subscribeToServerEvents };
 });
 
 vi.mock("../../src/topic/manager.js", async (importOriginal) => {
@@ -90,9 +97,14 @@ vi.mock("../../src/model/capabilities.js", () => ({
   supportsInput: mocked.supportsInput,
 }));
 
-vi.mock("../../src/server/client-scope.js", () => ({
-  getClientForScope: mocked.getClientForScope,
-}));
+vi.mock("../../src/server/client-scope.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/server/client-scope.js")>();
+  return {
+    ...actual,
+    getClientForScope: mocked.getClientForScope,
+    getClientForServer: mocked.getClientForServer,
+  };
+});
 
 vi.mock("../../src/model/manager.js", () => ({
   getStoredModel: mocked.getStoredModel,
@@ -224,6 +236,8 @@ describe("bot prompt routing", () => {
   }, 60_000);
 
   beforeEach(() => {
+    mocked.getClientForServer.mockReset();
+    mocked.getClientForServer.mockResolvedValue({ client: {} });
     mocked.handleRemoteSeInput.mockResolvedValue(false);
     mocked.remoteSeCommand.mockResolvedValue(undefined);
     mocked.projectsCommand.mockResolvedValue(undefined);
@@ -323,9 +337,62 @@ describe("assistant run metadata routing", () => {
     assistantRunState.startRun(route, { startedAt: 1 });
     expect(assistantRunState.getRun(route)).not.toBeNull();
 
-    await __testing.deliverAssistantCompletion(route, "Completion text");
+    await __testing.deliverAssistantCompletion(route, "Completion text", "assistant-terminal");
 
     expect(assistantRunState.getRun(route)).toBeNull();
+  });
+
+  it("emits tracked completions with the stable identity after aggregation", async () => {
+    vi.useFakeTimers();
+    const [
+      { __testing, cleanupBotRuntime },
+      { setDeliveryOrigin, __resetSettingsForTests },
+      { setRuntimeMode },
+      { summaryAggregator },
+    ] = await Promise.all([
+      import("../../src/bot/index.js"),
+      import("../../src/settings/manager.js"),
+      import("../../src/runtime/mode.js"),
+      import("../../src/summary/aggregator.js"),
+    ]);
+    setRuntimeMode("installed");
+    __resetSettingsForTests();
+    setDeliveryOrigin({
+      serverId: "default",
+      sessionId: "recovered",
+      chatId: 55,
+      threadId: null,
+    });
+    const bot = await createTestBot();
+    __testing.bindBotInstance(bot);
+    summaryAggregator.setSession({ serverId: "default", sessionId: "recovered" });
+    const deliverCompletion = vi.fn().mockResolvedValue(undefined);
+    summaryAggregator.setOnComplete(deliverCompletion);
+    // When: an assistant completion ends for a tracked session.
+    summaryAggregator.processEvent({
+      id: "recovered-delta",
+      created: 1,
+      type: "session.text.delta",
+      data: { sessionID: "recovered", assistantMessageID: "assistant-1", ordinal: 0, delta: "saved completion" },
+    }, { serverId: "default" });
+    summaryAggregator.processEvent({
+      id: "recovered-ended",
+      created: 2,
+      type: "session.text.ended",
+      durable: { aggregateID: "recovered", seq: 1, version: 1 },
+      data: { sessionID: "recovered", assistantMessageID: "assistant-1", ordinal: 0, text: "saved completion" },
+    }, { serverId: "default" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(deliverCompletion).toHaveBeenCalledWith(
+      "recovered",
+      "assistant-1",
+      "saved completion",
+    );
+
+    // Then: aggregation emits a single completion carrying server/session/message identity.
+    expect(deliverCompletion).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    cleanupBotRuntime("test");
   });
 });
 

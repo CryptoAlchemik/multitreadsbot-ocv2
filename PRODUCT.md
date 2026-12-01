@@ -1,5 +1,9 @@
 # OpenCode Telegram Bridge
 
+## Assistant completion delivery recovery
+
+Accepted prompt origins and assistant-message delivery checkpoints are persisted in `settings.json` and scoped by OpenCode server, session, and assistant message ID. Telegram acknowledgements are recorded per response chunk. A reconnect retries retryable deliveries with a finite per-chunk attempt cap. Because Telegram sends and local settings writes are not transactional, a timeout or crash after Telegram accepts a message but before its returned `message_id` is persisted can result in a duplicate on retry; delivery is at-least-once in that ambiguity window, not exactly-once.
+
 Telegram bot client for OpenCode that lets you run and monitor coding tasks on your local machine from Telegram.
 
 This fork extends the original single-chat bot with thread-scoped group workflows: the General topic acts as the control lane, and each created topic can host its own OpenCode session.
