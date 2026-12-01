@@ -99,7 +99,7 @@ export function getUndeliveredChunkIndexes(
   partCount: number,
 ): number[] {
   return Array.from({ length: partCount }, (_, index) => index).filter(
-    (index) => telegramMessageIds[index] === undefined,
+    (index) => telegramMessageIds[index] === undefined || telegramMessageIds[index] === 0,
   );
 }
 

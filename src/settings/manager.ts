@@ -183,10 +183,12 @@ export interface AssistantDelivery {
   readonly serverId: string;
   readonly sessionId: string;
   readonly openCodeMessageId: string;
-  readonly status: "claimed" | "retryable" | "delivered";
+  readonly status: "claimed" | "retryable" | "unresolved" | "delivered";
   readonly attempts: number;
   readonly telegramMessageIds: readonly number[];
   readonly attemptsByChunk?: Readonly<Record<string, number>>;
+  readonly route?: { readonly chatId: number; readonly threadId: number | null };
+  readonly telegramTtsMessageId?: number;
 }
 
 type MutableAssistantDelivery = {
@@ -1164,8 +1166,11 @@ function sanitizeDeliveryOrigins(value: unknown): DeliveryOrigin[] | undefined {
       (item) =>
         typeof item.serverId === "string" &&
         typeof item.sessionId === "string" &&
-        typeof item.chatId === "number" &&
-        (item.threadId === null || typeof item.threadId === "number"),
+        isValidTelegramChatId(item.chatId) &&
+        (item.threadId === null || isValidTelegramMessageId(item.threadId)) &&
+        (item.updateId === undefined || isValidTelegramUpdateId(item.updateId)) &&
+        (item.messageId === undefined || isValidTelegramMessageId(item.messageId)) &&
+        (item.scopeKey === undefined || (typeof item.scopeKey === "string" && parseScopeKey(item.scopeKey) !== null)),
     )
     .map((item) => ({
       serverId: item.serverId as string,
@@ -1176,7 +1181,27 @@ function sanitizeDeliveryOrigins(value: unknown): DeliveryOrigin[] | undefined {
       ...(typeof item.updateId === "number" ? { updateId: item.updateId } : {}),
       ...(typeof item.messageId === "number" ? { messageId: item.messageId } : {}),
     }));
-  return origins.length ? origins.slice(-MAX_DELIVERY_ORIGINS) : undefined;
+  return origins.length ? origins.slice(0, MAX_DELIVERY_ORIGINS) : undefined;
+}
+
+function isValidTelegramChatId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value !== 0 && Math.abs(value) <= 1_000_000_000_000;
+}
+
+function isValidTelegramMessageId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 2_147_483_647;
+}
+
+function isValidTelegramUpdateId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function mergeTelegramMessageIds(previous: readonly number[], next: readonly number[]): number[] {
+  return Array.from({ length: Math.max(previous.length, next.length) }, (_, index) => {
+    if (next.length === 1 && previous.length > 1) return previous[index] ?? next[0] ?? 0;
+    const nextId = next[index];
+    return nextId !== undefined && nextId > 0 ? nextId : previous[index] ?? 0;
+  });
 }
 
 function sanitizeAssistantDeliveries(value: unknown): AssistantDelivery[] | undefined {
@@ -1188,8 +1213,8 @@ function sanitizeAssistantDeliveries(value: unknown): AssistantDelivery[] | unde
         typeof item.serverId === "string" &&
         typeof item.sessionId === "string" &&
         typeof item.openCodeMessageId === "string" &&
-        (item.status === "claimed" || item.status === "retryable" || item.status === "delivered") &&
-        typeof item.attempts === "number" &&
+        (item.status === "claimed" || item.status === "retryable" || item.status === "unresolved" || item.status === "delivered") &&
+        typeof item.attempts === "number" && Number.isSafeInteger(item.attempts) && item.attempts >= 0 &&
         Array.isArray(item.telegramMessageIds),
     )
     .map((item) => ({
@@ -1198,18 +1223,25 @@ function sanitizeAssistantDeliveries(value: unknown): AssistantDelivery[] | unde
       openCodeMessageId: item.openCodeMessageId as string,
       status: item.status as AssistantDelivery["status"],
       attempts: item.attempts as number,
-      telegramMessageIds: (item.telegramMessageIds as unknown[]).filter(
-        (id): id is number => typeof id === "number",
+      telegramMessageIds: (item.telegramMessageIds as unknown[]).map(
+        (id): number => isValidTelegramMessageId(id) ? id : 0,
       ),
       attemptsByChunk: isObject(item.attemptsByChunk)
         ? Object.fromEntries(
             Object.entries(item.attemptsByChunk).filter(
-              (entry): entry is [string, number] => typeof entry[1] === "number",
+              (entry): entry is [string, number] => typeof entry[1] === "number" && Number.isSafeInteger(entry[1]) && entry[1] >= 0,
             ),
           )
         : undefined,
+      ...(isObject(item.route) && isValidTelegramChatId(item.route.chatId) &&
+        (item.route.threadId === null || isValidTelegramMessageId(item.route.threadId))
+        ? { route: { chatId: item.route.chatId, threadId: item.route.threadId === null ? null : item.route.threadId } }
+        : {}),
+      ...(isValidTelegramMessageId(item.telegramTtsMessageId) ? { telegramTtsMessageId: item.telegramTtsMessageId } : {}),
     }));
-  return records.length ? records.slice(-MAX_ASSISTANT_DELIVERIES) : undefined;
+  if (records.length <= MAX_ASSISTANT_DELIVERIES) return records.length ? records : undefined;
+  const removable = new Set(records.filter((record) => record.status === "delivered").slice(0, records.length - MAX_ASSISTANT_DELIVERIES));
+  return records.filter((record) => !removable.has(record));
 }
 
 function sanitizeTtsGeminiKeyId(value: unknown): string | undefined {
@@ -1663,6 +1695,22 @@ function writeSettingsFile(
   });
 
   return failureMode === "delivery" ? write : settingsWriteQueue;
+}
+
+let settingsMutationQueue: Promise<void> = Promise.resolve();
+
+function enqueueDeliveryMutation<T>(mutation: () => T, failureMode: SettingsWriteFailureMode | null): Promise<T> {
+  const operation = settingsMutationQueue.then(async () => {
+    const result = mutation();
+    if (failureMode) await writeSettingsFile(structuredClone(currentSettings), failureMode);
+    return result;
+  });
+  settingsMutationQueue = operation.then(() => undefined, () => undefined);
+  return operation;
+}
+
+function mutateAndPersistDelivery<T>(mutation: () => T): Promise<T> {
+  return enqueueDeliveryMutation(mutation, "delivery");
 }
 
 let currentSettings: Settings = createEmptySettings();
@@ -2143,24 +2191,18 @@ export function getDeliveryOrigin(serverId: string, sessionId: string): Delivery
 
 export function setDeliveryOrigin(origin: DeliveryOrigin): void {
   if (!guardWritableSettings("delivery origin update")) return;
-  const origins = currentSettings.deliveryOrigins ?? [];
-  const existing = origins.find(
-    (item) => item.serverId === origin.serverId && item.sessionId === origin.sessionId,
-  );
-  if (existing) {
-    const changed = origins.map((item) =>
-      item.serverId === origin.serverId && item.sessionId === origin.sessionId
-        ? { ...origin }
-        : item,
-    );
-    currentSettings.deliveryOrigins = changed;
-  } else {
-    currentSettings.deliveryOrigins = [...origins, { ...origin }];
-  }
-  if ((currentSettings.deliveryOrigins?.length ?? 0) > MAX_DELIVERY_ORIGINS) {
-    currentSettings.deliveryOrigins = currentSettings.deliveryOrigins?.slice(-MAX_DELIVERY_ORIGINS);
-  }
-  void writeSettingsFile(currentSettings).catch((error: unknown) => {
+  if (!isValidTelegramChatId(origin.chatId) || (origin.threadId !== null && !isValidTelegramMessageId(origin.threadId)) ||
+      (origin.updateId !== undefined && !isValidTelegramUpdateId(origin.updateId)) ||
+      (origin.messageId !== undefined && !isValidTelegramMessageId(origin.messageId)) ||
+      (origin.scopeKey !== undefined && !parseScopeKey(origin.scopeKey))) throw new Error("Invalid Telegram delivery origin");
+  void enqueueDeliveryMutation(() => {
+    const origins = currentSettings.deliveryOrigins ?? [];
+    const existing = origins.some((item) => item.serverId === origin.serverId && item.sessionId === origin.sessionId);
+    if (!existing && origins.length >= MAX_DELIVERY_ORIGINS) throw new Error("Delivery origin capacity reached; existing routes were preserved");
+    currentSettings.deliveryOrigins = existing
+      ? origins.map((item) => item.serverId === origin.serverId && item.sessionId === origin.sessionId ? { ...origin } : item)
+      : [...origins, { ...origin }];
+  }, null).then(() => writeSettingsFile(structuredClone(currentSettings))).catch((error: unknown) => {
     logger.error("[SettingsManager] Failed to persist delivery origin", error);
   });
 }
@@ -2169,20 +2211,21 @@ export async function persistDeliveryOrigin(origin: DeliveryOrigin): Promise<voi
   if (!guardWritableSettings("delivery origin update")) {
     throw new Error("Delivery origin settings are not writable");
   }
-  const origins = currentSettings.deliveryOrigins ?? [];
-  const previousOrigins = currentSettings.deliveryOrigins;
-  const changed = origins.filter(
-    (item) => item.serverId !== origin.serverId || item.sessionId !== origin.sessionId,
-  );
-  const nextOrigins = [...changed, { ...origin }].slice(-MAX_DELIVERY_ORIGINS);
-  currentSettings.deliveryOrigins = nextOrigins;
-  try {
-    await writeSettingsFile(currentSettings, "delivery");
-  } catch (error) {
-    currentSettings.deliveryOrigins = previousOrigins;
-    if (error instanceof Error) throw error;
-    throw new Error("Failed to persist delivery origin", { cause: error });
+  if (!isValidTelegramChatId(origin.chatId) || (origin.threadId !== null && !isValidTelegramMessageId(origin.threadId)) ||
+      (origin.updateId !== undefined && !isValidTelegramUpdateId(origin.updateId)) ||
+      (origin.messageId !== undefined && !isValidTelegramMessageId(origin.messageId)) ||
+      (origin.scopeKey !== undefined && !parseScopeKey(origin.scopeKey))) {
+    throw new Error("Invalid Telegram delivery origin");
   }
+  await enqueueDeliveryMutation(() => {
+    const origins = currentSettings.deliveryOrigins ?? [];
+    const existing = origins.some((item) => item.serverId === origin.serverId && item.sessionId === origin.sessionId);
+    if (!existing && origins.length >= MAX_DELIVERY_ORIGINS) throw new Error("Delivery origin capacity reached; existing routes were preserved");
+    currentSettings.deliveryOrigins = [
+      ...origins.filter((item) => item.serverId !== origin.serverId || item.sessionId !== origin.sessionId),
+      { ...origin },
+    ];
+  }, "delivery");
 }
 
 export async function claimAssistantDelivery(
@@ -2191,41 +2234,28 @@ export async function claimAssistantDelivery(
   messageId: string,
 ): Promise<"claimed" | "already_claimed" | "delivered"> {
   if (!messageId.trim() || !guardWritableSettings("assistant delivery claim")) return "already_claimed";
-  currentSettings.assistantDeliveries ??= [];
-  const deliveries = currentSettings.assistantDeliveries;
-  const key = identity(serverId, sessionId, messageId);
-  const record = currentSettings.assistantDeliveries.find(
-    (item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === key,
-  );
-  if (record?.status === "delivered") return "delivered";
-  if (record?.status === "claimed") return "already_claimed";
-  const previousDeliveries = deliveries.slice();
-  const previousRecord = record;
-  const previousStatus = record?.status;
-  const createdRecord: AssistantDelivery = {
-    serverId,
-    sessionId,
-    openCodeMessageId: messageId,
-    status: "claimed",
-    attempts: 0,
-    telegramMessageIds: [],
-  };
-  if (record) (record as MutableAssistantDelivery).status = "claimed";
-  else deliveries.push(createdRecord);
-  if (deliveries.length > MAX_ASSISTANT_DELIVERIES) {
-    currentSettings.assistantDeliveries = deliveries.slice(-MAX_ASSISTANT_DELIVERIES);
-  }
-  try {
-    await writeSettingsFile(currentSettings, "delivery");
-  } catch (error) {
-    currentSettings.assistantDeliveries = previousDeliveries;
-    if (previousRecord && previousStatus) {
-      (previousRecord as MutableAssistantDelivery).status = previousStatus;
+  return mutateAndPersistDelivery(() => {
+    currentSettings.assistantDeliveries ??= [];
+    const deliveries = currentSettings.assistantDeliveries;
+    const record = deliveries.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (record?.status === "delivered") return "delivered";
+    if (record?.status === "unresolved" || record?.status === "claimed") return "already_claimed";
+    if (!record && deliveries.length >= MAX_ASSISTANT_DELIVERIES && !deliveries.some((item) => item.status === "delivered")) {
+      throw new Error("Assistant delivery capacity reached; retryable records were preserved");
     }
-    if (error instanceof Error) throw error;
-    throw new Error("Failed to persist assistant delivery claim", { cause: error });
-  }
-  return "claimed";
+    const origin = getDeliveryOrigin(serverId, sessionId);
+    const createdRecord: AssistantDelivery = {
+      serverId, sessionId, openCodeMessageId: messageId, status: "claimed", attempts: 0, telegramMessageIds: [],
+      ...(origin ? { route: { chatId: origin.chatId, threadId: origin.threadId } } : {}),
+    };
+    if (record) (record as MutableAssistantDelivery).status = "claimed";
+    else deliveries.push(createdRecord);
+    if (deliveries.length > MAX_ASSISTANT_DELIVERIES) {
+      const removableIndex = deliveries.findIndex((item) => item.status === "delivered");
+      if (removableIndex >= 0) deliveries.splice(removableIndex, 1);
+    }
+    return "claimed";
+  });
 }
 
 export function getAssistantDeliveries(): AssistantDelivery[] {
@@ -2234,6 +2264,31 @@ export function getAssistantDeliveries(): AssistantDelivery[] {
     telegramMessageIds: [...record.telegramMessageIds],
     attemptsByChunk: record.attemptsByChunk ? { ...record.attemptsByChunk } : undefined,
   }));
+}
+
+export async function markAssistantDeliveryUnresolved(serverId: string, sessionId: string, messageId: string): Promise<void> {
+  await mutateAndPersistDelivery(() => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (!record) throw new Error("Assistant delivery record not found");
+    (record as MutableAssistantDelivery).status = "unresolved";
+  });
+}
+
+export async function markAssistantDeliveryRetryable(serverId: string, sessionId: string, messageId: string): Promise<void> {
+  await mutateAndPersistDelivery(() => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (!record) throw new Error("Assistant delivery record not found");
+    (record as MutableAssistantDelivery).status = "retryable";
+  });
+}
+
+export async function persistAssistantTtsMessage(serverId: string, sessionId: string, messageId: string, telegramMessageId: number): Promise<void> {
+  if (!isValidTelegramMessageId(telegramMessageId)) throw new Error("Invalid Telegram TTS message ID");
+  await mutateAndPersistDelivery(() => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (!record) throw new Error("Assistant delivery record not found");
+    (record as MutableAssistantDelivery).telegramTtsMessageId = telegramMessageId;
+  });
 }
 
 export async function persistAssistantChunkRetry(
@@ -2245,23 +2300,14 @@ export async function persistAssistantChunkRetry(
   if (!guardWritableSettings("assistant chunk retry state")) {
     throw new Error("Assistant delivery settings are not writable");
   }
-  const record = currentSettings.assistantDeliveries?.find(
-    (item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId),
-  );
-  if (!record) throw new Error("Assistant delivery claim disappeared before retry persistence");
-  const mutableRecord = record as MutableAssistantDelivery;
-  const previousStatus = record.status;
-  const previousAttempts = record.attempts;
-  mutableRecord.status = "retryable";
-  mutableRecord.attempts = attempts;
-  try {
-    await writeSettingsFile(currentSettings, "delivery");
-  } catch (error) {
-    mutableRecord.status = previousStatus;
-    mutableRecord.attempts = previousAttempts;
-    if (error instanceof Error) throw error;
-    throw new Error("Failed to persist assistant retry state", { cause: error });
-  }
+  if (!Number.isSafeInteger(attempts) || attempts < 1) throw new Error("Invalid assistant delivery retry count");
+  await mutateAndPersistDelivery(() => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (!record) throw new Error("Assistant delivery claim disappeared before retry persistence");
+    const mutableRecord = record as MutableAssistantDelivery;
+    mutableRecord.status = "retryable";
+    mutableRecord.attempts = attempts;
+  });
 }
 
 export async function persistAssistantChunkAttempt(
@@ -2272,20 +2318,12 @@ export async function persistAssistantChunkAttempt(
   attempts: number,
 ): Promise<void> {
   if (!guardWritableSettings("assistant chunk attempt")) throw new Error("Assistant delivery settings are not writable");
-  const record = currentSettings.assistantDeliveries?.find(
-    (item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId),
-  );
-  if (!record) throw new Error("Assistant delivery claim disappeared before attempt persistence");
-  const mutableRecord = record as MutableAssistantDelivery;
-  const previousAttempts = record.attemptsByChunk;
-  mutableRecord.attemptsByChunk = { ...previousAttempts, [String(chunk)]: attempts };
-  try {
-    await writeSettingsFile(currentSettings, "delivery");
-  } catch (error) {
-    mutableRecord.attemptsByChunk = previousAttempts;
-    if (error instanceof Error) throw error;
-    throw new Error("Failed to persist assistant attempt", { cause: error });
-  }
+  if (!Number.isSafeInteger(chunk) || chunk < 0 || !Number.isSafeInteger(attempts) || attempts < 1) throw new Error("Invalid assistant delivery attempt");
+  await mutateAndPersistDelivery(() => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (!record) throw new Error("Assistant delivery claim disappeared before attempt persistence");
+    (record as MutableAssistantDelivery).attemptsByChunk = { ...(record.attemptsByChunk ?? {}), [String(chunk)]: attempts };
+  });
 }
 
 export async function persistAssistantChunkMessage(
@@ -2298,24 +2336,21 @@ export async function persistAssistantChunkMessage(
   if (!guardWritableSettings("assistant chunk delivery")) {
     throw new Error("Assistant delivery settings are not writable");
   }
-  const record = currentSettings.assistantDeliveries?.find(
-    (item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId),
-  );
-  if (!record) throw new Error("Assistant delivery claim disappeared before chunk persistence");
-  const mutableRecord = record as MutableAssistantDelivery;
-  const previousMessageIds = record.telegramMessageIds;
-  mutableRecord.telegramMessageIds = [
-    ...record.telegramMessageIds.slice(0, chunk),
-    telegramMessageId,
-    ...record.telegramMessageIds.slice(chunk + 1),
-  ];
-  try {
-    await writeSettingsFile(currentSettings, "delivery");
-  } catch (error) {
-    mutableRecord.telegramMessageIds = previousMessageIds;
-    if (error instanceof Error) throw error;
-    throw new Error("Failed to persist Telegram message ID", { cause: error });
-  }
+  if (!Number.isSafeInteger(chunk) || chunk < 0 || !isValidTelegramMessageId(telegramMessageId)) throw new Error("Invalid Telegram chunk checkpoint");
+  await mutateAndPersistDelivery(() => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (!record) throw new Error("Assistant delivery claim disappeared before chunk persistence");
+    const mutableRecord = record as MutableAssistantDelivery;
+    const messageIds = [...record.telegramMessageIds];
+    while (messageIds.length <= chunk) messageIds.push(0);
+    messageIds[chunk] = telegramMessageId;
+    mutableRecord.telegramMessageIds = messageIds;
+    if (mutableRecord.status === "claimed") mutableRecord.status = "retryable";
+  }).catch((error: unknown) => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (record?.status === "claimed") (record as MutableAssistantDelivery).status = "retryable";
+    throw error;
+  });
 }
 
 export async function persistAssistantDeliveryCompletion(
@@ -2327,26 +2362,21 @@ export async function persistAssistantDeliveryCompletion(
   if (!guardWritableSettings("assistant delivery completion")) {
     throw new Error("Assistant delivery settings are not writable");
   }
-  const record = currentSettings.assistantDeliveries?.find(
-    (item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId),
-  );
-  if (!record) throw new Error("Assistant delivery claim disappeared before completion persistence");
-  if (record.status === "delivered") return;
-  const mutableRecord = record as MutableAssistantDelivery;
-  const previousStatus = record.status;
-  const previousMessageIds = record.telegramMessageIds;
-  mutableRecord.status = "delivered";
-  if (telegramMessageIds.length > 0) {
-    mutableRecord.telegramMessageIds = [...telegramMessageIds];
-  }
-  try {
-    await writeSettingsFile(currentSettings, "delivery");
-  } catch (error) {
-    mutableRecord.status = previousStatus === "claimed" ? "retryable" : previousStatus;
-    mutableRecord.telegramMessageIds = previousMessageIds;
-    if (error instanceof Error) throw error;
-    throw new Error("Failed to persist assistant delivery completion", { cause: error });
-  }
+  if (telegramMessageIds.some((id) => !isValidTelegramMessageId(id))) throw new Error("Invalid Telegram completion checkpoint");
+  await mutateAndPersistDelivery(() => {
+    const currentRecord = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (!currentRecord) throw new Error("Assistant delivery claim disappeared before completion persistence");
+    if (currentRecord.status === "delivered") return;
+    const mutableRecord = currentRecord as MutableAssistantDelivery;
+    const origin = getDeliveryOrigin(serverId, sessionId);
+    if (telegramMessageIds.length > 0 && origin && !currentRecord.route) mutableRecord.route = { chatId: origin.chatId, threadId: origin.threadId };
+    mutableRecord.status = "delivered";
+    mutableRecord.telegramMessageIds = mergeTelegramMessageIds(currentRecord.telegramMessageIds, telegramMessageIds);
+  }).catch((error: unknown) => {
+    const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
+    if (record?.status === "delivered") (record as MutableAssistantDelivery).status = "retryable";
+    throw error;
+  });
 }
 
 export function muteServerAvailabilityNotifications(serverId: string): boolean {
@@ -2529,11 +2559,12 @@ export function __resetSettingsForTests(): void {
   currentSettings = createEmptySettings();
   currentIndexes = createEmptyIndexes();
   settingsWriteQueue = Promise.resolve();
+  settingsMutationQueue = Promise.resolve();
   settingsWriteBlockedReason = null;
 }
 
 export function __waitForSettingsWritesForTests(): Promise<void> {
-  return settingsWriteQueue;
+  return settingsMutationQueue.then(() => settingsWriteQueue);
 }
 
 const DEFAULT_DEVOPS_SETTINGS: DevopsSettings = {
@@ -2819,6 +2850,9 @@ export async function loadSettings(): Promise<void> {
   }
 
   currentSettings = sanitizeSettingsV2(loadedSettings);
+  currentSettings.assistantDeliveries = currentSettings.assistantDeliveries?.map((record) =>
+      record.status === "claimed" ? { ...record, status: "retryable" } : record,
+  );
   pruneEmptySettings(currentSettings);
   syncIndexes();
 }

@@ -56,6 +56,9 @@ interface SendTtsResponseParams {
   synthesizeSpeech?: (text: string) => Promise<TtsResult>;
   audioFormat?: TtsAudioFormat;
   convertAudio?: typeof convertAudio;
+  onAudioMessage?: (messageId: number) => Promise<void>;
+  durableDelivery?: boolean;
+  durableRecord?: (messageId: number) => Promise<void>;
 }
 
 export async function sendTtsResponseForSession({
@@ -70,6 +73,9 @@ export async function sendTtsResponseForSession({
   synthesizeSpeech: synthesizeSpeechImpl = synthesizeSpeech,
   audioFormat = config.tts.audioFormat,
   convertAudio: convertAudioImpl = convertAudio,
+  onAudioMessage,
+  durableDelivery,
+  durableRecord,
 }: SendTtsResponseParams): Promise<boolean> {
   const responseMode = consumeResponseModeImpl(sessionRoute);
   if (responseMode !== "text_and_tts") {
@@ -105,6 +111,9 @@ export async function sendTtsResponseForSession({
     synthesizeSpeech: synthesizeSpeechImpl,
     audioFormat,
     convertAudio: convertAudioImpl,
+    onAudioMessage,
+    durableDelivery,
+    durableRecord,
   });
 }
 
@@ -217,6 +226,9 @@ interface SpeakChunksParams {
   synthesizeSpeech: (text: string) => Promise<TtsResult>;
   audioFormat: TtsAudioFormat;
   convertAudio: typeof convertAudio;
+  onAudioMessage?: (messageId: number) => Promise<void>;
+  durableDelivery?: boolean;
+  durableRecord?: (messageId: number) => Promise<void>;
 }
 
 async function speakChunks({
@@ -229,6 +241,9 @@ async function speakChunks({
   synthesizeSpeech: synthesizeSpeechImpl,
   audioFormat,
   convertAudio: convertAudioImpl,
+  onAudioMessage,
+  durableDelivery = false,
+  durableRecord,
 }: SpeakChunksParams): Promise<boolean> {
   if (getEffectiveTtsProvider() === "gemini") {
     const outcome = await orchestrateGeminiTts({
@@ -241,6 +256,9 @@ async function speakChunks({
       synthesizeSpeech: synthesizeSpeechImpl,
       audioFormat,
       convertAudio: convertAudioImpl,
+      onAudioMessage,
+      durableDelivery,
+      durableRecord,
     });
     return outcome.outcome === "success";
   }
@@ -254,13 +272,18 @@ async function speakChunks({
         sessionRoute.sessionId,
         convertAudioImpl,
       );
-      await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      const messageId = await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      if (messageId !== null) {
+        await onAudioMessage?.(messageId);
+        await durableRecord?.(messageId);
+      }
     }
 
     logger.info(`[TTS] Sent audio reply for session ${sessionRoute.sessionId}`);
     return true;
-  } catch (error) {
-    logger.warn(`[TTS] Failed to send audio reply for session ${sessionRoute.sessionId}`, error);
+    } catch (error) {
+      if (durableDelivery) throw error;
+      logger.warn(`[TTS] Failed to send audio reply for session ${sessionRoute.sessionId}`, error);
 
     await api
       .sendMessage(chatId, describeTtsFailure(error), {
@@ -333,34 +356,34 @@ export async function deliverSpeech(
   chatId: number,
   threadId: number | null,
   speech: TtsResult,
-): Promise<void> {
+): Promise<number | null> {
   const sendVoice = speech.mimeType === "audio/ogg" ? api.sendVoice : undefined;
   const options = { ...getThreadSendOptions(threadId) };
 
   if (sendVoice) {
     try {
-      await sendWithRateLimitRetry(sessionId, () =>
+      const sent = await sendWithRateLimitRetry(sessionId, () =>
         sendVoice.call(api, chatId, new InputFile(speech.buffer, speech.filename), options),
       );
-      return;
+      return typeof sent === "object" && sent !== null && "message_id" in sent && typeof sent.message_id === "number" ? sent.message_id : null;
     } catch (error) {
       logger.warn(`[TTS] sendVoice failed; falling back to sendAudio`, { chatId, error });
     }
   }
 
-  await sendWithRateLimitRetry(sessionId, () =>
+  const sent = await sendWithRateLimitRetry(sessionId, () =>
     api.sendAudio(chatId, new InputFile(speech.buffer, speech.filename), options),
   );
+  return typeof sent === "object" && sent !== null && "message_id" in sent && typeof sent.message_id === "number" ? sent.message_id : null;
 }
 
 async function sendWithRateLimitRetry(
   sessionId: string,
   send: () => Promise<unknown>,
-): Promise<void> {
+): Promise<unknown> {
   while (true) {
     try {
-      await send();
-      return;
+      return await send();
     } catch (error) {
       const retryAfterMs = getTelegramRetryAfterMs(error);
       if (!retryAfterMs) {

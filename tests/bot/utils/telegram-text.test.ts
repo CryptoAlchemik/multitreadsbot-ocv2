@@ -16,6 +16,10 @@ describe("bot/utils/telegram-text", () => {
     expect(pending).toEqual([1]);
   });
 
+  it("retries chunks whose accepted Telegram response was not checkpointed", () => {
+    expect(getUndeliveredChunkIndexes([501, 0], 3)).toEqual([1, 2]);
+  });
+
   it("sends raw text by default", async () => {
     const sendMessage = vi.fn().mockResolvedValue(undefined);
 

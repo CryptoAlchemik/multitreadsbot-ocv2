@@ -185,6 +185,12 @@ describe("topic/manager", () => {
     expect(getSessionDeliveryOrigin("server-b", "private-session")?.chatId).toBe(66);
   });
 
+  it("fails closed when a persisted origin scope cannot be resolved", async () => {
+    await persistSessionDeliveryOrigin({ serverId: "server-a", sessionId: "bad-scope", chatId: 55, threadId: null, scopeKey: "not-a-scope" });
+
+    expect(getSessionRouteTarget("server-a", "bad-scope")).toBeNull();
+  });
+
   it("keeps same session IDs on different servers in their respective topics", () => {
     registerTopicSessionBinding({
       serverId: "server-a",

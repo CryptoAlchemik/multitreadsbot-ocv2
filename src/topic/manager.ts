@@ -320,6 +320,7 @@ function getSessionRouteTargetForBinding(
     const origin = getDeliveryOrigin(serverId, sessionId);
     if (origin) {
       const scope = origin.scopeKey ? getScopeFromKey(origin.scopeKey) : undefined;
+      if (origin.scopeKey && !scope) return null;
       return { scopeKey: scope?.key ?? "", chatId: origin.chatId, threadId: origin.threadId };
     }
   }

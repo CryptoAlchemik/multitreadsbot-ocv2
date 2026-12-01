@@ -342,6 +342,16 @@ describe("assistant run metadata routing", () => {
     expect(assistantRunState.getRun(route)).toBeNull();
   });
 
+  it("keeps optional TTS failure outside the durable text-delivery decision", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const route = { serverId: "unknown-server", sessionId: "tts-failure" };
+    assistantRunState.startRun(route, { startedAt: 1 });
+
+    await __testing.deliverAssistantCompletion(route, "Completion text", "assistant-tts-failure");
+
+    expect(assistantRunState.getRun(route)).toBeNull();
+  });
+
   it("emits tracked completions with the stable identity after aggregation", async () => {
     vi.useFakeTimers();
     const [

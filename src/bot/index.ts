@@ -184,6 +184,7 @@ import {
   sendBotText,
 } from "./utils/telegram-text.js";
 import {
+  classifyTelegramDeliveryError,
   getTelegramRetryAfterMs,
   isTelegramMessageNotModifiedError,
 } from "./utils/send-with-markdown-fallback.js";
@@ -210,10 +211,13 @@ import {
   claimAssistantDelivery,
   getAssistantDeliveries,
   getDeliveryOrigin,
+  markAssistantDeliveryUnresolved,
+  markAssistantDeliveryRetryable,
   persistAssistantChunkRetry,
   persistAssistantChunkAttempt,
   persistAssistantChunkMessage,
   persistAssistantDeliveryCompletion,
+  persistAssistantTtsMessage,
   resolveToolOutputMode,
   type ToolOutputMode,
 } from "../settings/manager.js";
@@ -897,11 +901,16 @@ async function deliverAssistantCompletion(
   }
 
   const target = getTargetBySessionRoute(route);
+  const origin = getDeliveryOrigin(route.serverId, route.sessionId);
   if (!target) {
     logger.warn("[Delivery] route lookup unresolved", {
       serverId: route.serverId,
       sessionId: route.sessionId,
       openCodeMessageId,
+      chatId: origin?.chatId ?? null,
+      threadId: origin?.threadId ?? null,
+      ...(origin?.updateId !== undefined ? { updateId: origin.updateId } : {}),
+      ...(origin?.messageId !== undefined ? { telegramOriginMessageId: origin.messageId } : {}),
       path: deliveryPath,
       result: "missing_route",
     });
@@ -926,10 +935,8 @@ async function deliverAssistantCompletion(
   const correlation = {
     serverId: route.serverId, sessionId: route.sessionId, openCodeMessageId,
     chatId: target.chatId, threadId: target.threadId,
-    ...((getDeliveryOrigin(route.serverId, route.sessionId)?.updateId !== undefined)
-      ? { updateId: getDeliveryOrigin(route.serverId, route.sessionId)?.updateId } : {}),
-    ...((getDeliveryOrigin(route.serverId, route.sessionId)?.messageId !== undefined)
-      ? { telegramOriginMessageId: getDeliveryOrigin(route.serverId, route.sessionId)?.messageId } : {}),
+    ...(origin?.updateId !== undefined ? { updateId: origin.updateId } : {}),
+    ...(origin?.messageId !== undefined ? { telegramOriginMessageId: origin.messageId } : {}),
     path: deliveryPath,
   };
   logger.info("[Delivery] dedupe decision", { ...correlation, result: claim });
@@ -974,10 +981,7 @@ async function deliverAssistantCompletion(
             record.sessionId === route.sessionId &&
             record.openCodeMessageId === openCodeMessageId,
         );
-        const streamedMessageId = liveStream.getCurrentMessageId(route);
-        const knownMessageIds = streamedMessageId === null
-          ? [...(existingDelivery?.telegramMessageIds ?? [])]
-          : [...(existingDelivery?.telegramMessageIds ?? []), streamedMessageId];
+        const knownMessageIds = [...(existingDelivery?.telegramMessageIds ?? []), ...liveStream.getLastDeliveredMessageIds(route)];
         await persistAssistantDeliveryCompletion(
           route.serverId,
           route.sessionId,
@@ -992,6 +996,8 @@ async function deliverAssistantCompletion(
           threadId: target.threadId,
           actorId: promptActorId,
           text: normalizedMessageText,
+          durableRecord: (telegramMessageId) => persistAssistantTtsMessage(route.serverId, route.sessionId, openCodeMessageId, telegramMessageId),
+          durableDelivery: true,
         });
 
         logger.debug("[Bot] Assistant completion finalized in place", {
@@ -1041,7 +1047,7 @@ async function deliverAssistantCompletion(
           sentMessageId = sentMessage.message_id;
         } catch (error) {
           attempt++;
-          const retryAfterMs = getTelegramRetryAfterMs(error) ?? Math.min(250 * 2 ** (attempt - 1), 2000);
+          const errorCategory = classifyTelegramDeliveryError(error);
           await persistAssistantChunkRetry(route.serverId, route.sessionId, openCodeMessageId, attempt);
           // Telegram may accept a send before its response is lost. Bounded automatic
           // retry is at-least-once and can duplicate that chunk; exactly-once is impossible
@@ -1049,18 +1055,31 @@ async function deliverAssistantCompletion(
           logger.warn("[Delivery] send failure", {
             ...correlation,
             attempt,
-            result: "retrying",
-            errorType: error instanceof Error ? error.name : "unknown",
+            result: errorCategory === "permanent" ? "permanent_failure" : "retrying",
+            errorCategory,
           });
-          if (attempt >= MAX_ATTEMPTS) {
+          if (errorCategory === "permanent" || attempt >= MAX_ATTEMPTS) {
             logger.warn("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "failed" });
             throw error;
           }
 
+          const retryAfterMs = getTelegramRetryAfterMs(error) ?? Math.min(250 * 2 ** (attempt - 1), 2000);
           await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
           continue;
         }
-        await persistAssistantChunkMessage(route.serverId, route.sessionId, openCodeMessageId, index, sentMessageId);
+        try {
+          await persistAssistantChunkMessage(route.serverId, route.sessionId, openCodeMessageId, index, sentMessageId);
+        } catch (checkpointError) {
+          await persistAssistantChunkRetry(route.serverId, route.sessionId, openCodeMessageId, attempt + 1);
+          logger.warn("[Delivery] Telegram accepted chunk but checkpoint failed", {
+            ...correlation,
+            telegramMessageId: sentMessageId,
+            attempt: attempt + 1,
+            result: "checkpoint_failed_retryable",
+            errorCategory: "local_persistence",
+          });
+          throw checkpointError;
+        }
         telegramMessageIds.push(sentMessageId);
         logger.info("[Delivery] send success", {
           ...correlation,
@@ -1087,6 +1106,8 @@ async function deliverAssistantCompletion(
       threadId: target.threadId,
       actorId: promptActorId,
       text: normalizedMessageText,
+      durableRecord: (telegramMessageId) => persistAssistantTtsMessage(route.serverId, route.sessionId, openCodeMessageId, telegramMessageId),
+      durableDelivery: true,
     });
 
     logger.debug("[Bot] Assistant completion finalized", {
@@ -1101,7 +1122,7 @@ async function deliverAssistantCompletion(
     logger.warn("[Delivery] terminal send failure", {
       ...correlation,
       result: "failed",
-      errorType: err instanceof Error ? err.name : "unknown",
+      errorCategory: classifyTelegramDeliveryError(err),
     });
     logger.warn("[Bot] Assistant message delivery failed; keeping event processing active");
     throw err;
@@ -1779,17 +1800,35 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
           task: async () => {
             const { client } = await getClientForServer(connectedServerId);
             for (const record of getAssistantDeliveries()) {
-              if (record.serverId !== connectedServerId || record.status !== "retryable") continue;
-              const messages = await client.message.list({ sessionID: record.sessionId, limit: 50 });
-              const assistant = messages.data.find(
-                (item) => item.type === "assistant" && item.id === record.openCodeMessageId,
-              );
-              if (!assistant || assistant.type !== "assistant") continue;
-              const text = assistant.content
-                .filter((part) => part.type === "text")
-                .map((part) => part.text)
-                .join("\n");
-              if (text) {
+              if (record.serverId !== connectedServerId || (record.status !== "retryable" && record.status !== "unresolved")) continue;
+              let assistant: import("@opencode/client").SessionMessageInfo | undefined;
+              let cursor: string | undefined;
+              const RECOVERY_PAGE_SIZE = 50;
+              const MAX_RECOVERY_PAGES = 100;
+              let page = 0;
+              while (!assistant && page < MAX_RECOVERY_PAGES) {
+                const messages = await client.message.list({ sessionID: record.sessionId, limit: RECOVERY_PAGE_SIZE, type: "assistant", ...(cursor ? { cursor } : {}) });
+                assistant = messages.data.find((item) => item.type === "assistant" && item.id === record.openCodeMessageId);
+                if (messages.data.length < RECOVERY_PAGE_SIZE) break;
+                cursor = messages.cursor.next ?? undefined;
+                if (!cursor) break;
+                page += 1;
+              }
+              if (!assistant) {
+                await markAssistantDeliveryUnresolved(record.serverId, record.sessionId, record.openCodeMessageId);
+                logger.warn("[Delivery] recovery message not found within bounded history scan", {
+                  serverId: record.serverId, sessionId: record.sessionId, openCodeMessageId: record.openCodeMessageId,
+                  chatId: getDeliveryOrigin(record.serverId, record.sessionId)?.chatId,
+                  threadId: getDeliveryOrigin(record.serverId, record.sessionId)?.threadId ?? null,
+                  attempt: record.attempts, result: page >= MAX_RECOVERY_PAGES ? "unresolved_history_limit" : "unresolved_message_missing",
+                });
+                continue;
+              }
+              const text = assistant.type === "assistant"
+                ? assistant.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")
+                : "";
+              if (text && assistant.type === "assistant") {
+                if (record.status === "unresolved") await markAssistantDeliveryRetryable(record.serverId, record.sessionId, record.openCodeMessageId);
                 await deliverAssistantCompletion(
                   { serverId: connectedServerId, sessionId: record.sessionId },
                   text,
@@ -1803,7 +1842,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
             serverId,
             path: "reconciled",
             result: "error",
-            errorType: error instanceof Error ? error.name : "unknown",
+            errorCategory: classifyTelegramDeliveryError(error),
           }),
         });
       }
@@ -1816,7 +1855,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
         const completionEvent = event;
         const completionServerId = serverId;
         const origin = getDeliveryOrigin(completionServerId, sessionID);
-        if (origin) {
+        if (origin || getSessionRouteTarget(completionServerId, sessionID)) {
           safeBackgroundTask({
             taskName: "assistant.delivery.reconcile",
             task: async () => {
@@ -1833,7 +1872,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
               openCodeMessageId: completionEvent.data.assistantMessageID,
               path: "reconciled",
               result: "error",
-              errorType: error instanceof Error ? error.name : "unknown",
+              errorCategory: classifyTelegramDeliveryError(error),
             }),
           });
         }

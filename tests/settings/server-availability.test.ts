@@ -19,6 +19,8 @@ import {
   getAssistantDeliveries,
   persistAssistantChunkRetry,
   persistAssistantChunkMessage,
+  persistAssistantChunkAttempt,
+  markAssistantDeliveryUnresolved,
   persistAssistantDeliveryCompletion,
   persistDeliveryOrigin,
   setCurrentProject,
@@ -237,6 +239,55 @@ describe("settings server availability", () => {
       .toMatchObject({ status: "retryable", telegramMessageIds: [607] });
   });
 
+  it("retains retryable state and acknowledged IDs when chunk checkpoint persistence fails", async () => {
+    await claimAssistantDelivery("staging", "chunk-checkpoint", "assistant-chunk-checkpoint");
+    const invalidDirectory = path.join(tempHome, "chunk-checkpoint-not-a-directory");
+    await writeFile(invalidDirectory, "blocker");
+    process.env.OPENCODE_TELEGRAM_HOME = invalidDirectory;
+
+    await expect(persistAssistantChunkMessage("staging", "chunk-checkpoint", "assistant-chunk-checkpoint", 1, 708)).rejects.toThrow();
+
+    expect(getAssistantDeliveries()[0]).toMatchObject({ status: "retryable", telegramMessageIds: [0, 708] });
+  });
+
+  it("serializes delivery-origin mutation behind a failed delivery write", async () => {
+    const invalidDirectory = path.join(tempHome, "origin-serialization-not-a-directory");
+    await writeFile(invalidDirectory, "blocker");
+    process.env.OPENCODE_TELEGRAM_HOME = invalidDirectory;
+    const failedClaim = claimAssistantDelivery("staging", "origin-serialization", "assistant-before-origin");
+    const originWrite = persistDeliveryOrigin({ serverId: "staging", sessionId: "origin-serialization", chatId: 709, threadId: null });
+    expect(getDeliveryOrigin("staging", "origin-serialization")).toBeUndefined();
+    await expect(failedClaim).rejects.toThrow();
+    await expect(originWrite).rejects.toThrow();
+    expect(getDeliveryOrigin("staging", "origin-serialization")?.chatId).toBe(709);
+    process.env.OPENCODE_TELEGRAM_HOME = tempHome;
+    expect(await claimAssistantDelivery("staging", "origin-serialization", "assistant-origin-after")).toBe("claimed");
+  });
+
+  it("serializes synchronous delivery-origin mutations with queued delivery snapshots", async () => {
+    await claimAssistantDelivery("staging", "sync-origin", "assistant-sync-origin");
+    setDeliveryOrigin({ serverId: "staging", sessionId: "sync-origin", chatId: 710, threadId: null });
+    await persistAssistantChunkMessage("staging", "sync-origin", "assistant-sync-origin", 0, 711);
+
+    const saved = JSON.parse(await readFile(path.join(tempHome, "settings.json"), "utf8")) as {
+      readonly deliveryOrigins: readonly { readonly chatId: number }[];
+      readonly assistantDeliveries: readonly { readonly telegramMessageIds: readonly number[] }[];
+    };
+    expect(saved.deliveryOrigins[0]?.chatId).toBe(710);
+    expect(saved.assistantDeliveries[0]?.telegramMessageIds).toEqual([711]);
+  });
+
+  it("keeps accepted chunk ID in-memory when its checkpoint write fails", async () => {
+    await claimAssistantDelivery("staging", "accepted", "assistant-accepted");
+    const invalidDirectory = path.join(tempHome, "accepted-not-a-directory");
+    await writeFile(invalidDirectory, "blocker");
+    process.env.OPENCODE_TELEGRAM_HOME = invalidDirectory;
+
+    await expect(persistAssistantChunkMessage("staging", "accepted", "assistant-accepted", 0, 707)).rejects.toThrow();
+
+    expect(getAssistantDeliveries()[0]).toMatchObject({ status: "retryable", telegramMessageIds: [707] });
+  });
+
   it("keeps accepted-but-uncheckpointed sends retryable because Telegram and settings are not transactional", async () => {
     // Given: Telegram accepted a send, but the client lost the response before seeing its ID.
     expect(await claimAssistantDelivery("staging", "ambiguous", "assistant-ambiguous")).toBe("claimed");
@@ -247,5 +298,121 @@ describe("settings server availability", () => {
     // Then: no unknown Telegram ID is fabricated; retry may duplicate the accepted message.
     expect(getAssistantDeliveries().find((item) => item.openCodeMessageId === "assistant-ambiguous"))
       .toMatchObject({ status: "retryable", telegramMessageIds: [] });
+  });
+
+  it("preserves every acknowledged chunk when completion supplies only a subset", async () => {
+    await claimAssistantDelivery("staging", "merge", "assistant-merge");
+    await persistAssistantChunkMessage("staging", "merge", "assistant-merge", 0, 801);
+    await persistAssistantChunkMessage("staging", "merge", "assistant-merge", 1, 802);
+
+    await persistAssistantDeliveryCompletion("staging", "merge", "assistant-merge", [801, 802]);
+
+    expect(getAssistantDeliveries()[0]?.telegramMessageIds).toEqual([801, 802]);
+  });
+
+  it("reclaims stale claimed records on startup for bounded at-least-once retry", async () => {
+    await claimAssistantDelivery("staging", "stale", "assistant-stale");
+    __resetSettingsForTests();
+    await loadSettings();
+
+    expect(await claimAssistantDelivery("staging", "stale", "assistant-stale")).toBe("claimed");
+  });
+
+  it("retries a write after a newer write fails without persisting an older snapshot", async () => {
+    await claimAssistantDelivery("staging", "concurrent-write", "assistant-concurrent-write");
+    const invalidDirectory = path.join(tempHome, "concurrent-not-a-directory");
+    await writeFile(invalidDirectory, "blocker");
+    process.env.OPENCODE_TELEGRAM_HOME = invalidDirectory;
+    const failedWrite = persistAssistantChunkAttempt("staging", "concurrent-write", "assistant-concurrent-write", 0, 1);
+    await expect(failedWrite).rejects.toThrow();
+    process.env.OPENCODE_TELEGRAM_HOME = tempHome;
+    await persistAssistantChunkMessage("staging", "concurrent-write", "assistant-concurrent-write", 0, 909);
+
+    const saved = JSON.parse(await readFile(path.join(tempHome, "settings.json"), "utf8")) as { assistantDeliveries: Array<{ telegramMessageIds: number[] }> };
+    expect(saved.assistantDeliveries[0]?.telegramMessageIds).toEqual([909]);
+  });
+
+  it("does not rollback a later delivery mutation when an earlier snapshot fails", async () => {
+    const invalidDirectory = path.join(tempHome, "concurrent-rollback-not-a-directory");
+    await writeFile(invalidDirectory, "blocker");
+    process.env.OPENCODE_TELEGRAM_HOME = invalidDirectory;
+
+    const results = await Promise.allSettled([
+      claimAssistantDelivery("staging", "concurrent-rollback", "assistant-first"),
+      claimAssistantDelivery("staging", "concurrent-rollback", "assistant-second"),
+    ]);
+
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect(getAssistantDeliveries().map((record) => record.openCodeMessageId)).toEqual(["assistant-first", "assistant-second"]);
+  });
+
+  it("retains unresolved recovery records and allows an explicit repeat scan", async () => {
+    await claimAssistantDelivery("staging", "unresolved", "assistant-unresolved");
+    await markAssistantDeliveryUnresolved("staging", "unresolved", "assistant-unresolved");
+    __resetSettingsForTests();
+    await loadSettings();
+
+    expect(getAssistantDeliveries()[0]?.status).toBe("unresolved");
+  });
+
+  it("rejects invalid Telegram identifiers when writing delivery state", async () => {
+    await claimAssistantDelivery("staging", "invalid", "assistant-invalid");
+
+    await expect(persistAssistantChunkMessage("staging", "invalid", "assistant-invalid", 0, Number.POSITIVE_INFINITY)).rejects.toThrow();
+    await expect(persistAssistantChunkMessage("staging", "invalid", "assistant-invalid", 0, 0)).rejects.toThrow();
+  });
+
+  it("sanitizes non-integer and out-of-range persisted identifiers", async () => {
+    const settingsPath = path.join(tempHome, "settings.json");
+    await writeFile(settingsPath, JSON.stringify({
+      settingsVersion: 2,
+      deliveryOrigins: [
+        { serverId: "staging", sessionId: "bad-chat", chatId: Infinity, threadId: null },
+        { serverId: "staging", sessionId: "bad-thread", chatId: 55, threadId: 1.5 },
+        { serverId: "staging", sessionId: "good", chatId: -100123, threadId: null, updateId: 4, messageId: 9 },
+      ],
+      assistantDeliveries: [{
+        serverId: "staging", sessionId: "good", openCodeMessageId: "message", status: "retryable",
+        attempts: 1, telegramMessageIds: [9, 1.5, Infinity],
+      }],
+    }));
+
+    await loadSettings();
+
+    expect(getDeliveryOrigin("staging", "bad-chat")).toBeUndefined();
+    expect(getDeliveryOrigin("staging", "bad-thread")).toBeUndefined();
+    expect(getAssistantDeliveries()[0]?.telegramMessageIds).toEqual([9, 0, 0]);
+  });
+
+  it("does not evict retryable delivery records at the history cap", async () => {
+    for (let index = 0; index < 500; index += 1) {
+      await claimAssistantDelivery("staging", "overflow", `assistant-${index}`);
+    }
+
+    await expect(claimAssistantDelivery("staging", "overflow", "assistant-overflow")).rejects.toThrow("capacity reached");
+    expect(getAssistantDeliveries()).toHaveLength(500);
+    expect(getAssistantDeliveries()[0]?.openCodeMessageId).toBe("assistant-0");
+    expect(getAssistantDeliveries().some((record) => record.openCodeMessageId === "assistant-0")).toBe(true);
+  });
+
+  it("rejects origin overflow rather than evicting an active route", async () => {
+    for (let index = 0; index < 500; index += 1) {
+      await persistDeliveryOrigin({ serverId: "staging", sessionId: `route-${index}`, chatId: 100 + index, threadId: null });
+    }
+
+    await expect(persistDeliveryOrigin({ serverId: "staging", sessionId: "route-overflow", chatId: 999, threadId: null })).rejects.toThrow();
+    expect(getDeliveryOrigin("staging", "route-0")?.chatId).toBe(100);
+  });
+
+  it("keeps a failed retry persistence update in memory without reverting IDs", async () => {
+    await claimAssistantDelivery("staging", "retry-write", "assistant-retry-write");
+    await persistAssistantChunkMessage("staging", "retry-write", "assistant-retry-write", 0, 908);
+    const invalidDirectory = path.join(tempHome, "retry-not-a-directory");
+    await writeFile(invalidDirectory, "blocker");
+    process.env.OPENCODE_TELEGRAM_HOME = invalidDirectory;
+
+    await expect(persistAssistantChunkRetry("staging", "retry-write", "assistant-retry-write", 2)).rejects.toThrow();
+
+    expect(getAssistantDeliveries()[0]).toMatchObject({ status: "retryable", attempts: 2, telegramMessageIds: [908] });
   });
 });
