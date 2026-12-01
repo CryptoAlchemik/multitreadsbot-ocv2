@@ -25,7 +25,7 @@ describe("server onboarding derivation", () => {
       fallbackUrl: "https://203.0.113.10:4443",
       localPort: 14410,
       passwordEnv: "OPENCODE_SERVER_SERVER_203_0_113_10_PASSWORD",
-      stackScript: "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh",
+      stackScript: "/var/opt/opencode-stack-scripts/opencode-stack.sh",
     });
   });
 
@@ -66,7 +66,7 @@ describe("server onboarding derivation", () => {
       management: {
         mode: "stack",
         sshAlias: "opencode-203-0-113-10",
-        stackScript: "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh",
+        stackScript: "/var/opt/opencode-stack-scripts/opencode-stack.sh",
         statusFormat: "json",
       },
       policy: {

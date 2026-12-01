@@ -18,7 +18,7 @@ describe("server/types", () => {
       management: {
         mode: "stack",
         sshAlias: "staging-box",
-        stackScript: "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh",
+        stackScript: "/opt/opencode/opencode-stack.sh",
       },
       policy: {
         requiresConfirmation: false,

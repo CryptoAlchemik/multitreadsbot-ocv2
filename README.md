@@ -230,6 +230,8 @@ The bot supports multi-server routing and configurable local/remote stack manage
 
 ### `opencode-stack.sh` Environment
 
+On the production host, the stack helper and service inventory live in the separate `/var/opt/opencode-stack-scripts` repository; lifecycle commands must use that external helper, not a copy in this bot repository. Local status defaults to `/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf`; set `OPENCODE_STACK_SERVICES_CONFIG` to override it. Remote server stack paths remain configured per server.
+
 The stack helper sources `/etc/default/opencode-stack` when that file is readable. Set `OPENCODE_STACK_ENV_FILE` before invoking the helper to use a different file. Values supplied directly by the caller take precedence over values from the file, and file values take precedence over the helper's derived defaults. This applies to all configurable stack variables, including `LOG_DIR` and `STATE_DIR`.
 
 `OPENCODE_SERVER_PASSWORD` has no built-in password. It defaults to empty and must be set by the caller or stack env file for `start` and `supervisor`. Direct `status` calls also load the stack env file so authenticated OpenCode health checks can use the configured credential without displaying it.

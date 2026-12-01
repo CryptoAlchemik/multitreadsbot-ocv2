@@ -69,10 +69,15 @@ function isEnabled(config: ShellConfig, key: string, defaultValue: boolean): boo
 }
 
 function getDefaultConfigPath(): string {
-  return path.resolve(
-    process.env.OPENCODE_STACK_SERVICES_CONFIG ??
-      path.join(path.dirname(process.env.OPENCODE_STACK_SCRIPT ?? "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh"), "opencode-stack.services.conf"),
-  );
+  const configPath = process.env.OPENCODE_STACK_SERVICES_CONFIG;
+  if (configPath) {
+    return path.resolve(configPath);
+  }
+
+  const stackScript = process.env.OPENCODE_STACK_SCRIPT;
+  return stackScript
+    ? path.join(path.dirname(stackScript), "opencode-stack.services.conf")
+    : "/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf";
 }
 
 function buildServiceSpecs(config: ShellConfig): readonly StackServiceSpec[] {

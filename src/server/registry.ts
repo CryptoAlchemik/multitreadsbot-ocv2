@@ -5,7 +5,7 @@ import type { GoalProviderKind, ServerConfig, ServerGoalConfig, ServersConfigFil
 const GOAL_PROVIDERS: readonly GoalProviderKind[] = ["off", "openchamber", "omo"];
 
 const DEFAULT_STACK_SCRIPT =
-  process.env.OPENCODE_STACK_SCRIPT ?? "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh";
+  process.env.OPENCODE_STACK_SCRIPT ?? "/var/opt/opencode-stack-scripts/opencode-stack.sh";
 
 export interface LoadServerRegistryOptions {
   filePath?: string;

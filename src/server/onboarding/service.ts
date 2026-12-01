@@ -27,7 +27,7 @@ import type {
 
 const DEFAULT_RESTORE_DIR = "/var/opt/opencode-stack-backup";
 const DEFAULT_CREDENTIALS_ARCHIVE = "/var/opt/opencode-stack-configs.tar.age";
-const REMOTE_STACK_CONFIG = "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.services.conf";
+const REMOTE_STACK_CONFIG = "/var/opt/opencode-stack-scripts/opencode-stack.services.conf";
 
 export interface AddServerDeps {
   readonly serversFilePath?: string;

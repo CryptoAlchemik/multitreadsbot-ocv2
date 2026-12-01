@@ -65,7 +65,10 @@ describe("server/registry", () => {
       name: "Default OpenCode",
       enabled: true,
       api: { url: "https://legacy.example.com", username: "legacy-user" },
-      management: { mode: "stack" },
+      management: {
+        mode: "stack",
+        stackScript: "/var/opt/opencode-stack-scripts/opencode-stack.sh",
+      },
     });
   });
 

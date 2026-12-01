@@ -15,11 +15,11 @@ Do not duplicate local service inventory in `servers.json`. The removed `stack-s
 
 By default, both `opencode-stack.sh` and the TypeScript local status checker load `opencode-stack.services.conf` beside the configured stack script.
 
-For the normal source/deployment layout:
+The host stack helper and its service inventory are maintained outside this bot repository:
 
 ```text
-/var/opt/multitreadsbot-ocv2/opencode-stack.sh
-/var/opt/multitreadsbot-ocv2/opencode-stack.services.conf
+/var/opt/opencode-stack-scripts/opencode-stack.sh
+/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf
 ```
 
 Set `OPENCODE_STACK_SERVICES_CONFIG` to an absolute path when the inventory lives elsewhere:
@@ -29,7 +29,7 @@ OPENCODE_STACK_SERVICES_CONFIG=/etc/opencode-stack/services.conf \
   ./opencode-stack.sh status --json
 ```
 
-For local `/status`, the bot derives the colocated path from `OPENCODE_STACK_SCRIPT` when that environment variable is set. Otherwise it uses `/var/opt/multitreadsbot-ocv2/opencode-stack.sh` as the script location. `OPENCODE_STACK_SERVICES_CONFIG` overrides both.
+For local `/status`, the bot derives the colocated path from `OPENCODE_STACK_SCRIPT` when that environment variable is set. Otherwise it uses `/var/opt/opencode-stack-scripts/opencode-stack.sh` as the script location. `OPENCODE_STACK_SERVICES_CONFIG` overrides both. Remote servers retain their explicit per-host `management.stackScript` paths.
 
 ## Example Inventory
 
