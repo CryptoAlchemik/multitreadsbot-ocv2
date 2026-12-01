@@ -249,17 +249,17 @@ service inventory is
 marker `ocv2-bot`, PID file `/run/opencode-stack/ocv2-bot.pid`, working
 directory `/var/opt/multitreadsbot-ocv2`, and log
 `/var/log/opencode-stack/ocv2-bot.log`. The running supervisor is
-`opencode-stack.service` and its effective `ExecStart` is the repository
-script `/var/opt/multitreadsbot-ocv2/opencode-stack.sh supervisor`.
+`opencode-stack.service` and its effective `ExecStart` is the external helper
+`/var/opt/opencode-stack-scripts/opencode-stack.sh supervisor`.
 
 Use the same explicit inventory for bot-only lifecycle operations:
 
 ```bash
 export OPENCODE_STACK_SERVICES_CONFIG=/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf
-/var/opt/multitreadsbot-ocv2/opencode-stack.sh status --json
-/var/opt/multitreadsbot-ocv2/opencode-stack.sh start-service ocv2-bot
-/var/opt/multitreadsbot-ocv2/opencode-stack.sh stop-service ocv2-bot
-/var/opt/multitreadsbot-ocv2/opencode-stack.sh restart-service ocv2-bot
+/var/opt/opencode-stack-scripts/opencode-stack.sh status --json
+/var/opt/opencode-stack-scripts/opencode-stack.sh start-service ocv2-bot
+/var/opt/opencode-stack-scripts/opencode-stack.sh stop-service ocv2-bot
+/var/opt/opencode-stack-scripts/opencode-stack.sh restart-service ocv2-bot
 ```
 
 The helper reads `OPENCODE_STACK_SERVICES_CONFIG` before loading its services
@@ -271,6 +271,8 @@ as success. Check the PID file, resolve `/proc/<pid>/cwd` to confirm the repo,
 inspect the bot log for startup/polling errors, and verify Telegram responds.
 The helper's plain `status` output describes its built-in services; use
 `status --json` with the production inventory to see generic `ocv2-bot` status.
+Do not use the bot repository's legacy `opencode-stack.sh`; it is not present on
+this host.
 
 `opencode-v2.service` is a separate systemd-owned OpenCode server. Although the
 bot may currently appear in that unit's cgroup, it is not the bot lifecycle
