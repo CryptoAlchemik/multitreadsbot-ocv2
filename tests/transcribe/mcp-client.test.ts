@@ -410,6 +410,49 @@ describe("callMcpTelegramTool HTTP integration", () => {
     }
   });
 
+  it("keeps a newer discovery when an older call fails after it was recorded", async () => {
+    let listCount = 0;
+    let heldCallSocket: { destroy(): void } | undefined;
+    let resolveCallArrived: (() => void) | undefined;
+    const callArrived = new Promise<void>((resolve) => { resolveCallArrived = resolve; });
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        if (rpc.method === "tools/call") {
+          heldCallSocket = request.socket;
+          resolveCallArrived?.();
+          return;
+        }
+        if (rpc.method === "tools/list") listCount += 1;
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "download_media", inputSchema: { type: "object", required: ["entity", "message_id"], properties: { entity: { type: "string" }, message_id: { type: "integer" } } }, outputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } } } }] }
+            : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    const endpoint = `http://127.0.0.1:${address.port}/mcp`;
+    try {
+      const olderCall = callMcpTelegramMediaTool({ name: "download_media", arguments: { entity: "-1", message_id: 1 } }, endpoint);
+      await callArrived;
+      await expect(discoverMediaDownloadAdapterFromEndpoint(endpoint)).resolves.toEqual({ kind: "sync" });
+      heldCallSocket?.destroy();
+      await expect(olderCall).rejects.toThrow();
+      await expect(discoverMediaDownloadAdapterFromEndpoint(endpoint)).resolves.toEqual({ kind: "sync" });
+      expect(listCount).toBe(1);
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
   it("aborts the pending HTTP request when its signal is cancelled", async () => {
     let resolveToolRequest: (() => void) | undefined;
     let resolveRequestClosed: (() => void) | undefined;

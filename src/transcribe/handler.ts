@@ -438,7 +438,10 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
     confirmations.markTerminal(token, "completed", Date.now());
   } catch (error) {
     confirmations.markTerminal(token, "failed", Date.now());
-    if (error instanceof ConfirmedLargeMediaUnsupportedError) return true;
+    if (error instanceof ConfirmedLargeMediaUnsupportedError) {
+      logger.warn(`[Transcribe] Confirmed large media unsupported; code=${error.code}`);
+      return true;
+    }
     throw error;
   } finally {
     releaseSlot();

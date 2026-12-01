@@ -162,11 +162,13 @@ export async function callMcpTelegramMediaTool(
   const client = new Client({ name: "transcribe-media", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(url);
   const closeTransportOnAbort = (): void => { void transport.close(); };
+  const observedDiscovery = mediaAdapterByEndpoint.get(endpoint);
+  const forgetObservedDiscovery = (error: unknown): never => {
+    if (mediaAdapterByEndpoint.get(endpoint) === observedDiscovery) mediaAdapterByEndpoint.delete(endpoint);
+    throw error;
+  };
   try {
-    await client.connect(transport).catch((error: unknown) => {
-      mediaAdapterByEndpoint.delete(endpoint);
-      throw error;
-    });
+    await client.connect(transport).catch(forgetObservedDiscovery);
     options.signal?.throwIfAborted();
     if (requestsConfirmedLargeMedia(request) && !await largeMediaSupportedBy(client)) {
       throw new Error("MCP Telegram does not advertise large media confirmation support");
@@ -176,10 +178,7 @@ export async function callMcpTelegramMediaTool(
       signal: options.signal,
       timeout: options.timeoutMs,
       maxTotalTimeout: options.timeoutMs,
-    }).catch((error: unknown) => {
-      mediaAdapterByEndpoint.delete(endpoint);
-      throw error;
-    });
+    }).catch(forgetObservedDiscovery);
     const content: McpTextContent[] = Array.isArray(result.content)
       ? result.content.flatMap((item) => item.type === "text" ? [{ type: "text" as const, text: item.text }] : [])
       : [];
