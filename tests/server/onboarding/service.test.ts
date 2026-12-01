@@ -121,6 +121,7 @@ describe("addServer", () => {
     expect(calls[4]).toContain("scp");
     expect(calls.join("\n")).not.toContain("bootstrap-restore.sh");
     expect(calls[5]).toContain("TELEGRAM_BOT_ENABLED");
+    expect(calls[5]).toContain("/var/opt/opencode-stack-scripts/opencode-stack.services.conf");
     expect(calls[6]).toContain("status --json");
     expect(calls[7]).toContain("configure-remote-opencode-access.sh");
     expect(calls[7]).toContain("--id server-203-0-113-10");

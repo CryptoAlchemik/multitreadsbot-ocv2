@@ -81,4 +81,15 @@ describe("service/stack-config", () => {
 
     expect(config.services.map((service) => service.id)).toEqual(["opencode-rewind"]);
   });
+
+  it("defaults to the external stack services inventory", async () => {
+    delete process.env.OPENCODE_STACK_SERVICES_CONFIG;
+    delete process.env.OPENCODE_STACK_SCRIPT;
+    vi.resetModules();
+
+    const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
+    const config = await loadStackServicesConfig();
+
+    expect(config.services.map((service) => service.id)).toEqual(["agentmemory"]);
+  });
 });
