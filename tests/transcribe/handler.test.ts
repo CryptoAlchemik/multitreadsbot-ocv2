@@ -163,6 +163,7 @@ describe("handleTranscribeMedia", () => {
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
       mcpCallTool: callTool,
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
       readLargeMedia,
       downloadLargeMedia,
       transcribeAudio: transcribe,
@@ -189,6 +190,26 @@ describe("handleTranscribeMedia", () => {
 
     expect(discoverAdapter).toHaveBeenCalledOnce();
     expect(downloadLargeMedia).toHaveBeenCalledWith(expect.any(Function), "-100123", 7, expect.any(Function), expect.any(Object), { kind: "sync" });
+  });
+
+  it("selects the adapter through the injected discovery even when a call tool is injected", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "big-injected", duration: 60, file_size: 21 * 1024 * 1024 } });
+    const callTool = vi.fn();
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume("/trusted/audio.ogg"));
+    const discoverAdapter = vi.fn(async () => ({ kind: "sync" as const }));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
+      mcpCallTool: callTool,
+      downloadLargeMedia,
+      discoverMediaAdapter: discoverAdapter,
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+    });
+
+    expect(discoverAdapter).toHaveBeenCalledOnce();
+    expect(downloadLargeMedia).toHaveBeenCalledWith(callTool, "-100123", 7, expect.any(Function), expect.any(Object), { kind: "sync" });
   });
 
   it("fails explicitly without a download when no media contract is discovered", async () => {

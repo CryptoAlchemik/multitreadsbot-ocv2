@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
 
+const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path }) }] });
+
 describe("downloadLargeMediaWithMcp", () => {
   it("preserves the server-owned artifact when consumption fails", async () => {
     const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-test-"));
@@ -228,6 +230,108 @@ describe("downloadLargeMediaWithMcp", () => {
     const consume = vi.fn();
     await expect(downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: "/tmp" }, { kind: "sync" })).rejects.toThrow("download_media returned an invalid response");
     expect(call).toHaveBeenCalledOnce();
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it("rejects confirmed large media on the synchronous adapter without calling the server", async () => {
+    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path: "/unused" }) }] }));
+    const consume = vi.fn();
+    await expect(
+      downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: "/tmp", confirmedLargeMedia: true, maxMediaBytes: MAX_CONFIRMED_MCP_MEDIA_BYTES }, { kind: "sync" }),
+    ).rejects.toMatchObject({ name: "ConfirmedLargeMediaUnsupportedError" });
+    await expect(
+      downloadLargeMediaWithMcp(vi.fn(), "-1", 42, vi.fn(), { downloadRoot: "/tmp", confirmedLargeMedia: true, maxMediaBytes: MAX_CONFIRMED_MCP_MEDIA_BYTES }, { kind: "sync" }),
+    ).rejects.toThrow("Confirmed large media requires the asynchronous MCP download adapter");
+    expect(call).not.toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it("rejects a relative synchronous path without consuming it", async () => {
+    const consume = vi.fn();
+    await expect(
+      downloadLargeMediaWithMcp(syncPathCall("media.ogg"), "-1", 42, consume, { downloadRoot: "/tmp" }, { kind: "sync" }),
+    ).rejects.toThrow("invalid path");
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it("rejects a missing synchronous file without consuming it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-missing-"));
+    const consume = vi.fn();
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(syncPathCall(join(root, "missing.ogg")), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" }),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      expect(consume).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a synchronous directory without consuming it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-dir-"));
+    const directory = join(root, "folder");
+    await mkdir(directory);
+    const consume = vi.fn();
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(syncPathCall(directory), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" }),
+      ).rejects.toThrow("outside the trusted download root");
+      expect(consume).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a synchronous symlink that escapes the trusted root without touching its target", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-symlink-"));
+    const root = join(directory, "downloads");
+    const outside = join(directory, "outside.ogg");
+    await mkdir(root);
+    await writeFile(outside, "keep");
+    await symlink(outside, join(root, "link.ogg"));
+    const consume = vi.fn();
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(syncPathCall(join(root, "link.ogg")), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" }),
+      ).rejects.toThrow("outside the trusted download root");
+      expect(consume).not.toHaveBeenCalled();
+      expect(await readFile(outside, "utf8")).toBe("keep");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects an oversized synchronous file from observed size without consuming it", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-oversized-"));
+    const filePath = join(directory, "oversized.mp4");
+    const handle = await open(filePath, "w");
+    await handle.truncate(MAX_MCP_MEDIA_BYTES + 1);
+    await handle.close();
+    const consume = vi.fn();
+    try {
+      await expect(
+        downloadLargeMediaWithMcp(syncPathCall(filePath), "-1", 42, consume, { downloadRoot: directory }, { kind: "sync" }),
+      ).rejects.toThrow("safety limit");
+      expect(consume).not.toHaveBeenCalled();
+      await expect(stat(filePath)).resolves.toBeDefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects invalid JSON from a synchronous download without consuming it", async () => {
+    const consume = vi.fn();
+    await expect(
+      downloadLargeMediaWithMcp(async () => ({ content: [{ type: "text", text: "{" }] }), "-1", 42, consume, { downloadRoot: "/tmp" }, { kind: "sync" }),
+    ).rejects.toThrow("MCP Telegram returned an invalid response");
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it("rejects a synchronous MCP tool error without consuming it", async () => {
+    const consume = vi.fn();
+    await expect(
+      downloadLargeMediaWithMcp(async () => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ path: "/unused" }) }] }), "-1", 42, consume, { downloadRoot: "/tmp" }, { kind: "sync" }),
+    ).rejects.toThrow("download_media failed");
     expect(consume).not.toHaveBeenCalled();
   });
 

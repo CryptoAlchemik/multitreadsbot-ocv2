@@ -33,6 +33,7 @@ function supportsSyncSchema(tool: unknown): boolean {
   const outputProperties = output.properties;
   return input.type === "object"
     && Array.isArray(input.required)
+    && input.required.length === 2
     && input.required.includes("entity")
     && input.required.includes("message_id")
     && isRecord(inputProperties)
@@ -51,11 +52,14 @@ function supportsSyncSchema(tool: unknown): boolean {
 export function discoverMediaDownloadAdapter(tools: readonly unknown[]): MediaDownloadAdapter {
   const names = tools.filter(isRecord).flatMap((tool) => typeof tool.name === "string" ? [tool.name] : []);
   if (names.includes("media_download_start") && names.includes("media_download_status")) return { kind: "legacy" };
-  if (tools.some((tool) => isRecord(tool) && tool.name === "download_media" && supportsSyncSchema(tool))) return { kind: "sync" };
+  const syncTools = tools.filter(isRecord).filter((tool) => tool.name === "download_media");
+  if (syncTools.length === 1 && syncTools.every(supportsSyncSchema)) return { kind: "sync" };
   throw new UnsupportedMediaDownloadContractError();
 }
 
-export async function discoverMediaDownloadAdapterFromEndpoint(endpoint = config.transcribe.mcpTelegramUrl): Promise<MediaDownloadAdapter> {
+const mediaAdapterByEndpoint = new Map<string, Promise<MediaDownloadAdapter>>();
+
+async function discoverMediaDownloadAdapterOnEndpoint(endpoint: string): Promise<MediaDownloadAdapter> {
   const client = new Client({ name: "transcribe-media", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(isLocalEndpoint(endpoint));
   try {
@@ -65,6 +69,18 @@ export async function discoverMediaDownloadAdapterFromEndpoint(endpoint = config
   } finally {
     await client.close();
   }
+}
+
+/** Selects the adapter once per endpoint; a failed selection or connection is not reused. */
+export function discoverMediaDownloadAdapterFromEndpoint(endpoint = config.transcribe.mcpTelegramUrl): Promise<MediaDownloadAdapter> {
+  const cached = mediaAdapterByEndpoint.get(endpoint);
+  if (cached) return cached;
+  const discovery = discoverMediaDownloadAdapterOnEndpoint(endpoint).catch((error: unknown) => {
+    mediaAdapterByEndpoint.delete(endpoint);
+    throw error;
+  });
+  mediaAdapterByEndpoint.set(endpoint, discovery);
+  return discovery;
 }
 
 function advertisesConfirmedLargeMedia(tool: { readonly _meta?: Record<string, unknown> }): boolean {
@@ -88,6 +104,16 @@ export async function supportsConfirmedLargeMedia(endpoint = config.transcribe.m
   }
 }
 
+function requestsConfirmedLargeMedia(request: Parameters<McpCallTool>[0]): boolean {
+  return request.name === "media_download_start" && "confirmed_large_media" in request.arguments && request.arguments.confirmed_large_media === true;
+}
+
+async function largeMediaSupportedBy(client: Client): Promise<boolean> {
+  const { tools } = await client.listTools({});
+  const startTool = tools.find((tool) => tool.name === "media_download_start");
+  return startTool ? advertisesConfirmedLargeMedia(startTool) : false;
+}
+
 /** Calls the shared local MCP server; it never starts a second Telegram session. */
 export async function callMcpTelegramTool(
   request: Parameters<McpCallTool>[0],
@@ -101,11 +127,8 @@ export async function callMcpTelegramTool(
   try {
     await client.connect(transport);
     options.signal?.throwIfAborted();
-    const tools = await client.listTools({});
-    const startTool = tools.tools.find((tool) => tool.name === "media_download_start");
-    const largeMediaSupported = startTool ? advertisesConfirmedLargeMedia(startTool) : false;
-    const requestsLargeMedia = request.name === "media_download_start" && "confirmed_large_media" in request.arguments && request.arguments.confirmed_large_media === true;
-    if (requestsLargeMedia && !largeMediaSupported) {
+    const largeMediaSupported = await largeMediaSupportedBy(client);
+    if (requestsConfirmedLargeMedia(request) && !largeMediaSupported) {
       throw new Error("MCP Telegram does not advertise large media confirmation support");
     }
     options.signal?.addEventListener("abort", closeTransportOnAbort, { once: true });
@@ -140,13 +163,22 @@ export async function callMcpTelegramMediaTool(
   const transport = new StreamableHTTPClientTransport(url);
   const closeTransportOnAbort = (): void => { void transport.close(); };
   try {
-    await client.connect(transport);
+    await client.connect(transport).catch((error: unknown) => {
+      mediaAdapterByEndpoint.delete(endpoint);
+      throw error;
+    });
     options.signal?.throwIfAborted();
+    if (requestsConfirmedLargeMedia(request) && !await largeMediaSupportedBy(client)) {
+      throw new Error("MCP Telegram does not advertise large media confirmation support");
+    }
     options.signal?.addEventListener("abort", closeTransportOnAbort, { once: true });
     const result = await client.callTool(request, undefined, {
       signal: options.signal,
       timeout: options.timeoutMs,
       maxTotalTimeout: options.timeoutMs,
+    }).catch((error: unknown) => {
+      mediaAdapterByEndpoint.delete(endpoint);
+      throw error;
     });
     const content: McpTextContent[] = Array.isArray(result.content)
       ? result.content.flatMap((item) => item.type === "text" ? [{ type: "text" as const, text: item.text }] : [])

@@ -17,7 +17,7 @@ import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { googleSttUserMessage } from "../stt/google-user-message.js";
 import { saveTranscript } from "./token-store.js";
-import { downloadLargeMediaWithMcp, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES, type MediaDownloadAdapter } from "./mcp-media.js";
+import { ConfirmedLargeMediaUnsupportedError, downloadLargeMediaWithMcp, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES, type MediaDownloadAdapter } from "./mcp-media.js";
 import { callMcpTelegramMediaTool, discoverMediaDownloadAdapterFromEndpoint, supportsConfirmedLargeMedia } from "./mcp-client.js";
 import { transcribeDownloadedMedia } from "./audio-transcription.js";
 import { getTranscribeMediaInput } from "./media-input.js";
@@ -256,9 +256,7 @@ export async function handleTranscribeMedia(
     let result: SttResult;
     if (useMcpDownload) {
       const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
-      const selectedAdapter = deps.mcpCallTool
-        ? { kind: "legacy" as const }
-        : await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint);
+      const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint);
       result = await (deps.downloadLargeMedia ?? downloadLargeMediaWithMcp)(
          deps.mcpCallTool ?? ((request, options) => callMcpTelegramMediaTool(request, endpoint, options)),
         String(ctx.chat?.id ?? ""),
@@ -440,6 +438,7 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
     confirmations.markTerminal(token, "completed", Date.now());
   } catch (error) {
     confirmations.markTerminal(token, "failed", Date.now());
+    if (error instanceof ConfirmedLargeMediaUnsupportedError) return true;
     throw error;
   } finally {
     releaseSlot();
@@ -462,9 +461,7 @@ async function runConfirmedLargeTranscription(
   });
   try {
     const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
-    const selectedAdapter = deps.mcpCallTool
-      ? { kind: "legacy" as const }
-      : await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint);
+    const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint);
     const result = await download(
       deps.mcpCallTool ?? ((request, options) => callMcpTelegramMediaTool(request, endpoint, options)),
       String(record.chatId),
@@ -488,8 +485,11 @@ async function runConfirmedLargeTranscription(
     });
     await sendTranscriptReply(ctx, result.text, safeFilename(input.filename));
   } catch (error) {
+    const userMessage = error instanceof ConfirmedLargeMediaUnsupportedError
+      ? t("transcribe.large_unsupported")
+      : t("transcribe.error", { error: `${safeFilename(input.filename)} — Transcription failed.` });
     try {
-      await ctx.api.editMessageText(record.chatId, reply.message_id, t("transcribe.error", { error: `${safeFilename(input.filename)} — Transcription failed.` }));
+      await ctx.api.editMessageText(record.chatId, reply.message_id, userMessage);
     } catch (replyError) {
       logger.warn("[Transcribe] Could not update failed large-media transcription status", replyError);
     }
