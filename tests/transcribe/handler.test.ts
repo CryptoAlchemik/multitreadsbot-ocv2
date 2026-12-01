@@ -40,6 +40,13 @@ vi.mock("../../src/settings/manager.js", async (importOriginal) => {
   };
 });
 
+vi.mock("../../src/transcribe/mcp-client.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../src/transcribe/mcp-client.js")>(),
+  discoverMediaDownloadAdapterFromEndpoint: vi.fn(async () => {
+    throw new Error("real media adapter discovery is not allowed in handler tests; inject discoverMediaAdapter");
+  }),
+}));
+
 vi.mock("../../src/opencode/one-shot.js", () => ({
   runOneShotPrompt: mocked.runOneShotPrompt,
 }));
@@ -241,8 +248,9 @@ describe("handleTranscribeMedia", () => {
       admitted = true;
       return release;
     });
-    const firstTask = handleTranscribeMedia(first, { isSttConfigured: () => true, largeMediaConcurrency });
-    const secondTask = handleTranscribeMedia(second, { isSttConfigured: () => true, largeMediaConcurrency });
+    const discoverMediaAdapter = async () => ({ kind: "legacy" as const });
+    const firstTask = handleTranscribeMedia(first, { isSttConfigured: () => true, largeMediaConcurrency, discoverMediaAdapter });
+    const secondTask = handleTranscribeMedia(second, { isSttConfigured: () => true, largeMediaConcurrency, discoverMediaAdapter });
     await secondTask;
     expect(second.reply).toHaveBeenCalledWith(expect.stringContaining("Too many large transcriptions"));
     releaseReply?.();
@@ -376,6 +384,7 @@ describe("handleTranscribeMedia", () => {
       supportsLargeMedia: async () => true,
       downloadFile,
       downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
       readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
       transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
     });
@@ -496,6 +505,7 @@ describe("handleTranscribeMedia", () => {
         isSttConfigured: () => true,
         supportsLargeMedia: async () => true,
         downloadLargeMedia: async (_call, _entity, _id, consume) => consume(path),
+        discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
       })).rejects.toThrow("local STT memory safety limit");
       expect(store.get(record.token)?.state).toBe("failed");
     } finally {
@@ -537,6 +547,7 @@ describe("handleTranscribeMedia", () => {
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
       mcpDownloadRoot: "/var/opt/.mcp/mcp-telegram/downloads",
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
       downloadLargeMedia,
       readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
       extractAudio: vi.fn(async (_source, destination) => writeFile(destination, Buffer.from("audio"))),
@@ -560,6 +571,7 @@ describe("handleTranscribeMedia", () => {
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
       downloadLargeMedia: vi.fn(async (_call, _entity, _id, consume) => consume(mediaPath)),
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
       readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
       transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
     });
@@ -579,6 +591,7 @@ describe("handleTranscribeMedia", () => {
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
       downloadLargeMedia: vi.fn().mockRejectedValue(new Error("download failed")),
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
     });
 
     expect(ctx.api.editMessageText).toHaveBeenCalledWith(
@@ -640,6 +653,7 @@ describe("handleTranscribeMedia", () => {
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
       downloadLargeMedia: vi.fn().mockRejectedValue(new McpMediaServerError("media_too_large")),
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
     });
 
     expect(ctx.api.editMessageText).toHaveBeenCalledWith(
