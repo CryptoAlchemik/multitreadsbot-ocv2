@@ -20,6 +20,9 @@ const mocked = vi.hoisted(() => ({
   supportsInput: vi.fn(),
   getClientForScope: vi.fn(),
   getClientForServer: vi.fn(),
+  subscribeToServerEvents: vi.fn(),
+  safeBackgroundTaskMock: vi.fn(),
+  safeBackgroundTaskMock: vi.fn(),
   getStoredModel: vi.fn(),
   downloadTelegramFile: vi.fn(),
   handleTranscribeMedia: vi.fn(),
@@ -163,6 +166,16 @@ vi.mock("../../src/bot/utils/send-tts-response.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../src/bot/utils/send-tts-response.js")>(),
   sendTtsResponseForSession: mocked.ttsResponse,
 }));
+
+vi.mock("../../src/utils/safe-background-task.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/utils/safe-background-task.js")>();
+  return { ...actual, safeBackgroundTask: mocked.safeBackgroundTaskMock };
+});
+
+vi.mock("../../src/utils/safe-background-task.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/utils/safe-background-task.js")>();
+  return { ...actual, safeBackgroundTask: mocked.safeBackgroundTaskMock };
+});
 
 const TEST_USER_ID = 777;
 const BOT_INFO: UserFromGetMe = {
@@ -545,6 +558,42 @@ describe("assistant run metadata routing", () => {
     errorSpy.mockRestore();
   });
 
+  it("redacts the error when the retry exhaustion notice fails", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { claimAssistantDelivery, persistAssistantChunkAttempt, persistAssistantChunkRetry, markAssistantDeliveryRetryable } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "exhaustion-secret" };
+    await persistDeliveryOrigin({ ...route, chatId: 55, threadId: null });
+    await claimAssistantDelivery(route.serverId, route.sessionId, "assistant-exhaustion-secret");
+    await persistAssistantChunkAttempt(route.serverId, route.sessionId, "assistant-exhaustion-secret", 0, 4);
+    await persistAssistantChunkRetry(route.serverId, route.sessionId, "assistant-exhaustion-secret", 4);
+    await markAssistantDeliveryRetryable(route.serverId, route.sessionId, "assistant-exhaustion-secret");
+    const bot = await createTestBot();
+    bot.api.config.use(async (_prev, method) => {
+      if (method === "sendMessage") {
+        throw new GrammyError(
+          "Telegram request failed",
+          { ok: false, error_code: 400, description: "Bad request" },
+          "sendMessage",
+          { chat_id: 55, text: "SECRET_EXHAUSTION" },
+        );
+      }
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+    assistantRunState.startRun(route, { startedAt: 1 });
+    const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(logger, level).mockImplementation(() => undefined),
+    );
+
+    await expect(__testing.deliverAssistantCompletion(route, "Exhausted text", "assistant-exhaustion-secret"))
+      .rejects.toThrow("Assistant delivery retry limit reached for chunk 0");
+
+    expect(JSON.stringify(spies.flatMap((spy) => spy.mock.calls))).not.toContain("SECRET_EXHAUSTION");
+    expect(spies.find((spy) => spy.mock.calls.some(([message]) => String(message).includes("retry exhaustion notice")))?.mock.calls[0]?.[1])
+      .toMatchObject({ errorName: "GrammyError", errorCategory: "permanent", error_code: 400, sessionRoute: route });
+    spies.forEach((spy) => spy.mockRestore());
+  });
+
   it("finalizes an exhausted pending completion as terminal instead of reporting it undelivered", async () => {
     const { __testing } = await import("../../src/bot/index.js");
     const { claimAssistantDelivery, persistAssistantChunkAttempt, persistAssistantChunkRetry, markAssistantDeliveryRetryable } = await import("../../src/settings/manager.js");
@@ -651,6 +700,41 @@ describe("assistant run metadata routing", () => {
       .toMatchObject({ errorName: "DeliveryExhaustedError", errorCategory: "ambiguous", sessionRoute: route });
     errorSpy.mockRestore();
     warnSpy.mockRestore();
+  });
+
+  it("does not raw-log errors from delivery reconciliation background tasks", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { logger } = await import("../../src/utils/logger.js");
+    const { safeBackgroundTask } = await vi.importActual<typeof import("../../src/utils/safe-background-task.js")>("../../src/utils/safe-background-task.js");
+    const route = { serverId: "unknown-server", sessionId: "reconcile-secret" };
+    await persistDeliveryOrigin({ ...route, chatId: 55, threadId: null });
+    const bot = await createTestBot();
+    __testing.bindBotInstance(bot);
+    mocked.getClientForServer.mockRejectedValueOnce(new Error("request payload SECRET_RECONCILE"));
+    mocked.subscribeToServerEvents.mockReset();
+    mocked.subscribeToServerEvents.mockResolvedValue(undefined);
+    mocked.subscribeToServerEvents.mockImplementation(async (_serverId, _directory, callback) => {
+      callback({ type: "server.connected", created: 1, data: {} } as never);
+    });
+    await __testing.ensureEventSubscription(route.serverId, "/repo/reconcile-secret");
+    const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(logger, level).mockImplementation(() => undefined),
+    );
+    const options = mocked.safeBackgroundTaskMock.mock.calls.find(([entry]) => entry.taskName === "assistant.delivery.retryable_recovery")?.[0];
+    expect(options?.logError).toBe(false);
+    safeBackgroundTask({
+      taskName: "assistant.delivery.retryable_recovery",
+      logError: options?.logError,
+      task: async () => { throw new Error("request payload SECRET_RECONCILE"); },
+      onError: (error) => logger.warn("[Delivery] retryable recovery failed", {
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorCategory: "ambiguous",
+      }),
+    });
+    await vi.waitFor(() => expect(spies.some((spy) => spy.mock.calls.length > 0)).toBe(true));
+
+    expect(JSON.stringify(spies.flatMap((spy) => spy.mock.calls))).not.toContain("SECRET_RECONCILE");
+    spies.forEach((spy) => spy.mockRestore());
   });
 
   it("does not run optional TTS when the completion route has no target", async () => {

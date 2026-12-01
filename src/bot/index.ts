@@ -911,13 +911,15 @@ async function markAssistantDeliveryExhaustedAndNotify(
   try {
     await botInstance?.api.sendMessage(target.chatId, t("delivery.retry_exhausted"), getThreadSendOptions(target.threadId));
   } catch (error) {
+    const errorCode = Reflect.get(Object(error), "error_code");
     logger.error("[Delivery] could not send retry exhaustion notice", {
-      serverId: route.serverId,
-      sessionId: route.sessionId,
+      sessionRoute: route,
       openCodeMessageId,
       chatId: target.chatId,
       threadId: target.threadId,
-      error,
+      errorName: error instanceof Error ? error.name : typeof error,
+      errorCategory: classifyTelegramDeliveryError(error),
+      ...(typeof errorCode === "number" ? { error_code: errorCode } : {}),
     });
   }
 }
@@ -1886,6 +1888,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
         const connectedServerId = serverId;
         safeBackgroundTask({
           taskName: "assistant.delivery.retryable_recovery",
+          logError: false,
           task: async () => {
             const { client } = await getClientForServer(connectedServerId);
             for (const record of getAssistantDeliveries()) {
@@ -1946,6 +1949,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
         if (origin || getSessionRouteTarget(completionServerId, sessionID)) {
           safeBackgroundTask({
             taskName: "assistant.delivery.reconcile",
+            logError: false,
             task: async () => {
               await handleReconciledAssistantCompletion(
                 { serverId: completionServerId, sessionId: sessionID },
