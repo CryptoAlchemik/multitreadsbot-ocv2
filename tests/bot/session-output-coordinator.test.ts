@@ -404,6 +404,21 @@ describe("bot/session-output-coordinator", () => {
     expect(onFinalizeSession).toHaveBeenNthCalledWith(2, "s1", "Later reply");
   });
 
+  it("clears the pending completion without rescheduling when finalization reports a terminal outcome", async () => {
+    // Given a completion whose finalization is terminal (e.g. retry budget exhausted, reported as true).
+    const onFinalizeSession = vi.fn().mockResolvedValue(true);
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "Exhausted" });
+
+    // When the session settles.
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.runAllTimersAsync();
+
+    // Then finalization runs exactly once and the pending completion is gone.
+    expect(onFinalizeSession).toHaveBeenCalledTimes(1);
+    expect(coordinator.getPendingCompletion("s1")).toBeNull();
+  });
+
   it("keeps same-id routes isolated through pending completion, flush, and cancellation", async () => {
     const onFinalizeSession = vi.fn().mockResolvedValue(true);
     const onFinalDeliveryCommitted = vi.fn().mockResolvedValue(undefined);

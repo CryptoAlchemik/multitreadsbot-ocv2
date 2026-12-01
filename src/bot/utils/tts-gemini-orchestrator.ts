@@ -140,6 +140,8 @@ export async function orchestrateGeminiTts({
       );
       messageId = await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
       if (messageId === null) {
+        if (retryToken) invalidateRetryOperation(retryToken);
+        await api.sendMessage(chatId, t("tts.failed"), threadOptions).catch(() => undefined);
         return { outcome: "provider_failure" };
       }
 
