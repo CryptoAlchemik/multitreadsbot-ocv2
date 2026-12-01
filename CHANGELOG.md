@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.63.0] - 2026-12-01
 
+Commits: `aa08f31`, `095b283`, `b0264bc`
+
 ### Added
 
 - Read the external generic stack service inventory (STACK_PROCESS_SERVICES / STACK_SYSTEMD_SERVICES)
