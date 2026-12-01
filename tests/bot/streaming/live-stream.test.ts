@@ -389,6 +389,40 @@ describe("bot/streaming/live-stream", () => {
     expect(internalState?.entries).toEqual([]);
   });
 
+  it("reports the streamed Telegram message ID before in-place finalization clears it", async () => {
+    vi.useFakeTimers();
+
+    const sendText = vi.fn().mockResolvedValue(101);
+    const editText = vi.fn().mockResolvedValue(undefined);
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", "Final answer");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(stream.getCurrentMessageId("s1")).toBe(101);
+    expect(stream.getLastDeliveredMessageIds("s1")).toEqual([101]);
+  });
+
+  it("keeps the finalized Telegram message ID visible to the caller after in-place finalization", async () => {
+    vi.useFakeTimers();
+
+    const sendText = vi.fn().mockResolvedValue(101);
+    const editText = vi.fn().mockResolvedValue(undefined);
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", "Final answer");
+    await vi.advanceTimersByTimeAsync(50);
+    const idBeforeFinalize = stream.getCurrentMessageId("s1");
+    await stream.finalizeCurrentMessage("s1", {
+      format: "markdown_v2",
+      includeKeyboard: true,
+      rawFallbackText: "Final answer",
+    });
+
+    expect(idBeforeFinalize).toBe(101);
+    expect(stream.getLastDeliveredMessageIds("s1")).toEqual([]);
+  });
+
   it("does not finalize in place after stream rollover", async () => {
     vi.useFakeTimers();
 

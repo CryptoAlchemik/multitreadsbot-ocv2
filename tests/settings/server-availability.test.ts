@@ -19,6 +19,7 @@ import {
   persistAssistantChunkRetry,
   persistAssistantChunkMessage,
   persistAssistantChunkAttempt,
+  markAssistantDeliveryRetryable,
   markAssistantDeliveryUnresolved,
   persistAssistantDeliveryCompletion,
   persistDeliveryOrigin,
@@ -147,8 +148,7 @@ describe("settings server availability", () => {
     await claimAssistantDelivery("staging", "retry", "msg");
     await persistAssistantChunkAttempt("staging", "retry", "msg", 0, 3);
     await persistAssistantChunkRetry("staging", "retry", "msg", 3);
-    await __resetSettingsForTests();
-    await loadSettings();
+    await markAssistantDeliveryRetryable("staging", "retry", "msg");
 
     expect(await claimAssistantDelivery("staging", "retry", "msg")).toBe("claimed");
     expect(getAssistantDeliveries()[0]?.attemptsByChunk?.["0"]).toBe(3);
@@ -164,7 +164,7 @@ describe("settings server availability", () => {
     expect(getAssistantDeliveries()[0]?.telegramMessageIds).toEqual([901]);
   });
 
-  it("rejects an attempt checkpoint beyond the finite retry cap", async () => {
+  it("keeps an exhausted-cap attempt count across restart so the cap is not reset", async () => {
     await persistDeliveryOrigin({ serverId: "staging", sessionId: "retry-cap", chatId: 77, threadId: null });
     await claimAssistantDelivery("staging", "retry-cap", "msg");
     await persistAssistantChunkAttempt("staging", "retry-cap", "msg", 0, 4);

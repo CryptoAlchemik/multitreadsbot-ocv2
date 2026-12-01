@@ -43,7 +43,7 @@ describe("bot/utils/send-tts-response", () => {
     expect(sendAudio).not.toHaveBeenCalled();
   });
 
-  it("falls back to sendAudio only after Telegram explicitly rejects voice messages", async () => {
+  it("does not switch to sendAudio when Telegram rejects voice messages (fail closed)", async () => {
     const sendAudio = vi.fn().mockResolvedValue({ message_id: 83 });
     const sendVoice = vi.fn().mockRejectedValue(new GrammyError("sendVoice", { error_code: 400, description: "VOICE_MESSAGES_FORBIDDEN" }, "sendVoice"));
     await expect(deliverSpeech(
@@ -52,8 +52,21 @@ describe("bot/utils/send-tts-response", () => {
       123,
       null,
       { buffer: Buffer.from("ogg"), filename: "reply.ogg", mimeType: "audio/ogg" },
-    )).resolves.toBe(83);
-    expect(sendAudio).toHaveBeenCalledOnce();
+    )).rejects.toThrow("VOICE_MESSAGES_FORBIDDEN");
+    expect(sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("does not fallback to sendAudio when sendVoice fails with an unrelated permanent error", async () => {
+    const sendAudio = vi.fn();
+    const sendVoice = vi.fn().mockRejectedValue(new GrammyError("sendVoice", { error_code: 400, description: "Bad Request: chat not found" }, "sendVoice"));
+    await expect(deliverSpeech(
+      { sendAudio, sendVoice, sendMessage: vi.fn() },
+      "session-1",
+      123,
+      null,
+      { buffer: Buffer.from("ogg"), filename: "reply.ogg", mimeType: "audio/ogg" },
+    )).rejects.toThrow("chat not found");
+    expect(sendAudio).not.toHaveBeenCalled();
   });
 
   it("retries the same sendVoice on a 429 and never switches media method", async () => {
@@ -152,6 +165,33 @@ describe("bot/utils/send-tts-response", () => {
       })).resolves.toBe(true);
       expect(onAudioMessage).toHaveBeenCalledWith(91);
       expect(durableRecord).toHaveBeenCalledWith(91);
+    } finally {
+      ttsProvider.current = "openai";
+    }
+  });
+
+  it("resolves false instead of throwing when durable Gemini synthesis fails", async () => {
+    ttsProvider.current = "gemini";
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    try {
+      await expect(sendTtsResponseForSession({
+        api: { sendAudio: vi.fn(), sendMessage: vi.fn().mockResolvedValue({ message_id: 1 }) },
+        sessionRoute: { serverId: "default", sessionId: "session-1" },
+        chatId: 123,
+        threadId: null,
+        actorId: 77,
+        text: "Gemini synthesis failure",
+        consumeResponseMode: () => "text_and_tts",
+        isTtsConfigured: () => true,
+        synthesizeSpeech: vi.fn().mockRejectedValue(new Error("synthesis exploded")),
+        durableDelivery: true,
+      })).resolves.toBe(false);
     } finally {
       ttsProvider.current = "openai";
     }
@@ -524,44 +564,6 @@ describe("bot/utils/send-tts-response", () => {
     expect(sendAudioMock).toHaveBeenCalledOnce();
   });
 
-  it("falls back once to sendAudio with the same buffer when sendVoice fails", async () => {
-    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 509 });
-    const sendVoiceMock = vi.fn().mockRejectedValue(new GrammyError("sendVoice", { error_code: 400, description: "VOICE_MESSAGES_FORBIDDEN" }, "sendVoice"));
-    const sendMessageMock = vi.fn().mockResolvedValue(undefined);
-    const oggBuffer = Buffer.from("OggS");
-
-    const result = await sendTtsResponseForSession({
-      api: { sendAudio: sendAudioMock, sendVoice: sendVoiceMock, sendMessage: sendMessageMock },
-      sessionRoute: { serverId: "default", sessionId: "session-1" },
-      chatId: 123,
-      threadId: 55,
-      text: "Hello from audio",
-      consumeResponseMode: () => "text_and_tts",
-      isTtsConfigured: () => true,
-      synthesizeSpeech: vi.fn().mockResolvedValue({
-        buffer: Buffer.from("wav"),
-        filename: "assistant-reply.wav",
-        mimeType: "audio/wav",
-      }),
-      audioFormat: "ogg",
-      convertAudio: vi.fn().mockResolvedValue({
-        buffer: oggBuffer,
-        filename: "assistant-reply.ogg",
-        mimeType: "audio/ogg",
-      }),
-    });
-
-    expect(result).toBe(true);
-    expect(sendVoiceMock).toHaveBeenCalledTimes(1);
-    expect(sendAudioMock).toHaveBeenCalledTimes(1);
-    const [chatId, inputFile, options] = sendAudioMock.mock.calls[0];
-    expect(chatId).toBe(123);
-    expect(inputFile).toBeInstanceOf(InputFile);
-    expect(inputFile.filename).toBe("assistant-reply.ogg");
-    expect(options).toEqual({ message_thread_id: 55 });
-    expect(sendMessageMock).not.toHaveBeenCalled();
-  });
-
   it("reports explicit speech as unconfirmed when Telegram omits the message ID", async () => {
     const sendAudio = vi.fn().mockResolvedValue(undefined);
     const result = await speakTextForSession({
@@ -618,8 +620,8 @@ describe("bot/utils/send-tts-response", () => {
     })).resolves.toBe(false);
   });
 
-  it("reports a failure when both sendVoice and the sendAudio fallback fail", async () => {
-    const sendAudioMock = vi.fn().mockRejectedValue(new GrammyError("sendAudio", { error_code: 400, description: "AUDIO_FORBIDDEN" }, "sendAudio"));
+  it("reports a failure without sending audio when sendVoice is permanently rejected", async () => {
+    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 1 });
     const sendVoiceMock = vi.fn().mockRejectedValue(new GrammyError("sendVoice", { error_code: 400, description: "VOICE_MESSAGES_FORBIDDEN" }, "sendVoice"));
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
 
@@ -640,8 +642,8 @@ describe("bot/utils/send-tts-response", () => {
 
     expect(result).toBe(false);
     expect(sendVoiceMock).toHaveBeenCalledTimes(1);
-    expect(sendAudioMock).toHaveBeenCalledTimes(1);
-    expect(sendMessageMock).toHaveBeenCalledWith(123, expect.stringContaining("AUDIO_FORBIDDEN"), {});
+    expect(sendAudioMock).not.toHaveBeenCalled();
+    expect(sendMessageMock).toHaveBeenCalledWith(123, expect.stringContaining("VOICE_MESSAGES_FORBIDDEN"), {});
   });
 });
 
