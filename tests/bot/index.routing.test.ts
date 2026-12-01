@@ -2,6 +2,8 @@ import type { Update, UserFromGetMe } from "grammy/types";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantRunState, assistantRunState } from "../../src/bot/assistant-run-state.js";
 import { persistDeliveryOrigin } from "../../src/settings/manager.js";
+import { t } from "../../src/i18n/index.js";
+import { logger } from "../../src/utils/logger.js";
 
 const mocked = vi.hoisted(() => ({
   getCurrentProject: vi.fn(),
@@ -460,7 +462,7 @@ describe("assistant run metadata routing", () => {
     await expect(__testing.deliverAssistantCompletion(route, "Recovered text", "assistant-retry-cap"))
       .rejects.toThrow("Assistant delivery retry limit reached for chunk 0");
 
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(sendMessage.mock.calls.map(([payload]) => payload.text)).not.toContain("Recovered text");
   });
 
   it("keeps an exhausted completion non-delivered and not successful on repeated calls", async () => {
@@ -482,6 +484,64 @@ describe("assistant run metadata routing", () => {
       .rejects.toThrow("Assistant delivery retry limit reached");
 
     expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-exhausted")?.status).toBe("exhausted");
+  });
+
+  it("sends one localized exhaustion notice to the route chat when retries are exhausted", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { claimAssistantDelivery, persistAssistantChunkAttempt, persistAssistantChunkRetry, markAssistantDeliveryRetryable } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "exhaustion-notice" };
+    await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+    await claimAssistantDelivery(route.serverId, route.sessionId, "assistant-exhaustion-notice");
+    await persistAssistantChunkAttempt(route.serverId, route.sessionId, "assistant-exhaustion-notice", 0, 4);
+    await persistAssistantChunkRetry(route.serverId, route.sessionId, "assistant-exhaustion-notice", 4);
+    await markAssistantDeliveryRetryable(route.serverId, route.sessionId, "assistant-exhaustion-notice");
+    const bot = await createTestBot();
+    const sendMessage = vi.fn();
+    bot.api.config.use(async (_prev, method, payload) => {
+      if (method === "sendMessage") {
+        sendMessage(payload);
+        return { ok: true, result: { message_id: 1 } } as never;
+      }
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+    assistantRunState.startRun(route, { startedAt: 1 });
+
+    await expect(__testing.deliverAssistantCompletion(route, "Exhausted text", "assistant-exhaustion-notice"))
+      .rejects.toThrow("Assistant delivery retry limit reached for chunk 0");
+    await expect(__testing.deliverAssistantCompletion(route, "Exhausted text", "assistant-exhaustion-notice"))
+      .rejects.toThrow("Assistant delivery retry limit reached");
+
+    const notices = sendMessage.mock.calls
+      .map(([payload]) => payload)
+      .filter((payload) => payload.text === t("delivery.retry_exhausted"));
+    expect(notices).toEqual([expect.objectContaining({ chat_id: 55 })]);
+  });
+
+  it("keeps the exhausted state and the original error when the exhaustion notice cannot be sent", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { claimAssistantDelivery, getAssistantDeliveries, persistAssistantChunkAttempt, persistAssistantChunkRetry, markAssistantDeliveryRetryable } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "exhaustion-notice-fails" };
+    await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+    await claimAssistantDelivery(route.serverId, route.sessionId, "assistant-notice-fails");
+    await persistAssistantChunkAttempt(route.serverId, route.sessionId, "assistant-notice-fails", 0, 4);
+    await persistAssistantChunkRetry(route.serverId, route.sessionId, "assistant-notice-fails", 4);
+    await markAssistantDeliveryRetryable(route.serverId, route.sessionId, "assistant-notice-fails");
+    const bot = await createTestBot();
+    bot.api.config.use(async (_prev, method) => {
+      if (method === "sendMessage") throw new Error("telegram unavailable");
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+    assistantRunState.startRun(route, { startedAt: 1 });
+    const errorSpy = vi.spyOn(logger, "error");
+
+    await expect(__testing.deliverAssistantCompletion(route, "Exhausted text", "assistant-notice-fails"))
+      .rejects.toThrow("Assistant delivery retry limit reached for chunk 0");
+
+    expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-notice-fails")?.status).toBe("exhausted");
+    expect(errorSpy.mock.calls.some(([message]) => String(message).includes("exhaustion notice"))).toBe(true);
+    errorSpy.mockRestore();
   });
 
   it("does not run optional TTS when the completion route has no target", async () => {

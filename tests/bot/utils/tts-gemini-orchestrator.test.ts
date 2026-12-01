@@ -3,6 +3,8 @@ import { orchestrateGeminiTts } from "../../../src/bot/utils/tts-gemini-orchestr
 import * as geminiPool from "../../../src/tts/gemini-pool.js";
 import * as retryRegistry from "../../../src/tts/retry-registry.js";
 import { TtsProviderError, type TtsResult } from "../../../src/tts/client.js";
+import { t } from "../../../src/i18n/index.js";
+import { logger } from "../../../src/utils/logger.js";
 
 describe("TTS Gemini orchestrator", () => {
   const sessionRoute = { serverId: "srv1", sessionId: "ses1" };
@@ -156,7 +158,7 @@ describe("TTS Gemini orchestrator", () => {
     expect(op?.actorId).toBe(42);
   });
 
-  it("records a 429 cooldown in durable delivery mode instead of only rethrowing", async () => {
+  it("records a 429 cooldown in the durable store instead of only rethrowing", async () => {
     vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
       ok: true,
       keyId: "key-1",
@@ -279,6 +281,38 @@ describe("TTS Gemini orchestrator", () => {
     expect(result.outcome).toBe("provider_failure");
     expect(onAudioMessage).not.toHaveBeenCalled();
     expect(durableRecord).not.toHaveBeenCalled();
+  });
+
+  it("does not report tts.failed when audio was sent but the durable record write fails", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const recordSpy = vi.spyOn(geminiPool, "recordTtsRateLimit");
+    const errorSpy = vi.spyOn(logger, "error");
+    const durableRecord = vi.fn().mockRejectedValue(new Error("settings write failed"));
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Durable failure chunk"],
+      synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
+      convertAudio: ((speech: any) => speech) as any,
+      durableRecord,
+    });
+
+    expect(fakeApi.sendAudio).toHaveBeenCalled();
+    expect(durableRecord).toHaveBeenCalledWith(111);
+    expect(fakeApi.sendMessage).not.toHaveBeenCalledWith(100, t("tts.failed"), expect.anything());
+    expect(recordSpy).not.toHaveBeenCalled();
+    expect(errorSpy.mock.calls.some(([message]) => String(message).includes("durable record"))).toBe(true);
+    expect(result.outcome).toBe("success");
   });
 
   it("skips already acknowledged chunks during retry", async () => {

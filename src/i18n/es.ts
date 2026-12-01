@@ -231,6 +231,7 @@ export const es: I18nDictionary = {
   "tts.not_configured":
     "⚠️ Las respuestas de audio no estan disponibles. Configura primero `TTS_API_URL` y `TTS_API_KEY`.",
   "tts.disabled": "🔇 Respuestas de audio desactivadas globalmente.",
+  "delivery.retry_exhausted": "⚠️ No se pudo entregar la respuesta tras varios intentos. Envíe de nuevo su último mensaje.",
   "tts.failed": "⚠️ No se pudo generar la respuesta de audio.",
   "tts.card.gemini_key": "Clave de Gemini: {key}",
   "tts.card.button.choose_key": "🔑 Clave de Gemini",

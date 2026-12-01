@@ -2272,11 +2272,13 @@ export async function markAssistantDeliveryRetryable(serverId: string, sessionId
   });
 }
 
-export async function markAssistantDeliveryExhausted(serverId: string, sessionId: string, messageId: string): Promise<void> {
-  await mutateAndPersistDelivery(() => {
+export async function markAssistantDeliveryExhausted(serverId: string, sessionId: string, messageId: string): Promise<boolean> {
+  return mutateAndPersistDelivery(() => {
     const record = currentSettings.assistantDeliveries?.find((item) => identity(item.serverId, item.sessionId, item.openCodeMessageId) === identity(serverId, sessionId, messageId));
     if (!record) throw new Error("Assistant delivery record not found");
+    if (record.status === "exhausted") return false;
     (record as MutableAssistantDelivery).status = "exhausted";
+    return true;
   });
 }
 
