@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => {
   const bindings = new Map<string, Record<string, unknown>>();
+  const origins = new Map<string, { serverId: string; sessionId: string; chatId: number; threadId: number | null }>();
 
   const findBySessionId = (sessionId: string) => {
     const matches = Array.from(bindings.values()).filter(
@@ -12,9 +13,11 @@ const mocked = vi.hoisted(() => {
 
   return {
     bindings,
+    origins,
     getCurrentProjectMock: vi.fn(() => ({ id: "p1", worktree: "/repo" })),
     getScopedSessionsMock: vi.fn(() => ({})),
     getScopeFromKeyMock: vi.fn(() => null),
+    getDeliveryOriginMock: vi.fn((serverId: string, sessionId: string) => mocked.origins.get(`${serverId}:${sessionId}`)),
     findBySessionId,
   };
 });
@@ -27,6 +30,8 @@ vi.mock("../../src/settings/manager.js", () => ({
     ABANDONED: "abandoned",
     ERROR: "error",
   },
+  getDeliveryOrigin: mocked.getDeliveryOriginMock,
+  persistDeliveryOrigin: vi.fn(async (origin: { serverId: string; sessionId: string; chatId: number; threadId: number | null }) => { mocked.origins.set(`${origin.serverId}:${origin.sessionId}`, origin); }),
   clearTopicSessionBinding: vi.fn((bindingKey: string) => {
     mocked.bindings.delete(bindingKey);
   }),
@@ -75,6 +80,8 @@ vi.mock("../../src/bot/scope.js", () => ({
 import {
   createTopicBindingKey,
   getSessionRouteTarget,
+  getSessionDeliveryOrigin,
+  persistSessionDeliveryOrigin,
   registerTopicSessionBinding,
   updateTopicBindingProjectByScopeKey,
   updateTopicBindingStatusBySessionId,
@@ -83,6 +90,8 @@ import {
 describe("topic/manager", () => {
   beforeEach(() => {
     mocked.bindings.clear();
+    mocked.origins.clear();
+    mocked.getDeliveryOriginMock.mockClear();
     mocked.getCurrentProjectMock.mockClear();
     mocked.getScopedSessionsMock.mockReturnValue({});
     mocked.getScopeFromKeyMock.mockReturnValue(null);
@@ -161,6 +170,19 @@ describe("topic/manager", () => {
       chatId: -300,
       threadId: 33,
     });
+  });
+
+  it("restores non-topic delivery origins by server and session", async () => {
+    // Given: the same session ID in two private/forum origins on distinct servers.
+    await persistSessionDeliveryOrigin({ serverId: "server-a", sessionId: "private-session", chatId: 55, threadId: null });
+    await persistSessionDeliveryOrigin({ serverId: "server-b", sessionId: "private-session", chatId: 66, threadId: 1 });
+    // When: each server-scoped session is restored.
+    expect(getSessionRouteTarget("server-a", "private-session")).toEqual({
+      scopeKey: "", chatId: 55, threadId: null,
+    });
+    expect(getSessionRouteTarget("server-b", "private-session")?.chatId).toBe(66);
+    // Then: routes remain independent and preserve nullable thread IDs.
+    expect(getSessionDeliveryOrigin("server-b", "private-session")?.chatId).toBe(66);
   });
 
   it("keeps same session IDs on different servers in their respective topics", () => {

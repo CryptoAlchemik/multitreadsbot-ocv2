@@ -474,6 +474,11 @@ export class LiveStream {
     });
   }
 
+  getCurrentMessageId(sessionRoute: SessionRoute | string): number | null {
+    const state = this.states.get(sessionRouteKey(this.normalizeRoute(sessionRoute)));
+    return state?.messageId ?? null;
+  }
+
   async finalizeCurrentMessage(
     sessionRoute: SessionRoute | string,
     options: {

@@ -95,6 +95,37 @@ describe("summary/aggregator V2 events", () => {
     vi.useRealTimers();
   });
 
+  it("replays a completion callback when an already completed assistant ID is observed again", async () => {
+    // Given: a tracked assistant message that has already completed once.
+    vi.useFakeTimers();
+    const onComplete = vi.fn();
+    summaryAggregator.setOnComplete(onComplete);
+    summaryAggregator.setSession("session-1");
+    // When: the same stable assistant ID arrives again after its aggregate was removed.
+    summaryAggregator.processEvent(textDelta("session-1", "message-1", "Hello"));
+    summaryAggregator.processEvent(textEnded("session-1", "message-1", "Hello"));
+    await vi.advanceTimersByTimeAsync(100);
+    summaryAggregator.processEvent(textDelta("session-1", "message-1", "Hello"));
+    summaryAggregator.processEvent(textEnded("session-1", "message-1", "Hello"));
+    await vi.advanceTimersByTimeAsync(100);
+    // Then: the completion event can be reconciled again and delivery dedupe owns uniqueness.
+    expect(onComplete).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it("clears in-flight assistant messages without altering committed completions", async () => {
+    vi.useFakeTimers();
+    const onComplete = vi.fn();
+    summaryAggregator.setOnComplete(onComplete);
+    summaryAggregator.setSession("session-1");
+    summaryAggregator.processEvent(textDelta("session-1", "message-1", "A"));
+    summaryAggregator.processEvent(textEnded("session-1", "message-1", "A"));
+    await vi.advanceTimersByTimeAsync(100);
+    summaryAggregator.clear();
+    expect(onComplete).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
   it("reports reasoning once for a streamed assistant message", () => {
     const onThinking = vi.fn();
     summaryAggregator.setOnThinking(onThinking);

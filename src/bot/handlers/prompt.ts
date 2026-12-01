@@ -37,6 +37,7 @@ import { BOT_I18N_KEY, CHAT_TYPE } from "../constants.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import {
   getTopicBindingByScopeKey,
+  persistSessionDeliveryOrigin,
   updateTopicBindingProjectByScopeKey,
 } from "../../topic/manager.js";
 import { getScheduledTaskTopicByChatAndThread } from "../../scheduled-task/store.js";
@@ -98,6 +99,8 @@ interface QueuedPromptRequest {
   sessionId: string;
   chatId: number;
   threadId: number | null;
+  updateId?: number;
+  originMessageId?: number;
   actorId?: number;
   responseMode: PromptResponseMode;
   promptOptions: PromptRequestOptions;
@@ -395,6 +398,14 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
         );
       }
       await runBeforeDispatch(request);
+      await persistSessionDeliveryOrigin({
+        serverId: request.sessionRoute.serverId,
+        sessionId: request.sessionRoute.sessionId,
+        chatId: request.chatId,
+        threadId: request.threadId,
+        scopeKey: request.scopeKey,
+        updateId: request.updateId, messageId: request.originMessageId,
+      });
       startAssistantRun(request.sessionRoute, { agent, model });
       return client.session.prompt(promptInput);
     },
@@ -850,6 +861,8 @@ export async function processUserPrompt(
       sessionId: activeSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
+      updateId: ctx.update?.update_id,
+      originMessageId: ctx.message?.message_id,
       actorId: ctx.from?.id,
       responseMode,
       promptOptions: queuedRequest.promptOptions,
@@ -894,6 +907,8 @@ export async function processUserPrompt(
       sessionId: activeSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
+      updateId: ctx.update?.update_id,
+      originMessageId: ctx.message?.message_id,
       actorId: ctx.from?.id,
       responseMode,
       promptOptions: request.promptOptions,

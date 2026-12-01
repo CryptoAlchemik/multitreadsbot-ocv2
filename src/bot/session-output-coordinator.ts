@@ -100,6 +100,7 @@ interface SessionOutputCoordinatorOptions {
 }
 
 interface PendingAssistantCompletion {
+  messageId: string;
   text: string;
   version: number;
 }
@@ -142,7 +143,7 @@ export class SessionOutputCoordinator {
         });
         return;
       case "assistant_complete":
-        this.trackAssistantCompletion(sessionRoute, action.text);
+        this.trackAssistantCompletion(sessionRoute, action.messageId, action.text);
         if (scheduleLateCompletion) {
           this.scheduleFinalDelivery(sessionRoute);
         }
@@ -210,6 +211,13 @@ export class SessionOutputCoordinator {
 
     this.clearFinalDeliveryTimer(normalizedRoute);
     return await this.enqueueTask(normalizedRoute, async () => await this.runFinalDelivery(normalizedRoute));
+  }
+
+  getPendingCompletion(sessionRoute: SessionRoute | string): PendingAssistantCompletion | null {
+    const completion = this.pendingAssistantCompletions.get(
+      sessionRouteKey(this.normalizeRoute(sessionRoute)),
+    );
+    return completion ? { ...completion } : null;
   }
 
   private enqueueTask<T>(sessionRoute: SessionRoute, task: () => Promise<T>): Promise<T> {
@@ -324,7 +332,7 @@ export class SessionOutputCoordinator {
     this.finalDeliveryTimers.delete(routeKey);
   }
 
-  private trackAssistantCompletion(sessionRoute: SessionRoute, text: string): void {
+  private trackAssistantCompletion(sessionRoute: SessionRoute, messageId: string, text: string): void {
     const normalizedText = text.trim();
     if (!sessionRoute.sessionId || !normalizedText) {
       return;
@@ -333,6 +341,7 @@ export class SessionOutputCoordinator {
     const routeKey = sessionRouteKey(sessionRoute);
     const nextVersion = (this.pendingAssistantCompletions.get(routeKey)?.version ?? 0) + 1;
     this.pendingAssistantCompletions.set(routeKey, {
+      messageId,
       text: normalizedText,
       version: nextVersion,
     });

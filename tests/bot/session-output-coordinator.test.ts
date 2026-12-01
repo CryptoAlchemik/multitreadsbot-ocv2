@@ -149,6 +149,27 @@ describe("bot/session-output-coordinator", () => {
     ]);
   });
 
+  it("retains the stable assistant message ID with the pending completion", () => {
+    // Given: a completion with its OpenCode assistant identity.
+    const coordinator = createCoordinator();
+    const route: SessionRoute = { serverId: "server-a", sessionId: "session-a" };
+
+    // When: the completion is dispatched.
+    coordinator.dispatch({
+      kind: "assistant_complete",
+      sessionId: route.sessionId,
+      sessionRoute: route,
+      messageId: "assistant-a",
+      text: "completed",
+    });
+
+    // Then: finalization can consume the same stable identity and text.
+    expect(coordinator.getPendingCompletion(route)).toMatchObject({
+      messageId: "assistant-a",
+      text: "completed",
+    });
+  });
+
   it("routes session errors through the error handler and cancels pending finalization", async () => {
     const onFinalizeSession = vi.fn().mockResolvedValue(true);
     const onSessionError = vi.fn().mockResolvedValue(undefined);
