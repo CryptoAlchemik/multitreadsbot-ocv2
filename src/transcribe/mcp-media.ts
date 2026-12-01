@@ -10,14 +10,18 @@ export interface McpTextContent {
 export interface McpToolResult {
   readonly isError?: boolean;
   readonly content?: readonly McpTextContent[];
+  readonly structuredContent?: unknown;
   readonly largeMediaSupported?: boolean;
 }
 
+export type MediaDownloadAdapter = { readonly kind: "legacy" } | { readonly kind: "sync" };
+
 export type McpCallTool = (
   request: {
-    readonly name: "media_download_start" | "media_download_status";
+    readonly name: "media_download_start" | "media_download_status" | "download_media";
     readonly arguments:
       | { readonly entity: string; readonly message_id: number; readonly confirmed_large_media?: boolean }
+      | { readonly entity: string; readonly message_id: number }
       | { readonly job_id: string };
   },
   options?: { readonly signal?: AbortSignal; readonly timeoutMs?: number },
@@ -360,6 +364,7 @@ export async function downloadLargeMediaWithMcp<T>(
   messageId: number,
   consume: (path: string) => Promise<T>,
   options: McpDownloadOptions,
+  adapter: MediaDownloadAdapter = { kind: "legacy" },
 ): Promise<T> {
   const deadline = Date.now() + (options.deadlineMs ?? POLL_DEADLINE_MS);
   const acceptedMaximumBytes = options.confirmedLargeMedia === true && options.maxMediaBytes !== undefined && options.maxMediaBytes > MAX_MCP_MEDIA_BYTES
@@ -371,6 +376,26 @@ export async function downloadLargeMediaWithMcp<T>(
     if (timeoutMs <= 0) throw new Error("MCP Telegram download timed out");
     return awaitCallTool(callTool(request, { signal: options.signal, timeoutMs }), options.signal);
   };
+  if (adapter.kind === "sync") {
+    const result = await callToolBounded({ name: "download_media", arguments: { entity, message_id: messageId } });
+    if (result.isError) throw new Error("download_media failed");
+    const payload = result.structuredContent ?? (() => {
+      const text = result.content?.find((item) => item.type === "text")?.text;
+      if (!text) throw new Error("download_media returned no result");
+      return parseJson(text);
+    })();
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload) || !("path" in payload) || typeof payload.path !== "string" || "error" in payload || "error_code" in payload) {
+      throw new Error("download_media returned an invalid response");
+    }
+    if ("size" in payload && typeof payload.size !== "number") throw new Error("download_media returned an invalid response");
+    const privateCopy = await copyVerifiedMedia(payload.path, options.downloadRoot, acceptedMaximumBytes, options.afterSourceOpen);
+    try {
+      return await consume(privateCopy.path);
+    } finally {
+      await rm(privateCopy.path, { force: true });
+      await rm(privateCopy.directory, { recursive: true, force: true });
+    }
+  }
   const startResult = await callToolBounded({
     name: "media_download_start",
     arguments: {

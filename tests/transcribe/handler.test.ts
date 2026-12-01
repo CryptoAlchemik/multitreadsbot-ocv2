@@ -173,6 +173,39 @@ describe("handleTranscribeMedia", () => {
     await rm(downloadedMediaPath, { force: true });
   });
 
+  it("selects the discovered synchronous adapter for production MCP downloads", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "big-sync", duration: 60, file_size: 21 * 1024 * 1024 } });
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume("/trusted/audio.ogg"));
+    const discoverAdapter = vi.fn(async () => ({ kind: "sync" as const }));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: discoverAdapter,
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+    });
+
+    expect(discoverAdapter).toHaveBeenCalledOnce();
+    expect(downloadLargeMedia).toHaveBeenCalledWith(expect.any(Function), "-100123", 7, expect.any(Function), expect.any(Object), { kind: "sync" });
+  });
+
+  it("fails explicitly without a download when no media contract is discovered", async () => {
+    const ctx = createMediaContext({ audio: { file_id: "big-none", duration: 60, file_size: 21 * 1024 * 1024 } });
+    const downloadLargeMedia = vi.fn();
+    const discoverAdapter = vi.fn().mockRejectedValue(new Error("unsupported"));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: discoverAdapter,
+    });
+
+    expect(downloadLargeMedia).not.toHaveBeenCalled();
+  });
+
   it("admits only one bounded large-media source at a time", async () => {
     let releaseReply: (() => void) | undefined;
     const blockedReply = new Promise<void>((resolve) => { releaseReply = resolve; });
@@ -608,6 +641,7 @@ describe("handleTranscribeMedia", () => {
       isSttConfigured: () => true,
       supportsLargeMedia: async () => true,
       downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
       readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
       transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
     });
@@ -620,6 +654,7 @@ describe("handleTranscribeMedia", () => {
       expect.objectContaining({
         downloadRoot: "/var/opt/.mcp/mcp-telegram/downloads",
       }),
+      { kind: "legacy" },
     );
   });
 

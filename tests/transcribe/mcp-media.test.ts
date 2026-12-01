@@ -190,6 +190,47 @@ describe("downloadLargeMediaWithMcp", () => {
     expect(consume).not.toHaveBeenCalled();
   });
 
+  it("downloads a synchronous result only after validating and privately copying its artifact", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-"));
+    const filePath = join(directory, "media.ogg");
+    await writeFile(filePath, "audio");
+    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path: filePath }) }] }));
+    const consume = vi.fn(async (path: string) => {
+      expect(path).not.toBe(filePath);
+      return readFile(path, "utf8");
+    });
+    try {
+      await expect(downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: directory }, { kind: "sync" })).resolves.toBe("audio");
+      expect(call).toHaveBeenCalledWith({ name: "download_media", arguments: { entity: "-1", message_id: 42 } }, { signal: undefined, timeoutMs: 30_000 });
+      expect(consume).toHaveBeenCalledOnce();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a synchronous path outside the trusted root without consuming it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-root-"));
+    const outside = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-outside-"));
+    const filePath = join(outside, "media.ogg");
+    await writeFile(filePath, "audio");
+    const consume = vi.fn();
+    try {
+      await expect(downloadLargeMediaWithMcp(async () => ({ content: [{ type: "text", text: JSON.stringify({ path: filePath }) }] }), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" })).rejects.toThrow("outside the trusted download root");
+      expect(consume).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("does not fall back when a selected synchronous result is malformed", async () => {
+    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ error_code: "download_failed" }) }] }));
+    const consume = vi.fn();
+    await expect(downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: "/tmp" }, { kind: "sync" })).rejects.toThrow("download_media returned an invalid response");
+    expect(call).toHaveBeenCalledOnce();
+    expect(consume).not.toHaveBeenCalled();
+  });
+
   it("surfaces queue_full from a structured MCP start error", async () => {
     const call = vi.fn(async () => ({
       isError: true,

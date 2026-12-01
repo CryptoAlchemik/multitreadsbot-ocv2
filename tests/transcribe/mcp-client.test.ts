@@ -1,11 +1,65 @@
 import { createServer } from "node:http";
 import { afterEach, vi } from "vitest";
 import { describe, expect, it } from "vitest";
-import { callMcpTelegramTool, supportsConfirmedLargeMedia } from "../../src/transcribe/mcp-client.js";
+import { callMcpTelegramTool, discoverMediaDownloadAdapter, discoverMediaDownloadAdapterFromEndpoint, supportsConfirmedLargeMedia } from "../../src/transcribe/mcp-client.js";
 
 afterEach(() => vi.useRealTimers());
 
 describe("callMcpTelegramTool HTTP integration", () => {
+  it("prefers the complete legacy pair over a recognized synchronous tool", async () => {
+    const adapter = discoverMediaDownloadAdapter([
+      { name: "media_download_start" },
+      { name: "media_download_status" },
+      { name: "download_media", inputSchema: { type: "object", required: ["entity", "message_id"], properties: { entity: { type: "string" }, message_id: { type: "integer" } } }, outputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } } } },
+    ]);
+    expect(adapter).toEqual({ kind: "legacy" });
+  });
+
+  it("recognizes only the documented synchronous schema", async () => {
+    const adapter = discoverMediaDownloadAdapter([
+      { name: "download_media", inputSchema: { type: "object", required: ["entity", "message_id"], properties: { entity: { type: "string" }, message_id: { type: "integer" } } }, outputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } } } },
+    ]);
+    expect(adapter).toEqual({ kind: "sync" });
+  });
+
+  it("rejects incomplete or mistyped synchronous schemas", async () => {
+    expect(() => discoverMediaDownloadAdapter([{ name: "download_media", inputSchema: { type: "object", required: ["entity"], properties: { entity: { type: "string" }, message_id: { type: "number" } } }, outputSchema: { type: "object", properties: { path: { type: "string" } } } }])).toThrow("unsupported media download contract");
+  });
+
+  it("rejects a name-only synchronous tool", async () => {
+    expect(() => discoverMediaDownloadAdapter([{ name: "download_media" }])).toThrow("unsupported media download contract");
+  });
+
+  it("does not treat one legacy tool as a complete adapter", async () => {
+    expect(() => discoverMediaDownloadAdapter([{ name: "media_download_start" }])).toThrow("unsupported media download contract");
+  });
+
+  it("discovers the synchronous adapter from a live MCP server and never falls back to legacy calls", async () => {
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string } = JSON.parse(body);
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list"
+            ? { tools: [{ name: "download_media", inputSchema: { type: "object", required: ["entity", "message_id"], properties: { entity: { type: "string" }, message_id: { type: "integer" } } }, outputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } } } }] }
+            : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    try {
+      await expect(discoverMediaDownloadAdapterFromEndpoint(`http://127.0.0.1:${address.port}/mcp`)).resolves.toEqual({ kind: "sync" });
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
   it("discovers 1 GiB support only from the versioned maximum-size contract", async () => {
     const httpServer = createServer((request, response) => {
       let body = "";
