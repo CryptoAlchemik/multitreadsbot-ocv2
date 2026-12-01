@@ -17,8 +17,8 @@ import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { googleSttUserMessage } from "../stt/google-user-message.js";
 import { saveTranscript } from "./token-store.js";
-import { downloadLargeMediaWithMcp, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "./mcp-media.js";
-import { callMcpTelegramTool, supportsConfirmedLargeMedia } from "./mcp-client.js";
+import { downloadLargeMediaWithMcp, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES, type MediaDownloadAdapter } from "./mcp-media.js";
+import { callMcpTelegramMediaTool, discoverMediaDownloadAdapterFromEndpoint, supportsConfirmedLargeMedia } from "./mcp-client.js";
 import { transcribeDownloadedMedia } from "./audio-transcription.js";
 import { getTranscribeMediaInput } from "./media-input.js";
 import { LargeMediaConfirmationStore } from "./confirmation-store.js";
@@ -64,6 +64,7 @@ export interface TranscribeDeps {
   ) => Promise<SttResult>;
   downloadFile?: (fileUrl: string, redirectDepth?: number, maxBytes?: number) => Promise<Buffer>;
   mcpCallTool?: Parameters<typeof downloadLargeMediaWithMcp>[0];
+  discoverMediaAdapter?: (endpoint: string) => Promise<MediaDownloadAdapter>;
   readLargeMedia?: (path: string) => Promise<Buffer>;
   downloadLargeMedia?: typeof downloadLargeMediaWithMcp;
   extractAudio?: (source: string, destination: string) => Promise<void>;
@@ -254,8 +255,12 @@ export async function handleTranscribeMedia(
     };
     let result: SttResult;
     if (useMcpDownload) {
+      const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
+      const selectedAdapter = deps.mcpCallTool
+        ? { kind: "legacy" as const }
+        : await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint);
       result = await (deps.downloadLargeMedia ?? downloadLargeMediaWithMcp)(
-         deps.mcpCallTool ?? ((request, options) => callMcpTelegramTool(request, deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl, options)),
+         deps.mcpCallTool ?? ((request, options) => callMcpTelegramMediaTool(request, endpoint, options)),
         String(ctx.chat?.id ?? ""),
         ctx.message?.message_id ?? 0,
         async (path) => {
@@ -269,6 +274,7 @@ export async function handleTranscribeMedia(
           downloadRoot: deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot,
           maxMediaBytes: TRANSCRIBE_MEDIA_LIMITS.BASELINE,
         },
+        selectedAdapter,
       );
     } else {
       const file = await ctx.api.getFile(input.fileId);
@@ -455,8 +461,12 @@ async function runConfirmedLargeTranscription(
     reply_parameters: { message_id: record.messageId },
   });
   try {
+    const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
+    const selectedAdapter = deps.mcpCallTool
+      ? { kind: "legacy" as const }
+      : await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint);
     const result = await download(
-      deps.mcpCallTool ?? ((request, options) => callMcpTelegramTool(request, deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl, options)),
+      deps.mcpCallTool ?? ((request, options) => callMcpTelegramMediaTool(request, endpoint, options)),
       String(record.chatId),
       record.messageId,
       (path) => transcribeDownloadedMedia(path, input.filename, { durationSeconds: undefined }, {
@@ -471,6 +481,7 @@ async function runConfirmedLargeTranscription(
         confirmedLargeMedia: true,
         maxMediaBytes: MAX_CONFIRMED_MCP_MEDIA_BYTES,
       },
+      selectedAdapter,
     );
     await ctx.api.deleteMessage(record.chatId, reply.message_id).catch((error: unknown) => {
       logger.debug("[Transcribe] Could not remove large-media processing status", error);
