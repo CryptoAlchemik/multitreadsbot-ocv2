@@ -12,6 +12,7 @@ import {
   sessionRouteKey,
   type SessionRoute,
 } from "../session/route.js";
+import { classifyTelegramDeliveryError } from "./utils/send-with-markdown-fallback.js";
 
 interface SessionOutputActionBase {
   readonly sessionRoute?: SessionRoute;
@@ -227,9 +228,12 @@ export class SessionOutputCoordinator {
       .catch(() => undefined)
       .then(() => task())
       .catch((error) => {
+        const errorCode = Reflect.get(Object(error), "error_code");
         logger.error("[Bot] Session delivery task failed", {
           sessionRoute,
-          error,
+          errorName: error instanceof Error ? error.name : typeof error,
+          errorCategory: classifyTelegramDeliveryError(error),
+          ...(typeof errorCode === "number" ? { error_code: errorCode } : {}),
         });
         throw error;
       })
