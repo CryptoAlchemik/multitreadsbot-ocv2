@@ -1,5 +1,6 @@
 import { logger } from "../../utils/logger.js";
 import type { Api, RawApi, Context } from "grammy";
+import { GrammyError, HttpError } from "grammy";
 
 type SendMessageApi = Pick<Api<RawApi>, "sendMessage">;
 type EditMessageApi = Pick<Api<RawApi>, "editMessageText">;
@@ -171,6 +172,25 @@ export function getTelegramRetryAfterMs(error: unknown): number | null {
   }
 
   return retryAfter * 1000;
+}
+
+export type TelegramDeliveryErrorCategory = "rate_limited" | "transient" | "ambiguous" | "permanent";
+
+export function classifyTelegramDeliveryError(error: unknown): TelegramDeliveryErrorCategory {
+  if (getTelegramRetryAfterMs(error) !== null) return "rate_limited";
+  if (error instanceof HttpError) return "ambiguous";
+  if (!(error instanceof GrammyError)) return "ambiguous";
+  if (!error || typeof error !== "object") return "ambiguous";
+  const errorCode = Reflect.get(error, "error_code");
+  if (typeof errorCode === "number") {
+    if (errorCode === 429) return "rate_limited";
+    if (errorCode >= 500) return "transient";
+    if (errorCode >= 400) return "permanent";
+  }
+  const code = Reflect.get(error, "code");
+  return typeof code === "string" && ["ECONNRESET", "ETIMEDOUT", "ECONNREFUSED", "EAI_AGAIN"].includes(code)
+    ? "ambiguous"
+    : error instanceof Error ? "permanent" : "ambiguous";
 }
 
 export async function replyWithBoundedRetry(

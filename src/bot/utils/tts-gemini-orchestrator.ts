@@ -62,6 +62,9 @@ export interface OrchestrateGeminiTtsParams {
   audioFormat?: TtsAudioFormat;
   convertAudio?: typeof defaultConvertAudio;
   now?: number;
+  onAudioMessage?: (messageId: number) => Promise<void>;
+  durableDelivery?: boolean;
+  durableRecord?: (messageId: number) => Promise<void>;
 }
 
 export function buildRetryKeyboard(token: string): InlineKeyboard {
@@ -83,6 +86,9 @@ export async function orchestrateGeminiTts({
   audioFormat = config.tts.audioFormat,
   convertAudio = defaultConvertAudio,
   now = Date.now(),
+  onAudioMessage,
+  durableDelivery,
+  durableRecord,
 }: OrchestrateGeminiTtsParams): Promise<GeminiOrchestrationOutcome> {
   const lease = await resolveTtsKeyLease(now);
   const threadOptions = { ...getThreadSendOptions(threadId) };
@@ -132,12 +138,17 @@ export async function orchestrateGeminiTts({
         sessionRoute.sessionId,
         convertAudio,
       );
-      await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      const messageId = await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      if (messageId !== null) {
+        await onAudioMessage?.(messageId);
+        await durableRecord?.(messageId);
+      }
 
       if (retryToken) {
         releaseRetryOperation(retryToken, i + 1, now);
       }
     } catch (error) {
+      if (durableDelivery) throw error;
       logger.warn(`[TTS] Failed synthesis for chunk ${i}`, error);
       const rateLimit = await recordTtsRateLimit(keyId, error, new Date(now));
 
