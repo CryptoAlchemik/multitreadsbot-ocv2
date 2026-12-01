@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-01
+
+### Added
+
+- Read the external generic stack service inventory (STACK_PROCESS_SERVICES / STACK_SYSTEMD_SERVICES)
+
+### Fixed
+
+- Stack services config no longer relies on hard-coded service ids for generic services
+
 ## [0.62.1] - 2026-12-01
 
 Commits: `54e22ac`, `bd270b9`
@@ -758,7 +768,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.62.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.0...HEAD
+[0.63.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.62.1...v0.63.0
 [0.62.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.62.0...v0.62.1
 [0.62.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.61.1...v0.62.0
 [0.61.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.61.0...v0.61.1
