@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.64.0] - 2026-12-02
 
+Commits: `c85d9c1`, `f5d0be0`, `1d4bd6b`, `8e208c3`, `369d202`, `e1c7f01`, `f71d926`, `b583d83`, `3d9fcf3`, `d73d09a`, `e30ebca`, `953220b`
+
 ### Added
 
 - Recover assistant message delivery with retries and reconciliation
