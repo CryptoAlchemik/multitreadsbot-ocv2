@@ -13,6 +13,7 @@ ensureTestEnvironment();
 
 beforeEach(() => {
   ensureTestEnvironment();
+  vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", downloadRoot);
   return resetSingletonState();
 });
 
