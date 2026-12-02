@@ -156,6 +156,23 @@ export function isTelegramMessageNotModifiedError(error: unknown): boolean {
   return errorText.includes(MESSAGE_NOT_MODIFIED_MARKER);
 }
 
+export function isTelegramMessageNotEditableError(error: unknown): boolean {
+  if (!error || typeof error !== "object" || Reflect.get(error, "error_code") !== 400) {
+    return false;
+  }
+
+  const description = Reflect.get(error, "description");
+  if (typeof description !== "string") {
+    return false;
+  }
+
+  const normalizedDescription = description.toLowerCase();
+  return (
+    normalizedDescription.includes("message can't be edited") ||
+    normalizedDescription.includes("message to edit not found")
+  );
+}
+
 export function getTelegramRetryAfterMs(error: unknown): number | null {
   if (!error || typeof error !== "object") {
     return null;

@@ -3,7 +3,10 @@ import { buildThinkingMessage, hasOnlyThinkingLine } from "../utils/thinking-mes
 import { logger } from "../../utils/logger.js";
 import type { TelegramTextFormat } from "../utils/telegram-text.js";
 import type { TelegramRenderedPart } from "../../telegram/render/types.js";
-import { getTelegramRetryAfterMs } from "../utils/send-with-markdown-fallback.js";
+import {
+  getTelegramRetryAfterMs,
+  isTelegramMessageNotEditableError,
+} from "../utils/send-with-markdown-fallback.js";
 import {
   defaultSessionRoute,
   sessionRouteKey,
@@ -928,6 +931,10 @@ export class LiveStream {
           }
 
           logger.warn("[LiveStream] Failed to edit stream message", { sessionRoute, error });
+          if (isTelegramMessageNotEditableError(error)) {
+            state.messageId = null;
+            state.lastSentText = "";
+          }
         }
         return;
       }

@@ -106,6 +106,8 @@ interface PendingAssistantCompletion {
   version: number;
 }
 
+const MAX_FINAL_DELIVERY_ATTEMPTS = 5;
+
 export class SessionOutputCoordinator {
   private readonly settleMs: number;
   private readonly onFinalizeSession: (
@@ -119,6 +121,7 @@ export class SessionOutputCoordinator {
   private readonly pendingFinalDeliveries = new Set<string>();
   private readonly pendingAssistantCompletions = new Map<string, PendingAssistantCompletion>();
   private readonly activityVersions = new Map<string, number>();
+  private readonly finalDeliveryAttempts = new Map<string, number>();
   private readonly idleDeliveryCommitted = new Set<string>();
 
   constructor(options: SessionOutputCoordinatorOptions) {
@@ -303,6 +306,7 @@ export class SessionOutputCoordinator {
     const routeKey = sessionRouteKey(normalizedRoute);
     this.clearFinalDeliveryTimer(normalizedRoute);
     this.pendingFinalDeliveries.delete(routeKey);
+    this.finalDeliveryAttempts.delete(routeKey);
     this.activityVersions.delete(routeKey);
     this.idleDeliveryCommitted.delete(routeKey);
   }
@@ -363,6 +367,15 @@ export class SessionOutputCoordinator {
       completionSnapshot?.text ?? null,
     );
     if (!finalized) {
+      const attempts = (this.finalDeliveryAttempts.get(routeKey) ?? 0) + 1;
+      this.finalDeliveryAttempts.set(routeKey, attempts);
+      if (attempts >= MAX_FINAL_DELIVERY_ATTEMPTS) {
+        logger.error("[Bot] Final session delivery exhausted retries", {
+          sessionRoute,
+          attempts,
+        });
+        return false;
+      }
       this.scheduleFinalDelivery(sessionRoute);
       return false;
     }
@@ -377,6 +390,7 @@ export class SessionOutputCoordinator {
     this.pendingFinalDeliveries.delete(routeKey);
     this.activityVersions.delete(routeKey);
     this.pendingAssistantCompletions.delete(routeKey);
+    this.finalDeliveryAttempts.delete(routeKey);
     if (!completionSnapshot) {
       this.idleDeliveryCommitted.add(routeKey);
     }

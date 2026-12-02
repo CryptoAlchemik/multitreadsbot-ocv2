@@ -285,6 +285,39 @@ describe("bot/session-output-coordinator", () => {
     expect(onFinalizeSession).toHaveBeenNthCalledWith(2, "s1", "Retry me");
   });
 
+  it("stops rescheduling finalization after the retry limit", async () => {
+    const onFinalizeSession = vi.fn().mockResolvedValue(false);
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({
+      kind: "assistant_complete",
+      sessionId: "s1",
+      messageId: "m1",
+      text: "Retry me",
+    });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+
+    await vi.runAllTimersAsync();
+
+    expect(onFinalizeSession).toHaveBeenCalledTimes(5);
+  });
+
+  it("resets finalization retry attempts after a successful retry", async () => {
+    const onFinalizeSession = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(false);
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(100);
+
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.runAllTimersAsync();
+
+    expect(onFinalizeSession).toHaveBeenCalledTimes(7);
+  });
+
   it("flushes pending final delivery immediately for the next prompt", async () => {
     const onFinalizeSession = vi.fn().mockResolvedValue(true);
     const onFinalDeliveryCommitted = vi.fn().mockResolvedValue(undefined);
