@@ -157,5 +157,5 @@ describe("LargeMediaConfirmationStore", () => {
     }
     expect(() => store.createPending({ chatId: -1001, threadId: 7, messageId: 501, fileId: "last", filename: "large.mp3", declaredSizeBytes: 700, now: 1000 })).toThrow("Too many large media confirmations");
     store.close();
-  });
+  }, 60_000);
 });

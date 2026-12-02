@@ -1,7 +1,27 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { MediaDownloadAdapter, McpCallTool, McpTextContent, McpToolResult } from "./mcp-media.js";
 import { config } from "../config.js";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+export class InvalidMcpDownloadRootError extends Error {
+  readonly name = "InvalidMcpDownloadRootError";
+
+  constructor(readonly downloadRoot: string) {
+    super("MCP Telegram download root must be named downloads");
+  }
+}
+
+export function mcpTelegramClient(downloadRoot: string): Client {
+  if (path.basename(downloadRoot) !== "downloads") throw new InvalidMcpDownloadRootError(downloadRoot);
+  const client = new Client({ name: "transcribe-media", version: "1.0.0" }, { capabilities: { roots: {} } });
+  client.setRequestHandler(ListRootsRequestSchema, async () => ({
+    roots: [{ uri: pathToFileURL(path.dirname(downloadRoot)).href, name: "mcp-telegram" }],
+  }));
+  return client;
+}
 
 function isLocalEndpoint(endpoint: string): URL {
   const url = new URL(endpoint);
@@ -77,8 +97,8 @@ export function discoverMediaDownloadAdapter(tools: readonly unknown[]): MediaDo
 
 const mediaAdapterByEndpoint = new Map<string, Promise<MediaDownloadAdapter>>();
 
-async function discoverMediaDownloadAdapterOnEndpoint(endpoint: string): Promise<MediaDownloadAdapter> {
-  const client = new Client({ name: "transcribe-media", version: "1.0.0" });
+async function discoverMediaDownloadAdapterOnEndpoint(endpoint: string, downloadRoot: string): Promise<MediaDownloadAdapter> {
+  const client = mcpTelegramClient(downloadRoot);
   const transport = new StreamableHTTPClientTransport(isLocalEndpoint(endpoint));
   try {
     await client.connect(transport);
@@ -90,10 +110,10 @@ async function discoverMediaDownloadAdapterOnEndpoint(endpoint: string): Promise
 }
 
 /** Selects the adapter once per endpoint; a failed selection or connection is not reused. */
-export function discoverMediaDownloadAdapterFromEndpoint(endpoint = config.transcribe.mcpTelegramUrl): Promise<MediaDownloadAdapter> {
+export function discoverMediaDownloadAdapterFromEndpoint(endpoint = config.transcribe.mcpTelegramUrl, downloadRoot = config.transcribe.mcpDownloadRoot): Promise<MediaDownloadAdapter> {
   const cached = mediaAdapterByEndpoint.get(endpoint);
   if (cached) return cached;
-  const discovery: Promise<MediaDownloadAdapter> = discoverMediaDownloadAdapterOnEndpoint(endpoint).catch((error: unknown) => {
+  const discovery: Promise<MediaDownloadAdapter> = discoverMediaDownloadAdapterOnEndpoint(endpoint, downloadRoot).catch((error: unknown) => {
     if (mediaAdapterByEndpoint.get(endpoint) === discovery) mediaAdapterByEndpoint.delete(endpoint);
     throw error;
   });
@@ -109,8 +129,8 @@ function advertisesConfirmedLargeMedia(tool: { readonly _meta?: Record<string, u
     && metadata.confirmed_large_max_bytes === LARGE_MEDIA_CAPABILITY.confirmed_large_max_bytes;
 }
 
-export async function supportsConfirmedLargeMedia(endpoint = config.transcribe.mcpTelegramUrl): Promise<boolean> {
-  const client = new Client({ name: "transcribe-media", version: "1.0.0" });
+export async function supportsConfirmedLargeMedia(endpoint = config.transcribe.mcpTelegramUrl, downloadRoot = config.transcribe.mcpDownloadRoot): Promise<boolean> {
+  const client = mcpTelegramClient(downloadRoot);
   const transport = new StreamableHTTPClientTransport(isLocalEndpoint(endpoint));
   try {
     await client.connect(transport);
@@ -139,7 +159,7 @@ export async function callMcpTelegramTool(
   options: { readonly signal?: AbortSignal; readonly timeoutMs?: number } = {},
 ): Promise<McpToolResult> {
   const url = isLocalEndpoint(endpoint);
-  const client = new Client({ name: "transcribe-media", version: "1.0.0" });
+  const client = mcpTelegramClient(config.transcribe.mcpDownloadRoot);
   const transport = new StreamableHTTPClientTransport(url);
   const closeTransportOnAbort = (): void => { void transport.close(); };
   try {
@@ -177,7 +197,7 @@ export async function callMcpTelegramMediaTool(
   options: { readonly signal?: AbortSignal; readonly timeoutMs?: number } = {},
 ): Promise<McpToolResult> {
   const url = isLocalEndpoint(endpoint);
-  const client = new Client({ name: "transcribe-media", version: "1.0.0" });
+  const client = mcpTelegramClient(config.transcribe.mcpDownloadRoot);
   const transport = new StreamableHTTPClientTransport(url);
   const closeTransportOnAbort = (): void => { void transport.close(); };
   const observedDiscovery = mediaAdapterByEndpoint.get(endpoint);

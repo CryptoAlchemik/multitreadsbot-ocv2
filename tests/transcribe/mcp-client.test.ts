@@ -1,11 +1,46 @@
 import { createServer } from "node:http";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, vi } from "vitest";
 import { describe, expect, it } from "vitest";
-import { callMcpTelegramMediaTool, callMcpTelegramTool, discoverMediaDownloadAdapter, discoverMediaDownloadAdapterFromEndpoint, supportsConfirmedLargeMedia } from "../../src/transcribe/mcp-client.js";
+import { callMcpTelegramMediaTool, callMcpTelegramTool, discoverMediaDownloadAdapter, discoverMediaDownloadAdapterFromEndpoint, mcpTelegramClient, supportsConfirmedLargeMedia } from "../../src/transcribe/mcp-client.js";
 
 afterEach(() => vi.useRealTimers());
 
 describe("callMcpTelegramTool HTTP integration", () => {
+  it("advertises roots and returns the parent of the configured downloads directory", async () => {
+    const requests: { readonly method: string; readonly params?: { readonly capabilities?: { readonly roots?: unknown } } }[] = [];
+    const httpServer = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => { body += chunk; });
+      request.on("end", () => {
+        const rpc: { readonly id?: number; readonly method: string; readonly params?: { readonly method?: string } } = JSON.parse(body);
+        requests.push(rpc);
+        const result = rpc.method === "initialize"
+          ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fake-telegram", version: "1" } }
+          : rpc.method === "tools/list" ? { tools: [] } : {};
+        response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "test-session", "mcp-protocol-version": "2025-03-26" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test HTTP server did not bind");
+    try {
+      await expect(discoverMediaDownloadAdapterFromEndpoint(`http://127.0.0.1:${address.port}/mcp`, "/var/opt/.mcp/mcp-telegram/downloads"))
+        .rejects.toThrow("unsupported media download contract");
+      expect(requests[0]).toMatchObject({ method: "initialize", params: { capabilities: { roots: {} } } });
+      expect(mcpTelegramClient("/var/opt/.mcp/mcp-telegram/downloads")).toBeInstanceOf(Client);
+    } finally {
+      await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it("rejects a download root whose name cannot map to the server's downloads directory", async () => {
+    expect(() => mcpTelegramClient("/var/opt/custom-root"))
+      .toThrow("MCP Telegram download root must be named downloads");
+  });
+
   it("prefers the complete legacy pair over a recognized synchronous tool", async () => {
     const adapter = discoverMediaDownloadAdapter([
       { name: "media_download_start" },

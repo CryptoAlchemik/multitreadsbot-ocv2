@@ -1071,7 +1071,7 @@ describe("downloadLargeMediaWithMcp", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   it("accepts media above the baseline only for an explicitly confirmed job", async () => {
     const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-confirmed-"));

@@ -64,7 +64,7 @@ export interface TranscribeDeps {
   ) => Promise<SttResult>;
   downloadFile?: (fileUrl: string, redirectDepth?: number, maxBytes?: number) => Promise<Buffer>;
   mcpCallTool?: Parameters<typeof downloadLargeMediaWithMcp>[0];
-  discoverMediaAdapter?: (endpoint: string) => Promise<MediaDownloadAdapter>;
+  discoverMediaAdapter?: (endpoint: string, downloadRoot?: string) => Promise<MediaDownloadAdapter>;
   readLargeMedia?: (path: string) => Promise<Buffer>;
   downloadLargeMedia?: typeof downloadLargeMediaWithMcp;
   extractAudio?: (source: string, destination: string) => Promise<void>;
@@ -169,7 +169,7 @@ export async function handleTranscribeMedia(
     try {
       const supportsLargeMedia = deps.supportsLargeMedia ?? (async () => {
         if (Date.now() >= supportsLargeMediaUntil) {
-          const supported = await supportsConfirmedLargeMedia(deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl);
+          const supported = await supportsConfirmedLargeMedia(deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl, deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot);
           supportsLargeMediaUntil = supported ? Date.now() + 60_000 : 0;
           return supported;
         }
@@ -256,7 +256,7 @@ export async function handleTranscribeMedia(
     let result: SttResult;
     if (useMcpDownload) {
       const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
-      const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint);
+      const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint, deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot);
       result = await (deps.downloadLargeMedia ?? downloadLargeMediaWithMcp)(
          deps.mcpCallTool ?? ((request, options) => callMcpTelegramMediaTool(request, endpoint, options)),
         String(ctx.chat?.id ?? ""),
@@ -405,7 +405,7 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
   }
   try {
     if (!(deps.isSttConfigured ?? isSttConfigured)()) throw new Error("STT is not configured");
-    const supportsLargeMedia = deps.supportsLargeMedia ?? (async () => supportsConfirmedLargeMedia(deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl));
+    const supportsLargeMedia = deps.supportsLargeMedia ?? (async () => supportsConfirmedLargeMedia(deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl, deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot));
     if (!await supportsLargeMedia()) throw new Error("MCP Telegram does not advertise 1 GiB confirmed-media support");
   } catch (error) {
     try {
@@ -464,7 +464,7 @@ async function runConfirmedLargeTranscription(
   });
   try {
     const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
-    const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint);
+    const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint, deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot);
     const result = await download(
       deps.mcpCallTool ?? ((request, options) => callMcpTelegramMediaTool(request, endpoint, options)),
       String(record.chatId),
