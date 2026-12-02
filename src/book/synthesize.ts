@@ -6,7 +6,12 @@ import { BOOK_AUDIO_SAMPLE_RATE, BOOK_CHARS_PER_SECOND } from "./types.js";
 import { splitInHalf } from "./chunk.js";
 import { concatWavToPcm, parseWavInfo } from "./audio-join.js";
 import { isTtsRateLimitError } from "./rate-limit.js";
-import { keyStore, recordKeyRateLimit, resolveBookKeyLease } from "./key-gate.js";
+import {
+  keyStore,
+  recordKeyRateLimit,
+  resolveNextAvailableBookKey,
+  resolveBookKeyLease,
+} from "./key-gate.js";
 import {
   BookSynthesisError,
   type BookSynthesisErrorCode,
@@ -182,15 +187,25 @@ export async function synthesizeSubChunk(
     throw new BookSynthesisError("Empty sub-chunk text", "INVALID_AUDIO");
   }
 
-  const lease = await resolveBookKeyLease(options.keyId, keyStore(), Date.now());
-  const piece = await synthesizePiece(trimmed, { ...options, apiKeyOverride: lease.apiKey }).catch(
-    async (err: unknown) => {
-      if (err instanceof BookSynthesisError && err.code === "RATE_LIMIT" && err.cause instanceof TtsProviderError) {
-        throw await recordKeyRateLimit(lease.keyId, err.cause, new Date(), keyStore());
+  const store = keyStore();
+  let lease = await resolveBookKeyLease(options.keyId, store, Date.now());
+  let piece: PieceResult;
+  while (true) {
+    try {
+      piece = await synthesizePiece(trimmed, { ...options, apiKeyOverride: lease.apiKey });
+      break;
+    } catch (error) {
+      if (!(error instanceof BookSynthesisError && error.code === "RATE_LIMIT" && error.cause instanceof TtsProviderError)) {
+        throw error;
       }
-      throw err;
-    },
-  );
+      const coolingError = await recordKeyRateLimit(lease.keyId, error.cause, new Date(), store);
+      if (!coolingError.durable) throw coolingError;
+      const next = await resolveNextAvailableBookKey(lease.keyId, store, Date.now());
+      if (!next) throw coolingError;
+      logger.warn("[BookSynth] Gemini key rate limited; retrying on another available key");
+      lease = next;
+    }
+  }
   const wav =
     piece.wavBuffers.length === 1
       ? piece.wavBuffers[0]
