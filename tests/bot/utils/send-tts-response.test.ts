@@ -1,13 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
 import { InputFile } from "grammy";
+import { GrammyError } from "grammy";
 import { TtsProviderError } from "../../../src/tts/client.js";
+import * as geminiPool from "../../../src/tts/gemini-pool.js";
 import {
   describeTtsFailure,
   sendTtsResponseForSession,
+  deliverSpeech,
   speakTextForSession,
   splitTextForTts,
 } from "../../../src/bot/utils/send-tts-response.js";
 import { t } from "../../../src/i18n/index.js";
+
+const ttsProvider = vi.hoisted(() => ({ current: "openai" as "openai" | "gemini" }));
+
+vi.mock("../../../src/tts/selection.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../src/tts/selection.js")>(),
+  getEffectiveTtsProvider: () => ttsProvider.current,
+}));
+
 
 vi.mock("../../../src/utils/logger.js", () => ({
   logger: {
@@ -19,6 +30,173 @@ vi.mock("../../../src/utils/logger.js", () => ({
 }));
 
 describe("bot/utils/send-tts-response", () => {
+  it("does not fallback to sendAudio after sendVoice rejects ambiguously", async () => {
+    const sendAudio = vi.fn();
+    const sendVoice = vi.fn().mockRejectedValue(new Error("Telegram unavailable"));
+    await expect(deliverSpeech(
+      { sendAudio, sendVoice, sendMessage: vi.fn() },
+      "session-1",
+      123,
+      null,
+      { buffer: Buffer.from("ogg"), filename: "reply.ogg", mimeType: "audio/ogg" },
+    )).rejects.toThrow("Telegram unavailable");
+    expect(sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("does not switch to sendAudio when Telegram rejects voice messages (fail closed)", async () => {
+    const sendAudio = vi.fn().mockResolvedValue({ message_id: 83 });
+    const sendVoice = vi.fn().mockRejectedValue(new GrammyError("sendVoice", { error_code: 400, description: "VOICE_MESSAGES_FORBIDDEN" }, "sendVoice"));
+    await expect(deliverSpeech(
+      { sendAudio, sendVoice, sendMessage: vi.fn() },
+      "session-1",
+      123,
+      null,
+      { buffer: Buffer.from("ogg"), filename: "reply.ogg", mimeType: "audio/ogg" },
+    )).rejects.toThrow("VOICE_MESSAGES_FORBIDDEN");
+    expect(sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("does not fallback to sendAudio when sendVoice fails with an unrelated permanent error", async () => {
+    const sendAudio = vi.fn();
+    const sendVoice = vi.fn().mockRejectedValue(new GrammyError("sendVoice", { error_code: 400, description: "Bad Request: chat not found" }, "sendVoice"));
+    await expect(deliverSpeech(
+      { sendAudio, sendVoice, sendMessage: vi.fn() },
+      "session-1",
+      123,
+      null,
+      { buffer: Buffer.from("ogg"), filename: "reply.ogg", mimeType: "audio/ogg" },
+    )).rejects.toThrow("chat not found");
+    expect(sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("retries the same sendVoice on a 429 and never switches media method", async () => {
+    const sendAudio = vi.fn();
+    const sendVoice = vi.fn()
+      .mockRejectedValueOnce({ parameters: { retry_after: 0.001 } })
+      .mockResolvedValueOnce({ message_id: 82 });
+    await expect(deliverSpeech(
+      { sendAudio, sendVoice, sendMessage: vi.fn() },
+      "session-1",
+      123,
+      null,
+      { buffer: Buffer.from("ogg"), filename: "reply.ogg", mimeType: "audio/ogg" },
+    )).resolves.toBe(82);
+    expect(sendVoice).toHaveBeenCalledTimes(2);
+    expect(sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("retries the same sendVoice after an ambiguous response within the bounded retry limit", async () => {
+    const sendAudio = vi.fn();
+    const sendVoice = vi.fn()
+      .mockRejectedValueOnce(new Error("response lost"))
+      .mockResolvedValueOnce({ message_id: 84 });
+    await expect(deliverSpeech(
+      { sendAudio, sendVoice, sendMessage: vi.fn() },
+      "session-1",
+      123,
+      null,
+      { buffer: Buffer.from("ogg"), filename: "reply.ogg", mimeType: "audio/ogg" },
+    )).resolves.toBe(84);
+    expect(sendVoice).toHaveBeenCalledTimes(2);
+    expect(sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("stops retrying ambiguous sendVoice outcomes at the shared finite limit", async () => {
+    const sendAudio = vi.fn();
+    const sendVoice = vi.fn().mockRejectedValue(new Error("response lost"));
+    await expect(deliverSpeech(
+      { sendAudio, sendVoice, sendMessage: vi.fn() },
+      "session-1",
+      123,
+      null,
+      { buffer: Buffer.from("ogg"), filename: "reply.ogg", mimeType: "audio/ogg" },
+    )).rejects.toThrow("response lost");
+    expect(sendVoice).toHaveBeenCalledTimes(4);
+    expect(sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("passes audio callbacks and durable checkpointing into the standard sender", async () => {
+    const onAudioMessage = vi.fn().mockResolvedValue(undefined);
+    const durableRecord = vi.fn().mockResolvedValue(undefined);
+    await expect(sendTtsResponseForSession({
+      api: { sendAudio: vi.fn().mockResolvedValue({ message_id: 81 }), sendMessage: vi.fn() },
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
+      chatId: 123,
+      threadId: null,
+      actorId: 77,
+      text: "Durable audio",
+      consumeResponseMode: () => "text_and_tts",
+      isTtsConfigured: () => true,
+      synthesizeSpeech: vi.fn().mockResolvedValue({ buffer: Buffer.from("mp3"), filename: "reply.mp3", mimeType: "audio/mpeg" }),
+      onAudioMessage,
+      durableDelivery: true,
+      durableRecord,
+    })).resolves.toBe(true);
+    expect(onAudioMessage).toHaveBeenCalledWith(81);
+    expect(durableRecord).toHaveBeenCalledWith(81);
+  });
+
+  it("passes durable checkpointing through the Gemini orchestrator into the real send", async () => {
+    ttsProvider.current = "gemini";
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const onAudioMessage = vi.fn().mockResolvedValue(undefined);
+    const durableRecord = vi.fn().mockResolvedValue(undefined);
+    try {
+      await expect(sendTtsResponseForSession({
+        api: { sendAudio: vi.fn().mockResolvedValue({ message_id: 91 }), sendMessage: vi.fn() },
+        sessionRoute: { serverId: "default", sessionId: "session-1" },
+        chatId: 123,
+        threadId: null,
+        actorId: 77,
+        text: "Gemini durable audio",
+        consumeResponseMode: () => "text_and_tts",
+        isTtsConfigured: () => true,
+        synthesizeSpeech: vi.fn().mockResolvedValue({ buffer: Buffer.from("mp3"), filename: "reply.mp3", mimeType: "audio/mpeg" }),
+        convertAudio: (async (buffer: Buffer, mimeType: string) => ({ buffer, filename: "reply.mp3", mimeType })) as never,
+        onAudioMessage,
+        durableDelivery: true,
+        durableRecord,
+      })).resolves.toBe(true);
+      expect(onAudioMessage).toHaveBeenCalledWith(91);
+      expect(durableRecord).toHaveBeenCalledWith(91);
+    } finally {
+      ttsProvider.current = "openai";
+    }
+  });
+
+  it("resolves false instead of throwing when durable Gemini synthesis fails", async () => {
+    ttsProvider.current = "gemini";
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    try {
+      await expect(sendTtsResponseForSession({
+        api: { sendAudio: vi.fn(), sendMessage: vi.fn().mockResolvedValue({ message_id: 1 }) },
+        sessionRoute: { serverId: "default", sessionId: "session-1" },
+        chatId: 123,
+        threadId: null,
+        actorId: 77,
+        text: "Gemini synthesis failure",
+        consumeResponseMode: () => "text_and_tts",
+        isTtsConfigured: () => true,
+        synthesizeSpeech: vi.fn().mockRejectedValue(new Error("synthesis exploded")),
+        durableDelivery: true,
+      })).resolves.toBe(false);
+    } finally {
+      ttsProvider.current = "openai";
+    }
+  });
+
   it("sanitizes Markdown before automatic response synthesis", async () => {
     const synthesizeSpeech = vi.fn().mockResolvedValue({
       buffer: Buffer.from("mp3"),
@@ -39,7 +217,7 @@ describe("bot/utils/send-tts-response", () => {
   });
 
   it("sends audio when the session response mode requires TTS", async () => {
-    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
+    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 501 });
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
     const synthesizeSpeechMock = vi.fn().mockResolvedValue({
       buffer: Buffer.from("mp3"),
@@ -209,7 +387,7 @@ describe("bot/utils/send-tts-response", () => {
       if (attempts === 1) {
         throw { parameters: { retry_after: 2 } };
       }
-      return undefined;
+      return { message_id: 502 };
     });
     const synthesizeSpeechMock = vi.fn().mockResolvedValue({
       buffer: Buffer.from("mp3"),
@@ -239,7 +417,7 @@ describe("bot/utils/send-tts-response", () => {
   it("uses the complete remote session route for TTS response-mode lookup", async () => {
     const sessionRoute = { serverId: "remote-primary", sessionId: "session-1" };
     const consumeResponseMode = vi.fn(() => "text_and_tts" as const);
-    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
+    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 503 });
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
     const synthesizeSpeechMock = vi.fn().mockResolvedValue({
       buffer: Buffer.from("mp3"),
@@ -264,7 +442,7 @@ describe("bot/utils/send-tts-response", () => {
   });
 
   it("converts the synthesized audio to the configured format before sending", async () => {
-    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
+    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 504 });
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
     const synthesizeSpeechMock = vi.fn().mockResolvedValue({
       buffer: Buffer.from("wav"),
@@ -296,7 +474,7 @@ describe("bot/utils/send-tts-response", () => {
   });
 
   it("sends the original audio when conversion fails", async () => {
-    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
+    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 505 });
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
     const original = {
       buffer: Buffer.from("mp3"),
@@ -324,8 +502,8 @@ describe("bot/utils/send-tts-response", () => {
   });
 
   it("sends ogg audio as a voice message when the api supports sendVoice", async () => {
-    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
-    const sendVoiceMock = vi.fn().mockResolvedValue(undefined);
+    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 506 });
+    const sendVoiceMock = vi.fn().mockResolvedValue({ message_id: 507 });
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
 
     const result = await sendTtsResponseForSession({
@@ -359,7 +537,7 @@ describe("bot/utils/send-tts-response", () => {
   });
 
   it("falls back to sendAudio for ogg when the api has no sendVoice", async () => {
-    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
+    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 508 });
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
 
     await sendTtsResponseForSession({
@@ -386,47 +564,65 @@ describe("bot/utils/send-tts-response", () => {
     expect(sendAudioMock).toHaveBeenCalledOnce();
   });
 
-  it("falls back once to sendAudio with the same buffer when sendVoice fails", async () => {
-    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
-    const sendVoiceMock = vi.fn().mockRejectedValue(new Error("VOICE_MESSAGES_FORBIDDEN"));
-    const sendMessageMock = vi.fn().mockResolvedValue(undefined);
-    const oggBuffer = Buffer.from("OggS");
-
-    const result = await sendTtsResponseForSession({
-      api: { sendAudio: sendAudioMock, sendVoice: sendVoiceMock, sendMessage: sendMessageMock },
+  it("reports explicit speech as unconfirmed when Telegram omits the message ID", async () => {
+    const sendAudio = vi.fn().mockResolvedValue(undefined);
+    const result = await speakTextForSession({
+      api: { sendAudio, sendMessage: vi.fn() },
       sessionRoute: { serverId: "default", sessionId: "session-1" },
       chatId: 123,
-      threadId: 55,
-      text: "Hello from audio",
-      consumeResponseMode: () => "text_and_tts",
+      threadId: null,
+      text: "Speak this",
       isTtsConfigured: () => true,
-      synthesizeSpeech: vi.fn().mockResolvedValue({
-        buffer: Buffer.from("wav"),
-        filename: "assistant-reply.wav",
-        mimeType: "audio/wav",
-      }),
-      audioFormat: "ogg",
-      convertAudio: vi.fn().mockResolvedValue({
-        buffer: oggBuffer,
-        filename: "assistant-reply.ogg",
-        mimeType: "audio/ogg",
-      }),
+      synthesizeSpeech: vi.fn().mockResolvedValue({ buffer: Buffer.from("mp3"), filename: "reply.mp3", mimeType: "audio/mpeg" }),
     });
 
-    expect(result).toBe(true);
-    expect(sendVoiceMock).toHaveBeenCalledTimes(1);
-    expect(sendAudioMock).toHaveBeenCalledTimes(1);
-    const [chatId, inputFile, options] = sendAudioMock.mock.calls[0];
-    expect(chatId).toBe(123);
-    expect(inputFile).toBeInstanceOf(InputFile);
-    expect(inputFile.filename).toBe("assistant-reply.ogg");
-    expect(options).toEqual({ message_thread_id: 55 });
-    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(result).toBe(false);
+    expect(sendAudio).toHaveBeenCalledOnce();
   });
 
-  it("reports a failure when both sendVoice and the sendAudio fallback fail", async () => {
-    const sendAudioMock = vi.fn().mockRejectedValue(new Error("audio down"));
-    const sendVoiceMock = vi.fn().mockRejectedValue(new Error("voice down"));
+  it("does not checkpoint an unconfirmed durable audio send", async () => {
+    const durableRecord = vi.fn();
+    const onAudioMessage = vi.fn();
+    const sent = await sendTtsResponseForSession({
+      api: { sendAudio: vi.fn().mockResolvedValue({}), sendMessage: vi.fn() },
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
+      chatId: 123,
+      threadId: null,
+      actorId: 77,
+      text: "Durable audio",
+      consumeResponseMode: () => "text_and_tts",
+      isTtsConfigured: () => true,
+      synthesizeSpeech: vi.fn().mockResolvedValue({ buffer: Buffer.from("mp3"), filename: "reply.mp3", mimeType: "audio/mpeg" }),
+      durableDelivery: true,
+      durableRecord,
+      onAudioMessage,
+    });
+    expect(sent).toBe(false);
+    expect(durableRecord).not.toHaveBeenCalled();
+    expect(onAudioMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps optional TTS send failures out of durable text completion", async () => {
+    await expect(sendTtsResponseForSession({
+      api: {
+        sendAudio: vi.fn().mockRejectedValue(new Error("audio unavailable")),
+        sendMessage: vi.fn(),
+      },
+      sessionRoute: { serverId: "default", sessionId: "session-1" },
+      chatId: 123,
+      threadId: null,
+      text: "Durable text already delivered",
+      consumeResponseMode: () => "text_and_tts",
+      isTtsConfigured: () => true,
+      synthesizeSpeech: vi.fn().mockResolvedValue({ buffer: Buffer.from("mp3"), filename: "reply.mp3", mimeType: "audio/mpeg" }),
+      durableDelivery: true,
+      durableRecord: vi.fn(),
+    })).resolves.toBe(false);
+  });
+
+  it("reports a failure without sending audio when sendVoice is permanently rejected", async () => {
+    const sendAudioMock = vi.fn().mockResolvedValue({ message_id: 1 });
+    const sendVoiceMock = vi.fn().mockRejectedValue(new GrammyError("sendVoice", { error_code: 400, description: "VOICE_MESSAGES_FORBIDDEN" }, "sendVoice"));
     const sendMessageMock = vi.fn().mockResolvedValue(undefined);
 
     const result = await sendTtsResponseForSession({
@@ -446,12 +642,8 @@ describe("bot/utils/send-tts-response", () => {
 
     expect(result).toBe(false);
     expect(sendVoiceMock).toHaveBeenCalledTimes(1);
-    expect(sendAudioMock).toHaveBeenCalledTimes(1);
-    expect(sendMessageMock).toHaveBeenCalledWith(
-      123,
-      t("tts.failed.reason", { reason: "audio down" }),
-      {},
-    );
+    expect(sendAudioMock).not.toHaveBeenCalled();
+    expect(sendMessageMock).toHaveBeenCalledWith(123, expect.stringContaining("VOICE_MESSAGES_FORBIDDEN"), {});
   });
 });
 
@@ -490,7 +682,7 @@ describe("bot/utils/send-tts-response speakTextForSession", () => {
   });
 
   it("splits long text into several audio messages", async () => {
-    const sendAudioMock = vi.fn().mockResolvedValue(undefined);
+    const sendAudioMock = vi.fn().mockImplementation(async () => ({ message_id: 600 + sendAudioMock.mock.calls.length }));
     const synthesizeSpeechMock = vi.fn().mockResolvedValue({
       buffer: Buffer.from("mp3"),
       filename: "assistant-reply.mp3",

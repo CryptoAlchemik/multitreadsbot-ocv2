@@ -10,6 +10,7 @@ import { t } from "../i18n/index.js";
 import { SCOPE_CONTEXT, getScopeFromKey, getThreadIdFromScopeKey } from "../bot/scope.js";
 import { contextStateManager } from "../context/manager.js";
 import { hasScopeSettings } from "../settings/manager.js";
+import { isScopeEligibleForReplyKeyboard } from "./topic-eligibility.js";
 
 class KeyboardManager {
   private stateByScope: Map<string, KeyboardState> = new Map();
@@ -136,7 +137,7 @@ class KeyboardManager {
   }
 
   public getKeyboard(scopeKey: string = "global") {
-    if (!this.isInitialized(scopeKey)) {
+    if (!isScopeEligibleForReplyKeyboard(scopeKey) || !this.isInitialized(scopeKey)) {
       return undefined;
     }
 
@@ -151,6 +152,10 @@ class KeyboardManager {
   }
 
   public isInitialized(scopeKey: string = "global"): boolean {
+    if (!isScopeEligibleForReplyKeyboard(scopeKey)) {
+      return false;
+    }
+
     if (this.stateByScope.has(scopeKey)) {
       return true;
     }

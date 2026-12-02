@@ -267,6 +267,7 @@ export const ru: I18nDictionary = {
   "tts.not_configured":
     "⚠️ Аудиоответы недоступны. Сначала настройте TTS-провайдера (`TTS_API_URL` и `TTS_API_KEY` либо `TTS_GEMINI_API_KEY`).",
   "tts.disabled": "🔇 Аудиоответы выключены глобально.",
+  "delivery.retry_exhausted": "⚠️ Не удалось доставить ответ после нескольких попыток. Отправьте последнее сообщение ещё раз.",
   "tts.failed": "⚠️ Не удалось создать аудиоответ.",
   "tts.failed.reason": "⚠️ Не удалось создать аудиоответ.\nПричина: {reason}",
   "tts.failed.timeout": "TTS-провайдер не ответил вовремя",

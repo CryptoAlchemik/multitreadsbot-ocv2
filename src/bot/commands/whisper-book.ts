@@ -13,7 +13,6 @@ import { getCurrentProject, setCurrentProject, TOPIC_SESSION_STATUS } from "../.
 import { setCurrentSession, type SessionInfo } from "../../session/manager.js";
 import { registerTopicSessionBinding } from "../../topic/manager.js";
 import { TOPIC_COLORS } from "../../topic/colors.js";
-import { keyboardManager } from "../../keyboard/manager.js";
 import { buildTopicLink } from "../../book/topic.js";
 import { saveBook, type StoredBookState } from "../../book/progress.js";
 import { formatBookError } from "../../book/error-format.js";
@@ -89,8 +88,6 @@ export async function handleWhisperBookCommand(ctx: CommandContext<Context>): Pr
       topicName: topicTitle,
       status: TOPIC_SESSION_STATUS.ACTIVE,
     });
-
-    keyboardManager.initialize(ctx.api, ctx.chat.id, topicScopeKey);
 
     const bookId = randomBytes(4).toString("hex");
     const bookState: StoredBookState = {

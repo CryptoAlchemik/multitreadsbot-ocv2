@@ -474,6 +474,16 @@ export class LiveStream {
     });
   }
 
+  getCurrentMessageId(sessionRoute: SessionRoute | string): number | null {
+    const state = this.states.get(sessionRouteKey(this.normalizeRoute(sessionRoute)));
+    return state?.messageId ?? null;
+  }
+
+  getLastDeliveredMessageIds(sessionRoute: SessionRoute | string): readonly number[] {
+    const state = this.states.get(sessionRouteKey(this.normalizeRoute(sessionRoute)));
+    return [...(state?.assistant.archivedMessageIds ?? []), ...(state?.messageId === null || state?.messageId === undefined ? [] : [state.messageId])];
+  }
+
   async finalizeCurrentMessage(
     sessionRoute: SessionRoute | string,
     options: {
@@ -531,6 +541,7 @@ export class LiveStream {
         );
       }
       latestState.lastSentText = text;
+      latestState.assistant.archivedMessageIds = [...latestState.assistant.archivedMessageIds, latestState.messageId];
       latestState.messageId = null;
       latestState.lastSentText = "";
       latestState.entries = [];
@@ -863,7 +874,14 @@ export class LiveStream {
       if (text.length <= TELEGRAM_MESSAGE_LIMIT) {
         if (state.messageId === null) {
           try {
-            const messageId = await this.sendText(this.callbackSessionRoute(sessionRoute), text, "raw", false);
+            const messageId = await this.sendText(
+              this.callbackSessionRoute(sessionRoute),
+              text,
+              "raw",
+              state.entries.some(
+                (entry) => entry.kind === "assistant" && entry.messageId === state.assistant.messageId,
+              ),
+            );
             if (messageId === null) {
               return;
             }
@@ -922,7 +940,14 @@ export class LiveStream {
 
       try {
         if (state.messageId === null) {
-          const messageId = await this.sendText(this.callbackSessionRoute(sessionRoute), prefixText, "raw", false);
+          const messageId = await this.sendText(
+            this.callbackSessionRoute(sessionRoute),
+            prefixText,
+            "raw",
+            sentEntries.some(
+              (entry) => entry.kind === "assistant" && entry.messageId === state.assistant.messageId,
+            ),
+          );
           if (messageId === null) {
             return;
           }

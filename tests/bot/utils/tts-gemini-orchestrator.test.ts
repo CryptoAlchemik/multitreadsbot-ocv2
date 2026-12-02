@@ -3,6 +3,8 @@ import { orchestrateGeminiTts } from "../../../src/bot/utils/tts-gemini-orchestr
 import * as geminiPool from "../../../src/tts/gemini-pool.js";
 import * as retryRegistry from "../../../src/tts/retry-registry.js";
 import { TtsProviderError, type TtsResult } from "../../../src/tts/client.js";
+import { t } from "../../../src/i18n/index.js";
+import { logger } from "../../../src/utils/logger.js";
 
 describe("TTS Gemini orchestrator", () => {
   const sessionRoute = { serverId: "srv1", sessionId: "ses1" };
@@ -81,6 +83,52 @@ describe("TTS Gemini orchestrator", () => {
     );
   });
 
+  it("invalidates the retry operation and notifies the user when delivery yields no message ID", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const invalidateSpy = vi.spyOn(retryRegistry, "invalidateRetryOperation");
+    fakeApi.sendAudio = vi.fn().mockResolvedValue({});
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Hello world"],
+      retryToken: "retry-token-null",
+      synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
+      convertAudio: ((speech: any) => speech) as any,
+    });
+
+    expect(result.outcome).toBe("provider_failure");
+    expect(invalidateSpy).toHaveBeenCalledWith("retry-token-null");
+    expect(fakeApi.sendMessage).toHaveBeenCalledWith(100, t("tts.failed"), expect.any(Object));
+  });
+
+  it("logs provider failures without raw error details", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true, keyId: "key-1", apiKey: "secret-gemini-key", isPrimary: true, label: "Primary key",
+    });
+    const error = new TtsProviderError("provider leaked SECRET_TEXT", 503, "SECRET_TEXT");
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any, sessionRoute, chatId: 100, threadId: null, chunks: ["Hello"],
+      synthesizeSpeech: vi.fn().mockRejectedValue(error),
+    });
+
+    expect(result.outcome).toBe("provider_failure");
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("SECRET_TEXT");
+    expect(warnSpy.mock.calls[0]?.[1]).toMatchObject({ errorName: "TtsProviderError", errorCategory: "provider", error_code: 503 });
+    warnSpy.mockRestore();
+  });
+
   it("handles cooling key at preflight: makes zero synthesis calls and displays availability", async () => {
     const until = new Date(Date.now() + 60000).toISOString();
     vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
@@ -156,6 +204,35 @@ describe("TTS Gemini orchestrator", () => {
     expect(op?.actorId).toBe(42);
   });
 
+  it("records a 429 cooldown in the durable store instead of only rethrowing", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const error429 = new TtsProviderError("Quota exceeded", 429, undefined, 120);
+    const recordSpy = vi.spyOn(geminiPool, "recordTtsRateLimit").mockResolvedValue({
+      handled: true,
+      durable: true,
+      decision: { cooldownUntil: new Date(Date.now() + 120000).toISOString(), source: "retry-after" },
+    });
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Durable quota chunk"],
+      synthesizeSpeech: vi.fn().mockRejectedValue(error429),
+    });
+
+    expect(recordSpy).toHaveBeenCalledOnce();
+    expect(result.outcome).toBe("rate_limited");
+  });
+
   it("fail-closed on 429 cooldown persist failure: shows store unavailable and NO retry controls", async () => {
     vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
       ok: true,
@@ -190,6 +267,98 @@ describe("TTS Gemini orchestrator", () => {
       expect.any(Object),
     );
     expect(fakeApi.editMessageReplyMarkup).not.toHaveBeenCalled();
+  });
+
+  it("passes durable checkpoint callbacks to the real audio send with the Telegram message ID", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const onAudioMessage = vi.fn().mockResolvedValue(undefined);
+    const durableRecord = vi.fn().mockResolvedValue(undefined);
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Durable chunk"],
+      synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
+      convertAudio: ((speech: any) => speech) as any,
+      onAudioMessage,
+      durableRecord,
+    });
+
+    expect(result.outcome).toBe("success");
+    expect(onAudioMessage).toHaveBeenCalledWith(111);
+    expect(durableRecord).toHaveBeenCalledWith(111);
+  });
+
+  it("does not checkpoint durable audio when Telegram returns no message ID", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    fakeApi.sendAudio = vi.fn().mockResolvedValue({});
+    fakeApi.sendVoice = undefined;
+    const onAudioMessage = vi.fn().mockResolvedValue(undefined);
+    const durableRecord = vi.fn().mockResolvedValue(undefined);
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Unconfirmed chunk"],
+      synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
+      convertAudio: ((speech: any) => speech) as any,
+      onAudioMessage,
+      durableRecord,
+    });
+
+    expect(result.outcome).toBe("provider_failure");
+    expect(onAudioMessage).not.toHaveBeenCalled();
+    expect(durableRecord).not.toHaveBeenCalled();
+  });
+
+  it("does not report tts.failed when audio was sent but the durable record write fails", async () => {
+    vi.spyOn(geminiPool, "resolveTtsKeyLease").mockResolvedValue({
+      ok: true,
+      keyId: "key-1",
+      apiKey: "secret-gemini-key",
+      isPrimary: true,
+      label: "Primary key",
+    });
+    const recordSpy = vi.spyOn(geminiPool, "recordTtsRateLimit");
+    const errorSpy = vi.spyOn(logger, "error");
+    const durableRecord = vi.fn().mockRejectedValue(new Error("settings write failed"));
+
+    const result = await orchestrateGeminiTts({
+      api: fakeApi as any,
+      sessionRoute,
+      chatId: 100,
+      threadId: null,
+      actorId: 42,
+      chunks: ["Durable failure chunk"],
+      synthesizeSpeech: vi.fn().mockResolvedValue(sampleSpeechResult),
+      convertAudio: ((speech: any) => speech) as any,
+      durableRecord,
+    });
+
+    expect(fakeApi.sendAudio).toHaveBeenCalled();
+    expect(durableRecord).toHaveBeenCalledWith(111);
+    expect(fakeApi.sendMessage).not.toHaveBeenCalledWith(100, t("tts.failed"), expect.anything());
+    expect(recordSpy).not.toHaveBeenCalled();
+    expect(errorSpy.mock.calls.some(([message]) => String(message).includes("durable record"))).toBe(true);
+    expect(result.outcome).toBe("success");
   });
 
   it("skips already acknowledged chunks during retry", async () => {

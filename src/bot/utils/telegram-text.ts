@@ -4,6 +4,7 @@ import {
   sendMessageWithMarkdownFallback,
 } from "./send-with-markdown-fallback.js";
 import type { TelegramRenderedPart } from "../../telegram/render/types.js";
+import { isTelegramMarkdownParseError } from "./send-with-markdown-fallback.js";
 
 type SendMessageApi = Pick<Api<RawApi>, "sendMessage">;
 type EditMessageApi = Pick<Api<RawApi>, "editMessageText">;
@@ -93,6 +94,15 @@ interface EditRenderedPartParams {
   options?: TelegramEditMessageOptions;
 }
 
+export function getUndeliveredChunkIndexes(
+  telegramMessageIds: readonly number[],
+  partCount: number,
+): number[] {
+  return Array.from({ length: partCount }, (_, index) => index).filter(
+    (index) => telegramMessageIds[index] === undefined || telegramMessageIds[index] === 0,
+  );
+}
+
 export async function sendBotRenderedPart({
   api,
   chatId,
@@ -105,7 +115,8 @@ export async function sendBotRenderedPart({
         ...(options || {}),
         entities: part.entities,
       });
-    } catch {
+    } catch (error) {
+      if (!isTelegramMarkdownParseError(error)) throw error;
       return await api.sendMessage(chatId, part.fallbackText, options);
     }
   }

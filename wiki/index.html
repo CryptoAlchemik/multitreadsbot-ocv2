@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, noarchive, nofollow">
+  <meta name="googlebot" content="noindex, noarchive, nofollow">
+  <title>Wiki проекта opencode-telegram-group-topics-bot</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@4.13.1/lib/themes/vue.css">
+  <style>
+    :root { --theme-color: #267a78; }
+    .markdown-section { max-width: 920px; }
+  </style>
+</head>
+<body>
+  <div id="app">Загрузка wiki…</div>
+  <script>
+    window.$docsify = {
+      name: 'Wiki opencode-telegram-group-topics-bot',
+      basePath: '/wiki/',
+      homepage: 'overview.md',
+      loadSidebar: true,
+      subMaxLevel: 2,
+      relativePath: false,
+      routerMode: 'hash',
+      auto2top: true,
+      search: {
+        placeholder: 'Поиск по wiki',
+        noData: 'Ничего не найдено',
+        depth: 4,
+        paths: 'auto'
+      },
+      markdown: { breaks: false },
+      plugins: [
+        function (hook) {
+          hook.afterEach(function (html) {
+            return html.replace(
+              /(<(pre|code)\b[\s\S]*?<\/\2>)|\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
+              function (match, skip, _tag, target, label) {
+                if (skip) return skip;
+                var path = target.trim().replace(/\.md$/i, '').replace(/^\/+/, '');
+                var text = (label || target.split('/').pop()).trim();
+                return '<a href="/wiki/#/' + encodeURI(path) + '">' + text + '</a>';
+              }
+            );
+          });
+        }
+      ]
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify@4.13.1/lib/docsify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify@4.13.1/lib/plugins/search.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify-mermaid@2.0.1/dist/docsify-mermaid.js"></script>
+</body>
+</html>

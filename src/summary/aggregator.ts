@@ -310,12 +310,14 @@ function invokeCallback(
 
 class SummaryAggregator {
   private static readonly COMPLETION_DEBOUNCE_MS = 100;
+  private static readonly COMPLETED_ASSISTANT_HISTORY_LIMIT = 200;
 
   private trackedSessionIds: Set<string> = new Set();
   private routesByKey: Map<string, SessionRoute> = new Map();
   private currentMessageParts: Map<string, string[]> = new Map();
   private pendingParts: Map<string, string[]> = new Map();
   private messages: Map<string, { role: string; route: SessionRoute; messageId: string }> = new Map();
+  private readonly completedAssistantMessages = new Map<string, { route: SessionRoute; text: string }>();
   private messageCount = 0;
   private lastUpdated = 0;
   private onCompleteCallback: MessageCompleteCallback | null = null;
@@ -683,12 +685,25 @@ class SummaryAggregator {
   private handleV2TextEnded(event: Extract<AggregatorEvent, { type: "session.text.ended" }>): void {
     const { sessionID, assistantMessageID, text } = event.data;
     const key = this.ensureV2AssistantMessage(sessionID, assistantMessageID);
-    if (!key) return;
+    if (!key) {
+      const route = this.routeForSessionId(sessionID);
+      const completed = this.completedAssistantMessages.get(sessionMessageKey(route, assistantMessageID));
+      if (completed) {
+        this.emitAssistantCompletion(sessionID, assistantMessageID, completed.text, completed.route);
+      }
+      return;
+    }
     if (this.currentMessageParts.get(key)?.join("") !== text) {
       this.currentMessageParts.set(key, [text]);
       this.emitMessageUpdated(key, sessionID);
     }
     this.scheduleMessageCompletion(key, sessionID);
+  }
+
+  private emitAssistantCompletion(sessionId: string, messageId: string, text: string, route: SessionRoute): void {
+    if (!this.onCompleteCallback) return;
+    if (this.isDefaultRoute(route)) this.onCompleteCallback(sessionId, messageId, text);
+    else this.onCompleteCallback(sessionId, messageId, text, route);
   }
 
   private handleV2ReasoningDelta(event: Extract<AggregatorEvent, { type: "session.reasoning.delta" }>): void {
@@ -1001,6 +1016,10 @@ class SummaryAggregator {
     this.routesByKey.set(routeKey, normalizedRoute);
     this.trackedSessionIds.add(routeKey);
     this.trackedSessionParents.set(routeKey, null);
+  }
+
+  isTrackingSession(route: SessionRoute): boolean {
+    return this.trackedSessionIds.has(sessionRouteKey(route));
   }
 
   clearSession(route: SessionRoute | string): void {
@@ -1489,11 +1508,15 @@ class SummaryAggregator {
     if (this.onCompleteCallback && messageText.length > 0) {
       const message = this.messages.get(messageKey);
       if (message) {
-        if (this.isDefaultRoute(message.route)) {
-          this.onCompleteCallback(sessionId, message.messageId, messageText);
-        } else {
-          this.onCompleteCallback(sessionId, message.messageId, messageText, message.route);
+        this.completedAssistantMessages.set(sessionMessageKey(message.route, message.messageId), {
+          route: message.route, text: messageText,
+        });
+        while (this.completedAssistantMessages.size > SummaryAggregator.COMPLETED_ASSISTANT_HISTORY_LIMIT) {
+          const oldestKey = this.completedAssistantMessages.keys().next().value;
+          if (oldestKey === undefined) break;
+          this.completedAssistantMessages.delete(oldestKey);
         }
+        this.emitAssistantCompletion(sessionId, message.messageId, messageText, message.route);
       }
     }
 

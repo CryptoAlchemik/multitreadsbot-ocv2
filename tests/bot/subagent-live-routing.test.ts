@@ -19,6 +19,7 @@ vi.mock("../../src/settings/manager.js", () => ({
     ACTIVE: "active",
     CLOSED: "closed",
   },
+  getDeliveryOrigin: vi.fn(() => undefined),
   clearTopicSessionBinding: vi.fn((key: string) => {
     mocked.bindings.delete(key);
   }),

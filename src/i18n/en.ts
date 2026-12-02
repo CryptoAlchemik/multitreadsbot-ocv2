@@ -269,6 +269,7 @@ export const en = {
   "tts.not_configured":
     "⚠️ Audio replies are unavailable. Set `TTS_API_URL` and `TTS_API_KEY` first.",
   "tts.disabled": "🔇 Audio replies disabled globally.",
+  "delivery.retry_exhausted": "⚠️ Could not deliver the reply after several attempts. Please resend your last message.",
   "tts.failed": "⚠️ Failed to generate audio reply.",
   "tts.failed.reason": "⚠️ Failed to generate audio reply.\nReason: {reason}",
   "tts.failed.timeout": "the TTS provider did not respond in time",

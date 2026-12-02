@@ -13,6 +13,9 @@ import {
   getTopicSessionBindingsByChat,
   setTopicSessionBinding,
   updateTopicSessionBindingStatus,
+  getDeliveryOrigin,
+  persistDeliveryOrigin,
+  type DeliveryOrigin,
 } from "../settings/manager.js";
 import { getScopeForSession } from "../session/manager.js";
 import { SCOPE_CONTEXT, getScopeFromKey } from "../bot/scope.js";
@@ -37,6 +40,17 @@ export interface SessionRouteTarget {
   scopeKey: string;
   chatId: number;
   threadId: number | null;
+}
+
+export function getSessionDeliveryOrigin(
+  serverId: string,
+  sessionId: string,
+): DeliveryOrigin | undefined {
+  return getDeliveryOrigin(serverId, sessionId);
+}
+
+export function persistSessionDeliveryOrigin(origin: DeliveryOrigin): Promise<void> {
+  return persistDeliveryOrigin(origin);
 }
 
 function nowTimestamp(): number {
@@ -289,18 +303,28 @@ export function getSessionRouteTarget(
   sessionId?: string,
 ): SessionRouteTarget | null {
   ensureTopicBindingsHydrated();
+  const resolvedSessionId = sessionId ?? serverIdOrSessionId;
+  const serverId = sessionId ? serverIdOrSessionId : undefined;
   const binding = sessionId
     ? findTopicSessionBindingByServerAndSessionId(serverIdOrSessionId, sessionId)
     : findTopicSessionBindingBySessionId(serverIdOrSessionId);
-  const resolvedSessionId = sessionId ?? serverIdOrSessionId;
-  return getSessionRouteTargetForBinding(binding, resolvedSessionId, Boolean(sessionId));
+  return getSessionRouteTargetForBinding(binding, resolvedSessionId, serverId);
 }
 
 function getSessionRouteTargetForBinding(
   binding: TopicSessionBinding | undefined,
   sessionId: string,
-  isServerScoped = false,
+  serverId?: string,
 ): SessionRouteTarget | null {
+  if (serverId) {
+    const origin = getDeliveryOrigin(serverId, sessionId);
+    if (origin) {
+      const scope = origin.scopeKey ? getScopeFromKey(origin.scopeKey) : undefined;
+      if (origin.scopeKey && !scope) return null;
+      return { scopeKey: scope?.key ?? "", chatId: origin.chatId, threadId: origin.threadId };
+    }
+  }
+
   if (binding) {
     return {
       scopeKey: binding.scopeKey,
@@ -309,7 +333,7 @@ function getSessionRouteTargetForBinding(
     };
   }
 
-  if (isServerScoped) {
+  if (serverId) {
     return null;
   }
 
