@@ -1,3 +1,12 @@
+/**
+ * Consumes the watchdog alert outbox (JSONL) and delivers each valid event once.
+ *
+ * Event contract: `id` must be 64 lowercase hex characters. Producer contract gap:
+ * the outbox row has no `signature` (or other recomputable field), so the consumer
+ * cannot verify `id` as SHA-256 of the row. The producer must add a signature or
+ * another recomputable field; until then the consumer only checks the format.
+ * See docs/superpowers/specs/2026-09-16-devops-integration-design.md (section 6).
+ */
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getRuntimePaths } from "../runtime/paths.js";
@@ -6,7 +15,7 @@ import { esc } from "./formatter.js";
 import { t } from "../i18n/index.js";
 
 export const DEFAULT_ALERT_OUTBOX_PATH = "/var/opt/opencode-devops/state/alert-outbox.jsonl";
-const MAX_RECENT_IDS = 500;
+const MAX_RECENT_IDS = 200;
 const EVENT_KEYS = [
   "id",
   "created_at",
@@ -29,6 +38,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isErrorClass(value: unknown): value is AlertOutboxEvent["error_class"] {
   return typeof value === "string" && ERROR_CLASSES.some((candidate) => candidate === value);
+}
+
+function isStrictIso8601(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$/.exec(value);
+  if (!match) return false;
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number) as [number, number, number, number, number, number];
+  if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate() ||
+      hour > 23 || minute > 59 || second > 59) return false;
+  return !Number.isNaN(Date.parse(value));
 }
 
 export type AlertOutboxEvent = {
@@ -69,13 +88,12 @@ function parseEvent(value: unknown): AlertOutboxEvent | undefined {
   ) return undefined;
   const { id, created_at, host, kind, action, pid, error_class, message } = record;
   if (
-    typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) ||
-    typeof created_at !== "string" || !/^\d{4}-\d\d-\d\dT.*(?:Z|\+00:00)$/.test(created_at) ||
-    Number.isNaN(Date.parse(created_at)) ||
+    typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id) ||
+    !isStrictIso8601(created_at) ||
     typeof host !== "string" || host.length > 64 ||
     typeof kind !== "string" || kind.length > 64 ||
     typeof action !== "string" || action.length > 64 ||
-    !(pid === null || (typeof pid === "number" && Number.isInteger(pid))) ||
+    !(pid === null || (typeof pid === "number" && Number.isInteger(pid) && pid >= 1 && pid <= 4_194_304)) ||
     !isErrorClass(error_class) ||
     typeof message !== "string" || message.length > 200
   ) return undefined;
@@ -112,9 +130,8 @@ async function readCursor(filePath: string): Promise<Cursor> {
 async function writeCursor(filePath: string, cursor: Cursor): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${process.pid}.tmp`;
-  await fs.writeFile(temporaryPath, JSON.stringify(cursor), { mode: 0o600 });
+  await fs.writeFile(temporaryPath, JSON.stringify(cursor), { mode: 0o600, flag: "wx" });
   await fs.rename(temporaryPath, filePath);
-  await fs.chmod(filePath, 0o600);
 }
 
 function renderAlert(event: AlertOutboxEvent): string {

@@ -101,3 +101,13 @@ All commands and notifications are localized using `i18n` with keys under `devop
    - `npm run lint` and `npm run build` must pass cleanly with 0 TypeScript errors.
 3. **Integration Verification**:
    - Run `npm test` verifying all suites pass.
+
+---
+
+## 6. Alert Outbox Consumer Contract
+
+- Event `created_at` must be strict RFC 3339 UTC (`YYYY-MM-DDTHH:MM:SS[.fraction]Z`) with a valid calendar date. Offsets and non-strict ISO forms are rejected.
+- Event `pid` must be `null` or an integer in `1..4194304`.
+- Event `id` must be 64 lowercase hex characters. The consumer keeps at most 200 delivered ids, evicting the oldest first.
+- **Producer contract gap:** rows carry no `signature` or other recomputable field, so the consumer cannot verify that `id` is the SHA-256 of the row. It validates only the format. The producer must add a signature or another recomputable field before the consumer can check it.
+- The cursor state file is created with mode `0o600` at creation time.
