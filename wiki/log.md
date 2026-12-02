@@ -1,0 +1,19 @@
+# Log
+
+## [2026-12-01] ingest | Полный функциональный каталог и bootstrap reverse tunnel
+
+- Добавлены страницы `wiki/modules/` по темам и маршрутизации, сессиям/OpenCode, серверам/onboarding, мониторингу, stack/CLI, задачам/оркестрации, DevOps/квотам, аудио/STT/TTS и аудиокнигам.
+- Добавлены `wiki/docs/readme-and-commands.md`, `wiki/docs/contributing.md` и полное руководство `wiki/docs/local-opencode-reverse-tunnel.md` для локальной машины Windows/Linux, центрального хоста и подхвата сервера ботом.
+- Обновлены индекс, sidebar, общие страницы и регламент wiki; добавлена команда проверки `npm run check:wiki` и checker `scripts/check-wiki.mjs`.
+- Исправлены найденные при аудите сведения: OpenCode API default port `4096`, V2 API paths, SSH reverse-forward `permitlisten`, режим `tunnel` и исключение loopback URL из текущего remote monitor.
+
+## [2026-11-26] init | Инициализация структуры wiki проекта opencode-telegram-group-topics-bot
+
+- Создан каркас Docsify: `wiki/index.html`, `wiki/_sidebar.md`.
+- Зафиксирован источник рабочего снимка: коммит `f517aa89003ca17b6e76c0021f5db00a7e975e7e` (релиз v0.60.1), см. `wiki/raw/SOURCE-SNAPSHOT.md`.
+- Созданы базовые страницы ядра wiki:
+  - `wiki/overview.md` — обзор архитектуры, границы системы, ролевая модель тем Telegram, особенность классификатора loopback-мониторинга.
+  - `wiki/pipeline.md` — сквозной конвейер вызова от Telegram через OpenCode V2 API/SSE до пользователя и транспортная схема SSH reverse tunnel.
+  - `wiki/index.md` — полный каталог страниц wiki со сводками по каждому документу.
+  - `wiki/docs/wiki-maintenance.md` — руководство по сопровождению wiki, синтаксис frontmatter и викиссылок, валидатор `npm run check:wiki`.
+- Добавлен скрипт проверки `scripts/check-wiki.mjs` и npm-команда `check:wiki` без внешних зависимостей.

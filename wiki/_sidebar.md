@@ -1,0 +1,21 @@
+- [Обзор](overview.md)
+- [Сквозной конвейер](pipeline.md)
+- [Полный индекс](index.md)
+- Документация
+  - [README и команды](docs/readme-and-commands.md)
+  - [Разработка](docs/contributing.md)
+  - [Локальный OpenCode через SSH](docs/local-opencode-reverse-tunnel.md)
+  - [Сопровождение wiki](docs/wiki-maintenance.md)
+- Функциональные модули
+  - [Темы и маршрутизация](modules/topics-and-routing.md)
+  - [Сессии и OpenCode](modules/sessions-and-opencode.md)
+  - [Серверы и onboarding](modules/servers-and-onboarding.md)
+  - [Мониторинг серверов](modules/server-monitor.md)
+  - [Stack и CLI](modules/stack-and-cli.md)
+  - [Задачи и оркестрация](modules/tasks-and-orchestration.md)
+  - [DevOps и квоты](modules/devops-and-quotas.md)
+  - [Аудио и транскрибация](modules/audio-and-transcription.md)
+  - [Аудиокниги](modules/audiobook.md)
+- Журнал и источники
+  - [Журнал изменений](log.md)
+  - [Снимок источника](raw/SOURCE-SNAPSHOT.md)

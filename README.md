@@ -223,18 +223,63 @@ If you want the simpler path, use the upstream project.
 The bot supports multi-server routing and configurable local/remote stack management. Configuration has two deliberately separate owners:
 
 - `servers.json` owns the OpenCode server registry: API endpoints, credentials-by-environment-variable, SSH routing, stack-script paths, and confirmation policy.
-- `opencode-stack.services.conf` owns the services composed into each local stack and the commands used to run or inspect them.
+- `/var/opt/opencode-stack-scripts/opencode-stack.services.conf` owns local stack composition and commands. The supervisor is maintained separately from this bot repository.
 
 - For details on managing multiple environments, see [Multi-Server Setup Guide](docs/MULTI_SERVER.md) or the Russian guide [Руководство по multi-server плагину](docs/MULTI_SERVER_RU.md).
 - For details on stack composition, status, and named-service control, see [Stack Services Setup Guide](docs/STACK_CONFIG.md).
 
 ### `opencode-stack.sh` Environment
 
+On the production host, the stack helper and service inventory live in the separate `/var/opt/opencode-stack-scripts` repository; lifecycle commands must use that external helper, not a copy in this bot repository. Local status defaults to `/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf`; set `OPENCODE_STACK_SERVICES_CONFIG` to override it. Remote server stack paths remain configured per server.
+
 The stack helper sources `/etc/default/opencode-stack` when that file is readable. Set `OPENCODE_STACK_ENV_FILE` before invoking the helper to use a different file. Values supplied directly by the caller take precedence over values from the file, and file values take precedence over the helper's derived defaults. This applies to all configurable stack variables, including `LOG_DIR` and `STATE_DIR`.
 
 `OPENCODE_SERVER_PASSWORD` has no built-in password. It defaults to empty and must be set by the caller or stack env file for `start` and `supervisor`. Direct `status` calls also load the stack env file so authenticated OpenCode health checks can use the configured credential without displaying it.
 
-The helper then loads the colocated `opencode-stack.services.conf`. Set `OPENCODE_STACK_SERVICES_CONFIG` to use a different services file. Enable or disable services there with variables such as `OPENCODE_ENABLED`, `OPENCHAMBER_ENABLED`, `AGENTMEMORY_ENABLED`, `TELEGRAM_BOT_ENABLED`, `CLI_PROXY_ENABLED`, `REWIND_ENABLED`, and `CLI_TG_ENABLED`. `/status` and `opencode-stack.sh status --json` report only the services enabled by that inventory (the shell JSON also includes the supervisor).
+The external helper `/var/opt/opencode-stack-scripts/opencode-stack.sh` loads `/var/opt/opencode-stack-scripts/opencode-stack.services.conf`. Set `OPENCODE_STACK_SCRIPT` to that path when configuring local management; set `OPENCODE_STACK_SERVICES_CONFIG` to override its inventory. Do not invoke a bot-repository copy of the supervisor. On this production host, `opencode-stack.service` owns process supervision and launches the bot directly from `dist/index.js`; use the external helper's `restart-service ocv2-bot` to restart it without restarting `opencode-v2.service`. `/status` and the external helper's `status --json` report services from that inventory. Remote server entries retain their explicitly configured stack script paths.
+
+The service manager is being migrated to the separate `opencode-stack-scripts` repository. Its legacy `opencode-stack.sh` and `opencode-stack.services.conf` files remain in this repository for historical/remote-host compatibility; do not use them for local production process control.
+
+### Host Bot Service Lifecycle (deployment)
+
+On the production host, the authoritative bot process is the generic `ocv2-bot`
+process managed by the stack supervisor, not a standalone systemd bot unit. The
+service inventory is
+`/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf`; it sets
+marker `ocv2-bot`, PID file `/run/opencode-stack/ocv2-bot.pid`, working
+directory `/var/opt/multitreadsbot-ocv2`, and log
+`/var/log/opencode-stack/ocv2-bot.log`. The running supervisor is
+`opencode-stack.service` and its effective `ExecStart` is the external helper
+`/var/opt/opencode-stack-scripts/opencode-stack.sh supervisor`.
+
+Use the same explicit inventory for bot-only lifecycle operations:
+
+```bash
+export OPENCODE_STACK_SERVICES_CONFIG=/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf
+/var/opt/opencode-stack-scripts/opencode-stack.sh status --json
+/var/opt/opencode-stack-scripts/opencode-stack.sh start-service ocv2-bot
+/var/opt/opencode-stack-scripts/opencode-stack.sh stop-service ocv2-bot
+/var/opt/opencode-stack-scripts/opencode-stack.sh restart-service ocv2-bot
+```
+
+The helper reads `OPENCODE_STACK_SERVICES_CONFIG` before loading its services
+inventory. On this host that inventory is also explicitly set in the systemd
+drop-in for `opencode-stack.service`; passing it explicitly avoids accidentally
+using the script's colocated default inventory. `restart-service` schedules a
+detached worker, so verify completion rather than treating “restart scheduled”
+as success. Check the PID file, resolve `/proc/<pid>/cwd` to confirm the repo,
+inspect the bot log for startup/polling errors, and verify Telegram responds.
+The helper's plain `status` output describes its built-in services; use
+`status --json` with the production inventory to see generic `ocv2-bot` status.
+Do not use the bot repository's legacy `opencode-stack.sh`; it is not present on
+this host.
+
+`opencode-v2.service` is a separate systemd-owned OpenCode server. Although the
+bot may currently appear in that unit's cgroup, it is not the bot lifecycle
+owner; restarting OpenCode V2 can terminate the bot as a side effect. Do not
+restart that unit to deploy the bot. Do not start a second raw `npm start` or
+`node dist/index.js` process, or manually kill the bot: the supervisor may
+restart it and create competing Telegram polling clients (409 conflicts).
 
 ### Config Location
 

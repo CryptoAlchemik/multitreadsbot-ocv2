@@ -203,7 +203,7 @@ import {
   setRemoteServerAvailabilityRecoveryNotifier,
 } from "../server/availability-monitor.js";
 import { getStoredModel, selectModel } from "../model/manager.js";
-import { selectAgent } from "../agent/manager.js";
+import { getStoredAgent, selectAgent } from "../agent/manager.js";
 import type { ModelInfo } from "../model/types.js";
 import {
   DEFAULT_TOOL_OUTPUT_MODE,
@@ -219,6 +219,8 @@ import {
   persistAssistantChunkMessage,
   persistAssistantDeliveryCompletion,
   persistAssistantTtsMessage,
+  getPendingSessionSelection,
+  clearPendingSessionSelection,
   resolveToolOutputMode,
   type ToolOutputMode,
 } from "../settings/manager.js";
@@ -1694,6 +1696,37 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
             providerID: observation.providerID,
           });
           assistantRunState.setObservedAgent(route, observation.agent, sessionId);
+          if (sessionId === route.sessionId) {
+            const target = getTargetBySessionRoute(route);
+            if (target?.scopeKey) {
+              const pending = getPendingSessionSelection(target.scopeKey);
+              const isModelPending = Boolean(pending?.sessionId === route.sessionId && pending.model);
+              if (!isModelPending) {
+                const updatedModel: ModelInfo = {
+                  ...getStoredModel(target.scopeKey),
+                  modelID: observation.modelID,
+                  providerID: observation.providerID,
+                };
+                selectModel(updatedModel, target.scopeKey);
+                keyboardManager.updateModel(updatedModel, target.scopeKey);
+              } else {
+                const expected = getStoredModel(target.scopeKey);
+                if (
+                  observation.providerID === expected.providerID &&
+                  observation.modelID === expected.modelID
+                ) {
+                  clearPendingSessionSelection(target.scopeKey, route.sessionId, "model");
+                }
+              }
+              const isAgentPending = Boolean(pending?.sessionId === route.sessionId && pending.agent);
+              if (!isAgentPending) {
+                selectAgent(observation.agent, target.scopeKey);
+                keyboardManager.updateAgent(observation.agent, target.scopeKey);
+              } else if (observation.agent === getStoredAgent(target.scopeKey)) {
+                clearPendingSessionSelection(target.scopeKey, route.sessionId, "agent");
+              }
+            }
+          }
           break;
         case "step.ended":
           assistantRunState.observeStepEnded(route, {
@@ -1717,14 +1750,26 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
           if (sessionId === route.sessionId) {
             const target = getTargetBySessionRoute(route);
             if (target?.scopeKey) {
-              const currentModel = getStoredModel(target.scopeKey);
-              const updatedModel: ModelInfo = {
-                ...currentModel,
-                providerID: observation.providerID,
-                modelID: observation.modelID,
-              };
-              selectModel(updatedModel, target.scopeKey);
-              keyboardManager.updateModel(updatedModel, target.scopeKey);
+              const pending = getPendingSessionSelection(target.scopeKey);
+              const isModelPending = Boolean(pending?.sessionId === route.sessionId && pending.model);
+              if (!isModelPending) {
+                const currentModel = getStoredModel(target.scopeKey);
+                const updatedModel: ModelInfo = {
+                  ...currentModel,
+                  providerID: observation.providerID,
+                  modelID: observation.modelID,
+                };
+                selectModel(updatedModel, target.scopeKey);
+                keyboardManager.updateModel(updatedModel, target.scopeKey);
+              } else {
+                const expected = getStoredModel(target.scopeKey);
+                if (
+                  observation.providerID === expected.providerID &&
+                  observation.modelID === expected.modelID
+                ) {
+                  clearPendingSessionSelection(target.scopeKey, route.sessionId, "model");
+                }
+              }
             }
           }
           break;
@@ -1733,8 +1778,14 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
           if (sessionId === route.sessionId) {
             const target = getTargetBySessionRoute(route);
             if (target?.scopeKey) {
-              selectAgent(observation.agent, target.scopeKey);
-              keyboardManager.updateAgent(observation.agent, target.scopeKey);
+              const pending = getPendingSessionSelection(target.scopeKey);
+              const isAgentPending = Boolean(pending?.sessionId === route.sessionId && pending.agent);
+              if (!isAgentPending) {
+                selectAgent(observation.agent, target.scopeKey);
+                keyboardManager.updateAgent(observation.agent, target.scopeKey);
+              } else if (observation.agent === getStoredAgent(target.scopeKey)) {
+                clearPendingSessionSelection(target.scopeKey, route.sessionId, "agent");
+              }
             }
           }
           break;

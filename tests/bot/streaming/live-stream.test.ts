@@ -7,6 +7,23 @@ describe("bot/streaming/live-stream", () => {
     vi.useRealTimers();
   });
 
+  it("includes the reply keyboard on the existing initial assistant send", async () => {
+    vi.useFakeTimers();
+
+    const sendText = vi.fn().mockResolvedValue(100);
+    const editText = vi.fn().mockResolvedValue(undefined);
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", "Assistant start");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.updateAssistant("s1", "m1", "Assistant start and more");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(sendText).toHaveBeenCalledTimes(1);
+    expect(sendText).toHaveBeenCalledWith("s1", "Assistant start", "raw", true);
+    expect(editText).toHaveBeenCalledWith("s1", 100, "Assistant start and more", "raw", false);
+  });
+
   it("keeps assistant and service updates in one stream lane", async () => {
     vi.useFakeTimers();
 
@@ -22,7 +39,7 @@ describe("bot/streaming/live-stream", () => {
       "s1",
       "Assistant start\n\n⏳ bash npm test",
       "raw",
-      false,
+      true,
     );
     expect(editText).not.toHaveBeenCalled();
   });
@@ -54,8 +71,8 @@ describe("bot/streaming/live-stream", () => {
     await stream.updateAssistant("s1", "m1", "Before file\n\nAfter file");
     await vi.advanceTimersByTimeAsync(50);
 
-    expect(sendText).toHaveBeenNthCalledWith(1, "s1", "Before file", "raw", false);
-    expect(sendText).toHaveBeenNthCalledWith(2, "s1", "After file", "raw", false);
+    expect(sendText).toHaveBeenNthCalledWith(1, "s1", "Before file", "raw", true);
+    expect(sendText).toHaveBeenNthCalledWith(2, "s1", "After file", "raw", true);
   });
 
   it("does not replay the just-sealed assistant prefix after a file boundary", async () => {
@@ -81,14 +98,14 @@ describe("bot/streaming/live-stream", () => {
       "s1",
       "Cycle 1: first update to the file.",
       "raw",
-      false,
+      true,
     );
     expect(sendText).toHaveBeenNthCalledWith(
       2,
       "s1",
       "Cycle 2: second update to the file.",
       "raw",
-      false,
+      true,
     );
   });
 
@@ -106,8 +123,8 @@ describe("bot/streaming/live-stream", () => {
     await stream.updateAssistant("s1", "m1", "After question");
     await vi.advanceTimersByTimeAsync(50);
 
-    expect(sendText).toHaveBeenNthCalledWith(1, "s1", "Before question", "raw", false);
-    expect(sendText).toHaveBeenNthCalledWith(2, "s1", "After question", "raw", false);
+    expect(sendText).toHaveBeenNthCalledWith(1, "s1", "Before question", "raw", true);
+    expect(sendText).toHaveBeenNthCalledWith(2, "s1", "After question", "raw", true);
   });
 
   it("starts a new service stream after an assistant-only boundary break", async () => {
@@ -124,7 +141,7 @@ describe("bot/streaming/live-stream", () => {
     stream.replaceServiceByPrefix("s1", "__tool__:call-1", "⏳ bash npm test");
     await vi.advanceTimersByTimeAsync(50);
 
-    expect(sendText).toHaveBeenNthCalledWith(1, "s1", "Interim answer", "raw", false);
+    expect(sendText).toHaveBeenNthCalledWith(1, "s1", "Interim answer", "raw", true);
     expect(sendText).toHaveBeenNthCalledWith(2, "s1", "⏳ bash npm test", "raw", false);
     expect(editText).not.toHaveBeenCalled();
   });
@@ -143,7 +160,7 @@ describe("bot/streaming/live-stream", () => {
     await vi.advanceTimersByTimeAsync(50);
 
     expect(sendText).toHaveBeenNthCalledWith(1, "s1", "⏳ bash npm test", "raw", false);
-    expect(sendText).toHaveBeenNthCalledWith(2, "s1", "Small reply", "raw", false);
+    expect(sendText).toHaveBeenNthCalledWith(2, "s1", "Small reply", "raw", true);
     expect(editText).not.toHaveBeenCalled();
   });
 
@@ -467,8 +484,8 @@ describe("bot/streaming/live-stream", () => {
     await stream.updateAssistant(routeA, "m-a", "A edited");
     await vi.advanceTimersByTimeAsync(50);
 
-    expect(sendText).toHaveBeenNthCalledWith(1, routeA, "A first", "raw", false);
-    expect(sendText).toHaveBeenNthCalledWith(2, routeB, "B first", "raw", false);
+    expect(sendText).toHaveBeenNthCalledWith(1, routeA, "A first", "raw", true);
+    expect(sendText).toHaveBeenNthCalledWith(2, routeB, "B first", "raw", true);
     expect(editText).toHaveBeenCalledWith(routeA, 201, "A edited", "raw", false);
     expect(editText).not.toHaveBeenCalledWith(routeB, 202, expect.any(String), "raw", false);
     expect(

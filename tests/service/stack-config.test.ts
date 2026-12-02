@@ -81,4 +81,44 @@ describe("service/stack-config", () => {
 
     expect(config.services.map((service) => service.id)).toEqual(["opencode-rewind"]);
   });
+
+  it("defaults to the external stack services inventory", async () => {
+    delete process.env.OPENCODE_STACK_SERVICES_CONFIG;
+    delete process.env.OPENCODE_STACK_SCRIPT;
+    vi.resetModules();
+
+    const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
+    const config = await loadStackServicesConfig();
+
+    expect(config.services.map((service) => service.id)).toContain("agentmemory");
+  });
+
+  it("loads generic process and systemd services without duplicating built-ins", async () => {
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "stack-config-"));
+    const filePath = path.join(tempDir, "services.conf");
+    await fs.writeFile(filePath, [
+      'OPENCODE_ENABLED="0"',
+      'OPENCHAMBER_ENABLED="0"',
+      'CLI_PROXY_ENABLED="0"',
+      'TELEGRAM_BOT_ENABLED="0"',
+      'STACK_PROCESS_SERVICES="ocv2-bot hermes-agent"',
+      'OCV2_BOT_ENABLED="1"',
+      'OCV2_BOT_NAME="multitreadsbot-ocv2"',
+      'OCV2_BOT_MARKER="ocv2-bot"',
+      'HERMES_AGENT_ENABLED="1"',
+      'STACK_SYSTEMD_SERVICES="opencode-v2"',
+      'OPENCODE_V2_UNIT="opencode-v2.service"',
+    ].join("\n"));
+
+    const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
+    const config = await loadStackServicesConfig({ filePath });
+
+    expect(config.services.map((service) => service.id)).toEqual([
+      "ocv2-bot",
+      "hermes-agent",
+      "opencode-v2",
+    ]);
+    expect(config.services[0]).toMatchObject({ name: "multitreadsbot-ocv2", marker: "ocv2-bot" });
+    expect(config.services[2]).toMatchObject({ type: "systemd", systemdService: "opencode-v2.service" });
+  });
 });
