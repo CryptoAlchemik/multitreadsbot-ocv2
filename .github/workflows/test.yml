@@ -20,4 +20,5 @@ jobs:
       - run: npm run build
       - run: npm run lint
       - run: npx tsc --noEmit
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm test
