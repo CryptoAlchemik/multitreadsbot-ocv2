@@ -82,15 +82,26 @@ describe("service/stack-config", () => {
     expect(config.services.map((service) => service.id)).toEqual(["opencode-rewind"]);
   });
 
-  it("defaults to the external stack services inventory", async () => {
-    delete process.env.OPENCODE_STACK_SERVICES_CONFIG;
+  it("reads the default inventory from the services config environment override", async () => {
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "stack-config-"));
+    const filePath = path.join(tempDir, "opencode-stack.services.repo.conf");
+    await fs.writeFile(filePath, [
+      'OPENCODE_ENABLED="0"',
+      'OPENCHAMBER_ENABLED="0"',
+      'TELEGRAM_BOT_ENABLED="0"',
+      'CLI_PROXY_ENABLED="0"',
+      'CLI_TG_ENABLED="0"',
+      'AGENTMEMORY_ENABLED="1"',
+      'AGENTMEMORY_SYSTEMD_SERVICE="agentmemory.service"',
+    ].join("\n"));
+    process.env.OPENCODE_STACK_SERVICES_CONFIG = filePath;
     delete process.env.OPENCODE_STACK_SCRIPT;
     vi.resetModules();
 
     const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
     const config = await loadStackServicesConfig();
 
-    expect(config.services.map((service) => service.id)).toContain("agentmemory");
+    expect(config.services.map((service) => service.id)).toEqual(["agentmemory"]);
   });
 
   it("loads generic process and systemd services without duplicating built-ins", async () => {
