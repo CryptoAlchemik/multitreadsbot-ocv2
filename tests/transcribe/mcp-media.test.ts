@@ -18,7 +18,7 @@ import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA
 const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ path }) }) }] });
 const hasMkfifo = spawnSync("sh", ["-c", "command -v mkfifo"]).status === 0;
 // /tmp can be mounted nodev on some hosts; device nodes are created under the scratch directory instead.
-const deviceScratchParent = "/var/opt/opencode-scratch";
+const deviceScratchParent = tmpdir();
 const charDeviceSkipReason = (() => {
   if (spawnSync("sh", ["-c", "command -v mknod"]).status !== 0) return "mknod is not installed";
   if (process.getuid?.() !== 0) return "mknod for a character device requires root";
@@ -257,7 +257,7 @@ describe("downloadLargeMediaWithMcp", () => {
     const consume = vi.fn();
     await expect(downloadLargeMediaWithMcp(
       async () => ({ content: [{ type: "text", text: JSON.stringify({ result: { path: "/x/y.mp4" } }) }] }),
-      "-1", 42, consume, { downloadRoot: "/var/opt/opencode-scratch" }, { kind: "sync" },
+      "-1", 42, consume, { downloadRoot: tmpdir() }, { kind: "sync" },
     )).rejects.toThrow("download_media returned an invalid response");
     expect(consume).not.toHaveBeenCalled();
   });
