@@ -1,5 +1,6 @@
 import type { Context } from "grammy";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -666,31 +667,43 @@ describe("handleTranscribeMedia", () => {
   });
 
   it("uses the shared MCP artifact root by default for large media", async () => {
-    const ctx = createMediaContext({
-      audio: { file_id: "big-audio", file_size: 21 * 1024 * 1024, duration: 30 },
-    });
-    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, _consume, options) => {
-      return options.downloadRoot;
-    });
-    await handleTranscribeMedia(ctx, {
-      isSttConfigured: () => true,
-      supportsLargeMedia: async () => true,
-      downloadLargeMedia,
-      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
-      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
-      transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
-    });
+    const hostRoot = realpathSync(await mkdtemp(join(tmpdir(), "mcp-download-root-")));
+    const downloadRoot = join(hostRoot, "downloads");
+    await mkdir(downloadRoot);
+    vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", downloadRoot);
+    vi.resetModules();
+    try {
+      const { handleTranscribeMedia: handleWithEnvRoot } = await import("../../src/transcribe/handler.js");
+      const ctx = createMediaContext({
+        audio: { file_id: "big-audio", file_size: 21 * 1024 * 1024, duration: 30 },
+      });
+      const downloadLargeMedia = vi.fn(async (_call, _entity, _id, _consume, options) => {
+        return options.downloadRoot;
+      });
+      await handleWithEnvRoot(ctx, {
+        isSttConfigured: () => true,
+        supportsLargeMedia: async () => true,
+        downloadLargeMedia,
+        discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
+        readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
+        transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
+      });
 
-    expect(downloadLargeMedia).toHaveBeenCalledWith(
-      expect.any(Function),
-      "-100123",
-      7,
-      expect.any(Function),
-      expect.objectContaining({
-        downloadRoot: "/var/opt/.mcp/mcp-telegram/downloads",
-      }),
-      { kind: "legacy" },
-    );
+      expect(downloadLargeMedia).toHaveBeenCalledWith(
+        expect.any(Function),
+        "-100123",
+        7,
+        expect.any(Function),
+        expect.objectContaining({
+          downloadRoot,
+        }),
+        { kind: "legacy" },
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+      await rm(hostRoot, { recursive: true, force: true });
+    }
   });
 
   it("keeps Google duration limits for large audio before submitting STT", async () => {
