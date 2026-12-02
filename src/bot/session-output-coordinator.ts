@@ -326,6 +326,7 @@ export class SessionOutputCoordinator {
     this.pendingFinalDeliveries.clear();
     this.pendingAssistantCompletions.clear();
     this.activityVersions.clear();
+    this.finalDeliveryAttempts.clear();
     this.idleDeliveryCommitted.clear();
   }
 

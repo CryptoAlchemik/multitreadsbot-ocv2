@@ -308,14 +308,47 @@ describe("bot/session-output-coordinator", () => {
       .mockResolvedValueOnce(true)
       .mockResolvedValue(false);
     const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "First" });
     coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
     await vi.advanceTimersByTimeAsync(100);
+    expect(onFinalizeSession).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(100);
+    expect(onFinalizeSession).toHaveBeenCalledTimes(2);
 
+    // A successful delivery clears the first cycle's retry counter.
+    expect(onFinalizeSession).toHaveBeenNthCalledWith(2, "s1", "First");
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m2", text: "Second" });
     coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onFinalizeSession).toHaveBeenCalledTimes(3);
 
+    for (let attempt = 4; attempt <= 6; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(100);
+      expect(onFinalizeSession).toHaveBeenCalledTimes(attempt);
+    }
+    await vi.advanceTimersByTimeAsync(100);
     expect(onFinalizeSession).toHaveBeenCalledTimes(7);
+  });
+
+  it("resets retry attempts after clearing all coordinator state", async () => {
+    const onFinalizeSession = vi.fn().mockResolvedValue(false);
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "First" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onFinalizeSession).toHaveBeenCalledTimes(2);
+
+    coordinator.clearAll();
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m2", text: "Second" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onFinalizeSession).toHaveBeenCalledTimes(3);
+
+    for (let attempt = 4; attempt <= 7; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(100);
+      expect(onFinalizeSession).toHaveBeenCalledTimes(attempt);
+    }
   });
 
   it("flushes pending final delivery immediately for the next prompt", async () => {
