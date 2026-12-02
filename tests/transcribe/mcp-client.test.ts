@@ -4,6 +4,17 @@ import { afterEach, vi } from "vitest";
 import { describe, expect, it } from "vitest";
 import { callMcpTelegramMediaTool, callMcpTelegramTool, discoverMediaDownloadAdapter, discoverMediaDownloadAdapterFromEndpoint, mcpTelegramClient, supportsConfirmedLargeMedia } from "../../src/transcribe/mcp-client.js";
 
+vi.mock("../../src/config.js", () => ({
+  config: {
+    server: { logLevel: "info" },
+    opencode: { apiUrl: "http://localhost:4096", username: "", password: "" },
+    transcribe: {
+      mcpTelegramUrl: "http://127.0.0.1:8092/mcp",
+      mcpDownloadRoot: "/isolated/mcp-telegram/downloads",
+    },
+  },
+}));
+
 afterEach(() => vi.useRealTimers());
 
 describe("callMcpTelegramTool HTTP integration", () => {
