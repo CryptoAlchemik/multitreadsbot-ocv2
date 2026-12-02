@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.64.1] - 2026-12-02
 
+Commits: `4513416`, `1c719b9`, `0deccfc`, `110583b`, `cf48718`, `b986ae8`, `ee7791f`, `550697e`, `8e8fb1f`, `f775dc0`, `d0e1a6e`
+
 ### Added
 
 - Chigwell download_media contract support and MCP roots declaration for the media adapter
