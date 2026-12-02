@@ -9,6 +9,14 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.64.2] - 2026-12-02
+
+Commits: `ccb7983`, `6e6b55e`
+
+### Fixed
+
+- Show /activ_ses before /sessions in the Telegram command menu and help
+
 ## [0.64.1] - 2026-12-02
 
 Commits: `4513416`, `1c719b9`, `0deccfc`, `110583b`, `cf48718`, `b986ae8`, `ee7791f`, `550697e`, `8e8fb1f`, `f775dc0`, `d0e1a6e`
@@ -806,7 +814,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.2...HEAD
+[0.64.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.1...v0.64.2
 [0.64.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.1...v0.64.0
 [0.63.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.0...v0.63.1
