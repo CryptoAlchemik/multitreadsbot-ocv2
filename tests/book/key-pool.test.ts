@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -21,7 +22,7 @@ describe("loadGeminiKeyCatalog", () => {
   let dir: string;
 
   beforeEach(async () => {
-    dir = await mkdtemp(path.join(process.env.TMPDIR ?? "/var/opt/opencode-scratch", "gkp-"));
+    dir = await mkdtemp(path.join(process.env.TMPDIR ?? os.tmpdir(), "gkp-"));
     await chmod(dir, 0o700);
   });
 

@@ -11,6 +11,7 @@ import {
 } from "../../src/book/progress.js";
 import { handleBookCallback } from "../../src/book/callbacks.js";
 import { isBookFlowRunning } from "../../src/book/flow.js";
+import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
 vi.mock("../../src/book/flow.js", () => ({
   runBookFlow: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock("../../src/book/flow.js", () => ({
 
 import { releaseBookFlowReservation, reserveBookFlow, runBookFlow, runReservedBookFlow } from "../../src/book/flow.js";
 
-const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-final-retry-${process.pid}.json`;
+let statePath = "";
 
 function makeBook(finalAlbumPhase: "album_delivery_ambiguous" | "manual_album_retry_requested" = "album_delivery_ambiguous") {
   return {
@@ -57,7 +58,10 @@ function makeContext(): Context {
 }
 
 describe("final album retry durability", () => {
+  const scratchDir = useIsolatedScratchDir();
+
   beforeEach(() => {
+    statePath = `${scratchDir()}/book-final-retry-${process.pid}.json`;
     resetBookProgressState();
     vi.clearAllMocks();
     vi.mocked(reserveBookFlow).mockReturnValue(new AbortController());

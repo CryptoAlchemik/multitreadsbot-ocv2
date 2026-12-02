@@ -9,6 +9,7 @@ import { t } from "../../src/i18n/index.js";
 import fsSync from "node:fs";
 import path from "node:path";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../../src/tts/selection.js";
+import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
 vi.mock("../../src/book/samples.js", () => ({
   getSamplesStatus: vi.fn(),
@@ -30,6 +31,8 @@ vi.mock("../../src/book/flow.js", () => ({
 import { runBookFlow, abortBookFlow, reserveBookFlow, releaseBookFlowReservation, runReservedBookFlow, publishBookAlbums } from "../../src/book/flow.js";
 
 describe("book callbacks", () => {
+  const scratchDir = useIsolatedScratchDir();
+
   beforeEach(() => {
     resetBookProgressState();
     vi.mocked(reserveBookFlow).mockReturnValue(new AbortController());
@@ -543,7 +546,7 @@ describe("book callbacks", () => {
   });
 
   it("does not run a manual album retry unless its explicit request is durably recorded", async () => {
-    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-retry-callback-state-${process.pid}.json`;
+    const statePath = `${scratchDir()}/book-retry-callback-state-${process.pid}.json`;
     initBookProgressState(statePath);
     saveBook({
       id: "b-retry-ambiguous", chatId: 100, threadId: 200, userId: 42,
@@ -596,7 +599,7 @@ describe("book callbacks", () => {
   });
 
   it("offers explicit confirmation for an in-flight-only checkpoint after state reload", async () => {
-    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-merge-recovered-${process.pid}.json`;
+    const statePath = `${scratchDir()}/book-merge-recovered-${process.pid}.json`;
     initBookProgressState(statePath);
     const book = {
       id: "merge-reloaded", chatId: 100, threadId: 200, userId: 42,
@@ -665,7 +668,7 @@ describe("book callbacks", () => {
   });
 
   it("does not report a successful chapter merge as failed when its status message fails", async () => {
-    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-merge-status-${process.pid}.json`;
+    const statePath = `${scratchDir()}/book-merge-status-${process.pid}.json`;
     initBookProgressState(statePath);
     const book = {
       id: "merge-status-failure", chatId: 100, threadId: 200, userId: 42,
@@ -876,7 +879,7 @@ describe("book callbacks", () => {
   });
 
   it("persists translated chapter retry prompt message_id across store reload, accepts exact prompt id, and rejects wrong id/thread/user", async () => {
-    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-tr-retry-${process.pid}.json`;
+    const statePath = `${scratchDir()}/book-tr-retry-${process.pid}.json`;
     initBookProgressState(statePath);
     const book = {
       id: "b-tr-retry", chatId: 100, threadId: 200, userId: 42,
@@ -959,7 +962,7 @@ describe("book callbacks", () => {
   });
 
   it("stores prompt message_id in catch path when translation action encounters ambiguous send failure", async () => {
-    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-catch-retry-${process.pid}.json`;
+    const statePath = `${scratchDir()}/book-catch-retry-${process.pid}.json`;
     initBookProgressState(statePath);
     const book = {
       id: "b-catch-retry", chatId: 100, threadId: 200, userId: 42,
@@ -1031,7 +1034,7 @@ describe("book callbacks", () => {
   });
 
   it("preserves in-memory prompt message_id and ambiguous markers if persistence flush fails", async () => {
-    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-flush-fail-${process.pid}.json`;
+    const statePath = `${scratchDir()}/book-flush-fail-${process.pid}.json`;
     initBookProgressState(statePath);
     const book = {
       id: "b-flush-fail", chatId: 100, threadId: 200, userId: 42,
@@ -1083,7 +1086,7 @@ describe("book callbacks", () => {
   });
 
   it("allows full-book translationEnabled=true to confirm retry for failed/paused chapter without rejecting due to postVoicingTranslationEnabled", async () => {
-    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-full-retry-${process.pid}.json`;
+    const statePath = `${scratchDir()}/book-full-retry-${process.pid}.json`;
     initBookProgressState(statePath);
     const book = {
       id: "b-full-retry", chatId: 100, threadId: 200, userId: 42,
@@ -1138,7 +1141,7 @@ describe("book callbacks", () => {
   });
 
   it("persists translated album retry prompt message_id across reload and preserves ambiguity fields", async () => {
-    const statePath = `${process.env.OPENCODE_SCRATCH_DIR ?? "/var/opt/opencode-scratch"}/book-album-retry-${process.pid}.json`;
+    const statePath = `${scratchDir()}/book-album-retry-${process.pid}.json`;
     initBookProgressState(statePath);
     const book = {
       id: "b-album-retry", chatId: 100, threadId: 200, userId: 42,
