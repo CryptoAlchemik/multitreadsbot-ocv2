@@ -21,6 +21,7 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: mkdir -p "$RUNNER_TEMP/mcp-download-root"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm test
         env:
           MCP_TELEGRAM_DOWNLOAD_ROOT: ${{ runner.temp }}/mcp-download-root
