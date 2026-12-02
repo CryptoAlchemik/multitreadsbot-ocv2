@@ -26,6 +26,14 @@ describe("bot/commands/help", () => {
     }
   });
 
+  it("lists /activ_ses before /sessions in the command definitions", () => {
+    const names = getLocalizedBotCommands().map((item) => item.command);
+
+    expect(names).toContain("sessions");
+    expect(names.indexOf("activ_ses")).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf("activ_ses")).toBeLessThan(names.indexOf("sessions"));
+  });
+
   it("returns DM-specific help in private chat", async () => {
     const replyMock = vi.fn().mockResolvedValue(undefined);
     const ctx = {
