@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-02
+
+### Added
+
+- Recover assistant message delivery with retries and reconciliation
+
+### Fixed
+
+- Redact hook and delivery errors; test real background handlers
+
 ## [0.63.1] - 2026-12-01
 
 Commits: `81ac81a`, `5726ee0`, `41a35d8`
@@ -782,7 +792,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.0...HEAD
+[0.64.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.1...v0.64.0
 [0.63.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.0...v0.63.1
 [0.63.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.62.1...v0.63.0
 [0.62.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.62.0...v0.62.1
