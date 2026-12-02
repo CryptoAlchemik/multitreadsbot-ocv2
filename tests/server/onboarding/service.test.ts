@@ -1,13 +1,23 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CommandExecutor } from "../../../src/server/onboarding/executor.js";
 import type { OnboardingKitProvider } from "../../../src/server/onboarding/kit-provider.js";
 import { addServer } from "../../../src/server/onboarding/service.js";
 
-afterEach(() => {
+let identityDir = "";
+
+beforeEach(async () => {
+  identityDir = await fs.mkdtemp(path.join(os.tmpdir(), "server-onboarding-identity-"));
+  const identityPath = path.join(identityDir, "age-identity.txt");
+  await fs.writeFile(identityPath, "test-identity", "utf-8");
+  vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", identityPath);
+});
+
+afterEach(async () => {
   vi.unstubAllEnvs();
+  await fs.rm(identityDir, { recursive: true, force: true });
 });
 
 async function makeRestoreKit(dir: string, withFollowUpScript: boolean): Promise<string> {
