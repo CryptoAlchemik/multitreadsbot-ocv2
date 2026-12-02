@@ -18,7 +18,7 @@ import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA
 const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ path }) }) }] });
 const hasMkfifo = spawnSync("sh", ["-c", "command -v mkfifo"]).status === 0;
 // /tmp can be mounted nodev on some hosts; device nodes are created under the scratch directory instead.
-const deviceScratchParent = "/var/opt/opencode-scratch";
+const deviceScratchParent = tmpdir();
 const charDeviceSkipReason = (() => {
   if (spawnSync("sh", ["-c", "command -v mknod"]).status !== 0) return "mknod is not installed";
   if (process.getuid?.() !== 0) return "mknod for a character device requires root";
@@ -237,7 +237,7 @@ describe("downloadLargeMediaWithMcp", () => {
     ["server success text", "Media downloaded to /x/y.mp4."],
     ["server error text", "file too large"],
   ])("rejects %s without treating response text as a path", async (_label, text) => {
-    const root = await mkdtemp(join("/var/opt/opencode-scratch", "adapter-media-text-"));
+    const root = await mkdtemp(join(tmpdir(), "adapter-media-text-"));
     const embeddedPath = join(root, "y.mp4");
     await writeFile(embeddedPath, "must not be read");
     const consume = vi.fn();
@@ -257,13 +257,13 @@ describe("downloadLargeMediaWithMcp", () => {
     const consume = vi.fn();
     await expect(downloadLargeMediaWithMcp(
       async () => ({ content: [{ type: "text", text: JSON.stringify({ result: { path: "/x/y.mp4" } }) }] }),
-      "-1", 42, consume, { downloadRoot: "/var/opt/opencode-scratch" }, { kind: "sync" },
+      "-1", 42, consume, { downloadRoot: tmpdir() }, { kind: "sync" },
     )).rejects.toThrow("download_media returned an invalid response");
     expect(consume).not.toHaveBeenCalled();
   });
 
   it("rejects synchronous size metadata that disagrees with the opened file", async () => {
-    const root = await mkdtemp(join("/var/opt/opencode-scratch", "adapter-media-size-"));
+    const root = await mkdtemp(join(tmpdir(), "adapter-media-size-"));
     const filePath = join(root, "media.ogg");
     await writeFile(filePath, "audio");
     const consume = vi.fn();
