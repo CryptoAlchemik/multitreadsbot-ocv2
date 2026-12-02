@@ -80,6 +80,7 @@ interface SessionState {
   assistant: AssistantState;
   service: ServiceState;
   sealedReplaceableEntries: Map<string, string>;
+  terminal: boolean;
 }
 
 function renderEntries(entries: StreamEntry[]): string {
@@ -677,6 +678,7 @@ export class LiveStream {
         updates: [],
       },
       sealedReplaceableEntries: new Map(),
+      terminal: false,
     };
     this.states.set(routeKey, state);
     this.routes.set(routeKey, sessionRoute);
@@ -864,7 +866,7 @@ export class LiveStream {
   private async flushSessionState(sessionRoute: SessionRoute): Promise<void> {
     const routeKey = sessionRouteKey(sessionRoute);
     const state = this.states.get(routeKey);
-    if (!state) {
+    if (!state || state.terminal) {
       return;
     }
 
@@ -932,8 +934,46 @@ export class LiveStream {
 
           logger.warn("[LiveStream] Failed to edit stream message", { sessionRoute, error });
           if (isTelegramMessageNotEditableError(error)) {
-            state.messageId = null;
-            state.lastSentText = "";
+            const description =
+              error && typeof error === "object" ? Reflect.get(error, "description") : undefined;
+            if (typeof description === "string" && description.toLowerCase().includes("message to edit not found")) {
+              state.messageId = null;
+              state.lastSentText = "";
+            } else if (text.startsWith(state.lastSentText)) {
+              const previousText = state.lastSentText;
+              const suffix = text.slice(previousText.length);
+              if (!suffix) {
+                return;
+              }
+              try {
+                const messageId = await this.sendText(
+                  this.callbackSessionRoute(sessionRoute),
+                  suffix,
+                  "raw",
+                  true,
+                );
+                if (messageId !== null) {
+                  state.messageId = messageId;
+                  state.lastSentText = text;
+                }
+              } catch (sendError) {
+                logger.warn("[LiveStream] Failed to recover non-editable stream message", {
+                  sessionRoute,
+                  messageId: state.messageId,
+                  error: sendError,
+                });
+                state.terminal = true;
+                state.messageId = null;
+              }
+            } else {
+              logger.warn("[LiveStream] Cannot safely recover non-editable stream message", {
+                sessionRoute,
+                messageId: state.messageId,
+              });
+              state.lastSentText = "";
+              state.messageId = null;
+              state.terminal = true;
+            }
           }
         }
         return;
