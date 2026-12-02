@@ -83,8 +83,11 @@ describe("service/stack-config", () => {
   });
 
   it("defaults to the external stack services inventory", async () => {
-    delete process.env.OPENCODE_STACK_SERVICES_CONFIG;
-    delete process.env.OPENCODE_STACK_SCRIPT;
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "stack-inventory-"));
+    const inventoryPath = path.join(tempDir, "opencode-stack.services.conf");
+    await fs.writeFile(inventoryPath, 'AGENTMEMORY_ENABLED="1"\n');
+    vi.stubEnv("OPENCODE_STACK_SERVICES_CONFIG", "");
+    vi.stubEnv("OPENCODE_STACK_SCRIPT", path.join(tempDir, "opencode-stack.sh"));
     vi.resetModules();
 
     const { loadStackServicesConfig } = await import("../../src/service/stack-config.js");
