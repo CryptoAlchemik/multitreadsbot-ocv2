@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,9 +11,18 @@ const ffmpeg = process.env.FFMPEG_PATH || "ffmpeg";
 const ffprobe = process.env.FFPROBE_PATH || (ffmpeg.includes("/") ? ffmpeg.replace(/ffmpeg(?=\.exe?$)/, "ffprobe") : "ffprobe");
 const directory = await mkdtemp(join(tmpdir(), "transcribe-ffmpeg-integration-"));
 
+function isFfmpegAvailable(): boolean {
+  try {
+    execFileSync(ffmpeg, ["-version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 afterAll(async () => rm(directory, { recursive: true, force: true }));
 
-describe("ffmpeg audio extraction integration", () => {
+describe.skipIf(!isFfmpegAvailable())("ffmpeg audio extraction integration (requires ffmpeg binary)", () => {
   it("extracts the full audio track from generated video to bounded Ogg/Opus", async () => {
     const source = join(directory, "source.mp4");
     const destination = join(directory, "audio.ogg");
