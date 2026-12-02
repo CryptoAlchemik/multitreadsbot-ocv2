@@ -233,6 +233,52 @@ describe("downloadLargeMediaWithMcp", () => {
     }
   });
 
+  it.each([
+    ["server success text", "Media downloaded to /x/y.mp4."],
+    ["server error text", "file too large"],
+  ])("rejects %s without treating response text as a path", async (_label, text) => {
+    const root = await mkdtemp(join("/var/opt/opencode-scratch", "adapter-media-text-"));
+    const embeddedPath = join(root, "y.mp4");
+    await writeFile(embeddedPath, "must not be read");
+    const consume = vi.fn();
+    try {
+      await expect(downloadLargeMediaWithMcp(
+        async () => ({ content: [{ type: "text", text }] }),
+        "-1", 42, consume, { downloadRoot: root }, { kind: "sync" },
+      )).rejects.toMatchObject({ name: "McpMediaServerError", code: "download_failed" });
+      expect(consume).not.toHaveBeenCalled();
+      await expect(readFile(embeddedPath, "utf8")).resolves.toBe("must not be read");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a synchronous response whose result is not a string", async () => {
+    const consume = vi.fn();
+    await expect(downloadLargeMediaWithMcp(
+      async () => ({ content: [{ type: "text", text: JSON.stringify({ result: { path: "/x/y.mp4" } }) }] }),
+      "-1", 42, consume, { downloadRoot: "/var/opt/opencode-scratch" }, { kind: "sync" },
+    )).rejects.toThrow("download_media returned an invalid response");
+    expect(consume).not.toHaveBeenCalled();
+  });
+
+  it("rejects synchronous size metadata that disagrees with the opened file", async () => {
+    const root = await mkdtemp(join("/var/opt/opencode-scratch", "adapter-media-size-"));
+    const filePath = join(root, "media.ogg");
+    await writeFile(filePath, "audio");
+    const consume = vi.fn();
+    try {
+      await expect(downloadLargeMediaWithMcp(
+        async () => ({ content: [{ type: "text", text: JSON.stringify({ result: JSON.stringify({ path: filePath, size_bytes: 999 }) }) }] }),
+        "-1", 42, consume, { downloadRoot: root }, { kind: "sync" },
+      )).rejects.toThrow("download_media returned an invalid response");
+      expect(consume).not.toHaveBeenCalled();
+      await expect(readFile(filePath, "utf8")).resolves.toBe("audio");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("rejects a synchronous path outside the trusted root without consuming it", async () => {
     const root = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-root-"));
     const outside = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-outside-"));

@@ -318,11 +318,15 @@ async function copyVerifiedMedia(
   rootPath: string,
   maxBytes: number,
   afterSourceOpen?: (path: string) => Promise<void>,
+  expectedBytes?: number,
 ): Promise<{ readonly path: string; readonly directory: string }> {
   const { handle } = await trustedCompletePath(path, rootPath, maxBytes);
   const directory = await mkdtemp(join(tmpdir(), "bot-transcribe-"));
   const destination = join(directory, "media");
   try {
+    if (expectedBytes !== undefined && (await handle.stat()).size !== expectedBytes) {
+      throw new Error("download_media returned an invalid response");
+    }
     await afterSourceOpen?.(path);
     const output = await open(
       destination,
@@ -394,7 +398,13 @@ export async function downloadLargeMediaWithMcp<T>(
     if (result.isError) throw new Error("download_media failed");
     const text = result.content?.find((item) => item.type === "text")?.text;
     if (!text) throw new Error("download_media returned no result");
-    const payload = parseJson(text);
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      if (/^[{[\"\d-]/.test(text.trim())) throw new Error("MCP Telegram returned an invalid response");
+      throw new McpMediaServerError("download_failed");
+    }
     if (typeof payload !== "object" || payload === null || Array.isArray(payload) || !("result" in payload) || typeof payload.result !== "string") {
       throw new Error("download_media returned an invalid response");
     }
@@ -402,8 +412,14 @@ export async function downloadLargeMediaWithMcp<T>(
     if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata) || !("path" in metadata) || typeof metadata.path !== "string" || "error" in metadata || "error_code" in metadata) {
       throw new Error("download_media returned an invalid response");
     }
-    if ("size_bytes" in metadata && typeof metadata.size_bytes !== "number") throw new Error("download_media returned an invalid response");
-    const privateCopy = await copyVerifiedMedia(metadata.path, options.downloadRoot, acceptedMaximumBytes, options.afterSourceOpen);
+    if ("size_bytes" in metadata && (typeof metadata.size_bytes !== "number" || !Number.isSafeInteger(metadata.size_bytes) || metadata.size_bytes < 0)) throw new Error("download_media returned an invalid response");
+    const privateCopy = await copyVerifiedMedia(
+      metadata.path,
+      options.downloadRoot,
+      acceptedMaximumBytes,
+      options.afterSourceOpen,
+      "size_bytes" in metadata && typeof metadata.size_bytes === "number" ? metadata.size_bytes : undefined,
+    );
     try {
       return await consume(privateCopy.path);
     } finally {
