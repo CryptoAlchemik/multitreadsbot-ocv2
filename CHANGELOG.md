@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-02
+
+### Added
+
+- Chigwell download_media contract support and MCP roots declaration for the media adapter
+
+### Fixed
+
+- Reject ambiguous download_media responses; verify downloaded size via fstat
+
 ## [0.64.0] - 2026-12-02
 
 Commits: `c85d9c1`, `f5d0be0`, `1d4bd6b`, `8e208c3`, `369d202`, `e1c7f01`, `f71d926`, `b583d83`, `3d9fcf3`, `d73d09a`, `e30ebca`, `953220b`
@@ -794,7 +804,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.1...HEAD
+[0.64.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.1...v0.64.0
 [0.63.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.0...v0.63.1
 [0.63.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.62.1...v0.63.0
