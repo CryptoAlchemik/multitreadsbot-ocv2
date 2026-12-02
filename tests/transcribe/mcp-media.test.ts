@@ -237,7 +237,7 @@ describe("downloadLargeMediaWithMcp", () => {
     ["server success text", "Media downloaded to /x/y.mp4."],
     ["server error text", "file too large"],
   ])("rejects %s without treating response text as a path", async (_label, text) => {
-    const root = await mkdtemp(join("/var/opt/opencode-scratch", "adapter-media-text-"));
+    const root = await mkdtemp(join(tmpdir(), "adapter-media-text-"));
     const embeddedPath = join(root, "y.mp4");
     await writeFile(embeddedPath, "must not be read");
     const consume = vi.fn();
@@ -263,7 +263,7 @@ describe("downloadLargeMediaWithMcp", () => {
   });
 
   it("rejects synchronous size metadata that disagrees with the opened file", async () => {
-    const root = await mkdtemp(join("/var/opt/opencode-scratch", "adapter-media-size-"));
+    const root = await mkdtemp(join(tmpdir(), "adapter-media-size-"));
     const filePath = join(root, "media.ogg");
     await writeFile(filePath, "audio");
     const consume = vi.fn();
