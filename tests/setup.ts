@@ -1,6 +1,12 @@
 import { beforeEach, afterEach, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { ensureTestEnvironment } from "./helpers/test-environment.js";
 import { resetSingletonState } from "./helpers/reset-singleton-state.js";
+
+const downloadRoot = fs.mkdtempSync(path.join(os.tmpdir(), "bot-test-downloads-"));
+process.env.MCP_TELEGRAM_DOWNLOAD_ROOT = downloadRoot;
 
 ensureTestEnvironment();
 
@@ -16,4 +22,8 @@ afterEach(() => {
   vi.useRealTimers();
   ensureTestEnvironment();
   return resetSingletonState();
+});
+
+process.on("exit", () => {
+  fs.rmSync(downloadRoot, { recursive: true, force: true });
 });
