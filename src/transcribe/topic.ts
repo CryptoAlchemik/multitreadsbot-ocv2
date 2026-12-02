@@ -1,7 +1,4 @@
 import type { Context } from "grammy";
-import { keyboardManager } from "../keyboard/manager.js";
-import { getStoredModel, selectModel } from "../model/manager.js";
-import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
 import { TOPIC_COLORS } from "../topic/colors.js";
 import { getTranscribeSettings, setTranscribeTopic } from "../settings/manager.js";
 import { t } from "../i18n/index.js";
@@ -82,30 +79,10 @@ async function createAndPersistTopic(
   });
   const threadId = topic.message_thread_id;
   await setTranscribeTopic(chatId, threadId);
-  await initializeTopicKeyboard(api, chatId, threadId);
-  logger.info(`[Transcribe] Created transcription topic: chatId=${chatId}, threadId=${threadId}`);
-  return { chatId, threadId };
-}
-
-/**
- * Prepares the topic's reply keyboard state. Model selection is stored explicitly so that
- * the variant buttons (`setCurrentVariant`) have a model record to update.
- */
-async function initializeTopicKeyboard(
-  api: Context["api"],
-  chatId: number,
-  threadId: number,
-): Promise<void> {
-  const scopeKey = createScopeKeyFromParams({
-    chatId,
-    threadId,
-    context: SCOPE_CONTEXT.GROUP_TOPIC,
-  });
-  keyboardManager.initialize(api, chatId, scopeKey);
-  selectModel(getStoredModel(scopeKey), scopeKey);
   await api.sendMessage(chatId, t("transcribe.topic_created"), {
     message_thread_id: threadId,
     parse_mode: "HTML",
-    reply_markup: keyboardManager.getKeyboard(scopeKey),
   });
+  logger.info(`[Transcribe] Created transcription topic: chatId=${chatId}, threadId=${threadId}`);
+  return { chatId, threadId };
 }

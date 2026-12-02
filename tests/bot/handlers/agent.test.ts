@@ -24,6 +24,7 @@ const mocked = vi.hoisted(() => ({
   getScopeKeyFromContextMock: vi.fn(),
   getScopeFromContextMock: vi.fn(),
   getScopeFromKeyMock: vi.fn(),
+  getCurrentSessionMock: vi.fn(),
   getThreadSendOptionsMock: vi.fn(),
   tMock: vi.fn(),
 }));
@@ -33,6 +34,12 @@ vi.mock("../../../src/agent/manager.js", () => ({
   getAvailableAgents: mocked.getAvailableAgentsMock,
   fetchCurrentAgent: mocked.fetchCurrentAgentMock,
   resolveProjectAgent: mocked.resolveProjectAgentMock,
+}));
+
+vi.mock("../../../src/settings/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/settings/manager.js")>()),
+  getCurrentSession: mocked.getCurrentSessionMock,
+  markPendingSessionSelection: vi.fn(),
 }));
 
 vi.mock("../../../src/agent/types.js", () => ({
@@ -138,6 +145,7 @@ describe("bot/handlers/agent", () => {
     mocked.keyboardGetStateMock.mockReset();
     mocked.getScopeKeyFromContextMock.mockReset();
     mocked.getScopeFromContextMock.mockReset();
+    mocked.getCurrentSessionMock.mockReset();
     mocked.getScopeFromKeyMock.mockReset();
     mocked.getThreadSendOptionsMock.mockReset();
     mocked.tMock.mockReset();

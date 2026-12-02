@@ -6,7 +6,7 @@ import type {
   ServerOnboardingDefaultsInput,
 } from "./types.js";
 
-const DEFAULT_STACK_SCRIPT = "/var/opt/opencode-telegram-group-topics-bot/opencode-stack.sh";
+const DEFAULT_STACK_SCRIPT = "/var/opt/opencode-stack-scripts/opencode-stack.sh";
 const PROTECTED_REMOTE_ACTIONS = ["prompt", "stop", "restart", "service"] as const;
 
 export function parseServerIp(value: string): ServerIp | null {

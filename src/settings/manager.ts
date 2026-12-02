@@ -115,6 +115,11 @@ export interface ScopeState {
   session?: SessionInfo;
   agent?: string;
   model?: ModelInfo;
+  pendingSessionSelection?: {
+    sessionId: string;
+    model?: boolean;
+    agent?: boolean;
+  };
   pinnedMessageId?: number;
   ttsEnabled?: boolean;
   ttsSelection?: TtsSelection;
@@ -971,6 +976,15 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
       : undefined;
   const agent = typeof value.agent === "string" ? value.agent : undefined;
   const model = sanitizeModelInfo(value.model);
+  const pendingSessionValue = value.pendingSessionSelection;
+  const pendingSessionSelection =
+    isObject(pendingSessionValue) && typeof pendingSessionValue.sessionId === "string"
+      ? {
+          sessionId: pendingSessionValue.sessionId,
+          ...(pendingSessionValue.model === true ? { model: true } : {}),
+          ...(pendingSessionValue.agent === true ? { agent: true } : {}),
+        }
+      : undefined;
   const pinnedMessageId =
     typeof value.pinnedMessageId === "number" ? value.pinnedMessageId : undefined;
   const ttsEnabled = typeof value.ttsEnabled === "boolean" ? value.ttsEnabled : undefined;
@@ -984,6 +998,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
     !selectedServerId &&
     !agent &&
     !model &&
+    !pendingSessionSelection &&
     pinnedMessageId === undefined &&
     ttsEnabled === undefined &&
     !ttsSelection &&
@@ -999,6 +1014,7 @@ function sanitizeScopeState(value: unknown): ScopeState | undefined {
     session,
     agent,
     model,
+    pendingSessionSelection,
     pinnedMessageId,
     ttsEnabled,
     ttsSelection,
@@ -1379,6 +1395,7 @@ function isEmptyScopeState(state: ScopeState | TopicScopeState | undefined): boo
     state.session === undefined &&
     state.agent === undefined &&
     state.model === undefined &&
+    state.pendingSessionSelection === undefined &&
     state.pinnedMessageId === undefined &&
     state.ttsEnabled === undefined &&
     state.ttsSelection === undefined &&
@@ -1797,6 +1814,24 @@ export function getCurrentProject(scopeKey: string = GLOBAL_SCOPE_KEY): ProjectI
   return project ? cloneProjectInfo(project) : undefined;
 }
 
+function currentSettingsForScope(scopeKey: string): ScopeState | undefined {
+  const normalizedScopeKey = normalizeScopeKey(scopeKey);
+  if (normalizedScopeKey === GLOBAL_SCOPE_KEY) {
+    return currentSettings.global;
+  }
+  const parsed = parseScopeKey(normalizedScopeKey);
+  if (!parsed) {
+    return undefined;
+  }
+  if (parsed.context === SCOPE_CONTEXT.DM) {
+    return currentSettings.dmScopes?.[String(parsed.chatId)];
+  }
+  const group = currentSettings.groups?.[String(parsed.chatId)];
+  return parsed.threadId === undefined
+    ? group?.general
+    : group?.topics?.[String(parsed.threadId)];
+}
+
 export function setCurrentProject(
   projectInfo: ProjectInfo,
   scopeKey: string = GLOBAL_SCOPE_KEY,
@@ -1854,10 +1889,14 @@ export function setCurrentSession(
   sessionInfo: SessionInfo,
   scopeKey: string = GLOBAL_SCOPE_KEY,
 ): void {
+  if (getCurrentSession(scopeKey)?.id !== sessionInfo.id) {
+    updateScopeState(scopeKey, "pendingSessionSelection", undefined);
+  }
   updateScopeState(scopeKey, "session", cloneSessionInfo(sessionInfo));
 }
 
 export function clearSession(scopeKey: string = GLOBAL_SCOPE_KEY): void {
+  updateScopeState(scopeKey, "pendingSessionSelection", undefined);
   updateScopeState(scopeKey, "session", undefined);
 }
 
@@ -1910,6 +1949,50 @@ export function setCurrentModel(modelInfo: ModelInfo, scopeKey: string = GLOBAL_
 
 export function clearCurrentModel(scopeKey: string = GLOBAL_SCOPE_KEY): void {
   updateScopeState(scopeKey, "model", undefined);
+}
+
+export function getPendingSessionSelection(
+  scopeKey: string,
+): ScopeState["pendingSessionSelection"] | undefined {
+  return currentSettingsForScope(scopeKey)?.pendingSessionSelection;
+}
+
+export function markPendingSessionSelection(
+  scopeKey: string,
+  sessionId: string,
+  field: "model" | "agent",
+): void {
+  const pending = getPendingSessionSelection(scopeKey);
+  const session = getCurrentSession(scopeKey);
+  if (session && session.id !== sessionId) {
+    return;
+  }
+  updateScopeState(scopeKey, "pendingSessionSelection", {
+    sessionId,
+    ...(pending?.sessionId === sessionId ? pending : {}),
+    [field]: true,
+  });
+}
+
+export function clearPendingSessionSelection(
+  scopeKey: string,
+  sessionId: string,
+  field?: "model" | "agent",
+): void {
+  const pending = getPendingSessionSelection(scopeKey);
+  if (pending?.sessionId !== sessionId) {
+    return;
+  }
+  if (!field) {
+    updateScopeState(scopeKey, "pendingSessionSelection", undefined);
+    return;
+  }
+  const remaining = { ...pending, [field]: undefined };
+  if (!remaining.model && !remaining.agent) {
+    updateScopeState(scopeKey, "pendingSessionSelection", undefined);
+  } else {
+    updateScopeState(scopeKey, "pendingSessionSelection", remaining);
+  }
 }
 
 export function getScopedPinnedMessageId(scopeKey: string): number | undefined {

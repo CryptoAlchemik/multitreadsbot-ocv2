@@ -11,11 +11,14 @@ import {
   setCurrentProject,
   type ProjectInfo,
   type SessionInfo,
+  getPendingSessionSelection,
+  clearPendingSessionSelection,
 } from "../../settings/manager.js";
 import { getProjectByWorktree } from "../../project/manager.js";
 import { isTtsEnabled } from "../../settings/manager.js";
-import { getStoredAgent, resolveProjectAgent } from "../../agent/manager.js";
-import { getStoredModel } from "../../model/manager.js";
+import { getStoredAgent, resolveProjectAgent, selectAgent } from "../../agent/manager.js";
+import { getStoredModel, selectModel } from "../../model/manager.js";
+import type { ModelInfo } from "../../model/types.js";
 import { formatVariantForButton } from "../../variant/manager.js";
 import { createMainKeyboard, getMainKeyboardOptionsForScope } from "../utils/keyboard.js";
 import { keyboardManager } from "../../keyboard/manager.js";
@@ -383,12 +386,33 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
     task: async () => {
       const { client } = await getClientForServer(request.sessionRoute.serverId);
       const { agent, model, variant, ...promptInput } = request.promptOptions;
+      const scopeKey = request.scopeKey;
+      const pendingSelection = scopeKey ? getPendingSessionSelection(scopeKey) : undefined;
+      const hasPendingChoice = pendingSelection?.sessionId === promptInput.sessionID;
+      const pendingModel = pendingSelection?.model && scopeKey ? getStoredModel(scopeKey) : undefined;
+      const pendingAgent = pendingSelection?.agent && scopeKey ? getStoredAgent(scopeKey) : undefined;
+      const selection = hasPendingChoice
+        ? {
+            agent: pendingAgent ?? agent,
+            providerID: pendingModel?.providerID ?? model?.providerID,
+            modelID: pendingModel?.modelID ?? model?.modelID,
+            variant: pendingModel?.variant ?? variant,
+          }
+        : { agent, providerID: model?.providerID, modelID: model?.modelID, variant };
       await applySessionSelection(client, promptInput.sessionID, {
-        agent,
-        providerID: model?.providerID,
-        modelID: model?.modelID,
-        variant,
+        ...selection,
       });
+      if (hasPendingChoice && scopeKey) {
+        const latestPending = getPendingSessionSelection(scopeKey);
+        if (latestPending?.sessionId === promptInput.sessionID) {
+          if (pendingModel && model?.modelID === pendingModel.modelID && model.providerID === pendingModel.providerID) {
+            clearPendingSessionSelection(scopeKey, promptInput.sessionID, "model");
+          }
+          if (pendingAgent && agent === pendingAgent) {
+            clearPendingSessionSelection(scopeKey, promptInput.sessionID, "agent");
+          }
+        }
+      }
       if (request.scopeKey) {
         await syncSessionOrchestrationForScope(
           client,
@@ -409,7 +433,9 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
       startAssistantRun(request.sessionRoute, { agent, model });
       return client.session.prompt(promptInput);
     },
-    onSuccess: () => logger.info("[Bot] session.prompt accepted"),
+    onSuccess: () => {
+      logger.info("[Bot] session.prompt accepted");
+    },
     onError: (error) => {
       if (error instanceof BeforeDispatchError) {
         logger.error("[Bot] Prompt not sent: beforeDispatch hook failed", {
@@ -582,30 +608,93 @@ function resetMismatchedSessionContextForScope(scopeKey: string): void {
   clearSession(scopeKey);
 }
 
-async function syncTopicSessionDirectory(
+export async function syncTopicSessionState(
   scopeKey: string,
   storedSession: SessionInfo,
-): Promise<{ session: SessionInfo; project: ProjectInfo } | null> {
+): Promise<{
+  session: SessionInfo;
+  project?: ProjectInfo;
+  model: ModelInfo | null;
+  agent: string | null;
+} | null> {
   const serverId = storedSession.serverId ?? "default";
   try {
     const { client } = await getClientForServer(serverId);
     const remote = await client.session.get({ sessionID: storedSession.id });
-    const actualDirectory = remote.location?.directory;
-    if (!actualDirectory || actualDirectory === storedSession.directory) {
-      return null;
+    const pending = getPendingSessionSelection(scopeKey);
+    const pendingForSession = pending?.sessionId === storedSession.id ? pending : undefined;
+    const remoteModel: ModelInfo | undefined =
+      remote.model?.id && remote.model.providerID
+        ? {
+            providerID: remote.model.providerID,
+            modelID: remote.model.id,
+            variant: remote.model.variant ?? "default",
+          }
+        : undefined;
+    const agent = remote.agent || undefined;
+    if (pending && !pendingForSession) {
+      clearPendingSessionSelection(scopeKey, pending.sessionId);
+    }
+    const effectiveModel = pendingForSession?.model ? getStoredModel(scopeKey) : remoteModel;
+    const effectiveAgent = pendingForSession?.agent ? getStoredAgent(scopeKey) : agent;
+    const storedModel = getStoredModel(scopeKey);
+    if (
+      pendingForSession?.model &&
+      remoteModel?.providerID === storedModel.providerID &&
+      remoteModel.modelID === storedModel.modelID &&
+      remoteModel.variant === (storedModel.variant ?? "default")
+    ) {
+      clearPendingSessionSelection(scopeKey, storedSession.id, "model");
+    }
+    if (pendingForSession?.agent && agent === getStoredAgent(scopeKey)) {
+      clearPendingSessionSelection(scopeKey, storedSession.id, "agent");
+    }
+    if (effectiveModel) {
+      const currentModel = getStoredModel(scopeKey);
+      const updatedModel: ModelInfo = {
+        ...currentModel,
+        providerID: effectiveModel.providerID,
+        modelID: effectiveModel.modelID,
+        variant: effectiveModel.variant ?? "default",
+      };
+      if (!pendingForSession?.model) {
+        selectModel(updatedModel, scopeKey);
+      }
+      keyboardManager.updateModel(updatedModel, scopeKey);
+    }
+    if (effectiveAgent) {
+      if (!pendingForSession?.agent) {
+        selectAgent(effectiveAgent, scopeKey);
+      }
+      keyboardManager.updateAgent(effectiveAgent, scopeKey);
     }
 
-    logger.warn(
-      `[Bot] Session directory changed in OpenCode: session=${storedSession.id}, stored=${storedSession.directory}, actual=${actualDirectory}. Syncing topic scope.`,
-    );
-    const project = await getProjectByWorktree(actualDirectory, client, serverId);
-    const session = { ...storedSession, directory: actualDirectory };
-    setCurrentProject(project, scopeKey);
-    setCurrentSession(session, scopeKey);
-    updateTopicBindingProjectByScopeKey(scopeKey, project.id, project.worktree);
-    return { session, project: getCurrentProject(scopeKey) ?? project };
+    const actualDirectory = remote.location?.directory;
+    const directoryChanged = Boolean(actualDirectory && actualDirectory !== storedSession.directory);
+    const project = directoryChanged
+      ? await getProjectByWorktree(actualDirectory, client, serverId)
+      : getCurrentProject(scopeKey);
+    const session =
+      directoryChanged && actualDirectory
+        ? { ...storedSession, directory: actualDirectory }
+        : storedSession;
+    if (directoryChanged && actualDirectory && project) {
+      logger.warn(
+        `[Bot] Session directory changed in OpenCode: session=${storedSession.id}, stored=${storedSession.directory}, actual=${actualDirectory}. Syncing topic scope.`,
+      );
+      setCurrentProject(project, scopeKey);
+      setCurrentSession(session, scopeKey);
+      updateTopicBindingProjectByScopeKey(scopeKey, project.id, project.worktree);
+    }
+    const projectForScope = getCurrentProject(scopeKey) ?? project;
+    return {
+      session,
+      ...(projectForScope ? { project: projectForScope } : {}),
+      model: effectiveModel ?? remoteModel ?? null,
+      agent: effectiveAgent ?? null,
+    };
   } catch (err) {
-    logger.warn(`[Bot] Could not sync session directory: session=${storedSession.id}`, err);
+    logger.warn(`[Bot] Could not sync session state: session=${storedSession.id}`, err);
     return null;
   }
 }
@@ -684,6 +773,8 @@ export async function processUserPrompt(
   keyboardManager.initialize(bot.api, ctx.chat!.id, scopeKey);
 
   let currentSession = getCurrentSession(scopeKey);
+  let remoteModelOverride: { providerID: string; modelID: string } | undefined;
+  let remoteAgentOverride: string | undefined;
 
   if (scope?.context === SCOPE_CONTEXT.GROUP_TOPIC && !getTopicBindingByScopeKey(scopeKey)) {
     await ctx.reply(t(BOT_I18N_KEY.TOPIC_UNBOUND), getThreadSendOptions(scope.threadId));
@@ -691,9 +782,15 @@ export async function processUserPrompt(
   }
 
   if (currentSession && scope?.context === SCOPE_CONTEXT.GROUP_TOPIC) {
-    const synced = await syncTopicSessionDirectory(scopeKey, currentSession);
-    if (synced) {
-      currentSession = synced.session;
+    const synced = await syncTopicSessionState(scopeKey, currentSession);
+    if (!synced) {
+      await ctx.reply(t("error.generic"), getThreadSendOptions(scope.threadId));
+      return false;
+    }
+    remoteModelOverride = synced.model ?? undefined;
+    remoteAgentOverride = synced.agent ?? undefined;
+    currentSession = synced.session;
+    if (synced.project) {
       currentProject = synced.project;
     }
   }
@@ -759,8 +856,11 @@ export async function processUserPrompt(
       await pinnedMessageManager.refreshContextLimit(scopeKey);
     }
 
-    const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
-    const currentModel = getStoredModel(scopeKey);
+    const currentAgent =
+      remoteAgentOverride ?? (await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey));
+    const currentModel = remoteModelOverride
+      ? { ...getStoredModel(scopeKey), ...remoteModelOverride }
+      : getStoredModel(scopeKey);
     const contextInfo =
       (usePinned ? pinnedMessageManager.getContextInfo(scopeKey) : null) ??
       keyboardManager.getContextInfo(scopeKey) ??
@@ -844,8 +944,11 @@ export async function processUserPrompt(
     sessionRoute.serverId,
   );
   if (sessionIsBusy) {
-    const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
-    const storedModel = getStoredModel(scopeKey);
+    const currentAgent =
+      remoteAgentOverride ?? (await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey));
+    const storedModel = remoteModelOverride
+      ? { ...getStoredModel(scopeKey), ...remoteModelOverride }
+      : getStoredModel(scopeKey);
     resetLastCommandCursors(scopeKey, activeSession.id);
     const queuedRequest = buildPromptRequest(
       activeSession,
@@ -883,8 +986,11 @@ export async function processUserPrompt(
   }
 
   try {
-    const currentAgent = await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey);
-    const storedModel = getStoredModel(scopeKey);
+    const currentAgent =
+      remoteAgentOverride ?? (await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey));
+    const storedModel = remoteModelOverride
+      ? { ...getStoredModel(scopeKey), ...remoteModelOverride }
+      : getStoredModel(scopeKey);
     if (prepareSessionForPrompt) {
       await prepareSessionForPrompt({
         ...sessionRoute,
