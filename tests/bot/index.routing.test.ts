@@ -1,6 +1,6 @@
 import { GrammyError } from "grammy";
 import type { Update, UserFromGetMe } from "grammy/types";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantRunState, assistantRunState } from "../../src/bot/assistant-run-state.js";
 import { persistDeliveryOrigin } from "../../src/settings/manager.js";
 import { t } from "../../src/i18n/index.js";
@@ -31,6 +31,7 @@ const mocked = vi.hoisted(() => ({
   ttsResponse: vi.fn(),
   sendMessage: vi.fn(),
   streamedMessageIds: [] as number[],
+  finalizeError: null as unknown,
 }));
 
 const importOriginalSafeBackgroundTask = async () => {
@@ -47,6 +48,7 @@ vi.mock("../../src/bot/streaming/live-stream.js", () => ({
     }
 
     async finalizeCurrentMessage(): Promise<boolean> {
+      if (mocked.finalizeError !== null) throw mocked.finalizeError;
       const finalized = mocked.streamedMessageIds.length > 0;
       mocked.streamedMessageIds = [];
       return finalized;
@@ -304,6 +306,10 @@ function expectNoPromptHandlerWasCalled(): void {
 }
 
 describe("bot prompt routing", () => {
+  afterEach(() => {
+    mocked.finalizeError = null;
+  });
+
   beforeAll(async () => {
     await import("../../src/bot/index.js");
   }, 60_000);
@@ -311,6 +317,8 @@ describe("bot prompt routing", () => {
   beforeEach(() => {
     mocked.ttsResponse.mockReset();
     mocked.ttsResponse.mockResolvedValue(false);
+    mocked.streamedMessageIds = [];
+    mocked.finalizeError = null;
     mocked.getClientForServer.mockReset();
     mocked.getClientForServer.mockResolvedValue({ client: {} });
     mocked.handleRemoteSeInput.mockResolvedValue(false);
@@ -459,6 +467,75 @@ describe("assistant run metadata routing", () => {
     await __testing.deliverAssistantCompletion(route, "Streamed answer", "assistant-stream-message-id");
 
     expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-stream-message-id")?.telegramMessageIds).toEqual([101]);
+  });
+
+  it("sends and persists one full completion when the existing stream message cannot be edited", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { getAssistantDeliveries } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "stale-stream-edit" };
+    const messageId = "assistant-stale-stream-edit";
+    await persistDeliveryOrigin({ ...route, chatId: 55, threadId: null });
+    mocked.streamedMessageIds = [101];
+    mocked.finalizeError = Object.assign(new Error("Bad Request: message can't be edited"), {
+      error_code: 400,
+      description: "Bad Request: message can't be edited",
+    });
+    const bot = await createTestBot();
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 202 });
+    bot.api.config.use(async (_prev, method, payload) => {
+      if (method === "sendMessage") {
+        sendMessage(payload);
+        return { ok: true, result: { message_id: 202 } } as never;
+      }
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+
+    await __testing.deliverAssistantCompletion(route, "Full completion", messageId);
+    await __testing.deliverAssistantCompletion(route, "Full completion", messageId);
+
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ chat_id: 55, text: "Full completion" }));
+    expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === messageId)).toMatchObject({
+      status: "delivered",
+      telegramMessageIds: [202],
+    });
+  });
+
+  it("treats a permanent failure of the full fallback send as terminal", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const route = { serverId: "unknown-server", sessionId: "stale-stream-fallback-fails" };
+    await persistDeliveryOrigin({ ...route, chatId: 55, threadId: null });
+    mocked.streamedMessageIds = [101];
+    mocked.finalizeError = Object.assign(new Error("Bad Request: message can't be edited"), {
+      error_code: 400,
+      description: "Bad Request: message can't be edited",
+    });
+    const bot = await createTestBot();
+    const sendMessage = vi.fn();
+    bot.api.config.use(async (_prev, method) => {
+      if (method === "sendMessage") {
+        sendMessage();
+        throw new GrammyError(
+          "Telegram request failed",
+          { ok: false, error_code: 400, description: "Bad Request: message can't be edited" },
+          "sendMessage",
+          { chat_id: 55, text: "Full completion" },
+        );
+      }
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+    __testing.sessionOutputCoordinator.dispatch({
+      kind: "assistant_complete",
+      sessionRoute: route,
+      sessionId: route.sessionId,
+      messageId: "assistant-stale-stream-fallback-fails",
+      text: "Full completion",
+    });
+
+    await expect(__testing.finalizeSessionDelivery(route, "Full completion")).resolves.toBe(true);
+    expect(sendMessage).toHaveBeenCalledOnce();
   });
 
   it("does not resend a text chunk after recovery restores an exhausted attempt budget", async () => {
