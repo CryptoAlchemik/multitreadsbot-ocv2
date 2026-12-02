@@ -22,7 +22,6 @@ const mocked = vi.hoisted(() => ({
   getClientForServer: vi.fn(),
   subscribeToServerEvents: vi.fn(),
   safeBackgroundTaskMock: vi.fn(),
-  safeBackgroundTaskMock: vi.fn(),
   getStoredModel: vi.fn(),
   downloadTelegramFile: vi.fn(),
   handleTranscribeMedia: vi.fn(),
@@ -166,11 +165,6 @@ vi.mock("../../src/bot/utils/send-tts-response.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../src/bot/utils/send-tts-response.js")>(),
   sendTtsResponseForSession: mocked.ttsResponse,
 }));
-
-vi.mock("../../src/utils/safe-background-task.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/utils/safe-background-task.js")>();
-  return { ...actual, safeBackgroundTask: mocked.safeBackgroundTaskMock };
-});
 
 vi.mock("../../src/utils/safe-background-task.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/utils/safe-background-task.js")>();
@@ -705,35 +699,67 @@ describe("assistant run metadata routing", () => {
   it("does not raw-log errors from delivery reconciliation background tasks", async () => {
     const { __testing } = await import("../../src/bot/index.js");
     const { logger } = await import("../../src/utils/logger.js");
-    const { safeBackgroundTask } = await vi.importActual<typeof import("../../src/utils/safe-background-task.js")>("../../src/utils/safe-background-task.js");
     const route = { serverId: "unknown-server", sessionId: "reconcile-secret" };
     await persistDeliveryOrigin({ ...route, chatId: 55, threadId: null });
     const bot = await createTestBot();
     __testing.bindBotInstance(bot);
-    mocked.getClientForServer.mockRejectedValueOnce(new Error("request payload SECRET_RECONCILE"));
-    mocked.subscribeToServerEvents.mockReset();
-    mocked.subscribeToServerEvents.mockResolvedValue(undefined);
-    mocked.subscribeToServerEvents.mockImplementation(async (_serverId, _directory, callback) => {
-      callback({ type: "server.connected", created: 1, data: {} } as never);
-    });
-    await __testing.ensureEventSubscription(route.serverId, "/repo/reconcile-secret");
     const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
       vi.spyOn(logger, level).mockImplementation(() => undefined),
     );
-    const options = mocked.safeBackgroundTaskMock.mock.calls.find(([entry]) => entry.taskName === "assistant.delivery.retryable_recovery")?.[0];
-    expect(options?.logError).toBe(false);
-    safeBackgroundTask({
-      taskName: "assistant.delivery.retryable_recovery",
-      logError: options?.logError,
-      task: async () => { throw new Error("request payload SECRET_RECONCILE"); },
-      onError: (error) => logger.warn("[Delivery] retryable recovery failed", {
-        errorName: error instanceof Error ? error.name : typeof error,
-        errorCategory: "ambiguous",
-      }),
+    mocked.safeBackgroundTaskMock.mockReset();
+    const sentinelError = new Error("request failed", { cause: new Error("SECRET_RECONCILE") });
+    mocked.subscribeToServerEvents.mockReset();
+    mocked.subscribeToServerEvents.mockImplementation(async (_serverId, _directory, callback) => {
+      callback({ type: "session.text.ended", created: 1,
+        data: { sessionID: route.sessionId, assistantMessageID: "message-reconcile", text: "hello" } } as never);
     });
-    await vi.waitFor(() => expect(spies.some((spy) => spy.mock.calls.length > 0)).toBe(true));
+    await __testing.ensureEventSubscription(route.serverId, "/repo/reconcile-secret");
+    const handlers = mocked.safeBackgroundTaskMock.mock.calls
+      .map(([options]) => options)
+      .filter((options) => options.taskName === "assistant.delivery.reconcile");
+    const registered = handlers.at(-1);
+    expect(registered).toBeDefined();
+    if (!registered) throw new Error("reconciliation handler was not registered");
+    expect(registered.logError).toBe(false);
+    const onError = vi.fn(registered.onError);
+    onError(sentinelError);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(spies.flatMap((spy) => spy.mock.calls), (_key, value: unknown) =>
+      value instanceof Error ? { name: value.name, message: value.message, cause: value.cause } : value,
+    )).not.toContain("SECRET_RECONCILE");
+    spies.forEach((spy) => spy.mockRestore());
+  });
 
-    expect(JSON.stringify(spies.flatMap((spy) => spy.mock.calls))).not.toContain("SECRET_RECONCILE");
+  it("does not raw-log errors from retryable recovery background tasks", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { logger } = await import("../../src/utils/logger.js");
+    const route = { serverId: "unknown-server", sessionId: "recovery-secret" };
+    const bot = await createTestBot();
+    __testing.bindBotInstance(bot);
+    const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(logger, level).mockImplementation(() => undefined),
+    );
+    mocked.safeBackgroundTaskMock.mockReset();
+    const sentinelError = new Error("request failed", { cause: new Error("SECRET_RECONCILE") });
+    mocked.subscribeToServerEvents.mockReset();
+    mocked.subscribeToServerEvents.mockImplementation(async (_serverId, _directory, callback) => {
+      callback({ type: "server.connected", created: 1, data: {} } as never);
+    });
+    await __testing.ensureEventSubscription(route.serverId, "/repo/recovery-secret");
+    const handler = mocked.safeBackgroundTaskMock.mock.calls
+      .map(([options]) => options)
+      .find((options) => options.taskName === "assistant.delivery.retryable_recovery");
+    expect(handler).toBeDefined();
+    if (!handler) throw new Error("recovery handler was not registered");
+    expect(handler.logError).toBe(false);
+    mocked.getClientForServer.mockRejectedValueOnce(sentinelError);
+    await expect(handler.task()).rejects.toMatchObject({ message: sentinelError.message });
+    const onError = vi.fn(handler.onError);
+    onError(sentinelError);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(spies.flatMap((spy) => spy.mock.calls), (_key, value: unknown) =>
+      value instanceof Error ? { name: value.name, message: value.message, cause: value.cause } : value,
+    )).not.toContain("SECRET_RECONCILE");
     spies.forEach((spy) => spy.mockRestore());
   });
 

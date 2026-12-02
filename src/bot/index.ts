@@ -862,6 +862,7 @@ export const __testing = {
   finalizeSessionDelivery,
   sessionOutputCoordinator,
   bindBotInstance,
+  ensureEventSubscription,
   ensureGeneralTopicName,
   isGroupGeneralControlScope,
   isUnboundGroupTopicScope,
