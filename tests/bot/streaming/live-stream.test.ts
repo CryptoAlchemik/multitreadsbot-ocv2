@@ -24,6 +24,50 @@ describe("bot/streaming/live-stream", () => {
     expect(editText).toHaveBeenCalledWith("s1", 100, "Assistant start and more", "raw", false);
   });
 
+  it.each(["message can't be edited", "message to edit not found"])(
+    "replaces a stale stream message after Telegram reports %s",
+    async (description) => {
+      vi.useFakeTimers();
+      const sendText = vi.fn().mockResolvedValueOnce(100).mockResolvedValueOnce(101);
+      const editText = vi
+        .fn()
+        .mockRejectedValueOnce({ error_code: 400, description: `Bad Request: ${description}` });
+      const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+      await stream.updateAssistant("s1", "m1", "First");
+      await vi.advanceTimersByTimeAsync(50);
+      await stream.updateAssistant("s1", "m1", "Updated");
+      await vi.advanceTimersByTimeAsync(50);
+
+      expect(editText).toHaveBeenCalledTimes(1);
+      await stream.updateAssistant("s1", "m1", "Updated");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(sendText).toHaveBeenCalledTimes(2);
+      expect(sendText).toHaveBeenLastCalledWith("s1", "Updated", "raw", true);
+      await stream.updateAssistant("s1", "m1", "Updated");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(sendText).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    { error_code: 500, description: "Internal Server Error" },
+    { error_code: 400, description: "Bad Request: unrelated failure" },
+  ])("retains stream message ID for non-stale edit errors", async (error) => {
+    vi.useFakeTimers();
+    const sendText = vi.fn().mockResolvedValue(100);
+    const editText = vi.fn().mockRejectedValue(error);
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", "First");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.updateAssistant("s1", "m1", "Updated");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(stream.getCurrentMessageId("s1")).toBe(100);
+    expect(sendText).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps assistant and service updates in one stream lane", async () => {
     vi.useFakeTimers();
 
