@@ -13,7 +13,8 @@ import { config, type TtsAudioFormat } from "../../config.js";
 import type { SessionRoute } from "../../session/route.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
-import { getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
+import { classifyTelegramDeliveryError, getTelegramRetryAfterMs } from "./send-with-markdown-fallback.js";
+import { MAX_429_RETRIES } from "../telegram-rate-limiter.js";
 import { getEffectiveTtsProvider } from "../../tts/selection.js";
 import { orchestrateGeminiTts } from "./tts-gemini-orchestrator.js";
 import { sanitizeMarkdownForTts } from "./tts-markdown-sanitizer.js";
@@ -56,6 +57,9 @@ interface SendTtsResponseParams {
   synthesizeSpeech?: (text: string) => Promise<TtsResult>;
   audioFormat?: TtsAudioFormat;
   convertAudio?: typeof convertAudio;
+  onAudioMessage?: (messageId: number) => Promise<void>;
+  durableDelivery?: boolean;
+  durableRecord?: (messageId: number) => Promise<void>;
 }
 
 export async function sendTtsResponseForSession({
@@ -70,6 +74,9 @@ export async function sendTtsResponseForSession({
   synthesizeSpeech: synthesizeSpeechImpl = synthesizeSpeech,
   audioFormat = config.tts.audioFormat,
   convertAudio: convertAudioImpl = convertAudio,
+  onAudioMessage,
+  durableDelivery,
+  durableRecord,
 }: SendTtsResponseParams): Promise<boolean> {
   const responseMode = consumeResponseModeImpl(sessionRoute);
   if (responseMode !== "text_and_tts") {
@@ -105,6 +112,9 @@ export async function sendTtsResponseForSession({
     synthesizeSpeech: synthesizeSpeechImpl,
     audioFormat,
     convertAudio: convertAudioImpl,
+    onAudioMessage,
+    durableDelivery,
+    durableRecord,
   });
 }
 
@@ -217,6 +227,23 @@ interface SpeakChunksParams {
   synthesizeSpeech: (text: string) => Promise<TtsResult>;
   audioFormat: TtsAudioFormat;
   convertAudio: typeof convertAudio;
+  onAudioMessage?: (messageId: number) => Promise<void>;
+  durableDelivery?: boolean;
+  durableRecord?: (messageId: number) => Promise<void>;
+}
+
+export async function recordSentAudio(
+  messageId: number,
+  chunkIndex: number,
+  onAudioMessage: ((messageId: number) => Promise<void>) | undefined,
+  durableRecord: ((messageId: number) => Promise<void>) | undefined,
+): Promise<void> {
+  try {
+    await onAudioMessage?.(messageId);
+    await durableRecord?.(messageId);
+  } catch (error) {
+    logger.error(`[TTS] Audio chunk ${chunkIndex} was sent but its durable record could not be saved`, error);
+  }
 }
 
 async function speakChunks({
@@ -229,24 +256,34 @@ async function speakChunks({
   synthesizeSpeech: synthesizeSpeechImpl,
   audioFormat,
   convertAudio: convertAudioImpl,
+  onAudioMessage,
+  durableDelivery = false,
+  durableRecord,
 }: SpeakChunksParams): Promise<boolean> {
   if (getEffectiveTtsProvider() === "gemini") {
-    const outcome = await orchestrateGeminiTts({
-      api,
-      sessionRoute,
-      chatId,
-      threadId,
-      actorId,
-      chunks,
-      synthesizeSpeech: synthesizeSpeechImpl,
-      audioFormat,
-      convertAudio: convertAudioImpl,
-    });
-    return outcome.outcome === "success";
+    try {
+      const outcome = await orchestrateGeminiTts({
+        api,
+        sessionRoute,
+        chatId,
+        threadId,
+        actorId,
+        chunks,
+        synthesizeSpeech: synthesizeSpeechImpl,
+        audioFormat,
+        convertAudio: convertAudioImpl,
+        onAudioMessage,
+        durableRecord,
+      });
+      return outcome.outcome === "success";
+    } catch (error) {
+      logger.warn(`[TTS] Gemini audio reply failed for session ${sessionRoute.sessionId}`, error);
+      return false;
+    }
   }
 
   try {
-    for (const chunk of chunks) {
+    for (const [chunkIndex, chunk] of chunks.entries()) {
       const synthesized = await synthesizeSpeechImpl(chunk);
       const speech = await convertForDelivery(
         synthesized,
@@ -254,12 +291,20 @@ async function speakChunks({
         sessionRoute.sessionId,
         convertAudioImpl,
       );
-      await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      const messageId = await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      if (messageId === null) {
+        return false;
+      }
+      await recordSentAudio(messageId, chunkIndex, onAudioMessage, durableRecord);
     }
 
     logger.info(`[TTS] Sent audio reply for session ${sessionRoute.sessionId}`);
     return true;
   } catch (error) {
+    if (durableDelivery) {
+      logger.warn(`[TTS] Optional durable-reply audio failed for session ${sessionRoute.sessionId}`, error);
+      return false;
+    }
     logger.warn(`[TTS] Failed to send audio reply for session ${sessionRoute.sessionId}`, error);
 
     await api
@@ -333,44 +378,47 @@ export async function deliverSpeech(
   chatId: number,
   threadId: number | null,
   speech: TtsResult,
-): Promise<void> {
+): Promise<number | null> {
   const sendVoice = speech.mimeType === "audio/ogg" ? api.sendVoice : undefined;
   const options = { ...getThreadSendOptions(threadId) };
 
   if (sendVoice) {
-    try {
-      await sendWithRateLimitRetry(sessionId, () =>
-        sendVoice.call(api, chatId, new InputFile(speech.buffer, speech.filename), options),
-      );
-      return;
-    } catch (error) {
-      logger.warn(`[TTS] sendVoice failed; falling back to sendAudio`, { chatId, error });
-    }
+    const sent = await sendWithRateLimitRetry(sessionId, () =>
+      sendVoice.call(api, chatId, new InputFile(speech.buffer, speech.filename), options),
+    );
+    return typeof sent === "object" && sent !== null && "message_id" in sent && typeof sent.message_id === "number" ? sent.message_id : null;
   }
 
-  await sendWithRateLimitRetry(sessionId, () =>
+  const sent = await sendWithRateLimitRetry(sessionId, () =>
     api.sendAudio(chatId, new InputFile(speech.buffer, speech.filename), options),
   );
+  return typeof sent === "object" && sent !== null && "message_id" in sent && typeof sent.message_id === "number" ? sent.message_id : null;
 }
 
+// Retrying an ambiguous failure is at-least-once: Telegram may have accepted the voice before the response was lost, so a retry can duplicate it.
 async function sendWithRateLimitRetry(
   sessionId: string,
   send: () => Promise<unknown>,
-): Promise<void> {
-  while (true) {
+): Promise<unknown> {
+  for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt += 1) {
     try {
-      await send();
-      return;
+      return await send();
     } catch (error) {
       const retryAfterMs = getTelegramRetryAfterMs(error);
-      if (!retryAfterMs) {
+      if (retryAfterMs) {
+        if (attempt < MAX_429_RETRIES) {
+          logger.info(`[TTS] Telegram rate limit; retrying audio reply in ${retryAfterMs}ms`, {
+            sessionId,
+          });
+          await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
+          continue;
+        }
         throw error;
       }
-
-      logger.info(`[TTS] Telegram rate limit; retrying audio reply in ${retryAfterMs}ms`, {
-        sessionId,
-      });
-      await new Promise((resolve) => setTimeout(resolve, retryAfterMs + 100));
+      if (attempt < MAX_429_RETRIES && classifyTelegramDeliveryError(error) === "ambiguous") {
+        continue;
+      }
+      throw error;
     }
   }
 }

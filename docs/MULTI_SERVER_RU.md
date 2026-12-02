@@ -92,7 +92,7 @@ Multi-server плагин превращает один экземпляр бо�
       },
       "management": {
         "mode": "stack",
-        "stackScript": "/var/opt/multitreadsbot-ocv2/opencode-stack.sh",
+        "stackScript": "/opt/opencode/opencode-stack.sh",
         "statusFormat": "json"
       },
       "policy": {

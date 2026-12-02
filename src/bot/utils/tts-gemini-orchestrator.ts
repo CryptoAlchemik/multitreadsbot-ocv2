@@ -20,6 +20,7 @@ import { formatCooldownAvailability } from "../../book/key-cooldown-time.js";
 import {
   convertForDelivery,
   deliverSpeech,
+  recordSentAudio,
 } from "./send-tts-response.js";
 import {
   registerRetryOperation,
@@ -62,6 +63,8 @@ export interface OrchestrateGeminiTtsParams {
   audioFormat?: TtsAudioFormat;
   convertAudio?: typeof defaultConvertAudio;
   now?: number;
+  onAudioMessage?: (messageId: number) => Promise<void>;
+  durableRecord?: (messageId: number) => Promise<void>;
 }
 
 export function buildRetryKeyboard(token: string): InlineKeyboard {
@@ -83,6 +86,8 @@ export async function orchestrateGeminiTts({
   audioFormat = config.tts.audioFormat,
   convertAudio = defaultConvertAudio,
   now = Date.now(),
+  onAudioMessage,
+  durableRecord,
 }: OrchestrateGeminiTtsParams): Promise<GeminiOrchestrationOutcome> {
   const lease = await resolveTtsKeyLease(now);
   const threadOptions = { ...getThreadSendOptions(threadId) };
@@ -124,6 +129,7 @@ export async function orchestrateGeminiTts({
 
   for (let i = startingChunkIndex; i < chunks.length; i++) {
     const chunk = chunks[i];
+    let messageId: number | null = null;
     try {
       const synthesized = await synthesizeSpeech(chunk, { apiKeyOverride: apiKey });
       const speech = await convertForDelivery(
@@ -132,13 +138,31 @@ export async function orchestrateGeminiTts({
         sessionRoute.sessionId,
         convertAudio,
       );
-      await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      messageId = await deliverSpeech(api, sessionRoute.sessionId, chatId, threadId, speech);
+      if (messageId === null) {
+        if (retryToken) invalidateRetryOperation(retryToken);
+        await api.sendMessage(chatId, t("tts.failed"), threadOptions).catch(() => undefined);
+        logger.warn("[TTS] Audio delivery returned no message ID", {
+          sessionRoute,
+          errorName: "DeliveryError",
+          errorCategory: "ambiguous",
+        });
+        return { outcome: "provider_failure" };
+      }
 
       if (retryToken) {
         releaseRetryOperation(retryToken, i + 1, now);
       }
     } catch (error) {
-      logger.warn(`[TTS] Failed synthesis for chunk ${i}`, error);
+      logger.warn("[TTS] Failed synthesis", {
+        sessionRoute,
+        chunkIndex: i,
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorCategory: error instanceof TtsProviderError ? "provider" : "unknown",
+        ...(error instanceof TtsProviderError && typeof error.status === "number"
+          ? { error_code: error.status }
+          : {}),
+      });
       const rateLimit = await recordTtsRateLimit(keyId, error, new Date(now));
 
       if (rateLimit.handled) {
@@ -225,6 +249,8 @@ export async function orchestrateGeminiTts({
         status: error instanceof TtsProviderError ? error.status : undefined,
       };
     }
+
+    await recordSentAudio(messageId, i, onAudioMessage, durableRecord);
   }
 
   if (retryToken) {

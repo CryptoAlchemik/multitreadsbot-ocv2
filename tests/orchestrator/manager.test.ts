@@ -31,7 +31,8 @@ vi.mock("../../src/settings/manager.js", () => ({
   TOPIC_SESSION_STATUS: { ACTIVE: "active" },
   getOrchestratorSettings: () => ({ ...mocked.state }),
   getOrchestrationSettings: () => undefined,
-  hasScopeSettings: () => true,
+  hasScopeSettings: (scopeKey: string) =>
+    scopeKey.endsWith(":77") && typeof mocked.state.chatId === "number",
   setOrchestratorSettings: vi.fn(async (partial: Record<string, unknown>) => {
     for (const [key, value] of Object.entries(partial)) {
       if (value === undefined) {
@@ -45,6 +46,11 @@ vi.mock("../../src/settings/manager.js", () => ({
   setCurrentAgent: vi.fn(),
   setCurrentModel: vi.fn(),
   setCurrentProject: vi.fn(),
+  getDevopsSettings: () => ({}),
+  getTranscribeSettings: () => ({}),
+  getScheduledTaskTopics: () => [],
+  findTopicSessionBindingByScopeKey: (scopeKey: string) =>
+    scopeKey.endsWith(":77") && typeof mocked.state.chatId === "number" ? { scopeKey } : undefined,
 }));
 
 vi.mock("../../src/server/client-scope.js", () => ({
@@ -207,6 +213,7 @@ describe("OrchestratorManager", () => {
         reply_markup: expect.anything(),
       }),
     );
+    expect(mocked.sessionCreate).toHaveBeenCalledOnce();
   });
 
   it("returns null when session creation fails", async () => {

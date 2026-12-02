@@ -7,6 +7,7 @@ export interface SafeBackgroundTaskOptions<T> {
   task: () => Promise<T>;
   onSuccess?: BackgroundHook<T>;
   onError?: BackgroundHook<unknown>;
+  logError?: boolean;
 }
 
 function runHookSafely<T>(
@@ -20,11 +21,11 @@ function runHookSafely<T>(
   }
 
   try {
-    void Promise.resolve(hook(value)).catch((hookError) => {
-      logger.error(`[safeBackgroundTask] ${taskName}: ${hookName} failed:`, hookError);
+    void Promise.resolve(hook(value)).catch(() => {
+      logger.error(`[safeBackgroundTask] ${taskName}: ${hookName} failed`);
     });
-  } catch (hookError) {
-    logger.error(`[safeBackgroundTask] ${taskName}: ${hookName} failed:`, hookError);
+  } catch {
+    logger.error(`[safeBackgroundTask] ${taskName}: ${hookName} failed`);
   }
 }
 
@@ -33,9 +34,10 @@ export function safeBackgroundTask<T>({
   task,
   onSuccess,
   onError,
+  logError = true,
 }: SafeBackgroundTaskOptions<T>): void {
   const handleError = (error: unknown): void => {
-    logger.error(`[safeBackgroundTask] ${taskName} failed:`, error);
+    if (logError) logger.error(`[safeBackgroundTask] ${taskName} failed:`, error);
     runHookSafely(taskName, "onError", onError, error);
   };
 
