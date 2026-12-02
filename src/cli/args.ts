@@ -2,7 +2,7 @@ import type { RuntimeMode } from "../runtime/mode.js";
 import { t } from "../i18n/index.js";
 import type { RemoteBotMode } from "../server/onboarding/types.js";
 
-export type CliCommand = "start" | "status" | "stop" | "config" | "server";
+export type CliCommand = "start" | "status" | "stop" | "config" | "server" | "book-album-backfill";
 
 export interface ParsedCliArgs {
   command: CliCommand;
@@ -19,11 +19,13 @@ export interface ParsedCliArgs {
   remoteBotMode?: RemoteBotMode;
   remoteBotTokenEnv?: string;
   useGit?: boolean;
+  bookId?: string;
+  live?: boolean;
 }
 
 const DAEMON_ONLY_START_ERROR = "Option --daemon is supported only for the start command";
 
-const SUPPORTED_COMMANDS: readonly CliCommand[] = ["start", "status", "stop", "config", "server"];
+const SUPPORTED_COMMANDS: readonly CliCommand[] = ["start", "status", "stop", "config", "server", "book-album-backfill"];
 
 function isCliCommand(value: string): value is CliCommand {
   return SUPPORTED_COMMANDS.includes(value as CliCommand);
@@ -188,6 +190,15 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 
   if (command === "server") {
     return parseServerAddArgs(args);
+  }
+
+  if (command === "book-album-backfill") {
+    const bookId = args[1];
+    const live = args.includes("--live");
+    if (!bookId || args.length > 3 || args.slice(2).some((arg) => arg !== "--live")) {
+      return { command, daemon: false, showHelp: true, error: "Usage: book-album-backfill <book-id> [--live]" };
+    }
+    return { command, daemon: false, showHelp: false, bookId, live };
   }
 
   while (currentIndex < args.length) {

@@ -2,7 +2,7 @@ import { InputFile, InputMediaBuilder, type Context } from "grammy";
 import fs from "node:fs/promises";
 import { GrammyError } from "grammy";
 import { t } from "../i18n/index.js";
-import { flushBookProgressState, getBookDataDir, saveBook, type StoredBookState } from "./progress.js";
+import { flushBookProgressState, getBookDataDir, saveBook, updateBookState, type StoredBookState } from "./progress.js";
 import { validateTelegramAudioRecords } from "./telegram-audio-records.js";
 import { buildAlbumBatches } from "./final-album.js";
 import { formatChapterAudioFileName, truncateCodePoints } from "./text-utils.js";
@@ -43,6 +43,8 @@ async function getAlbumMedia(
   try {
     ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
   } catch {
+    const storedFileId = book.telegramChapterAudioState?.[chapter.index]?.fileId;
+    if (storedFileId) return storedFileId;
     throw new BookMergeError("invalid", `Chapter ${chapter.index + 1} was delivered (message ${record.messageId}) but reusable Telegram metadata and saved OGG are unavailable`);
   }
   if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for delivered chapter ${chapter.index + 1} is invalid`);
@@ -275,6 +277,65 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
     throw new BookMergeError("ambiguous", "Some Telegram delivery outcomes are unknown");
   }
   return { complete: true };
+}
+
+export async function backfillCompletedBookAlbums(
+  api: Context["api"],
+  book: StoredBookState,
+): Promise<{ readonly complete: boolean; readonly chapterGroups: readonly (readonly number[])[] }> {
+  if (!book.chapters.length || book.chapters.some((chapter, index) => chapter.index !== index || chapter.status !== "done")) {
+    throw new BookMergeError("invalid", "Backfill requires every book chapter to be complete and ordered");
+  }
+  const batches = buildAlbumBatches(book.chapters);
+  if (batches.some((batch) => batch.length < 2)) throw new BookMergeError("invalid", "Backfill cannot publish a single chapter as an album");
+  const sentGroups = new Set(book.telegramChapterAudioSentGroups ?? []);
+  if ([...sentGroups].some((groupIndex) => groupIndex < 0 || groupIndex >= batches.length)) {
+    throw new BookMergeError("invalid", "Backfill contains an invalid sent album group checkpoint");
+  }
+  const records = new Map((book.telegramChapterAudio ?? []).map((record) => [record.chapterIndex, record]));
+  const chapterGroups = batches.map((batch) => batch.map(({ index }) => index));
+  for (const [groupIndex, batch] of batches.entries()) {
+    if (sentGroups.has(groupIndex)) continue;
+    if (book.telegramChapterAudioAmbiguousGroups?.includes(groupIndex) || book.telegramChapterAudioInFlightGroup === groupIndex) {
+      throw new BookMergeError("ambiguous", `Album group ${groupIndex + 1} has an unresolved delivery outcome`);
+    }
+    book.telegramChapterAudioInFlightGroup = groupIndex;
+    updateBookState(book);
+    try {
+      const items = await Promise.all(batch.map(async (chapter, position) => {
+        const record = records.get(chapter.index);
+        let media: string | InputFile;
+        if (record) {
+          media = await getAlbumMedia(book, chapter, record);
+        } else {
+          try {
+            const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
+            if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for chapter ${chapter.index + 1} is invalid`);
+            media = new InputFile(ogg, formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title }));
+          } catch (error) {
+            const storedFileId = book.telegramChapterAudioState?.[chapter.index]?.fileId;
+            if (storedFileId) media = storedFileId;
+            else throw error;
+          }
+        }
+        return InputMediaBuilder.audio(media, {
+          title: truncateCodePoints(chapter.title, 64),
+          performer: truncateCodePoints(book.title, 64),
+          ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
+        });
+      }));
+      await api.sendMediaGroup(book.chatId, items, { message_thread_id: book.threadId });
+    } catch (error) {
+      book.telegramChapterAudioAmbiguousGroups = [...new Set([...(book.telegramChapterAudioAmbiguousGroups ?? []), groupIndex])];
+      updateBookState(book);
+      throw new BookMergeError("ambiguous", error instanceof Error ? error.message : "Album delivery outcome is unknown");
+    }
+    sentGroups.add(groupIndex);
+    book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
+    delete book.telegramChapterAudioInFlightGroup;
+    updateBookState(book);
+  }
+  return { complete: true, chapterGroups };
 }
 
 function isDefiniteTelegramRejection(error: unknown): boolean {
