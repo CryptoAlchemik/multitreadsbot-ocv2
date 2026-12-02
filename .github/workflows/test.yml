@@ -10,8 +10,6 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    env:
-      MCP_TELEGRAM_DOWNLOAD_ROOT: ${{ runner.temp }}/mcp-download-root
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,3 +22,5 @@ jobs:
       - run: npx tsc --noEmit
       - run: mkdir -p "$RUNNER_TEMP/mcp-download-root"
       - run: npm test
+        env:
+          MCP_TELEGRAM_DOWNLOAD_ROOT: ${{ runner.temp }}/mcp-download-root
