@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "grammy";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleSessionSelect } from "../../../src/bot/commands/sessions.js";
@@ -316,16 +316,20 @@ describe("bot/commands/sessions", () => {
   });
 
   it("lists and sorts sessions from every Git worktree in the same project", async () => {
-    const linkedWorktreeDirectory = await mkdtemp(join(tmpdir(), "sessions-linked-worktree-"));
-    temporaryDirectories.push(linkedWorktreeDirectory);
+    const root = await mkdtemp(join(tmpdir(), "session-worktrees-"));
+    const projectPath = join(root, "repo");
+    const featurePath = join(root, "feature");
+    await mkdir(projectPath);
+    await mkdir(featurePath);
+    mocked.currentProject = { ...mocked.currentProject, worktree: projectPath };
     mocked.gitWorktreeContextMock.mockResolvedValue({
-      mainProjectPath: "/repo",
-      activeWorktreePath: "/repo",
+      mainProjectPath: projectPath,
+      activeWorktreePath: projectPath,
       branch: "main",
       isLinkedWorktree: false,
       worktrees: [
-        { path: "/repo", branch: "main", isCurrent: true, isMain: true },
-        { path: linkedWorktreeDirectory, branch: "feat/feature", isCurrent: false, isMain: false },
+        { path: projectPath, branch: "main", isCurrent: true, isMain: true },
+        { path: featurePath, branch: "feat/feature", isCurrent: false, isMain: false },
       ],
     });
     mocked.sessionListMock
@@ -338,29 +342,33 @@ describe("bot/commands/sessions", () => {
             ...createSession(1),
             id: "feature-session",
             title: "Feature Session",
-            location: { directory: "/repo-worktrees/feature" },
+            location: { directory: featurePath },
             time: { created: 200 },
           },
         ]),
       );
 
     const ctx = createCommandContext();
-    await sessionsCommand(ctx as never);
+    try {
+      await sessionsCommand(ctx as never);
 
-    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(1, {
-      directory: "/repo",
-      parentID: null,
-      limit: 10,
-    });
-    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(2, {
-      directory: linkedWorktreeDirectory,
-      parentID: null,
-      limit: 10,
-    });
-    const rows = getKeyboardButtons(ctx);
-    expect(rows[0]?.[0]?.callback_data).toBe("session:feature-session");
-    expect(rows[1]?.[0]?.callback_data).toBe("session:session-1");
-    expect(rows[0]?.[0]?.text).toContain("feat/feature");
+      expect(mocked.sessionListMock).toHaveBeenNthCalledWith(1, {
+        directory: projectPath,
+        parentID: null,
+        limit: 10,
+      });
+      expect(mocked.sessionListMock).toHaveBeenNthCalledWith(2, {
+        directory: featurePath,
+        parentID: null,
+        limit: 10,
+      });
+      const rows = getKeyboardButtons(ctx);
+      expect(rows[0]?.[0]?.callback_data).toBe("session:feature-session");
+      expect(rows[1]?.[0]?.callback_data).toBe("session:session-1");
+      expect(rows[0]?.[0]?.text).toContain("feat/feature");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("keeps non-Git projects on the existing one-directory query", async () => {
@@ -651,33 +659,42 @@ describe("bot/commands/sessions", () => {
   });
 
   it("switches the project context to the worktree owning a selected session", async () => {
+    const root = await mkdtemp(join(tmpdir(), "session-selected-worktree-"));
+    const projectPath = join(root, "repo");
+    const featurePath = join(root, "feature");
+    await mkdir(projectPath);
+    await mkdir(featurePath);
     mocked.gitWorktreeContextMock.mockResolvedValue({
-      mainProjectPath: "/repo",
-      activeWorktreePath: "/repo",
+      mainProjectPath: projectPath,
+      activeWorktreePath: projectPath,
       branch: "main",
       isLinkedWorktree: false,
       worktrees: [
-        { path: "/repo", branch: "main", isCurrent: true, isMain: true },
-        { path: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag", branch: "feat/feature", isCurrent: false, isMain: false },
+        { path: projectPath, branch: "main", isCurrent: true, isMain: true },
+        { path: featurePath, branch: "feat/feature", isCurrent: false, isMain: false },
       ],
     });
     mocked.sessionGetMock.mockResolvedValueOnce({
       id: "feature-session",
       title: "Feature Session",
-      location: { directory: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag" },
+      location: { directory: featurePath },
     });
     startActiveSessionInlineMenu();
 
-    await handleSessionSelect(createCallbackContext("session:feature-session", 456));
+    try {
+      await handleSessionSelect(createCallbackContext("session:feature-session", 456));
 
-    expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
-      expect.objectContaining({ worktree: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag" }),
-      expect.any(String),
-    );
-    expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(
-      expect.objectContaining({ directory: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag" }),
-      expect.any(String),
-    );
+      expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
+        expect.objectContaining({ worktree: featurePath }),
+        expect.any(String),
+      );
+      expect(mocked.setCurrentSessionMock).toHaveBeenCalledWith(
+        expect.objectContaining({ directory: featurePath }),
+        expect.any(String),
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("loads preview history from the scoped client", async () => {
@@ -1072,7 +1089,9 @@ describe("bot/commands/sessions", () => {
   });
 
   it("uses the selected linked worktree for a reused General topic", async () => {
-    const linkedDirectory = "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag";
+    const root = await mkdtemp(join(tmpdir(), "session-reused-worktree-"));
+    const linkedDirectory = join(root, "feature");
+    await mkdir(linkedDirectory);
     mocked.sessionGetMock.mockResolvedValueOnce(
       sessionInfo("Linked Session", { location: { directory: linkedDirectory } }),
     );
@@ -1081,11 +1100,15 @@ describe("bot/commands/sessions", () => {
     (getTopicBindingBySessionId as ReturnType<typeof vi.fn>).mockReturnValueOnce(binding);
     startActiveSessionInlineMenu("111:1");
 
-    await handleSessionSelect(createCallbackContext("session:session-1", 456, true));
+    try {
+      await handleSessionSelect(createCallbackContext("session:session-1", 456, true));
 
-    expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
-      expect.objectContaining({ worktree: linkedDirectory }),
-      binding.scopeKey,
-    );
+      expect(mocked.setCurrentProjectMock).toHaveBeenCalledWith(
+        expect.objectContaining({ worktree: linkedDirectory }),
+        binding.scopeKey,
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

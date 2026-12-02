@@ -5,8 +5,9 @@ import path from "node:path";
 import { ensureTestEnvironment } from "./helpers/test-environment.js";
 import { resetSingletonState } from "./helpers/reset-singleton-state.js";
 
-const downloadRoot = fs.mkdtempSync(path.join(os.tmpdir(), "bot-test-downloads-"));
-process.env.MCP_TELEGRAM_DOWNLOAD_ROOT = downloadRoot;
+const downloadRoot = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "bot-test-mcp-")), "downloads");
+fs.mkdirSync(downloadRoot);
+vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", downloadRoot);
 
 ensureTestEnvironment();
 

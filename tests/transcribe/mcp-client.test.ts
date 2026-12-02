@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import { describe, expect, it } from "vitest";
 import { callMcpTelegramMediaTool, callMcpTelegramTool, discoverMediaDownloadAdapter, discoverMediaDownloadAdapterFromEndpoint, mcpTelegramClient, supportsConfirmedLargeMedia } from "../../src/transcribe/mcp-client.js";
 
@@ -18,6 +18,14 @@ vi.mock("../../src/config.js", () => ({
 afterEach(() => vi.useRealTimers());
 
 describe("callMcpTelegramTool HTTP integration", () => {
+  const downloadRoot = process.env.MCP_TELEGRAM_DOWNLOAD_ROOT;
+
+  beforeEach(() => {
+    if (downloadRoot) {
+      vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", downloadRoot);
+    }
+  });
+
   it("advertises roots and returns the parent of the configured downloads directory", async () => {
     const requests: { readonly method: string; readonly params?: { readonly capabilities?: { readonly roots?: unknown } } }[] = [];
     const httpServer = createServer((request, response) => {

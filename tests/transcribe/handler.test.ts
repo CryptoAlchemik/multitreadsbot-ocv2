@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { config } from "../../src/config.js";
 import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
 import { SttModelNotInstalledError } from "../../src/stt/client.js";
 import { McpMediaServerError } from "../../src/transcribe/mcp-media.js";
@@ -184,7 +185,10 @@ describe("handleTranscribeMedia", () => {
 
   it("selects the discovered synchronous adapter for production MCP downloads", async () => {
     const ctx = createMediaContext({ audio: { file_id: "big-sync", duration: 60, file_size: 21 * 1024 * 1024 } });
-    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume("/trusted/audio.ogg"));
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-sync-adapter-"));
+    const mediaPath = join(directory, "audio.ogg");
+    await writeFile(mediaPath, "audio");
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume(mediaPath));
     const discoverAdapter = vi.fn(async () => ({ kind: "sync" as const }));
 
     await handleTranscribeMedia(ctx, {
@@ -198,12 +202,16 @@ describe("handleTranscribeMedia", () => {
 
     expect(discoverAdapter).toHaveBeenCalledOnce();
     expect(downloadLargeMedia).toHaveBeenCalledWith(expect.any(Function), "-100123", 7, expect.any(Function), expect.any(Object), { kind: "sync" });
+    await rm(directory, { recursive: true, force: true });
   });
 
   it("selects the adapter through the injected discovery even when a call tool is injected", async () => {
     const ctx = createMediaContext({ audio: { file_id: "big-injected", duration: 60, file_size: 21 * 1024 * 1024 } });
     const callTool = vi.fn();
-    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume("/trusted/audio.ogg"));
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-injected-adapter-"));
+    const mediaPath = join(directory, "audio.ogg");
+    await writeFile(mediaPath, "audio");
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume(mediaPath));
     const discoverAdapter = vi.fn(async () => ({ kind: "sync" as const }));
 
     await handleTranscribeMedia(ctx, {
@@ -218,6 +226,7 @@ describe("handleTranscribeMedia", () => {
 
     expect(discoverAdapter).toHaveBeenCalledOnce();
     expect(downloadLargeMedia).toHaveBeenCalledWith(callTool, "-100123", 7, expect.any(Function), expect.any(Object), { kind: "sync" });
+    await rm(directory, { recursive: true, force: true });
   });
 
   it("fails explicitly without a download when no media contract is discovered", async () => {
@@ -667,20 +676,19 @@ describe("handleTranscribeMedia", () => {
   });
 
   it("uses the shared MCP artifact root by default for large media", async () => {
-    const hostRoot = realpathSync(await mkdtemp(join(tmpdir(), "mcp-download-root-")));
-    const downloadRoot = join(hostRoot, "downloads");
-    await mkdir(downloadRoot);
-    vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", downloadRoot);
+    const ctx = createMediaContext({
+      audio: { file_id: "big-audio", file_size: 21 * 1024 * 1024, duration: 30 },
+    });
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, _consume, options) => {
+      return options.downloadRoot;
+    });
+    vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", "");
     vi.resetModules();
     try {
-      const { handleTranscribeMedia: handleWithEnvRoot } = await import("../../src/transcribe/handler.js");
-      const ctx = createMediaContext({
-        audio: { file_id: "big-audio", file_size: 21 * 1024 * 1024, duration: 30 },
-      });
-      const downloadLargeMedia = vi.fn(async (_call, _entity, _id, _consume, options) => {
-        return options.downloadRoot;
-      });
-      await handleWithEnvRoot(ctx, {
+      const { config: defaultConfig } = await import("../../src/config.js");
+      const { handleTranscribeMedia: handleWithDefaultRoot } = await import("../../src/transcribe/handler.js");
+      expect(defaultConfig.transcribe.mcpDownloadRoot).toBe("/var/opt/.mcp/mcp-telegram/downloads");
+      await handleWithDefaultRoot(ctx, {
         isSttConfigured: () => true,
         supportsLargeMedia: async () => true,
         downloadLargeMedia,
@@ -695,14 +703,13 @@ describe("handleTranscribeMedia", () => {
         7,
         expect.any(Function),
         expect.objectContaining({
-          downloadRoot,
+          downloadRoot: "/var/opt/.mcp/mcp-telegram/downloads",
         }),
         { kind: "legacy" },
       );
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();
-      await rm(hostRoot, { recursive: true, force: true });
     }
   });
 
