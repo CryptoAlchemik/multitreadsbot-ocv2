@@ -892,7 +892,7 @@ export const de: I18nDictionary = {
   "book.busy_hint": "🔊 Hörbuch wird verarbeitet. Verwende die Steuerungstasten unten.",
   "book.button.parts_on": "📦 Teile: an",
   "book.button.parts_off": "📦 Teile: aus",
-  "book.button.keys": "🔑 Schlüssel wechseln ({available}/{total})",
+  "book.button.keys": "🔑 Schlüssel wechseln ({available} von {total} verfügbar)",
   "book.button.back": "⬅️ Zurück",
   "book.error.sentence_key": "Der für dieses Buch gewählte Gemini-Schlüssel ist nicht verfügbar.",
   "book.key.primary_label": "Hauptschlüssel",

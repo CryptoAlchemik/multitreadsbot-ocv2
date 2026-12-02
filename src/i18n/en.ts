@@ -1140,7 +1140,7 @@ export const en = {
   "book.busy_hint": "🔊 Audiobook in progress. Use the control buttons below to manage playback.",
   "book.button.parts_on": "📦 Parts: on",
   "book.button.parts_off": "📦 Parts: off",
-  "book.button.keys": "🔑 Change key ({available}/{total})",
+  "book.button.keys": "🔑 Change key ({available} of {total} available)",
   "book.button.back": "⬅️ Back",
   "book.error.sentence_key": "The Gemini key selected for this book is unavailable.",
   "book.key.primary_label": "Primary key",

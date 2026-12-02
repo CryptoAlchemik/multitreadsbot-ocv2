@@ -796,7 +796,7 @@ export const zh: I18nDictionary = {
   "book.busy_hint": "🔊 有声书正在处理中。请使用下方的控制按钮。",
   "book.button.parts_on": "📦 分段：开",
   "book.button.parts_off": "📦 分段：关",
-  "book.button.keys": "🔑 切换密钥 ({available}/{total})",
+  "book.button.keys": "🔑 切换密钥（{total} 个中 {available} 个可用）",
   "book.button.back": "⬅️ 返回",
   "book.error.sentence_key": "为本书选择的 Gemini 密钥不可用。",
   "book.key.primary_label": "主密钥",
