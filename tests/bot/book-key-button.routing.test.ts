@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { GrammyError } from "grammy";
 import type { Update } from "grammy/types";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../../src/config.js";
 import { keyCallbackData } from "../../src/book/key-menu.js";
 import { getBook, resetBookProgressState, saveBook } from "../../src/book/progress.js";
@@ -54,6 +54,10 @@ describe("book key button through the bot callback router", () => {
   let savedKeysDir: string;
   let calls: ApiCall[];
   let editResult: "ok" | "not-modified";
+
+  beforeAll(async () => {
+    await import("../../src/bot/index.js");
+  }, 60_000);
 
   beforeEach(async () => {
     dir = await mkdtemp(path.join(process.env.TMPDIR ?? os.tmpdir(), "book-key-route-"));
