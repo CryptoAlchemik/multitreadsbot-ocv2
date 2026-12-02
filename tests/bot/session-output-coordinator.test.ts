@@ -301,6 +301,25 @@ describe("bot/session-output-coordinator", () => {
     expect(onFinalizeSession).toHaveBeenCalledTimes(5);
   });
 
+  it("does not resend a completion repeatedly after a permanent final edit error", async () => {
+    // Given a final delivery that sends the complete text then encounters a permanent edit error.
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 7999 });
+    const onFinalizeSession = vi.fn(async (_sessionId: string, text: string | null) => {
+      if (text !== null) await sendMessage({ chat_id: 7999, text });
+      return false;
+    });
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "Full answer" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+
+    // When the coordinator exhausts finalization retries.
+    await vi.runAllTimersAsync();
+
+    // Then this completion is sent no more than once across its entire retry cycle.
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith({ chat_id: 7999, text: "Full answer" });
+  });
+
   it("resets finalization retry attempts after a successful retry", async () => {
     const onFinalizeSession = vi
       .fn()
