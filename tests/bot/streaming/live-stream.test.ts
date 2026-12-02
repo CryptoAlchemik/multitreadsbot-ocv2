@@ -24,14 +24,12 @@ describe("bot/streaming/live-stream", () => {
     expect(editText).toHaveBeenCalledWith("s1", 100, "Assistant start and more", "raw", false);
   });
 
-  it.each(["message can't be edited", "message to edit not found"])(
-    "replaces a stale stream message after Telegram reports %s",
-    async (description) => {
+  it("replaces a stale stream message after Telegram reports it was not found", async () => {
       vi.useFakeTimers();
       const sendText = vi.fn().mockResolvedValueOnce(100).mockResolvedValueOnce(101);
       const editText = vi
         .fn()
-        .mockRejectedValueOnce({ error_code: 400, description: `Bad Request: ${description}` });
+        .mockRejectedValueOnce({ error_code: 400, description: "Bad Request: message to edit not found" });
       const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
 
       await stream.updateAssistant("s1", "m1", "First");
@@ -47,8 +45,7 @@ describe("bot/streaming/live-stream", () => {
       await stream.updateAssistant("s1", "m1", "Updated");
       await vi.advanceTimersByTimeAsync(50);
       expect(sendText).toHaveBeenCalledTimes(2);
-    },
-  );
+  });
 
   it("restores a not-found stream message once, then edits the restored message", async () => {
     vi.useFakeTimers();
@@ -75,6 +72,50 @@ describe("bot/streaming/live-stream", () => {
 
     expect(editText).toHaveBeenLastCalledWith("s1", 101, "Restored text plus more", "raw", false);
     expect(sendText).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends only the unseen suffix when Telegram says the stream message cannot be edited", async () => {
+    vi.useFakeTimers();
+    const sendText = vi.fn().mockResolvedValueOnce(100).mockResolvedValueOnce(101);
+    const editText = vi
+      .fn()
+      .mockRejectedValueOnce({ error_code: 400, description: "Bad Request: message can't be edited" });
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", "Already visible");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.updateAssistant("s1", "m1", "Already visible plus suffix");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(sendText).toHaveBeenCalledTimes(2);
+    expect(sendText).toHaveBeenLastCalledWith("s1", " plus suffix", "raw", true);
+    expect(stream.getCurrentMessageId("s1")).toBe(101);
+
+    await stream.updateAssistant("s1", "m1", "Already visible plus suffix extended");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sendText).toHaveBeenCalledTimes(2);
+    expect(editText).toHaveBeenLastCalledWith("s1", 101, "Already visible plus suffix extended", "raw", false);
+  });
+
+  it("stops a cannot-edit stream when current text has no safe suffix", async () => {
+    vi.useFakeTimers();
+    const sendText = vi.fn().mockResolvedValue(100);
+    const editText = vi.fn().mockRejectedValue({
+      error_code: 400,
+      description: "Bad Request: message can't be edited",
+    });
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", "Old visible text");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.updateAssistant("s1", "m1", "Replacement text");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.updateAssistant("s1", "m1", "Replacement text updated");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(sendText).toHaveBeenCalledTimes(1);
+    expect(editText).toHaveBeenCalledTimes(1);
+    expect(stream.getCurrentMessageId("s1")).toBeNull();
   });
 
   it.each([
