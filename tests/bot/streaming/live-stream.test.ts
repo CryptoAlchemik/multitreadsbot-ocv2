@@ -50,6 +50,33 @@ describe("bot/streaming/live-stream", () => {
     },
   );
 
+  it("restores a not-found stream message once, then edits the restored message", async () => {
+    vi.useFakeTimers();
+    const sendText = vi.fn().mockResolvedValueOnce(100).mockResolvedValueOnce(101);
+    const editText = vi
+      .fn()
+      .mockRejectedValueOnce({ error_code: 400, description: "Bad Request: message to edit not found" })
+      .mockResolvedValue(undefined);
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", "First");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.updateAssistant("s1", "m1", "Restored text");
+    await vi.advanceTimersByTimeAsync(50);
+    await stream.updateAssistant("s1", "m1", "Restored text");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(sendText).toHaveBeenCalledTimes(2);
+    expect(sendText).toHaveBeenLastCalledWith("s1", "Restored text", "raw", true);
+    expect(editText).toHaveBeenCalledTimes(1);
+
+    await stream.updateAssistant("s1", "m1", "Restored text plus more");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(editText).toHaveBeenLastCalledWith("s1", 101, "Restored text plus more", "raw", false);
+    expect(sendText).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     { error_code: 500, description: "Internal Server Error" },
     { error_code: 400, description: "Bad Request: unrelated failure" },
