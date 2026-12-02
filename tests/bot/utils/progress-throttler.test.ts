@@ -1,8 +1,13 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createProgressThrottler } from "../../../src/bot/utils/progress-throttler.js";
 
 describe("progress-throttler", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   test("batches progress messages into single chunks with 7 tail lines within interval", async () => {
+    vi.useFakeTimers();
     const sent: string[] = [];
     const throttler = createProgressThrottler(async (msg) => {
       sent.push(msg);
@@ -13,7 +18,8 @@ describe("progress-throttler", () => {
 
     expect(sent).toEqual([]);
 
-    await new Promise((r) => setTimeout(r, 80));
+    await vi.advanceTimersByTimeAsync(80);
+    await vi.waitFor(() => expect(sent.length).toBe(1));
 
     expect(sent.length).toBe(1);
     expect(sent[0]).toContain("line 1");

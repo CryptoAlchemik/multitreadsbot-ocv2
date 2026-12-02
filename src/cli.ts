@@ -24,6 +24,7 @@ const CLI_USAGE = `Usage:
   opencode-telegram-group-topics-bot stop
   opencode-telegram-group-topics-bot config [--mode installed|sources]
   opencode-telegram-group-topics-bot server add <ip> --key <path> [--id <id>] [--name <name>] [--dry-run]
+  opencode-telegram-group-topics-bot book-album-backfill <book-id> [--live]
 
 Notes:
   - No command defaults to start
@@ -285,6 +286,32 @@ export async function runCli(argv: string[]): Promise<number> {
 
   if (parsedArgs.command === "server") {
     return runServerCommand(parsedArgs);
+  }
+
+  if (parsedArgs.command === "book-album-backfill") {
+    setRuntimeMode("installed");
+    const [{ initBookProgressState, getBook }, { backfillCompletedBookAlbums }, { config: runtimeConfig }] = await Promise.all([
+      import("./book/progress.js"),
+      import("./book/telegram-audio-merge.js"),
+      import("./config.js"),
+    ]);
+    const { getRuntimePaths } = await import("./runtime/paths.js");
+    const statePath = `${getRuntimePaths().appHome}/book-state.json`;
+    initBookProgressState(statePath);
+    const book = getBook(parsedArgs.bookId ?? "");
+    if (!book) throw new Error("Book id was not found in book progress state");
+    if (!parsedArgs.live) {
+      const { buildAlbumBatches } = await import("./book/final-album.js");
+      const groups = buildAlbumBatches(book.chapters).map((batch) => batch.map(({ index }) => index));
+      const sentGroups = new Set(book.telegramChapterAudioSentGroups ?? []);
+      writeStdout(JSON.stringify({ mode: "dry-run", bookId: book.id, groups: groups.map((chapters, groupIndex) => ({ chapters, sent: sentGroups.has(groupIndex) })), sentGroups: [...sentGroups] }));
+      return EXIT_SUCCESS;
+    }
+    const { Bot } = await import("grammy");
+    const bot = new Bot(runtimeConfig.telegram.token);
+    const result = await backfillCompletedBookAlbums(bot.api, book);
+    writeStdout(JSON.stringify({ mode: "live", bookId: book.id, ...result }));
+    return EXIT_SUCCESS;
   }
 
   return runStopCommand();

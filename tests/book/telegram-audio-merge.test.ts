@@ -4,7 +4,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { GrammyError } from "grammy";
-import { BookMergeError, mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
+import { BookMergeError, backfillCompletedBookAlbums, mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
 import { fullChapterOggPath } from "../../src/book/chapter-audio.js";
 import {
   flushBookProgressState,
@@ -1541,6 +1541,20 @@ describe("chapter audio repost", () => {
     expect(book.telegramChapterAudioSentGroups).toEqual([0]);
   });
 
+  it("uses the Telegram file id when the local OGG for a completed chapter is absent", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(2);
+    const audioDir = path.join(getBookDataDir(book.id), "audio");
+    await fs.mkdir(audioDir, { recursive: true });
+    await fs.writeFile(fullChapterOggPath(getBookDataDir(book.id), 1), validOgg);
+    const api = makeApi();
+
+    await mergeDeliveredBookAudio(api as never, book);
+
+    expect(api.sendMediaGroup.mock.calls[0]?.[1][0]?.media).toBe("file-1");
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(1);
+  });
+
   it("validates the complete delivery registry before sending any chapter", async () => {
     const book = makeBook(2);
     book.telegramChapterAudio = book.telegramChapterAudio?.slice(0, 1);
@@ -1607,6 +1621,83 @@ describe("chapter audio repost", () => {
       expect.objectContaining({ fileData: validOgg }),
     ]);
     expect(api.sendAudio).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the stored Telegram file id when a completed chapter OGG is missing", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(2);
+    book.telegramChapterAudioState = Object.fromEntries(book.chapters.map(({ index }) => [index, {
+      complete: true,
+      messageId: index + 1,
+      fileId: `file-${index + 1}`,
+    }]));
+    book.telegramChapterAudio = book.telegramChapterAudio?.map(({ chapterIndex, messageId }) => ({
+      chapterIndex,
+      messageId,
+      fileId: book.telegramChapterAudioState?.[chapterIndex]?.fileId,
+    }));
+    const audioDir = path.join(getBookDataDir(book.id), "audio");
+    await fs.mkdir(audioDir, { recursive: true });
+    await fs.writeFile(fullChapterOggPath(getBookDataDir(book.id), 1), validOgg);
+    const api = makeApi();
+
+    await mergeDeliveredBookAudio(api as never, book);
+
+    expect(api.sendMediaGroup.mock.calls[0]?.[1][0]?.media).toBe("file-1");
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(1);
+  });
+
+  it("backfills an already completed book in album batches without resending recorded groups", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [0];
+    book.telegramChapterAudio = [{ chapterIndex: 9, messageId: 10, fileId: "file-10" }, { chapterIndex: 10, messageId: 11, fileId: "file-11" }];
+    book.telegramChapterAudioState = {
+      9: { complete: true, messageId: 10, fileId: "file-10" },
+      10: { complete: true, messageId: 11, fileId: "file-11" },
+    };
+    const audioDir = path.join(getBookDataDir(book.id), "audio");
+    await fs.mkdir(audioDir, { recursive: true });
+    await Promise.all(book.chapters.slice(0, 9).map(({ index }) => fs.writeFile(fullChapterOggPath(getBookDataDir(book.id), index), validOgg)));
+    const api = makeApi();
+
+    await backfillCompletedBookAlbums(api as never, book);
+
+    expect(api.sendMediaGroup.mock.calls).toHaveLength(1);
+    expect(api.sendMediaGroup.mock.calls[0]?.[1]).toHaveLength(2);
+    expect(api.sendMediaGroup.mock.calls[0]?.[1][0]?.media).toBe("file-10");
+    expect(book.telegramChapterAudioSentGroups).toEqual([0, 1]);
+  });
+
+  it("backfills the last chapter as a two-item album instead of a single message", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [0];
+    const api = makeApi();
+
+    await backfillCompletedBookAlbums(api as never, book);
+
+    expect(api.sendAudio).not.toHaveBeenCalled();
+    expect(api.sendMediaGroup.mock.calls.map(([, media]) => media.length)).toEqual([2]);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0, 1]);
+  });
+
+  it("falls back to a stored Telegram file id only when its chapter OGG is missing", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(9);
+    book.telegramChapterAudioSentGroups = [];
+    book.telegramChapterAudio = [];
+    book.telegramChapterAudio = [{ chapterIndex: 8, messageId: 9, fileId: "reused-last" }];
+    book.telegramChapterAudioState = { 8: { complete: true, messageId: 9, fileId: "reused-last" } };
+    const audioDir = path.join(getBookDataDir(book.id), "audio");
+    await fs.mkdir(audioDir, { recursive: true });
+    await Promise.all(book.chapters.slice(0, 8).map(({ index }) => fs.writeFile(fullChapterOggPath(getBookDataDir(book.id), index), validOgg)));
+    const api = makeApi();
+
+    await backfillCompletedBookAlbums(api as never, book);
+
+    expect(api.sendMediaGroup.mock.calls[0]?.[1]).toHaveLength(9);
+    expect(api.sendMediaGroup.mock.calls[0]?.[1][8]?.media).toBe("reused-last");
   });
 
   it("preserves the ten-item album limit and separates adjacent groups", async () => {

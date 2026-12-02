@@ -354,6 +354,10 @@ export function saveBook(state: StoredBookState): void {
     schedulePersist();
 }
 
+export function updateBookState(state: StoredBookState): void {
+  saveBook(state);
+  flushBookProgressState(true);
+}
 export function listBooks(): StoredBookState[] {
   return [...booksById.values()];
 }

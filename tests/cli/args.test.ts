@@ -51,6 +51,24 @@ describe("cli/args", () => {
     expect(parsed.error).toContain("Unknown command");
   });
 
+  it("parses book album backfill with dry-run as the default", () => {
+    expect(parseCliArgs(["book-album-backfill", "dbd376b4"])).toMatchObject({
+      command: "book-album-backfill",
+      bookId: "dbd376b4",
+      live: false,
+      showHelp: false,
+    });
+  });
+
+  it("requires an explicit live flag to send backfill albums", () => {
+    expect(parseCliArgs(["book-album-backfill", "dbd376b4", "--live"])).toMatchObject({
+      command: "book-album-backfill",
+      bookId: "dbd376b4",
+      live: true,
+      showHelp: false,
+    });
+  });
+
   it("shows help for invalid mode", () => {
     const parsed = parseCliArgs(["start", "--mode", "qa"]);
 
