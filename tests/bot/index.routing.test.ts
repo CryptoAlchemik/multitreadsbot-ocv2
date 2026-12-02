@@ -738,8 +738,9 @@ describe("assistant run metadata routing", () => {
 
     const loggedArgs = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
     spies.forEach((spy) => spy.mockRestore());
-    expect(finalized).toBe(false);
-    expect(loggedArgs).toContain("[Bot] Failed to deliver pending assistant completion");
+    // A permanent failure of the single full fallback send is terminal, not retryable.
+    expect(finalized).toBe(true);
+    expect(loggedArgs).toContain("[Delivery] full fallback send failed");
     expect(loggedArgs).not.toContain("SENTINEL_SECRET_TEXT");
   });
 
@@ -826,7 +827,8 @@ describe("assistant run metadata routing", () => {
     const onError = registered.onError;
     expect(onError).toBeDefined();
     safeBackgroundTask(registered);
-    await vi.waitFor(() => expect(onError).toHaveBeenCalled());
+    // Exhausted permanent fallback delivery is handled as terminal inside reconciliation.
+    await vi.waitFor(() => expect(onError).not.toHaveBeenCalled());
     expect(JSON.stringify(spies.flatMap((spy) => spy.mock.calls), (_key, value: unknown) =>
       value instanceof Error
         ? { name: value.name, message: value.message, stack: value.stack, cause: value.cause }
