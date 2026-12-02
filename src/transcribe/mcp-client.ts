@@ -31,7 +31,7 @@ function supportsSyncSchema(tool: unknown): boolean {
   const output = tool.outputSchema;
   const inputProperties = input.properties;
   const outputProperties = output.properties;
-  return input.type === "object"
+  const legacyInput = input.type === "object"
     && Array.isArray(input.required)
     && input.required.length === 2
     && input.required.includes("entity")
@@ -47,6 +47,24 @@ function supportsSyncSchema(tool: unknown): boolean {
     && isRecord(outputProperties)
     && isRecord(outputProperties.path)
     && outputProperties.path.type === "string";
+  const chatId = isRecord(inputProperties) ? inputProperties.chat_id : undefined;
+  const resultProperty = isRecord(outputProperties) ? outputProperties.result : undefined;
+  const chatIdType = isRecord(chatId) ? chatId.type : undefined;
+  const chatInput = input.type === "object"
+    && Array.isArray(input.required)
+    && input.required.length === 2
+    && input.required.includes("chat_id")
+    && input.required.includes("message_id")
+    && isRecord(inputProperties)
+    && isRecord(inputProperties.message_id)
+    && inputProperties.message_id.type === "integer"
+    && ((chatIdType === "integer") || (chatIdType === "string") || (isRecord(chatId) && Array.isArray(chatId.anyOf) && chatId.anyOf.length === 2 && chatId.anyOf.some((part) => isRecord(part) && part.type === "integer") && chatId.anyOf.some((part) => isRecord(part) && part.type === "string")))
+    && output.type === "object"
+    && Array.isArray(output.required)
+    && output.required.includes("result")
+    && isRecord(resultProperty)
+    && resultProperty.type === "string";
+  return legacyInput || chatInput;
 }
 
 export function discoverMediaDownloadAdapter(tools: readonly unknown[]): MediaDownloadAdapter {

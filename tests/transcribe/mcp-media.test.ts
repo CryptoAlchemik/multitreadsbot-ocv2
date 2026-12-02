@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
 
-const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path }) }] });
+const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ path }) }) }] });
 const hasMkfifo = spawnSync("sh", ["-c", "command -v mkfifo"]).status === 0;
 // /tmp can be mounted nodev on some hosts; device nodes are created under the scratch directory instead.
 const deviceScratchParent = "/var/opt/opencode-scratch";
@@ -206,15 +206,28 @@ describe("downloadLargeMediaWithMcp", () => {
     const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-sync-"));
     const filePath = join(directory, "media.ogg");
     await writeFile(filePath, "audio");
-    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path: filePath }) }] }));
+    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ path: filePath }) }) }] }));
     const consume = vi.fn(async (path: string) => {
       expect(path).not.toBe(filePath);
       return readFile(path, "utf8");
     });
     try {
       await expect(downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: directory }, { kind: "sync" })).resolves.toBe("audio");
-      expect(call).toHaveBeenCalledWith({ name: "download_media", arguments: { entity: "-1", message_id: 42 } }, { signal: undefined, timeoutMs: 30_000 });
+      expect(call).toHaveBeenCalledWith({ name: "download_media", arguments: { chat_id: "-1", message_id: 42, include_metadata: true } }, { signal: undefined, timeoutMs: 30_000 });
       expect(consume).toHaveBeenCalledOnce();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("calls chigwell with chat_id and parses its metadata JSON result", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-chigwell-"));
+    const filePath = join(directory, "media.ogg");
+    await writeFile(filePath, "audio");
+    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ path: filePath, original_filename: "voice.ogg", size_bytes: 5, sha256: "abc" }) }) }] }));
+    try {
+      await expect(downloadLargeMediaWithMcp(call, "-100123", 42, async (path) => readFile(path, "utf8"), { downloadRoot: directory }, { kind: "sync" })).resolves.toBe("audio");
+      expect(call).toHaveBeenCalledWith({ name: "download_media", arguments: { chat_id: "-100123", message_id: 42, include_metadata: true } }, { signal: undefined, timeoutMs: 30_000 });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -227,7 +240,7 @@ describe("downloadLargeMediaWithMcp", () => {
     await writeFile(filePath, "audio");
     const consume = vi.fn();
     try {
-      await expect(downloadLargeMediaWithMcp(async () => ({ content: [{ type: "text", text: JSON.stringify({ path: filePath }) }] }), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" })).rejects.toThrow("outside the trusted download root");
+      await expect(downloadLargeMediaWithMcp(async () => ({ content: [{ type: "text", text: JSON.stringify({ result: JSON.stringify({ path: filePath }) }) }] }), "-1", 42, consume, { downloadRoot: root }, { kind: "sync" })).rejects.toThrow("outside the trusted download root");
       expect(consume).not.toHaveBeenCalled();
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -236,7 +249,7 @@ describe("downloadLargeMediaWithMcp", () => {
   });
 
   it("does not fall back when a selected synchronous result is malformed", async () => {
-    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ error_code: "download_failed" }) }] }));
+    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ error_code: "download_failed" }) }) }] }));
     const consume = vi.fn();
     await expect(downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: "/tmp" }, { kind: "sync" })).rejects.toThrow("download_media returned an invalid response");
     expect(call).toHaveBeenCalledOnce();
@@ -244,7 +257,7 @@ describe("downloadLargeMediaWithMcp", () => {
   });
 
   it("rejects confirmed large media on the synchronous adapter without calling the server", async () => {
-    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path: "/unused" }) }] }));
+    const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ path: "/unused" }) }) }] }));
     const consume = vi.fn();
     await expect(
       downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: "/tmp", confirmedLargeMedia: true, maxMediaBytes: MAX_CONFIRMED_MCP_MEDIA_BYTES }, { kind: "sync" }),

@@ -22,6 +22,10 @@ describe("callMcpTelegramTool HTTP integration", () => {
     expect(adapter).toEqual({ kind: "sync" });
   });
 
+  it("recognizes chigwell's chat_id and metadata-result contract", () => {
+    expect(discoverMediaDownloadAdapter([{ name: "download_media", inputSchema: { type: "object", required: ["chat_id", "message_id"], properties: { chat_id: { anyOf: [{ type: "integer" }, { type: "string" }] }, message_id: { type: "integer" }, include_metadata: { type: "boolean" } } }, outputSchema: { type: "object", required: ["result"], properties: { result: { type: "string" } } } }])).toEqual({ kind: "sync" });
+  });
+
   it("rejects incomplete or mistyped synchronous schemas", async () => {
     expect(() => discoverMediaDownloadAdapter([{ name: "download_media", inputSchema: { type: "object", required: ["entity"], properties: { entity: { type: "string" }, message_id: { type: "number" } } }, outputSchema: { type: "object", properties: { path: { type: "string" } } } }])).toThrow("unsupported media download contract");
   });
