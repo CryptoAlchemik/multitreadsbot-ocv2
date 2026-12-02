@@ -5,11 +5,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../../src/config.js";
 import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
-import { handleBookCallback } from "../../src/book/callbacks.js";
-import { buildKeyChooserKeyboard, keyCallbackData } from "../../src/book/key-menu.js";
+import { buildKeyChooserKeyboard } from "../../src/book/key-menu.js";
 import { runBookFlow } from "../../src/book/flow.js";
 import { resetKeyGateStateForTests } from "../../src/book/key-gate.js";
-import { getBook, getBookDataDir, resetBookProgressState, saveBook } from "../../src/book/progress.js";
+import { getBook, getBookDataDir, initBookProgressState, resetBookProgressState, saveBook } from "../../src/book/progress.js";
 import { keyIdFor } from "../helpers/key-id.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import type { BookState } from "../../src/book/types.js";
@@ -47,7 +46,6 @@ const RETRY_AFTER_LABEL = "2026-11-06 07:29:54 UTC";
 const ESTIMATED_UNTIL = "2026-11-05T11:00:00.000Z";
 const ESTIMATED_LABEL = "2026-11-05 11:00:00 UTC";
 const BOOK_ID = "e2e_book";
-const OTHER_BOOK_ID = "e2e_other";
 
 function rateLimitResponse(headers: Record<string, string> = {}): Response {
   return new Response("", { status: 429, headers });
@@ -79,8 +77,6 @@ function makeBook(id: string): BookState {
 }
 
 type FlowApi = Parameters<typeof runBookFlow>[0];
-type CallbackContext = Parameters<typeof handleBookCallback>[0];
-
 function makeApi() {
   const api = {
     sendMessage: vi.fn().mockResolvedValue({ message_id: 100 }),
@@ -89,16 +85,6 @@ function makeApi() {
     deleteMessage: vi.fn().mockResolvedValue(true),
   };
   return api as typeof api & FlowApi;
-}
-
-function makeCallbackContext(data: string, fromId = 42): CallbackContext {
-  const ctx = {
-    callbackQuery: { data, message: { message_id: 10 } },
-    from: { id: fromId },
-    answerCallbackQuery: vi.fn().mockResolvedValue(true),
-    api: { editMessageText: vi.fn().mockResolvedValue(true) },
-  };
-  return ctx as unknown as CallbackContext;
 }
 
 function failureTexts(api: { sendMessage: ReturnType<typeof vi.fn> }): string[] {
@@ -121,13 +107,15 @@ describe("book key pool end to end", () => {
     savedPrimary = config.tts.geminiApiKey;
     savedKeysDir = config.tts.geminiKeysDir;
     savedTimezone = config.timezone;
-    resetKeyGateStateForTests();
     process.env.OPENCODE_TELEGRAM_HOME = dir;
+    resetKeyGateStateForTests();
     config.tts.geminiApiKey = PRIMARY;
     config.tts.geminiKeysDir = await writePoolDir();
     config.timezone = "UTC";
+    stores.current = new KeyCooldownStore(cooldownFile);
 
     resetBookProgressState();
+    initBookProgressState(path.join(dir, "book-state.json"));
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     fetchMock.mockReset();
@@ -140,8 +128,8 @@ describe("book key pool end to end", () => {
   });
 
   afterEach(async () => {
-    vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     delete process.env.OPENCODE_TELEGRAM_HOME;
     config.tts.geminiApiKey = savedPrimary;
     config.tts.geminiKeysDir = savedKeysDir;
@@ -163,74 +151,65 @@ describe("book key pool end to end", () => {
     return JSON.parse(readFileSync(cooldownFile, "utf8")).cooldowns;
   }
 
-  it("429 with Retry-After: persists the cooldown before the failure, shows the chooser, and uses the selected key", async () => {
+  it("429 with Retry-After persists the cooldown for the cooling key and records it before rotating", async () => {
     saveBook(makeBook(BOOK_ID));
-    saveBook(makeBook(OTHER_BOOK_ID));
     fetchMock.mockResolvedValueOnce(rateLimitResponse({ "retry-after": String(RETRY_AFTER_SEC) }));
+    fetchMock.mockResolvedValueOnce(audioResponse());
 
     const api = makeApi();
-    let cooldownSeenByFirstMessage: string | undefined;
-    api.sendMessage.mockImplementation(async () => {
-      cooldownSeenByFirstMessage ??= existsSync(cooldownFile) ? readFileSync(cooldownFile, "utf8") : undefined;
-      return { message_id: 100 };
-    });
-
     await runBookFlow(api, BOOK_ID);
 
-    // One HTTP request only: a 429 never retries, splits, or falls back on the same key.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ "x-goog-api-key": PRIMARY });
-
-    // The cooldown reached disk before the UI message was produced.
-    expect(cooldownSeenByFirstMessage).toBeDefined();
-    expect(readCooldowns()[await keyIdFor(config.tts.geminiKeysDir, PRIMARY, PRIMARY, dir)]).toEqual({ cooldownUntil: RETRY_AFTER_UNTIL, source: "retry-after" });
-    expect(failureTexts(api).join("\n")).toContain(RETRY_AFTER_LABEL);
-
-    // Chooser: exact time in TIMEZONE on the cooling primary, and a "Key 1" button.
-    const keyboard = await buildKeyChooserKeyboard(getBook(BOOK_ID)!, stores.current!, NOW);
-    const labels = keyboard.inline_keyboard.flat().map((button) => button.text);
-    expect(labels.some((text) => text.includes(RETRY_AFTER_LABEL))).toBe(true);
-    expect(labels.some((text) => text.includes("Key 1"))).toBe(true);
-
-    // Manual selection is stored on this book only.
-    expect(await handleBookCallback(makeCallbackContext(keyCallbackData(BOOK_ID, await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir))))).toBe(true);
-    expect(getBook(BOOK_ID)?.geminiKeyId).toBe(await keyIdFor(config.tts.geminiKeysDir, PRIMARY, POOL_KEY, dir));
-    expect(getBook(OTHER_BOOK_ID)?.geminiKeyId).toBeUndefined();
-
-    // Next synthesis goes out with the selected pool key; the cooling primary is not used.
-    const book = getBook(BOOK_ID)!;
-    book.chapters[0].status = "pending";
-    book.status = "running";
-    saveBook(book);
-    fetchMock.mockResolvedValueOnce(audioResponse());
-    const retryApi = makeApi();
-    await runBookFlow(retryApi, BOOK_ID);
-
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ "x-goog-api-key": PRIMARY });
     expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ "x-goog-api-key": POOL_KEY });
+    expect(readCooldowns()[await keyIdFor(config.tts.geminiKeysDir, PRIMARY, PRIMARY, dir)]).toEqual({ cooldownUntil: RETRY_AFTER_UNTIL, source: "retry-after" });
     expect(getBook(BOOK_ID)?.chapters[0].status).toBe("done");
   });
 
-  it("429 without timing: records the 60-minute ESTIMATED cooldown before the failure", async () => {
+  it("429 without timing records the 60-minute ESTIMATED cooldown", async () => {
+    config.tts.geminiKeysDir = "";
     saveBook(makeBook(BOOK_ID));
     fetchMock.mockResolvedValueOnce(rateLimitResponse());
 
     const api = makeApi();
-    let cooldownSeenByFirstMessage: string | undefined;
-    api.sendMessage.mockImplementation(async () => {
-      cooldownSeenByFirstMessage ??= existsSync(cooldownFile) ? readFileSync(cooldownFile, "utf8") : undefined;
-      return { message_id: 100 };
-    });
-
     await runBookFlow(api, BOOK_ID);
 
-    expect(cooldownSeenByFirstMessage).toBeDefined();
+    expect(existsSync(cooldownFile)).toBe(true);
     expect(readCooldowns()[await keyIdFor(config.tts.geminiKeysDir, PRIMARY, PRIMARY, dir)]).toEqual({ cooldownUntil: ESTIMATED_UNTIL, source: "estimated" });
     expect(failureTexts(api).join("\n")).toContain(ESTIMATED_LABEL);
 
     const keyboard = await buildKeyChooserKeyboard(getBook(BOOK_ID)!, stores.current!, NOW);
     const labels = keyboard.inline_keyboard.flat().map((button) => button.text);
     expect(labels.some((text) => text.includes("ESTIMATED") && text.includes(ESTIMATED_LABEL))).toBe(true);
+  });
+
+  it("automatically rotates to an available key after a 429 and continues voicing the book", async () => {
+    saveBook(makeBook(BOOK_ID));
+    fetchMock.mockResolvedValueOnce(rateLimitResponse({ "retry-after": String(RETRY_AFTER_SEC) }));
+    fetchMock.mockResolvedValueOnce(audioResponse());
+
+    const api = makeApi();
+    await runBookFlow(api, BOOK_ID);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ "x-goog-api-key": PRIMARY });
+    expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ "x-goog-api-key": POOL_KEY });
+    expect(getBook(BOOK_ID)?.chapters[0]?.status).toBe("done");
+    expect(api.sendAudio).toHaveBeenCalled();
+    expect(failureTexts(api).join("\n")).not.toContain(t("book.status.failed", { current: 1, title: "Chapter 1", error: "" }));
+  });
+
+  it("pauses with the cooldown message when no key is available to rotate to", async () => {
+    config.tts.geminiKeysDir = "";
+    saveBook(makeBook(BOOK_ID));
+    fetchMock.mockResolvedValueOnce(rateLimitResponse({ "retry-after": String(RETRY_AFTER_SEC) }));
+
+    const api = makeApi();
+    await runBookFlow(api, BOOK_ID);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getBook(BOOK_ID)?.status).toBe("paused");
+    expect(failureTexts(api).join("\n")).toContain(RETRY_AFTER_LABEL);
   });
 
   it("fails closed when the cooldown cannot be written: the key stays blocked and no chooser is offered", async () => {

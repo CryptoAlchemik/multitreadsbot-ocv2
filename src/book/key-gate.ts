@@ -86,9 +86,23 @@ export async function resolveBookKeyLease(
   return { keyId: entry.id, apiKey: entry.apiKey };
 }
 
+export async function resolveNextAvailableBookKey(
+  currentKeyId: string,
+  store: KeyCooldownStore,
+  now: number,
+): Promise<BookKeyLease | undefined> {
+  const catalog = await loadCatalogForConfig();
+  const currentIndex = catalog.entries.findIndex((entry) => entry.id === currentKeyId);
+  const candidates = [...catalog.entries.slice(currentIndex + 1), ...catalog.entries.slice(0, currentIndex)];
+  for (const entry of candidates) {
+    if ((await store.getAvailability(entry.id, now)).available) return { keyId: entry.id, apiKey: entry.apiKey };
+  }
+  return undefined;
+}
+
 /**
- * Records a 429 quota cooldown before the caller shows any UI. Only HTTP 429
- * cools a key; the caller must not retry on another key.
+ * Records a 429 quota cooldown before the caller rotates or shows any UI.
+ * Only HTTP 429 cools a key.
  */
 export async function recordKeyRateLimit(
   keyId: string,
