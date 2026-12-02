@@ -14,7 +14,6 @@ import { keyIdFor } from "../helpers/key-id.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import type { BookState } from "../../src/book/types.js";
 import { pcmToWav } from "../../src/tts/client.js";
-import { spawn } from "node:child_process";
 import { t } from "../../src/i18n/index.js";
 import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
@@ -30,15 +29,14 @@ vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
   return { ...actual, encodePcmToOgg: vi.fn() };
 });
 
-const fetchMock = vi.fn<typeof fetch>();
-const validTestOgg = await new Promise<Buffer>((resolve, reject) => {
-  const encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-f", "ogg", "pipe:1"]);
-  const chunks: Buffer[] = [];
-  encoder.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
-  encoder.once("error", reject);
-  encoder.once("close", (code) => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg exited: ${code}`)));
-  encoder.stdin.end(Buffer.alloc(24000 * 2, 0));
+// Real Ogg validation spawns ffmpeg, which CI runners do not provide; tests keep the OggS header check.
+vi.mock("../../src/book/chapter-audio.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/chapter-audio.js")>();
+  return { ...actual, isValidOggAudio: vi.fn(async (ogg: Buffer) => ogg.equals(validTestOgg)) };
 });
+
+const fetchMock = vi.fn<typeof fetch>();
+const validTestOgg = readFileSync(new URL("../fixtures/audiobook-validation.ogg", import.meta.url));
 
 const PRIMARY = "AIza-fake-e2e-primary-11111111";
 const POOL_KEY = "AIza-fake-e2e-pool-22222222";

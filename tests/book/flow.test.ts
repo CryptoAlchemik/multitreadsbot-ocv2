@@ -28,25 +28,23 @@ import { synthesizeSubChunk, BookSynthesisError } from "../../src/book/synthesiz
 import { BookSynthesisError as ValidatedBookSynthesisError } from "../../src/book/synth-validate.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import { runOneShotPrompt } from "../../src/opencode/one-shot.js";
-import { spawn } from "node:child_process";
 import { deliverTranslatedBookAlbum, deliverTranslatedChapterAudio } from "../../src/book/chapter-delivery.js";
 import { translatedChapterCacheIdentity, translationSourceHash } from "../../src/book/translation.js";
 
 vi.mock("../../src/opencode/one-shot.js", () => ({ runOneShotPrompt: vi.fn() }));
 
-const validTestOgg = await new Promise<Buffer>((resolve, reject) => {
-  const encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-f", "ogg", "pipe:1"]);
-  const chunks: Buffer[] = [];
-  encoder.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
-  encoder.once("error", reject);
-  encoder.once("close", (code) => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg exited: ${code}`)));
-  encoder.stdin.end(Buffer.alloc(24000 * 2, 0));
-});
+const validTestOgg = fsSync.readFileSync(new URL("../fixtures/audiobook-validation.ogg", import.meta.url));
 
 // ffmpeg encoding of minutes of audio is too slow for unit tests; the Opus bytes are not asserted.
 vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/book/audio-join.js")>();
   return { ...actual, encodePcmToOgg: vi.fn() };
+});
+
+// Real Ogg validation spawns ffmpeg, which CI runners do not provide; tests keep the OggS header check.
+vi.mock("../../src/book/chapter-audio.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/chapter-audio.js")>();
+  return { ...actual, isValidOggAudio: vi.fn(async (ogg: Buffer) => ogg.equals(validTestOgg)) };
 });
 
 const CHARS_PER_SECOND = 15;

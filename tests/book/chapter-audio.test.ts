@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
+import { config } from "../../src/config.js";
 import { pcmToWav } from "../../src/tts/client.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import {
@@ -12,6 +14,9 @@ import {
 } from "../../src/book/chapter-audio.js";
 import { BookSynthesisError } from "../../src/book/synth-validate.js";
 import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
+
+// Skips real-ffmpeg tests when no ffmpeg binary is installed (e.g. the GitHub ubuntu-latest runner).
+const hasFfmpeg = spawnSync(config.tts.ffmpegPath || "ffmpeg", ["-version"]).status === 0;
 
 function makeWav(durationSec: number, sampleRate = 24000, channels = 1): Buffer {
   const pcm = Buffer.alloc(Math.round(durationSec * sampleRate) * 2 * channels, 1);
@@ -25,7 +30,7 @@ describe("chapter-audio", () => {
     expect(first).not.toBe(second);
     expect(first).toContain("identity-one");
   });
-  describe("isValidOggAudio", () => {
+  describe.skipIf(!hasFfmpeg)("isValidOggAudio", () => {
     it("accepts a fully decodable OGG and rejects truncated OGG payload", async () => {
       const valid = await encodePcmToOgg(Buffer.alloc(24000 * 2, 0), 24000);
 

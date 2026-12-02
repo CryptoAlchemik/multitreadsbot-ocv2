@@ -1,11 +1,13 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { buildAlbumBatches, validateAlbumChapters } from "../../src/book/final-album.js";
-import { encodePcmToOgg } from "../../src/book/audio-join.js";
 
-let validOgg: Buffer;
+const validOgg = readFileSync(new URL("../fixtures/audiobook-validation.ogg", import.meta.url));
 
-beforeAll(async () => {
-  validOgg = await encodePcmToOgg(Buffer.alloc(24000 * 2, 0), 24000);
+// Real Ogg validation spawns ffmpeg, which CI runners do not provide; only the committed fixture passes.
+vi.mock("../../src/book/chapter-audio.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/chapter-audio.js")>();
+  return { ...actual, isValidOggAudio: vi.fn(async (ogg: Buffer) => ogg.equals(validOgg)) };
 });
 
 const chapters = (count: number) => Array.from({ length: count }, (_, index) => ({

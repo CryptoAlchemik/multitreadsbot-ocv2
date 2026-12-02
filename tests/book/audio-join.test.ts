@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { pcmToWav } from "../../src/tts/client.js";
+import { config } from "../../src/config.js";
 import {
   concatWavToPcm,
   encodePcmToOgg,
   parseWavInfo,
 } from "../../src/book/audio-join.js";
+
+// Skips real-ffmpeg tests when no ffmpeg binary is installed (e.g. the GitHub ubuntu-latest runner).
+const hasFfmpeg = spawnSync(config.tts.ffmpegPath || "ffmpeg", ["-version"]).status === 0;
 
 describe("audio-join", () => {
   describe("parseWavInfo", () => {
@@ -79,7 +84,7 @@ describe("audio-join", () => {
     });
   });
 
-  describe("encodePcmToOgg", () => {
+  describe.skipIf(!hasFfmpeg)("encodePcmToOgg", () => {
     it("encodes PCM to valid Ogg/Opus buffer", async () => {
       // 0.2 seconds of silence = 4800 samples = 9600 bytes
       const pcm = Buffer.alloc(9600, 0);
