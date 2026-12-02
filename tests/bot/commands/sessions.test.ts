@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "grammy";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { handleSessionSelect } from "../../../src/bot/commands/sessions.js";
 import { sessionsCommand } from "../../../src/bot/commands/sessions-list.js";
 import { interactionManager } from "../../../src/interaction/manager.js";
@@ -238,7 +241,13 @@ function getKeyboardButtons(ctx: Context): Array<Array<{ text: string; callback_
   return options.reply_markup.inline_keyboard;
 }
 
+const temporaryDirectories: string[] = [];
+
 describe("bot/commands/sessions", () => {
+  afterEach(async () => {
+    await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+  });
+
   beforeEach(() => {
     interactionManager.clear("test_setup");
     mocked.currentProject = {
@@ -307,6 +316,8 @@ describe("bot/commands/sessions", () => {
   });
 
   it("lists and sorts sessions from every Git worktree in the same project", async () => {
+    const linkedWorktreeDirectory = await mkdtemp(join(tmpdir(), "sessions-linked-worktree-"));
+    temporaryDirectories.push(linkedWorktreeDirectory);
     mocked.gitWorktreeContextMock.mockResolvedValue({
       mainProjectPath: "/repo",
       activeWorktreePath: "/repo",
@@ -314,7 +325,7 @@ describe("bot/commands/sessions", () => {
       isLinkedWorktree: false,
       worktrees: [
         { path: "/repo", branch: "main", isCurrent: true, isMain: true },
-        { path: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag", branch: "feat/feature", isCurrent: false, isMain: false },
+        { path: linkedWorktreeDirectory, branch: "feat/feature", isCurrent: false, isMain: false },
       ],
     });
     mocked.sessionListMock
@@ -342,7 +353,7 @@ describe("bot/commands/sessions", () => {
       limit: 10,
     });
     expect(mocked.sessionListMock).toHaveBeenNthCalledWith(2, {
-      directory: "/var/opt/multitreadsbot-ocv2-worktrees/sessions-duplicate-project-tag",
+      directory: linkedWorktreeDirectory,
       parentID: null,
       limit: 10,
     });
