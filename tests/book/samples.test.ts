@@ -15,6 +15,13 @@ vi.mock("../../src/tts/client.js", async (importOriginal) => {
 });
 
 import { synthesizeGeminiSpeech } from "../../src/tts/client.js";
+
+// Real Opus encoding spawns ffmpeg, which CI runners do not provide; sample tests do not assert Opus bytes.
+vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/audio-join.js")>();
+  return { ...actual, encodePcmToOgg: vi.fn(async () => Buffer.from("OggS\0 sample-ogg", "ascii")) };
+});
+
 import {
   ensureVoiceSamplesSent,
   getSamplesStatus,

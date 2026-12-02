@@ -1,11 +1,10 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { GrammyError } from "grammy";
 import { BookMergeError, mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
-import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import { fullChapterOggPath } from "../../src/book/chapter-audio.js";
 import {
   flushBookProgressState,
@@ -17,13 +16,16 @@ import {
 } from "../../src/book/progress.js";
 import type { StoredBookState } from "../../src/book/progress.js";
 
+const validOgg = fsSync.readFileSync(new URL("../fixtures/audiobook-validation.ogg", import.meta.url));
+
+// Real Ogg validation spawns ffmpeg, which CI runners do not provide; only the committed fixture passes.
+vi.mock("../../src/book/chapter-audio.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/chapter-audio.js")>();
+  return { ...actual, isValidOggAudio: vi.fn(async (ogg: Buffer) => ogg.equals(validOgg)) };
+});
+
 describe("chapter audio repost", () => {
   let testDirectory: string;
-  let validOgg: Buffer;
-
-  beforeAll(async () => {
-    validOgg = await encodePcmToOgg(Buffer.alloc(24000 * 2, 0), 24000);
-  });
 
   beforeEach(async () => {
     testDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "book-repost-tests-"));

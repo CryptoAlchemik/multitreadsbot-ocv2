@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { runBookFlow } from "../../src/book/flow.js";
 import {
@@ -29,22 +30,20 @@ vi.mock("../../src/book/synthesize.js", () => {
 
 import { synthesizeSubChunk, BookSynthesisError } from "../../src/book/synthesize.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
-import { spawn } from "node:child_process";
 
 vi.mock("../../src/book/audio-join.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/book/audio-join.js")>();
   return { ...actual, encodePcmToOgg: vi.fn() };
 });
 
-const CHARS_PER_SECOND = 15;
-const validTestOgg = await new Promise<Buffer>((resolve, reject) => {
-  const encoder = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0", "-c:a", "libopus", "-f", "ogg", "pipe:1"]);
-  const chunks: Buffer[] = [];
-  encoder.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
-  encoder.once("error", reject);
-  encoder.once("close", (code) => code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg exited: ${code}`)));
-  encoder.stdin.end(Buffer.alloc(24000 * 2, 0));
+// Real Ogg validation spawns ffmpeg, which CI runners do not provide; tests keep the OggS header check.
+vi.mock("../../src/book/chapter-audio.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/book/chapter-audio.js")>();
+  return { ...actual, isValidOggAudio: vi.fn(async (ogg: Buffer) => ogg.equals(validTestOgg)) };
 });
+
+const CHARS_PER_SECOND = 15;
+const validTestOgg = readFileSync(new URL("../fixtures/audiobook-validation.ogg", import.meta.url));
 
 function makeValidWavForText(text: string): Buffer {
   const durationSec = Math.max(1, text.length / CHARS_PER_SECOND);
