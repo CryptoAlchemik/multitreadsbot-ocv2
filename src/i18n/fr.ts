@@ -207,7 +207,7 @@ export const fr: I18nDictionary = {
   "book.busy_hint": "🔊 Livre audio en cours. Utilisez les boutons de contrôle ci-dessous.",
   "book.button.parts_on": "📦 Parties : oui",
   "book.button.parts_off": "📦 Parties : non",
-  "book.button.keys": "🔑 Changer de clé ({available}/{total})",
+  "book.button.keys": "🔑 Changer de clé ({available} sur {total} disponibles)",
   "book.button.back": "⬅️ Retour",
   "book.error.sentence_key": "La clé Gemini choisie pour ce livre n'est pas disponible.",
   "book.key.primary_label": "Clé principale",

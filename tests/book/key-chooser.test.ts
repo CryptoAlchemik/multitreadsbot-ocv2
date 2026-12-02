@@ -249,8 +249,10 @@ describe("key chooser", () => {
   });
 
   it("provides the automatic rotation label in every supported locale", () => {
+    expect(t("book.button.keys", { available: 8, total: 9 }, "ru")).toContain("8 из 9");
     for (const locale of SUPPORTED_LOCALES) {
-      expect(t("book.button.keys", { available: 8, total: 9 }, locale)).toContain("8/9");
+      expect(t("book.button.keys", { available: 8, total: 9 }, locale)).toMatch(/8.*9|9.*8/);
+      expect(t("book.button.keys", { available: 8, total: 9 }, locale)).not.toMatch(/\{available\}|\{total\}/);
     }
   });
 

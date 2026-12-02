@@ -1091,7 +1091,7 @@ export const ru: I18nDictionary = {
   "book.busy_hint": "🔊 Аудиокнига уже обрабатывается. Используйте кнопки управления ниже.",
   "book.button.parts_on": "📦 Части: вкл",
   "book.button.parts_off": "📦 Части: выкл",
-  "book.button.keys": "🔑 Сменить ключ ({available}/{total})",
+  "book.button.keys": "🔑 Сменить ключ (доступно {available} из {total})",
   "book.button.back": "⬅️ Назад",
   "book.error.sentence_key": "Ключ Gemini, выбранный для этой книги, недоступен.",
   "book.key.primary_label": "Основной ключ",
