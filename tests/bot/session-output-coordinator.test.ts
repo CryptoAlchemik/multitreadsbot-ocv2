@@ -306,7 +306,7 @@ describe("bot/session-output-coordinator", () => {
     const sendMessage = vi.fn().mockResolvedValue({ message_id: 7999 });
     const onFinalizeSession = vi.fn(async (_sessionId: string, text: string | null) => {
       if (text !== null) await sendMessage({ chat_id: 7999, text });
-      return false;
+      return true;
     });
     const coordinator = createCoordinator({ onFinalizeSession });
     coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "Full answer" });

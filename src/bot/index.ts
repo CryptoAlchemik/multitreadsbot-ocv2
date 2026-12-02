@@ -186,6 +186,7 @@ import {
 import {
   classifyTelegramDeliveryError,
   getTelegramRetryAfterMs,
+  isTelegramMessageNotEditableError,
   isTelegramMessageNotModifiedError,
 } from "./utils/send-with-markdown-fallback.js";
 import { extractCommandName } from "./utils/commands.js";
@@ -1018,6 +1019,7 @@ async function deliverAssistantCompletion(
   logger.info("[Delivery] dedupe decision", { ...correlation, result: claim });
 
   syncKeyboardContextFromPinnedState(target.scopeKey);
+  let permanentEditFallback = false;
 
   const telegramMessageIds = [
     ...(getAssistantDeliveries().find(
@@ -1047,13 +1049,20 @@ async function deliverAssistantCompletion(
 
     if (formattedParts.length === 1) {
       const streamedMessageIds = liveStream.getLastDeliveredMessageIds(route);
-      const finalizedInPlace = await liveStream.finalizeCurrentMessage(route, {
-        format,
-        includeKeyboard: keyboardManager.isInitialized(target.scopeKey),
-        rawFallbackText: formattedParts[0]?.rawFallbackText,
-        renderedPart: finalParts[0],
-        inlineKeyboard: ttsKeyboard ?? undefined,
-      });
+      let finalizedInPlace: boolean;
+      try {
+        finalizedInPlace = await liveStream.finalizeCurrentMessage(route, {
+          format,
+          includeKeyboard: keyboardManager.isInitialized(target.scopeKey),
+          rawFallbackText: formattedParts[0]?.rawFallbackText,
+          renderedPart: finalParts[0],
+          inlineKeyboard: ttsKeyboard ?? undefined,
+        });
+      } catch (error) {
+        if (!isTelegramMessageNotEditableError(error)) throw error;
+        permanentEditFallback = true;
+        finalizedInPlace = false;
+      }
 
       if (finalizedInPlace) {
         // The streamed message was already sent by Telegram; no send response is
@@ -1147,6 +1156,10 @@ async function deliverAssistantCompletion(
             result: errorCategory === "permanent" ? "permanent_failure" : "retrying",
             errorCategory,
           });
+          if (permanentEditFallback && errorCategory !== "rate_limited") {
+            logger.error("[Delivery] full fallback send failed", { ...correlation, result: "failed" });
+            throw new DeliveryExhaustedError(`Full fallback send failed for chunk ${index}`, { cause: error });
+          }
           if (attempt >= MAX_ATTEMPTS) {
             await markAssistantDeliveryExhaustedAndNotify(route, openCodeMessageId, target);
             logger.error("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "retry_exhausted" });
