@@ -18,10 +18,11 @@ export type MediaDownloadAdapter = { readonly kind: "legacy" } | { readonly kind
 
 export type McpCallTool = (
   request: {
-    readonly name: "media_download_start" | "media_download_status" | "download_media";
-    readonly arguments:
+      readonly name: "media_download_start" | "media_download_status" | "download_media";
+      readonly arguments:
       | { readonly entity: string; readonly message_id: number; readonly confirmed_large_media?: boolean }
       | { readonly entity: string; readonly message_id: number }
+      | { readonly chat_id: string | number; readonly message_id: number; readonly include_metadata: true }
       | { readonly job_id: string };
   },
   options?: { readonly signal?: AbortSignal; readonly timeoutMs?: number },
@@ -389,18 +390,20 @@ export async function downloadLargeMediaWithMcp<T>(
   };
   if (adapter.kind === "sync") {
     if (options.confirmedLargeMedia === true) throw new ConfirmedLargeMediaUnsupportedError();
-    const result = await callToolBounded({ name: "download_media", arguments: { entity, message_id: messageId } });
+    const result = await callToolBounded({ name: "download_media", arguments: { chat_id: entity, message_id: messageId, include_metadata: true } });
     if (result.isError) throw new Error("download_media failed");
-    const payload = result.structuredContent ?? (() => {
-      const text = result.content?.find((item) => item.type === "text")?.text;
-      if (!text) throw new Error("download_media returned no result");
-      return parseJson(text);
-    })();
-    if (typeof payload !== "object" || payload === null || Array.isArray(payload) || !("path" in payload) || typeof payload.path !== "string" || "error" in payload || "error_code" in payload) {
+    const text = result.content?.find((item) => item.type === "text")?.text;
+    if (!text) throw new Error("download_media returned no result");
+    const payload = parseJson(text);
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload) || !("result" in payload) || typeof payload.result !== "string") {
       throw new Error("download_media returned an invalid response");
     }
-    if ("size" in payload && typeof payload.size !== "number") throw new Error("download_media returned an invalid response");
-    const privateCopy = await copyVerifiedMedia(payload.path, options.downloadRoot, acceptedMaximumBytes, options.afterSourceOpen);
+    const metadata = parseJson(payload.result);
+    if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata) || !("path" in metadata) || typeof metadata.path !== "string" || "error" in metadata || "error_code" in metadata) {
+      throw new Error("download_media returned an invalid response");
+    }
+    if ("size_bytes" in metadata && typeof metadata.size_bytes !== "number") throw new Error("download_media returned an invalid response");
+    const privateCopy = await copyVerifiedMedia(metadata.path, options.downloadRoot, acceptedMaximumBytes, options.afterSourceOpen);
     try {
       return await consume(privateCopy.path);
     } finally {
