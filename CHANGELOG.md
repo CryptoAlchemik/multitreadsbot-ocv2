@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.64.2] - 2026-12-02
 
+Commits: `ccb7983`, `6e6b55e`
+
 ### Fixed
 
 - Show /activ_ses before /sessions in the Telegram command menu and help
