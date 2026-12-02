@@ -30,6 +30,9 @@ async function makeRestoreKit(dir: string, withFollowUpScript: boolean): Promise
     await fs.rm(followUpScript, { force: true });
   }
   vi.stubEnv("SERVER_ONBOARDING_RESTORE_DIR", restoreDir);
+  const ageIdentityPath = path.join(dir, "age-identity.txt");
+  await fs.writeFile(ageIdentityPath, "fake-identity", "utf-8");
+  vi.stubEnv("SERVER_ONBOARDING_AGE_IDENTITY", ageIdentityPath);
   return restoreDir;
 }
 
