@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.64.3] - 2026-12-03
 
+Commits: `1cbf4ca`, `74e3ada`, `fcc4c78`, `241cbf7`, `7566096`, `a53a200`, `0db6d66`, `98cdd3f`, `d9267ea`, `f66e72d`, `9cf44e5`, `66c21b1`, `a0d4085`, `a99cf40`, `9e5fd65`, `7449b31`, `4e7df75`, `b386b83`, `ff8bb07`, `e2affb2`, `1105a57`
+
 ### Fixed
 
 - stale final message edit: one full fallback send on permanent "message can't be edited" instead of an unbounded re-finalize loop (topic 7999 resend loop)
