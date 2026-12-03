@@ -930,6 +930,7 @@ export const zh: I18nDictionary = {
   "devops.button.refresh": "♻️ 刷新面板",
   "devops.alert.findings_changed": "🚨 <b>Watchdog 发现的问题已变化</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog 已恢复</b>：没有发现问题。",
+  "devops.alert.publish_failure": "⚠️ <b>GitHub issue 发布失败</b>\n主机：<code>{host}</code>\n类型：<code>{kind}</code>\n操作：<code>{action}</code>\nPID：<code>{pid}</code>\n错误：<code>{errorClass}</code>\n详情：{message}",
   "devops.command.unavailable": "❌ DevOps 集成不可用。",
   "devops.command.topic_active":
     "🛠 <b>DevOps 与系统健康</b>\n\n论坛主题已激活（线程 ID：<code>{threadId}</code>）。\n使用下方按钮运行检查、同步任务或查看报告：",

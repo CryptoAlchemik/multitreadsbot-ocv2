@@ -1230,6 +1230,7 @@ export const ru: I18nDictionary = {
   "devops.button.refresh": "♻️ Обновить панель",
   "devops.alert.findings_changed": "🚨 <b>Изменился список проблем watchdog</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog: состояние восстановлено</b>, проблем нет.",
+  "devops.alert.publish_failure": "⚠️ <b>Не удалось опубликовать GitHub issue</b>\nХост: <code>{host}</code>\nТип: <code>{kind}</code>\nДействие: <code>{action}</code>\nPID: <code>{pid}</code>\nОшибка: <code>{errorClass}</code>\nДетали: {message}",
   "devops.command.unavailable": "❌ Интеграция DevOps недоступна.",
   "devops.command.topic_active":
     "🛠 <b>DevOps и состояние системы</b>\n\nТопик форума активен (ID темы: <code>{threadId}</code>).\nВпервые здесь? Нажмите 📖 Инструкция. Обычный порядок: 📋 Статус → 🔍 Проверка → 🔄 Синхронизация (предпросмотр, затем подтверждение).",
