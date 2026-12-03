@@ -9,6 +9,7 @@ import { buildAlbumBatches } from "./final-album.js";
 import { formatChapterAudioFileName, truncateCodePoints } from "./text-utils.js";
 import { logger } from "../utils/logger.js";
 import { fullChapterOggPath, isValidOggAudio } from "./chapter-audio.js";
+import { convertAudio } from "../tts/audio-converter.js";
 
 export class BookMergeError extends Error {
   constructor(readonly kind: "invalid" | "too_large" | "ambiguous" | "failed", message: string) {
@@ -49,7 +50,18 @@ async function getAlbumMedia(
     throw new BookMergeError("invalid", `Chapter ${chapter.index + 1} was delivered (message ${record.messageId}) but reusable Telegram metadata and saved OGG are unavailable`);
   }
   if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for delivered chapter ${chapter.index + 1} is invalid`);
-  return new InputFile(ogg, formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title }));
+  return uploadAlbumAudio(book, chapter, ogg);
+}
+
+async function uploadAlbumAudio(
+  book: StoredBookState,
+  chapter: StoredBookState["chapters"][number],
+  ogg: Buffer,
+): Promise<InputFile> {
+  const converted = await convertAudio(ogg, "audio/ogg", "m4a");
+  const fileName = formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title })
+    .replace(/\.ogg$/, ".m4a");
+  return new InputFile(converted.buffer, fileName);
 }
 
 export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredBookState, retryAmbiguousGroups: ReadonlySet<number> = new Set()): Promise<{ complete: boolean }> {
@@ -353,7 +365,7 @@ export async function backfillCompletedBookAlbums(
           try {
             const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
             if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for chapter ${chapter.index + 1} is invalid`);
-            media = new InputFile(ogg, formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title }));
+            media = await uploadAlbumAudio(book, chapter, ogg);
           } catch (error) {
             const storedFileId = book.telegramChapterAudioState?.[chapter.index]?.fileId;
             if (storedFileId) media = storedFileId;
