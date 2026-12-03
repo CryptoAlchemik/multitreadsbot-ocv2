@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
+import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { convertAudio } from "../../src/tts/audio-converter.js";
@@ -83,6 +84,24 @@ describe("album sends use the project batching", () => {
       }),
     };
   }
+
+  it("converts album audio at the source OGG bitrate", async () => {
+    const book = await prepareBook(10);
+    const api = makeApi();
+    const sourcePath = path.join(process.cwd(), "tests/fixtures/audiobook-validation.ogg");
+    const fixture = fsSync.readFileSync(sourcePath);
+    await Promise.all(book.chapters.map(({ index }) => fs.writeFile(fullChapterOggPath(getBookDataDir(book.id), index), fixture)));
+    const expectedBitrate = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=bit_rate", "-of", "csv=p=0", sourcePath]).toString().trim());
+
+    await backfillCompletedBookAlbums(api as never, book, { group: 0 });
+
+    expect(vi.mocked(convertAudio)).toHaveBeenCalledWith(
+      expect.any(Buffer),
+      "audio/ogg",
+      "m4a",
+      { audioBitrate: expectedBitrate },
+    );
+  });
 
   it("sends a full ten-chapter group as one media group in chapter order", async () => {
     const book = await prepareBook(10);

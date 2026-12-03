@@ -63,10 +63,16 @@ if (config.tts.audioFormatInvalidValue) {
  * @throws Error if ffmpeg cannot be started, times out, exceeds the output size cap,
  * or exits with a non-zero code
  */
+export interface ConvertAudioOptions {
+  /** Target AAC bitrate in bits per second; overrides the format default (m4a only). */
+  readonly audioBitrate?: number;
+}
+
 export async function convertAudio(
   input: Buffer,
   inputMime: string,
   targetFormat: TtsAudioFormat,
+  options: ConvertAudioOptions = {},
 ): Promise<ConvertedAudio> {
   const spec = OUTPUT_SPECS[targetFormat];
 
@@ -76,7 +82,10 @@ export async function convertAudio(
 
   logger.debug(`[TTS] Converting audio: ${inputMime} -> ${targetFormat}, ${input.length} bytes`);
 
-  const buffer = await runFfmpeg(input, spec.args);
+  const bitrateArgs = options.audioBitrate !== undefined && targetFormat === "m4a"
+    ? ["-c:a", "aac", "-b:a", String(options.audioBitrate), "-movflags", "frag_keyframe+empty_moov", "-f", "mp4"]
+    : spec.args;
+  const buffer = await runFfmpeg(input, bitrateArgs);
 
   logger.debug(`[TTS] Converted audio to ${targetFormat}: ${buffer.length} bytes`);
 

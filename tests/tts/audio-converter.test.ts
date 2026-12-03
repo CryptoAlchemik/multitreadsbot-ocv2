@@ -142,6 +142,20 @@ describe("convertAudio", () => {
     expect(result.mimeType).toBe("audio/mp4");
   });
 
+  it("uses the caller's audio bitrate for m4a instead of the default", async () => {
+    // Arrange
+    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "m4a", { audioBitrate: 24_500 });
+    await finishChild(child, { stdout: Buffer.from("m4a-bytes") });
+
+    // Act
+    await pending;
+
+    // Assert
+    const args = vi.mocked(spawn).mock.calls[0][1] as string[];
+    expect(args).toEqual(expect.arrayContaining(["-b:a", "24500"]));
+    expect(args).not.toContain("128k");
+  });
+
   it("converts to ogg with libopus", async () => {
     // Arrange
     const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "ogg");
