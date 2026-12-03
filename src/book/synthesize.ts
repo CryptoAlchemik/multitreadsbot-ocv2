@@ -6,11 +6,14 @@ import { BOOK_AUDIO_SAMPLE_RATE, BOOK_CHARS_PER_SECOND } from "./types.js";
 import { splitInHalf } from "./chunk.js";
 import { concatWavToPcm, parseWavInfo } from "./audio-join.js";
 import { isTtsRateLimitError } from "./rate-limit.js";
+import type { KeyCooldownStore } from "./key-cooldown-store.js";
 import {
+  BookGeminiKeyCoolingError,
   keyStore,
   recordKeyRateLimit,
   resolveNextAvailableBookKey,
   resolveBookKeyLease,
+  type BookKeyLease,
 } from "./key-gate.js";
 import {
   BookSynthesisError,
@@ -171,6 +174,23 @@ async function synthesizePiece(
 }
 
 /**
+ * The book keeps its selected key after a rotation, so a later sub-chunk can start
+ * on a key that is already cooling. Move to another available key; pause (rethrow)
+ * only when none is left.
+ */
+async function resolveStartingKeyLease(keyId: string | undefined, store: KeyCooldownStore): Promise<BookKeyLease> {
+  try {
+    return await resolveBookKeyLease(keyId, store, Date.now());
+  } catch (error) {
+    if (!(error instanceof BookGeminiKeyCoolingError)) throw error;
+    const next = await resolveNextAvailableBookKey(error.keyId, store, Date.now());
+    if (!next) throw error;
+    logger.warn("[BookSynth] Selected Gemini key is cooling; starting on another available key");
+    return next;
+  }
+}
+
+/**
  * Synthesizes one sub-chunk into a single validated 24 kHz mono WAV, using the
  * retry ladder (retries, split in half, fallback model). A 429 waits and retries.
  */
@@ -188,7 +208,7 @@ export async function synthesizeSubChunk(
   }
 
   const store = keyStore();
-  let lease = await resolveBookKeyLease(options.keyId, store, Date.now());
+  let lease = await resolveStartingKeyLease(options.keyId, store);
   let piece: PieceResult;
   while (true) {
     try {

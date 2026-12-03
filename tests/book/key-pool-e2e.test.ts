@@ -7,7 +7,8 @@ import { config } from "../../src/config.js";
 import { KeyCooldownStore } from "../../src/book/key-cooldown-store.js";
 import { buildKeyChooserKeyboard } from "../../src/book/key-menu.js";
 import { runBookFlow } from "../../src/book/flow.js";
-import { resetKeyGateStateForTests } from "../../src/book/key-gate.js";
+import { synthesizeSubChunk } from "../../src/book/synthesize.js";
+import { BookGeminiKeyCoolingError, resetKeyGateStateForTests } from "../../src/book/key-gate.js";
 import { getBook, getBookDataDir, initBookProgressState, resetBookProgressState, saveBook } from "../../src/book/progress.js";
 import { keyIdFor } from "../helpers/key-id.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
@@ -231,5 +232,36 @@ describe("book key pool end to end", () => {
     expect(JSON.stringify(api.sendMessage.mock.calls)).not.toContain(":k:");
     // The cooldown still blocks the key in this process, before any further network request.
     expect((await stores.current.getAvailability(await keyIdFor(config.tts.geminiKeysDir, PRIMARY, PRIMARY, dir), NOW)).available).toBe(false);
+  });
+
+  it("does not rotate when the 429 cooldown is not durable: the typed error surfaces without trying another key", async () => {
+    const blocker = path.join(dir, "blocker");
+    await writeFile(blocker, "not a directory", "utf8");
+    stores.current = new KeyCooldownStore(path.join(blocker, "cooldowns.json"));
+    fetchMock.mockResolvedValueOnce(rateLimitResponse({ "retry-after": String(RETRY_AFTER_SEC) }));
+
+    const error = await synthesizeSubChunk("Short chapter text", {
+      model: "gemini-3.8-flash-tts",
+      voice: "Kore",
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(BookGeminiKeyCoolingError);
+    expect((error as BookGeminiKeyCoolingError).durable).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ "x-goog-api-key": PRIMARY });
+  });
+
+  it("a later sub-chunk of the same book uses the rotated key instead of the cooling selected primary", async () => {
+    fetchMock.mockResolvedValueOnce(rateLimitResponse({ "retry-after": String(RETRY_AFTER_SEC) }));
+    fetchMock.mockResolvedValueOnce(audioResponse());
+    fetchMock.mockResolvedValueOnce(audioResponse());
+
+    // Book keeps the primary selection (keyId undefined) after the first sub-chunk rotated.
+    await synthesizeSubChunk("Short chapter text", { model: "gemini-3.8-flash-tts", voice: "Kore" });
+    const second = await synthesizeSubChunk("Short chapter text", { model: "gemini-3.8-flash-tts", voice: "Kore" });
+
+    expect(second.wav.length).toBeGreaterThan(0);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2][1]?.headers).toMatchObject({ "x-goog-api-key": POOL_KEY });
   });
 });
