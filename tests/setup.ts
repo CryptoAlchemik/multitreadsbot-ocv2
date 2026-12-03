@@ -9,6 +9,9 @@ const downloadRoot = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "bot-test-m
 fs.mkdirSync(downloadRoot);
 vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", downloadRoot);
 
+const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), "bot-test-scratch-"));
+process.env.OPENCODE_SCRATCH_DIR = scratchRoot;
+
 ensureTestEnvironment();
 
 beforeEach(() => {
@@ -20,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", downloadRoot);
   vi.unstubAllGlobals();
   vi.useRealTimers();
   ensureTestEnvironment();
@@ -28,4 +32,5 @@ afterEach(() => {
 
 process.on("exit", () => {
   fs.rmSync(downloadRoot, { recursive: true, force: true });
+  fs.rmSync(scratchRoot, { recursive: true, force: true });
 });
