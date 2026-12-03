@@ -14,9 +14,8 @@ import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 vi.mock("../../src/tts/audio-converter.js", () => ({ convertAudio: vi.fn() }));
 
 const CHAPTER_M4A_BYTES = 11_000_000;
-const CAP_BYTES = 45_000_000;
 
-describe("album sends split by uploaded bytes", () => {
+describe("album sends use the project batching", () => {
   useIsolatedScratchDir();
   let testDirectory: string;
   let validOgg: Buffer;
@@ -85,40 +84,30 @@ describe("album sends split by uploaded bytes", () => {
     };
   }
 
-  it("splits a group over the byte cap into ordered sends of at most ten items and under the cap", async () => {
+  it("sends a full ten-chapter group as one media group in chapter order", async () => {
     const book = await prepareBook(10);
     const api = makeApi();
 
     await backfillCompletedBookAlbums(api as never, book, { group: 0 });
 
-    const sentSizes = api.sendMediaGroup.mock.calls.map(([, media]) => media.length);
-    expect(sentSizes).toEqual([4, 4, 2]);
-    for (const size of sentSizes) {
-      expect(size).toBeLessThanOrEqual(10);
-      expect(size * CHAPTER_M4A_BYTES).toBeLessThanOrEqual(CAP_BYTES);
-    }
+    expect(api.sendMediaGroup.mock.calls.map(([, media]) => media.length)).toEqual([10]);
     const titles = api.sendMediaGroup.mock.calls.flatMap(([, media]) => media.map((item: { title: string }) => item.title));
     expect(titles).toEqual(book.chapters.map((chapter) => chapter.title));
     expect(book.telegramChapterAudioSentGroups).toEqual([0]);
   });
 
-  it("journals each split part separately and resends only parts without a journal entry", async () => {
+  it("journals one entry per group and skips a journaled group on rerun", async () => {
     const book = await prepareBook(10);
     const journalPath = path.join(getBookDataDir(book.id), "album-sends.json");
     fsSync.writeFileSync(journalPath, JSON.stringify({
       bookId: book.id,
-      sends: [{ group: 0, chapters: [0, 1, 2, 3], messageId: 650, mediaGroupId: "mg-650" }],
+      sends: [{ group: 0, chapters: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], messageId: 650, mediaGroupId: "mg-650" }],
     }));
     const api = makeApi();
 
     await backfillCompletedBookAlbums(api as never, book, { group: 0 });
 
-    expect(api.sendMediaGroup.mock.calls.map(([, media]) => media.length)).toEqual([4, 2]);
-    expect(JSON.parse(fsSync.readFileSync(journalPath, "utf8")).sends).toEqual([
-      { group: 0, chapters: [0, 1, 2, 3], messageId: 650, mediaGroupId: "mg-650" },
-      { group: 0, part: 1, chapters: [4, 5, 6, 7], messageId: 701, mediaGroupId: "mg-701" },
-      { group: 0, part: 2, chapters: [8, 9], messageId: 705, mediaGroupId: "mg-705" },
-    ]);
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
     expect(book.telegramChapterAudioSentGroups).toEqual([0]);
   });
 });

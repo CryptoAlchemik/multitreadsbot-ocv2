@@ -5,7 +5,7 @@ import { GrammyError } from "grammy";
 import { t } from "../i18n/index.js";
 import { flushBookProgressState, getBookDataDir, saveBook, updateBookState, type StoredBookState } from "./progress.js";
 import { validateTelegramAudioRecords } from "./telegram-audio-records.js";
-import { buildAlbumBatches, splitAlbumParts } from "./final-album.js";
+import { buildAlbumBatches } from "./final-album.js";
 import { formatChapterAudioFileName, truncateCodePoints } from "./text-utils.js";
 import { logger } from "../utils/logger.js";
 import { fullChapterOggPath, isValidOggAudio } from "./chapter-audio.js";
@@ -18,11 +18,6 @@ export class BookMergeError extends Error {
   }
 }
 
-interface AlbumMedia {
-  readonly media: string | InputFile;
-  readonly bytes: number;
-}
-
 async function buildMediaGroup(
   book: StoredBookState,
   chapters: readonly StoredBookState["chapters"][number][],
@@ -32,7 +27,7 @@ async function buildMediaGroup(
   return Promise.all(chapters.map(async (chapter, position) => {
     const record = records[chapter.index];
     if (!record) throw new BookMergeError("invalid", "Chapter audio record is missing");
-    return InputMediaBuilder.audio((await getAlbumMedia(book, chapter, record)).media, {
+    return InputMediaBuilder.audio(await getAlbumMedia(book, chapter, record), {
       title: truncateCodePoints(chapter.title, 64),
       performer: truncateCodePoints(book.title, 64),
       ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
@@ -44,14 +39,14 @@ async function getAlbumMedia(
   book: StoredBookState,
   chapter: StoredBookState["chapters"][number],
   record: NonNullable<ReturnType<typeof validateTelegramAudioRecords>>[number],
-): Promise<AlbumMedia> {
-  if (record.fileId) return { media: record.fileId, bytes: 0 };
+): Promise<string | InputFile> {
+  if (record.fileId) return record.fileId;
   let ogg: Buffer;
   try {
     ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
   } catch {
     const storedFileId = book.telegramChapterAudioState?.[chapter.index]?.fileId;
-    if (storedFileId) return { media: storedFileId, bytes: 0 };
+    if (storedFileId) return storedFileId;
     throw new BookMergeError("invalid", `Chapter ${chapter.index + 1} was delivered (message ${record.messageId}) but reusable Telegram metadata and saved OGG are unavailable`);
   }
   if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for delivered chapter ${chapter.index + 1} is invalid`);
@@ -62,11 +57,11 @@ async function uploadAlbumAudio(
   book: StoredBookState,
   chapter: StoredBookState["chapters"][number],
   ogg: Buffer,
-): Promise<AlbumMedia> {
+): Promise<InputFile> {
   const converted = await convertAudio(ogg, "audio/ogg", "m4a");
   const fileName = formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title })
     .replace(/\.ogg$/, ".m4a");
-  return { media: new InputFile(converted.buffer, fileName), bytes: converted.buffer.length };
+  return new InputFile(converted.buffer, fileName);
 }
 
 export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredBookState, retryAmbiguousGroups: ReadonlySet<number> = new Set()): Promise<{ complete: boolean }> {
@@ -299,32 +294,9 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
 
 export interface AlbumSendRecord {
   readonly group: number;
-  // Set only when the group is split into several sends; entries without it are whole-group sends.
-  readonly part?: number;
   readonly chapters: readonly number[];
   readonly messageId?: number;
   readonly mediaGroupId?: string;
-}
-
-function albumPartKey(group: number, part: number): string {
-  return `${group}:${part}`;
-}
-
-async function getBackfillMedia(
-  book: StoredBookState,
-  chapter: StoredBookState["chapters"][number],
-  record: NonNullable<ReturnType<typeof validateTelegramAudioRecords>>[number] | undefined,
-): Promise<AlbumMedia> {
-  if (record) return getAlbumMedia(book, chapter, record);
-  try {
-    const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
-    if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for chapter ${chapter.index + 1} is invalid`);
-    return await uploadAlbumAudio(book, chapter, ogg);
-  } catch (error) {
-    const storedFileId = book.telegramChapterAudioState?.[chapter.index]?.fileId;
-    if (storedFileId) return { media: storedFileId, bytes: 0 };
-    throw error;
-  }
 }
 
 function albumSendJournalPath(bookId: string): string {
@@ -366,68 +338,67 @@ export async function backfillCompletedBookAlbums(
   if (options.group !== undefined && (options.group < 0 || options.group >= batches.length)) {
     throw new BookMergeError("invalid", "Backfill group index is out of range");
   }
-  const journaledParts = new Set((await readAlbumSendJournal(book.id)).map((send) => albumPartKey(send.group, send.part ?? 0)));
+  const journaledGroups = new Set((await readAlbumSendJournal(book.id)).map((send) => send.group));
   const records = new Map((book.telegramChapterAudio ?? []).map((record) => [record.chapterIndex, record]));
   const chapterGroups = batches.map((batch) => batch.map(({ index }) => index));
   for (const [groupIndex, batch] of batches.entries()) {
     if (options.group !== undefined && groupIndex !== options.group) continue;
-    if (sentGroups.has(groupIndex)) continue;
-    const prepared = await Promise.all(batch.map(async (chapter) => ({
-      chapter,
-      ...(await getBackfillMedia(book, chapter, records.get(chapter.index))),
-    })));
-    const parts: (typeof prepared)[] = [];
-    let offset = 0;
-    for (const length of splitAlbumParts(prepared.map(({ bytes }) => bytes))) {
-      parts.push(prepared.slice(offset, offset + length));
-      offset += length;
-    }
-    const pendingParts = parts.map((items, partIndex) => ({ items, partIndex }))
-      .filter(({ partIndex }) => !journaledParts.has(albumPartKey(groupIndex, partIndex)));
-    if (pendingParts.length === 0) {
+    if (journaledGroups.has(groupIndex) && !sentGroups.has(groupIndex)) {
       sentGroups.add(groupIndex);
       book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
-      book.telegramChapterAudioAmbiguousGroups = book.telegramChapterAudioAmbiguousGroups?.filter((index) => index !== groupIndex);
-      delete book.telegramChapterAudioInFlightGroup;
       updateBookState(book);
-      continue;
     }
+    if (sentGroups.has(groupIndex)) continue;
     if (book.telegramChapterAudioAmbiguousGroups?.includes(groupIndex) || book.telegramChapterAudioInFlightGroup === groupIndex) {
       throw new BookMergeError("ambiguous", `Album group ${groupIndex + 1} has an unresolved delivery outcome`);
     }
-    for (const { items, partIndex } of pendingParts) {
-      book.telegramChapterAudioInFlightGroup = groupIndex;
-      updateBookState(book);
-      let sent: readonly { message_id: number; media_group_id?: string }[] = [];
-      try {
-        sent = await api.sendMediaGroup(book.chatId, items.map(({ chapter, media }, position) => InputMediaBuilder.audio(media, {
+    book.telegramChapterAudioInFlightGroup = groupIndex;
+    updateBookState(book);
+    let sent: readonly { message_id: number; media_group_id?: string }[] = [];
+    try {
+      const items = await Promise.all(batch.map(async (chapter, position) => {
+        const record = records.get(chapter.index);
+        let media: string | InputFile;
+        if (record) {
+          media = await getAlbumMedia(book, chapter, record);
+        } else {
+          try {
+            const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
+            if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for chapter ${chapter.index + 1} is invalid`);
+            media = await uploadAlbumAudio(book, chapter, ogg);
+          } catch (error) {
+            const storedFileId = book.telegramChapterAudioState?.[chapter.index]?.fileId;
+            if (storedFileId) media = storedFileId;
+            else throw error;
+          }
+        }
+        return InputMediaBuilder.audio(media, {
           title: truncateCodePoints(chapter.title, 64),
           performer: truncateCodePoints(book.title, 64),
           ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
-        })), { message_thread_id: book.threadId });
-      } catch (error) {
-        if (isDefiniteTelegramRejection(error)) {
-          delete book.telegramChapterAudioInFlightGroup;
-          updateBookState(book);
-          throw new BookMergeError("failed", error instanceof Error ? error.message : "Telegram rejected audio group");
-        }
-        book.telegramChapterAudioAmbiguousGroups = [...new Set([...(book.telegramChapterAudioAmbiguousGroups ?? []), groupIndex])];
+        });
+      }));
+      sent = await api.sendMediaGroup(book.chatId, items, { message_thread_id: book.threadId });
+    } catch (error) {
+      if (isDefiniteTelegramRejection(error)) {
+        delete book.telegramChapterAudioInFlightGroup;
         updateBookState(book);
-        throw new BookMergeError("ambiguous", error instanceof Error ? error.message : "Album delivery outcome is unknown");
+        throw new BookMergeError("failed", error instanceof Error ? error.message : "Telegram rejected audio group");
       }
-      await appendAlbumSendJournal(book.id, {
-        group: groupIndex,
-        ...(parts.length > 1 ? { part: partIndex } : {}),
-        chapters: items.map(({ chapter }) => chapter.index),
-        messageId: sent[0]?.message_id,
-        mediaGroupId: sent[0]?.media_group_id,
-      });
-      journaledParts.add(albumPartKey(groupIndex, partIndex));
+      book.telegramChapterAudioAmbiguousGroups = [...new Set([...(book.telegramChapterAudioAmbiguousGroups ?? []), groupIndex])];
+      updateBookState(book);
+      throw new BookMergeError("ambiguous", error instanceof Error ? error.message : "Album delivery outcome is unknown");
     }
     sentGroups.add(groupIndex);
     book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
     delete book.telegramChapterAudioInFlightGroup;
     updateBookState(book);
+    await appendAlbumSendJournal(book.id, {
+      group: groupIndex,
+      chapters: batch.map(({ index }) => index),
+      messageId: sent[0]?.message_id,
+      mediaGroupId: sent[0]?.media_group_id,
+    });
   }
   return { complete: true, chapterGroups };
 }
