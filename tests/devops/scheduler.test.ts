@@ -30,6 +30,27 @@ describe("DevopsScheduler", () => {
     resetRuntimeLocale();
   });
 
+  it("still runs alert outbox delivery when the watchdog check throws", async () => {
+    const tick = vi.fn(async () => {});
+    scheduler.stop();
+    scheduler = new DevopsScheduler(mockClient, mockTopicManager, { checkIntervalMinutes: 10 }, { tick });
+    mockClient.watchdogCheck.mockRejectedValueOnce(new Error("watchdog down"));
+
+    await expect(scheduler.triggerCheckNow()).rejects.toThrow("watchdog down");
+    expect(tick).toHaveBeenCalledTimes(1);
+  });
+
+  it("still runs the watchdog check when alert outbox delivery throws", async () => {
+    const tick = vi.fn(async () => {
+      throw new Error("outbox down");
+    });
+    scheduler.stop();
+    scheduler = new DevopsScheduler(mockClient, mockTopicManager, { checkIntervalMinutes: 10 }, { tick });
+
+    await scheduler.triggerCheckNow();
+    expect(mockClient.watchdogCheck).toHaveBeenCalledTimes(1);
+  });
+
   it("runs check immediately on manual trigger", async () => {
     await scheduler.triggerCheckNow();
     expect(mockClient.watchdogCheck).toHaveBeenCalled();
@@ -160,6 +181,7 @@ describe("DevopsScheduler", () => {
     const firstPromise = scheduler.triggerCheckNow();
     const secondPromise = scheduler.triggerCheckNow();
 
+    await vi.waitFor(() => expect(mockClient.watchdogCheck).toHaveBeenCalledTimes(1));
     resolveFirstCheck!({ healthy: true, events: [] });
     await firstPromise;
     await secondPromise;

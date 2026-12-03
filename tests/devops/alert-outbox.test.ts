@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import fs, { appendFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,9 +20,14 @@ describe("AlertOutboxConsumer", () => {
   let directory = "";
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     if (directory) await rm(directory, { recursive: true, force: true });
     directory = "";
   });
+
+  async function readCursorFile(cursorPath: string): Promise<Record<string, unknown>> {
+    return JSON.parse(await readFile(cursorPath, "utf8")) as Record<string, unknown>;
+  }
 
   async function setup(): Promise<{
     readonly consumer: AlertOutboxConsumer;
@@ -34,6 +39,7 @@ describe("AlertOutboxConsumer", () => {
     const outboxPath = path.join(directory, "outbox.jsonl");
     const cursorPath = path.join(directory, "cursor.json");
     const sendAlert = vi.fn(async (_html: string): Promise<void> => {});
+    await writeFile(cursorPath, JSON.stringify({ offset: 0, deliveredIds: [] }), { mode: 0o600 });
     return {
       consumer: new AlertOutboxConsumer({ sendAlert }, { outboxPath, cursorPath }),
       outboxPath,
@@ -61,7 +67,7 @@ describe("AlertOutboxConsumer", () => {
     }));
     await writeFile(outboxPath, `${events.map((item) => JSON.stringify(item)).join("\n")}\n`);
 
-    await consumer.tick();
+    for (let tick = 0; tick < 21; tick += 1) await consumer.tick();
 
     const cursor: unknown = JSON.parse(await readFile(cursorPath, "utf8"));
     const deliveredIds = typeof cursor === "object" && cursor !== null ? Reflect.get(cursor, "deliveredIds") : undefined;
@@ -112,14 +118,118 @@ describe("AlertOutboxConsumer", () => {
     expect(sendAlert).toHaveBeenCalledTimes(1);
   });
 
-  it("does not reuse a pre-existing cursor temp file", async () => {
+  it("ignores a stale cursor temp file left by a crashed process", async () => {
     const { consumer, outboxPath, cursorPath } = await setup();
     await writeFile(outboxPath, `${JSON.stringify(event)}\n`);
     const temporaryPath = `${cursorPath}.${process.pid}.tmp`;
-    await writeFile(temporaryPath, "unsafe", { mode: 0o666 });
+    await writeFile(temporaryPath, "stale", { mode: 0o666 });
 
-    await expect(consumer.tick()).rejects.toMatchObject({ code: "EEXIST" });
-    expect(await readFile(temporaryPath, "utf8")).toBe("unsafe");
+    await expect(consumer.tick()).resolves.toBeUndefined();
+    expect((await readCursorFile(cursorPath)).offset).toBe((await stat(outboxPath)).size);
+  });
+
+  it("syncs the cursor temp file before renaming it into place", async () => {
+    const { consumer, outboxPath } = await setup();
+    await writeFile(outboxPath, `${JSON.stringify(event)}\n`);
+    const order: string[] = [];
+    const originalOpen = fs.open.bind(fs);
+    const originalRename = fs.rename.bind(fs);
+    vi.spyOn(fs, "open").mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      const handle = await originalOpen(...args);
+      const originalSync = handle.sync.bind(handle);
+      handle.sync = async () => {
+        order.push("sync");
+        await originalSync();
+      };
+      return handle;
+    });
+    vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      order.push("rename");
+      await originalRename(from, to);
+    });
+
+    await consumer.tick();
+
+    expect(order).toEqual(["sync", "rename"]);
+  });
+
+  it("keeps byte offsets intact when a line contains invalid UTF-8", async () => {
+    const { consumer, outboxPath, sendAlert, cursorPath } = await setup();
+    const invalidLine = Buffer.from([0x62, 0x61, 0x64, 0xff, 0x0a]);
+    const validLine = Buffer.from(`${JSON.stringify(event)}\n`);
+    await writeFile(outboxPath, Buffer.concat([invalidLine, validLine]));
+
+    await consumer.tick();
+
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+    expect((await readCursorFile(cursorPath)).offset).toBe(invalidLine.length + validLine.length);
+  });
+
+  it("initializes a missing cursor at end of file without delivering existing rows", async () => {
+    const { consumer, outboxPath, sendAlert, cursorPath } = await setup();
+    await rm(cursorPath);
+    await writeFile(outboxPath, `${JSON.stringify(event)}\n`);
+    const warning = vi.spyOn(logger, "warn");
+
+    await consumer.tick();
+
+    expect(sendAlert).not.toHaveBeenCalled();
+    expect((await readCursorFile(cursorPath)).offset).toBe((await stat(outboxPath)).size);
+    expect(warning).toHaveBeenCalledTimes(1);
+  });
+
+  it("delivers rows appended after a missing cursor was initialized", async () => {
+    const { consumer, outboxPath, sendAlert, cursorPath } = await setup();
+    await rm(cursorPath);
+    await writeFile(outboxPath, `${JSON.stringify(event)}\n`);
+    await consumer.tick();
+
+    await appendFile(outboxPath, `${JSON.stringify({ ...event, id: "f".repeat(64) })}\n`);
+    await consumer.tick();
+
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves a corrupt cursor aside, treats it as missing, and delivers only later rows", async () => {
+    const { consumer, outboxPath, sendAlert, cursorPath } = await setup();
+    await writeFile(outboxPath, `${JSON.stringify(event)}\n`);
+    await writeFile(cursorPath, "{not json");
+    const warning = vi.spyOn(logger, "warn");
+
+    await consumer.tick();
+
+    expect(await readFile(`${cursorPath}.corrupt`, "utf8")).toBe("{not json");
+    expect(warning).toHaveBeenCalled();
+    expect(sendAlert).not.toHaveBeenCalled();
+    await appendFile(outboxPath, `${JSON.stringify({ ...event, id: "f".repeat(64) })}\n`);
+    await consumer.tick();
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends at most 10 alerts per tick and delivers the rest on the next tick", async () => {
+    const { consumer, outboxPath, sendAlert } = await setup();
+    const events = Array.from({ length: 12 }, (_, index) => ({
+      ...event,
+      id: index.toString(16).padStart(64, "0"),
+    }));
+    await writeFile(outboxPath, `${events.map((item) => JSON.stringify(item)).join("\n")}\n`);
+
+    await consumer.tick();
+    expect(sendAlert).toHaveBeenCalledTimes(10);
+
+    await consumer.tick();
+    expect(sendAlert).toHaveBeenCalledTimes(12);
+  });
+
+  it("renders a hyphen placeholder when pid is null", async () => {
+    const { consumer, outboxPath, sendAlert } = await setup();
+    await writeFile(outboxPath, `${JSON.stringify({ ...event, pid: null })}\n`);
+
+    await consumer.tick();
+
+    const message = sendAlert.mock.calls[0]?.[0] ?? "";
+    expect(message).toContain("<code>-</code>");
+    expect(message).not.toContain("—");
   });
 
   it.each([
@@ -214,7 +324,7 @@ describe("AlertOutboxConsumer", () => {
 
     await expect(consumer.tick()).rejects.toThrow("send failed");
 
-    await expect(readFile(cursorPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await readCursorFile(cursorPath)).offset).toBe(0);
     sendAlert.mockResolvedValueOnce();
     await consumer.tick();
     expect(sendAlert).toHaveBeenCalledTimes(2);
