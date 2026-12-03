@@ -103,6 +103,15 @@ describe("AlertOutboxConsumer", () => {
     expect(sendAlert).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts a watchdog_finding error_class", async () => {
+    const { consumer, outboxPath, sendAlert } = await setup();
+    await writeFile(outboxPath, `${JSON.stringify({ ...event, error_class: "watchdog_finding" })}\n`);
+
+    await consumer.tick();
+
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+  });
+
   it("does not reuse a pre-existing cursor temp file", async () => {
     const { consumer, outboxPath, cursorPath } = await setup();
     await writeFile(outboxPath, `${JSON.stringify(event)}\n`);
