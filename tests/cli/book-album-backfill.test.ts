@@ -8,12 +8,14 @@ const BOT_HOME = "/root/.config/multitreadsbot-ocv2";
 
 const mocks = vi.hoisted(() => ({
   backfill: vi.fn(),
+  clearRejected: vi.fn(),
   botCtor: vi.fn(),
   book: { id: "book-1", chatId: -1001, threadId: 23, chapters: [] },
 }));
 
 vi.mock("../../src/book/telegram-audio-merge.js", () => ({
   backfillCompletedBookAlbums: mocks.backfill,
+  clearRejectedBackfillGroup: mocks.clearRejected,
 }));
 
 vi.mock("../../src/book/progress.js", () => ({
@@ -48,6 +50,13 @@ describe("cli book-album-backfill", () => {
     await runCli(["book-album-backfill", "book-1", "--group", "1", "--live"]);
 
     expect(mocks.backfill).toHaveBeenCalledWith(expect.anything(), mocks.book, { group: 1 });
+  });
+
+  it("clears a stale rejected group marker when --clear-rejected-group is given", async () => {
+    await runCli(["book-album-backfill", "book-1", "--clear-rejected-group", "0"]);
+
+    expect(mocks.clearRejected).toHaveBeenCalledWith(mocks.book, 0);
+    expect(mocks.backfill).not.toHaveBeenCalled();
   });
 
   it("pins the bot's home directory when the shell does not set OPENCODE_TELEGRAM_HOME", async () => {

@@ -22,6 +22,7 @@ export interface ParsedCliArgs {
   bookId?: string;
   live?: boolean;
   group?: number;
+  clearRejectedGroup?: number;
 }
 
 const DAEMON_ONLY_START_ERROR = "Option --daemon is supported only for the start command";
@@ -198,6 +199,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     const usage = "Usage: book-album-backfill <book-id> [--live] [--group <index>]";
     let live = false;
     let group: number | undefined;
+    let clearRejectedGroup: number | undefined;
     for (let index = 2; index < args.length; index += 1) {
       const token = args[index];
       const value = args[index + 1];
@@ -206,12 +208,15 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       } else if (token === "--group" && value !== undefined && /^\d+$/.test(value)) {
         group = Number(value);
         index += 1;
+      } else if (token === "--clear-rejected-group" && value !== undefined && /^\d+$/.test(value)) {
+        clearRejectedGroup = Number(value);
+        index += 1;
       } else {
         return { command, daemon: false, showHelp: true, error: usage };
       }
     }
     if (!bookId) return { command, daemon: false, showHelp: true, error: usage };
-    return { command, daemon: false, showHelp: false, bookId, live, group };
+    return { command, daemon: false, showHelp: false, bookId, live, group, clearRejectedGroup };
   }
 
   while (currentIndex < args.length) {

@@ -26,7 +26,7 @@ const CLI_USAGE = `Usage:
   opencode-telegram-group-topics-bot stop
   opencode-telegram-group-topics-bot config [--mode installed|sources]
   opencode-telegram-group-topics-bot server add <ip> --key <path> [--id <id>] [--name <name>] [--dry-run]
-  opencode-telegram-group-topics-bot book-album-backfill <book-id> [--live] [--group <index>]
+  opencode-telegram-group-topics-bot book-album-backfill <book-id> [--live] [--group <index>] [--clear-rejected-group <index>]
 
 Notes:
   - No command defaults to start
@@ -293,7 +293,7 @@ export async function runCli(argv: string[]): Promise<number> {
   if (parsedArgs.command === "book-album-backfill") {
     setRuntimeMode("installed");
     process.env.OPENCODE_TELEGRAM_HOME ??= BOT_HOME_DIR;
-    const [{ initBookProgressState, getBook }, { backfillCompletedBookAlbums }, { config: runtimeConfig }] = await Promise.all([
+    const [{ initBookProgressState, getBook }, { backfillCompletedBookAlbums, clearRejectedBackfillGroup }, { config: runtimeConfig }] = await Promise.all([
       import("./book/progress.js"),
       import("./book/telegram-audio-merge.js"),
       import("./config.js"),
@@ -303,6 +303,11 @@ export async function runCli(argv: string[]): Promise<number> {
     initBookProgressState(statePath);
     const book = getBook(parsedArgs.bookId ?? "");
     if (!book) throw new Error("Book id was not found in book progress state");
+    if (parsedArgs.clearRejectedGroup !== undefined) {
+      const cleared = await clearRejectedBackfillGroup(book, parsedArgs.clearRejectedGroup);
+      writeStdout(JSON.stringify({ mode: "clear-rejected-group", bookId: book.id, group: parsedArgs.clearRejectedGroup, ...cleared }));
+      return EXIT_SUCCESS;
+    }
     if (!parsedArgs.live) {
       const { buildAlbumBatches } = await import("./book/final-album.js");
       const groups = buildAlbumBatches(book.chapters).map((batch) => batch.map(({ index }) => index));
