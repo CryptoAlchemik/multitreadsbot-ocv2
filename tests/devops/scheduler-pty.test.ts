@@ -48,7 +48,9 @@ describe("DevopsScheduler PTY alerts", () => {
         return { messageId: 42, threadId: 5 };
       }),
     };
-    scheduler = new DevopsScheduler(client as never, topic as never, { checkIntervalMinutes: 10 });
+    scheduler = new DevopsScheduler(client as never, topic as never, { checkIntervalMinutes: 10 }, {
+      tick: async () => {},
+    });
   });
 
   afterEach(() => {
