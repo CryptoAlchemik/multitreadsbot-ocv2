@@ -15,6 +15,7 @@ import {
   saveBook,
 } from "../../src/book/progress.js";
 import type { StoredBookState } from "../../src/book/progress.js";
+import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
 
 const validOgg = fsSync.readFileSync(new URL("../fixtures/audiobook-validation.ogg", import.meta.url));
 
@@ -25,6 +26,7 @@ vi.mock("../../src/book/chapter-audio.js", async (importOriginal) => {
 });
 
 describe("chapter audio repost", () => {
+  useIsolatedScratchDir();
   let testDirectory: string;
 
   beforeEach(async () => {
@@ -1680,6 +1682,44 @@ describe("chapter audio repost", () => {
     expect(api.sendAudio).not.toHaveBeenCalled();
     expect(api.sendMediaGroup.mock.calls.map(([, media]) => media.length)).toEqual([2]);
     expect(book.telegramChapterAudioSentGroups).toEqual([0, 1]);
+  });
+
+  it("backfills only the requested album group and stops", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [];
+    const api = makeApi();
+
+    await backfillCompletedBookAlbums(api as never, book, { group: 0 });
+
+    expect(api.sendMediaGroup.mock.calls).toHaveLength(1);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0]);
+  });
+
+  it("journals each successful album send and skips journaled groups on rerun", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [];
+    const journalPath = path.join(getBookDataDir(book.id), "album-sends.json");
+    const api = makeApi();
+    api.sendMediaGroup
+      .mockResolvedValueOnce([{ message_id: 501, media_group_id: "mg-1" }, { message_id: 502, media_group_id: "mg-1" }])
+      .mockResolvedValueOnce([{ message_id: 601, media_group_id: "mg-2" }]);
+
+    await backfillCompletedBookAlbums(api as never, book, { group: 0 });
+    expect(JSON.parse(fsSync.readFileSync(journalPath, "utf8"))).toEqual({
+      bookId: book.id,
+      sends: [{ group: 0, chapters: expect.any(Array), messageId: 501, mediaGroupId: "mg-1" }],
+    });
+
+    book.telegramChapterAudioSentGroups = [];
+    await backfillCompletedBookAlbums(api as never, book, { group: 0 });
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(1);
+
+    await backfillCompletedBookAlbums(api as never, book);
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(2);
+    const sends = (JSON.parse(fsSync.readFileSync(journalPath, "utf8")) as { sends: { group: number }[] }).sends;
+    expect(sends.map((send) => send.group)).toEqual([0, 1]);
   });
 
   it("falls back to a stored Telegram file id only when its chapter OGG is missing", async () => {

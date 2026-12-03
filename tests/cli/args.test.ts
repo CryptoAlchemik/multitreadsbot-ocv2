@@ -69,6 +69,24 @@ describe("cli/args", () => {
     });
   });
 
+  it("parses a single album group for backfill", () => {
+    expect(parseCliArgs(["book-album-backfill", "dbd376b4", "--group", "2", "--live"])).toMatchObject({
+      command: "book-album-backfill",
+      bookId: "dbd376b4",
+      group: 2,
+      live: true,
+      showHelp: false,
+    });
+  });
+
+  it("rejects a backfill group that is not a non-negative integer", () => {
+    expect(parseCliArgs(["book-album-backfill", "dbd376b4", "--group", "x"])).toMatchObject({
+      command: "book-album-backfill",
+      showHelp: true,
+      error: "Usage: book-album-backfill <book-id> [--live] [--group <index>]",
+    });
+  });
+
   it("shows help for invalid mode", () => {
     const parsed = parseCliArgs(["start", "--mode", "qa"]);
 

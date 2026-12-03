@@ -1,5 +1,6 @@
 import { InputFile, InputMediaBuilder, type Context } from "grammy";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { GrammyError } from "grammy";
 import { t } from "../i18n/index.js";
 import { flushBookProgressState, getBookDataDir, saveBook, updateBookState, type StoredBookState } from "./progress.js";
@@ -279,9 +280,39 @@ export async function mergeDeliveredBookAudio(api: Context["api"], book: StoredB
   return { complete: true };
 }
 
+export interface AlbumSendRecord {
+  readonly group: number;
+  readonly chapters: readonly number[];
+  readonly messageId?: number;
+  readonly mediaGroupId?: string;
+}
+
+function albumSendJournalPath(bookId: string): string {
+  return path.join(getBookDataDir(bookId), "album-sends.json");
+}
+
+async function readAlbumSendJournal(bookId: string): Promise<AlbumSendRecord[]> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(albumSendJournalPath(bookId), "utf8")) as { sends?: AlbumSendRecord[] };
+    return parsed.sends ?? [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function appendAlbumSendJournal(bookId: string, record: AlbumSendRecord): Promise<void> {
+  const sends = [...await readAlbumSendJournal(bookId), record];
+  const journalPath = albumSendJournalPath(bookId);
+  await fs.mkdir(path.dirname(journalPath), { recursive: true });
+  await fs.writeFile(`${journalPath}.tmp`, JSON.stringify({ bookId, sends }, null, 2), "utf8");
+  await fs.rename(`${journalPath}.tmp`, journalPath);
+}
+
 export async function backfillCompletedBookAlbums(
   api: Context["api"],
   book: StoredBookState,
+  options: { readonly group?: number } = {},
 ): Promise<{ readonly complete: boolean; readonly chapterGroups: readonly (readonly number[])[] }> {
   if (!book.chapters.length || book.chapters.some((chapter, index) => chapter.index !== index || chapter.status !== "done")) {
     throw new BookMergeError("invalid", "Backfill requires every book chapter to be complete and ordered");
@@ -292,15 +323,26 @@ export async function backfillCompletedBookAlbums(
   if ([...sentGroups].some((groupIndex) => groupIndex < 0 || groupIndex >= batches.length)) {
     throw new BookMergeError("invalid", "Backfill contains an invalid sent album group checkpoint");
   }
+  if (options.group !== undefined && (options.group < 0 || options.group >= batches.length)) {
+    throw new BookMergeError("invalid", "Backfill group index is out of range");
+  }
+  const journaledGroups = new Set((await readAlbumSendJournal(book.id)).map((send) => send.group));
   const records = new Map((book.telegramChapterAudio ?? []).map((record) => [record.chapterIndex, record]));
   const chapterGroups = batches.map((batch) => batch.map(({ index }) => index));
   for (const [groupIndex, batch] of batches.entries()) {
+    if (options.group !== undefined && groupIndex !== options.group) continue;
+    if (journaledGroups.has(groupIndex) && !sentGroups.has(groupIndex)) {
+      sentGroups.add(groupIndex);
+      book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
+      updateBookState(book);
+    }
     if (sentGroups.has(groupIndex)) continue;
     if (book.telegramChapterAudioAmbiguousGroups?.includes(groupIndex) || book.telegramChapterAudioInFlightGroup === groupIndex) {
       throw new BookMergeError("ambiguous", `Album group ${groupIndex + 1} has an unresolved delivery outcome`);
     }
     book.telegramChapterAudioInFlightGroup = groupIndex;
     updateBookState(book);
+    let sent: readonly { message_id: number; media_group_id?: string }[] = [];
     try {
       const items = await Promise.all(batch.map(async (chapter, position) => {
         const record = records.get(chapter.index);
@@ -324,7 +366,7 @@ export async function backfillCompletedBookAlbums(
           ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
         });
       }));
-      await api.sendMediaGroup(book.chatId, items, { message_thread_id: book.threadId });
+      sent = await api.sendMediaGroup(book.chatId, items, { message_thread_id: book.threadId });
     } catch (error) {
       book.telegramChapterAudioAmbiguousGroups = [...new Set([...(book.telegramChapterAudioAmbiguousGroups ?? []), groupIndex])];
       updateBookState(book);
@@ -334,6 +376,12 @@ export async function backfillCompletedBookAlbums(
     book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
     delete book.telegramChapterAudioInFlightGroup;
     updateBookState(book);
+    await appendAlbumSendJournal(book.id, {
+      group: groupIndex,
+      chapters: batch.map(({ index }) => index),
+      messageId: sent[0]?.message_id,
+      mediaGroupId: sent[0]?.media_group_id,
+    });
   }
   return { complete: true, chapterGroups };
 }
