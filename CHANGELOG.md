@@ -9,6 +9,13 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.64.3] - 2026-12-03
+
+### Fixed
+
+- stale final message edit: one full fallback send on permanent "message can't be edited" instead of an unbounded re-finalize loop (topic 7999 resend loop)
+- MCP download root and host scratch paths isolated in tests; CI workflow added (vitest in GitHub Actions)
+
 ## [0.64.2] - 2026-12-02
 
 Commits: `ccb7983`, `6e6b55e`
@@ -814,7 +821,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.3...HEAD
+[0.64.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.2...v0.64.3
 [0.64.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.1...v0.64.2
 [0.64.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.63.1...v0.64.0
