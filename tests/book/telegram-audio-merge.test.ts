@@ -1749,7 +1749,7 @@ describe("chapter audio repost", () => {
     await backfillCompletedBookAlbums(api as never, book, { group: 0 });
     expect(JSON.parse(fsSync.readFileSync(journalPath, "utf8"))).toEqual({
       bookId: book.id,
-      sends: [{ group: 0, chapters: expect.any(Array), messageId: 501, mediaGroupId: "mg-1" }],
+      sends: [{ group: 0, chapters: expect.any(Array), messageId: 501, messageIds: [501, 502], mediaGroupId: "mg-1" }],
     });
 
     book.telegramChapterAudioSentGroups = [];
