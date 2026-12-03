@@ -19,7 +19,9 @@ describe("DevopsScheduler", () => {
       updatePinnedDashboard: vi.fn().mockResolvedValue(true),
       sendAlert: vi.fn().mockResolvedValue(true),
     };
-    scheduler = new DevopsScheduler(mockClient, mockTopicManager, { checkIntervalMinutes: 10 });
+    scheduler = new DevopsScheduler(mockClient, mockTopicManager, { checkIntervalMinutes: 10 }, {
+      tick: async () => {},
+    });
   });
 
   afterEach(() => {

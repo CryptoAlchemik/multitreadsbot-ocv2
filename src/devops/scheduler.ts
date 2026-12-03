@@ -4,6 +4,7 @@ import type { DevopsSettings, WatchdogCheckResult } from "./types.js";
 import { renderWatchdogFinding } from "./formatter.js";
 import { logger } from "../utils/logger.js";
 import { t } from "../i18n/index.js";
+import { AlertOutboxConsumer, type AlertOutbox } from "./alert-outbox.js";
 import {
   buildTriageModelKeyboard,
   buildQuotaTriageAlert,
@@ -39,6 +40,7 @@ export class DevopsScheduler {
   private lastDynamicModelErrorSignature = "";
   private readonly issuedTriageActions = new Set<string>();
   private readonly issuedModelResearchSignatures = new Set<string>();
+  private readonly alertOutbox: AlertOutbox;
   readonly triageStore: TriageActionStore;
   readonly modelResearchStore: ModelResearchActionStore;
 
@@ -46,9 +48,15 @@ export class DevopsScheduler {
     private readonly client: DevopsCliClient,
     private readonly topicManager: DevopsTopicManager,
     private readonly settings: Partial<DevopsSettings> = {},
+    alertOutbox?: AlertOutbox,
   ) {
     this.triageStore = new TriageActionStore();
     this.modelResearchStore = new ModelResearchActionStore();
+    this.alertOutbox = alertOutbox ?? new AlertOutboxConsumer({
+      sendAlert: async (html) => {
+        await topicManager.sendAlert(html);
+      },
+    });
   }
 
   start(): void {
@@ -88,6 +96,11 @@ export class DevopsScheduler {
 
     try {
       const checkResult = await this.client.watchdogCheck();
+      try {
+        await this.alertOutbox.tick();
+      } catch (err: unknown) {
+        logger.error("[DevopsScheduler] Alert outbox delivery failed:", err);
+      }
       await this.createQuotaTriageActions(checkResult);
       await this.createPtyTriageActions();
       const status = await this.client.status();
