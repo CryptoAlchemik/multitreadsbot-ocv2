@@ -115,6 +115,55 @@ describe("album sends use the project batching", () => {
     expect(book.telegramChapterAudioSentGroups).toEqual([0]);
   });
 
+  it("fsyncs the journal temp file before renaming it over the journal", async () => {
+    const book = await prepareBook(10);
+    const api = makeApi();
+    const journalPath = path.join(getBookDataDir(book.id), "album-sends.json");
+    const realOpen = fs.open.bind(fs);
+    const syncedPaths: string[] = [];
+    const openSpy = vi.spyOn(fs, "open").mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      const handle = await realOpen(...args);
+      const realSync = handle.sync.bind(handle);
+      handle.sync = async () => {
+        syncedPaths.push(String(args[0]));
+        return realSync();
+      };
+      return handle;
+    });
+
+    try {
+      await backfillCompletedBookAlbums(api as never, book, { group: 0 });
+    } finally {
+      openSpy.mockRestore();
+    }
+
+    expect(syncedPaths).toContain(`${journalPath}.tmp`);
+    expect(JSON.parse(fsSync.readFileSync(journalPath, "utf8")).sends).toHaveLength(1);
+  });
+
+  it("keeps the returned message ids in a recovery log when the journal write fails after a send", async () => {
+    const book = await prepareBook(10);
+    const api = makeApi();
+    const dataDir = getBookDataDir(book.id);
+    const journalPath = path.join(dataDir, "album-sends.json");
+    await fs.mkdir(`${journalPath}.tmp`, { recursive: true });
+
+    await expect(backfillCompletedBookAlbums(api as never, book, { group: 0 })).rejects.toThrow();
+
+    expect(api.sendMediaGroup).toHaveBeenCalledTimes(1);
+    expect(book.telegramChapterAudioSentGroups).toEqual([0]);
+    const lines = fsSync.readFileSync(path.join(dataDir, "album-sends-recovery.log"), "utf8").trim().split("\n");
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      {
+        group: 0,
+        chapters: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        messageId: 701,
+        messageIds: [701, 702, 703, 704, 705, 706, 707, 708, 709, 710],
+        mediaGroupId: "mg-701",
+      },
+    ]);
+  });
+
   it("journals one entry per group and skips a journaled group on rerun", async () => {
     const book = await prepareBook(10);
     const journalPath = path.join(getBookDataDir(book.id), "album-sends.json");

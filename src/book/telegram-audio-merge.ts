@@ -317,6 +317,7 @@ export interface AlbumSendRecord {
   readonly group: number;
   readonly chapters: readonly number[];
   readonly messageId?: number;
+  readonly messageIds?: readonly number[];
   readonly mediaGroupId?: string;
 }
 
@@ -334,12 +335,31 @@ async function readAlbumSendJournal(bookId: string): Promise<AlbumSendRecord[]> 
   }
 }
 
+async function writeFileAtomic(filePath: string, content: string): Promise<void> {
+  const tmpPath = `${filePath}.tmp`;
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const handle = await fs.open(tmpPath, "w");
+  try {
+    await handle.writeFile(content, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await fs.rename(tmpPath, filePath);
+}
+
 async function appendAlbumSendJournal(bookId: string, record: AlbumSendRecord): Promise<void> {
   const sends = [...await readAlbumSendJournal(bookId), record];
-  const journalPath = albumSendJournalPath(bookId);
-  await fs.mkdir(path.dirname(journalPath), { recursive: true });
-  await fs.writeFile(`${journalPath}.tmp`, JSON.stringify({ bookId, sends }, null, 2), "utf8");
-  await fs.rename(`${journalPath}.tmp`, journalPath);
+  await writeFileAtomic(albumSendJournalPath(bookId), JSON.stringify({ bookId, sends }, null, 2));
+}
+
+async function recordSentAlbumGroup(bookId: string, record: AlbumSendRecord): Promise<void> {
+  try {
+    await appendAlbumSendJournal(bookId, record);
+  } catch (error) {
+    await fs.appendFile(path.join(getBookDataDir(bookId), "album-sends-recovery.log"), `${JSON.stringify(record)}\n`, "utf8");
+    throw error;
+  }
 }
 
 export async function backfillCompletedBookAlbums(
@@ -414,10 +434,11 @@ export async function backfillCompletedBookAlbums(
     book.telegramChapterAudioSentGroups = [...sentGroups].sort((left, right) => left - right);
     delete book.telegramChapterAudioInFlightGroup;
     updateBookState(book);
-    await appendAlbumSendJournal(book.id, {
+    await recordSentAlbumGroup(book.id, {
       group: groupIndex,
       chapters: batch.map(({ index }) => index),
       messageId: sent[0]?.message_id,
+      messageIds: sent.map((message) => message.message_id),
       mediaGroupId: sent[0]?.media_group_id,
     });
   }
