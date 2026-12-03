@@ -65,7 +65,7 @@ async function probeSourceBitrate(ogg: Buffer): Promise<number> {
   try {
     await fs.writeFile(sourcePath, ogg);
     const ffprobePath = config.tts.ffmpegPath.replace(/ffmpeg(?=(\.exe)?$)/, "ffprobe");
-    const { stdout } = await execFileAsync(ffprobePath, ["-v", "error", "-show_entries", "format=bit_rate", "-of", "default=noprint_wrappers=1:nokey=1", sourcePath], { timeout: 10_000 });
+    const { stdout } = await execFileAsync(ffprobePath, ["-v", "error", "-show_entries", "format=bit_rate", "-of", "default=noprint_wrappers=1:nokey=1", sourcePath]);
     const bitrate = Number(stdout.trim());
     if (!Number.isInteger(bitrate) || bitrate <= 0) throw new BookMergeError("invalid", "Source audio bitrate is unavailable");
     return bitrate;
