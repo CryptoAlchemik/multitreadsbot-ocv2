@@ -4,7 +4,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { GrammyError, InputFile } from "grammy";
-import { BookMergeError, backfillCompletedBookAlbums, mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
+import { BookMergeError, backfillCompletedBookAlbums, clearRejectedBackfillGroup, mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
 import { fullChapterOggPath } from "../../src/book/chapter-audio.js";
 import {
   flushBookProgressState,
@@ -1694,6 +1694,46 @@ describe("chapter audio repost", () => {
 
     expect(api.sendMediaGroup.mock.calls).toHaveLength(1);
     expect(book.telegramChapterAudioSentGroups).toEqual([0]);
+  });
+
+  it("does not leave a backfill group ambiguous after Telegram rejects it with HTTP 413", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [];
+    const api = makeApi();
+    api.sendMediaGroup.mockRejectedValueOnce(makeGrammyError(413));
+
+    await expect(backfillCompletedBookAlbums(api as never, book, { group: 0 })).rejects.toMatchObject({ kind: "failed" });
+
+    expect(book.telegramChapterAudioAmbiguousGroups ?? []).not.toContain(0);
+    expect(book.telegramChapterAudioInFlightGroup).toBeUndefined();
+  });
+
+  it("clears a rejected group's markers only when the group has no journal entries", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [];
+    book.telegramChapterAudioAmbiguousGroups = [0, 1];
+    book.telegramChapterAudioInFlightGroup = 0;
+
+    await clearRejectedBackfillGroup(book, 0);
+
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([1]);
+    expect(book.telegramChapterAudioInFlightGroup).toBeUndefined();
+  });
+
+  it("refuses to clear a group that already has a journal entry", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.telegramChapterAudioAmbiguousGroups = [0];
+    book.telegramChapterAudioInFlightGroup = 0;
+    await fs.mkdir(getBookDataDir(book.id), { recursive: true });
+    await fs.writeFile(path.join(getBookDataDir(book.id), "album-sends.json"), JSON.stringify({ bookId: book.id, sends: [{ group: 0, chapters: [0, 1], messageId: 501 }] }), "utf8");
+
+    await expect(clearRejectedBackfillGroup(book, 0)).rejects.toMatchObject({ kind: "invalid" });
+
+    expect(book.telegramChapterAudioAmbiguousGroups).toEqual([0]);
+    expect(book.telegramChapterAudioInFlightGroup).toBe(0);
   });
 
   it("journals each successful album send and skips journaled groups on rerun", async () => {

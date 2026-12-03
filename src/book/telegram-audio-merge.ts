@@ -406,6 +406,11 @@ export async function backfillCompletedBookAlbums(
           ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),
         })), { message_thread_id: book.threadId });
       } catch (error) {
+        if (isDefiniteTelegramRejection(error)) {
+          delete book.telegramChapterAudioInFlightGroup;
+          updateBookState(book);
+          throw new BookMergeError("failed", error instanceof Error ? error.message : "Telegram rejected audio group");
+        }
         book.telegramChapterAudioAmbiguousGroups = [...new Set([...(book.telegramChapterAudioAmbiguousGroups ?? []), groupIndex])];
         updateBookState(book);
         throw new BookMergeError("ambiguous", error instanceof Error ? error.message : "Album delivery outcome is unknown");
@@ -425,6 +430,18 @@ export async function backfillCompletedBookAlbums(
     updateBookState(book);
   }
   return { complete: true, chapterGroups };
+}
+
+export async function clearRejectedBackfillGroup(book: StoredBookState, groupIndex: number): Promise<{ ambiguous: boolean; inFlight: boolean }> {
+  if ((await readAlbumSendJournal(book.id)).some((send) => send.group === groupIndex)) {
+    throw new BookMergeError("invalid", `Album group ${groupIndex + 1} has journal entries and cannot be cleared`);
+  }
+  const ambiguous = book.telegramChapterAudioAmbiguousGroups?.includes(groupIndex) ?? false;
+  const inFlight = book.telegramChapterAudioInFlightGroup === groupIndex;
+  book.telegramChapterAudioAmbiguousGroups = (book.telegramChapterAudioAmbiguousGroups ?? []).filter((index) => index !== groupIndex);
+  if (inFlight) delete book.telegramChapterAudioInFlightGroup;
+  updateBookState(book);
+  return { ambiguous, inFlight };
 }
 
 function isDefiniteTelegramRejection(error: unknown): boolean {
