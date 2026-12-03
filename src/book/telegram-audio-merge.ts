@@ -1,6 +1,9 @@
 import { InputFile, InputMediaBuilder, type Context } from "grammy";
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { GrammyError } from "grammy";
 import { t } from "../i18n/index.js";
 import { flushBookProgressState, getBookDataDir, saveBook, updateBookState, type StoredBookState } from "./progress.js";
@@ -10,6 +13,9 @@ import { formatChapterAudioFileName, truncateCodePoints } from "./text-utils.js"
 import { logger } from "../utils/logger.js";
 import { fullChapterOggPath, isValidOggAudio } from "./chapter-audio.js";
 import { convertAudio } from "../tts/audio-converter.js";
+import { config } from "../config.js";
+
+const execFileAsync = promisify(execFile);
 
 export class BookMergeError extends Error {
   constructor(readonly kind: "invalid" | "too_large" | "ambiguous" | "failed", message: string) {
@@ -53,12 +59,27 @@ async function getAlbumMedia(
   return uploadAlbumAudio(book, chapter, ogg);
 }
 
+async function probeSourceBitrate(ogg: Buffer): Promise<number> {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "album-bitrate-"));
+  const sourcePath = path.join(directory, "source.ogg");
+  try {
+    await fs.writeFile(sourcePath, ogg);
+    const ffprobePath = config.tts.ffmpegPath.replace(/ffmpeg(?=(\.exe)?$)/, "ffprobe");
+    const { stdout } = await execFileAsync(ffprobePath, ["-v", "error", "-show_entries", "format=bit_rate", "-of", "default=noprint_wrappers=1:nokey=1", sourcePath], { timeout: 10_000 });
+    const bitrate = Number(stdout.trim());
+    if (!Number.isInteger(bitrate) || bitrate <= 0) throw new BookMergeError("invalid", "Source audio bitrate is unavailable");
+    return bitrate;
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+}
+
 async function uploadAlbumAudio(
   book: StoredBookState,
   chapter: StoredBookState["chapters"][number],
   ogg: Buffer,
 ): Promise<InputFile> {
-  const converted = await convertAudio(ogg, "audio/ogg", "m4a");
+  const converted = await convertAudio(ogg, "audio/ogg", "m4a", { audioBitrate: await probeSourceBitrate(ogg) });
   const fileName = formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title })
     .replace(/\.ogg$/, ".m4a");
   return new InputFile(converted.buffer, fileName);
