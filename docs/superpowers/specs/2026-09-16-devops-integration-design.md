@@ -111,3 +111,5 @@ All commands and notifications are localized using `i18n` with keys under `devop
 - Event `id` must be 64 lowercase hex characters. The consumer keeps at most 200 delivered ids, evicting the oldest first.
 - **Producer contract gap:** rows carry no `signature` or other recomputable field, so the consumer cannot verify that `id` is the SHA-256 of the row. It validates only the format. The producer must add a signature or another recomputable field before the consumer can check it.
 - The cursor state file is created with mode `0o600` at creation time.
+- If the cursor file is missing, the consumer initializes it to the end of the outbox and delivers nothing from existing rows. If the cursor is corrupt, it is renamed to `<cursor>.corrupt` and initialized the same way.
+- At most 10 alerts are sent per tick; remaining rows are delivered on subsequent ticks.
