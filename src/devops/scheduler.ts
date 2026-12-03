@@ -95,12 +95,12 @@ export class DevopsScheduler {
     this.isRunningCheck = true;
 
     try {
-      const checkResult = await this.client.watchdogCheck();
       try {
         await this.alertOutbox.tick();
       } catch (err: unknown) {
         logger.error("[DevopsScheduler] Alert outbox delivery failed:", err);
       }
+      const checkResult = await this.client.watchdogCheck();
       await this.createQuotaTriageActions(checkResult);
       await this.createPtyTriageActions();
       const status = await this.client.status();
