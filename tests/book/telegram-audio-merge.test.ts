@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GrammyError } from "grammy";
+import { GrammyError, InputFile } from "grammy";
 import { BookMergeError, backfillCompletedBookAlbums, mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
 import { fullChapterOggPath } from "../../src/book/chapter-audio.js";
 import {
@@ -1619,8 +1619,8 @@ describe("chapter audio repost", () => {
     await mergeDeliveredBookAudio(api as never, book);
 
     expect(api.sendMediaGroup.mock.calls[0]?.[1].map((item) => item.media)).toEqual([
-      expect.objectContaining({ fileData: validOgg }),
-      expect.objectContaining({ fileData: validOgg }),
+      expect.objectContaining({ filename: expect.stringMatching(/\.m4a$/) }),
+      expect.objectContaining({ filename: expect.stringMatching(/\.m4a$/) }),
     ]);
     expect(api.sendAudio).not.toHaveBeenCalled();
   });
@@ -1720,6 +1720,25 @@ describe("chapter audio repost", () => {
     expect(api.sendMediaGroup).toHaveBeenCalledTimes(2);
     const sends = (JSON.parse(fsSync.readFileSync(journalPath, "utf8")) as { sends: { group: number }[] }).sends;
     expect(sends.map((send) => send.group)).toEqual([0, 1]);
+  });
+
+  it("uploads a saved OGG chapter inside an album as an M4A/AAC file", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.telegramChapterAudioSentGroups = [];
+    const record = book.telegramChapterAudio?.[0];
+    if (!record) throw new Error("Missing chapter audio fixture");
+    delete record.fileId;
+    const audioDir = path.join(getBookDataDir(book.id), "audio");
+    await fs.mkdir(audioDir, { recursive: true });
+    await fs.writeFile(fullChapterOggPath(getBookDataDir(book.id), 0), validOgg);
+    const api = makeApi();
+
+    await backfillCompletedBookAlbums(api as never, book, { group: 0 });
+
+    const uploaded = api.sendMediaGroup.mock.calls[0]?.[1][0]?.media;
+    expect(uploaded).toBeInstanceOf(InputFile);
+    expect((uploaded as InputFile).filename).toMatch(/\.m4a$/);
   });
 
   it("falls back to a stored Telegram file id only when its chapter OGG is missing", async () => {
