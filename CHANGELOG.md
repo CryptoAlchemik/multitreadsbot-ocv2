@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.65.0] - 2026-12-03
 
+Commits: `d549340`, `c151199`, `9b791ec`, `919efd1`
+
 ### Added
 
 - automatic TTS key rotation on rate limit with "доступно X из Y" counter
