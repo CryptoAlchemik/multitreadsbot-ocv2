@@ -30,6 +30,7 @@ const ERROR_CLASSES = [
   "gh_issue_comment_failed",
   "gh_issue_create_failed",
   "comment_limit_reached",
+  "watchdog_finding",
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
