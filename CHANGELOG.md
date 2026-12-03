@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-03
+
+### Added
+
+- automatic TTS key rotation on rate limit with "доступно X из Y" counter
+
+### Fixed
+
+- start on an available key when the selected key is cooling
+
 ## [0.64.3] - 2026-12-03
 
 Commits: `1cbf4ca`, `74e3ada`, `fcc4c78`, `241cbf7`, `7566096`, `a53a200`, `0db6d66`, `98cdd3f`, `d9267ea`, `f66e72d`, `9cf44e5`, `66c21b1`, `a0d4085`, `a99cf40`, `9e5fd65`, `7449b31`, `4e7df75`, `b386b83`, `ff8bb07`, `e2affb2`, `1105a57`
@@ -823,7 +833,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.3...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.3...v0.65.0
 [0.64.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.2...v0.64.3
 [0.64.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.1...v0.64.2
 [0.64.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.0...v0.64.1
