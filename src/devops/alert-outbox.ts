@@ -8,6 +8,7 @@
  * See docs/superpowers/specs/2026-09-16-devops-integration-design.md (section 6).
  */
 import fs from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { getRuntimePaths } from "../runtime/paths.js";
 import { logger } from "../utils/logger.js";
@@ -16,6 +17,7 @@ import { t } from "../i18n/index.js";
 
 export const DEFAULT_ALERT_OUTBOX_PATH = "/var/opt/opencode-devops/state/alert-outbox.jsonl";
 const MAX_RECENT_IDS = 200;
+const MAX_SENDS_PER_TICK = 10;
 const EVENT_KEYS = [
   "id",
   "created_at",
@@ -110,28 +112,40 @@ function parseEvent(value: unknown): AlertOutboxEvent | undefined {
   };
 }
 
-async function readCursor(filePath: string): Promise<Cursor> {
+async function readCursor(filePath: string): Promise<Cursor | undefined> {
+  let raw: string;
   try {
-    const raw: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
-    if (!isRecord(raw)) return { offset: 0, deliveredIds: [] };
-    const data = raw;
-    return typeof data.offset === "number" && Number.isSafeInteger(data.offset) && data.offset >= 0 &&
-      Array.isArray(data.deliveredIds) && data.deliveredIds.every((id) => typeof id === "string")
-      ? { offset: data.offset, deliveredIds: data.deliveredIds.slice(-MAX_RECENT_IDS) }
-      : { offset: 0, deliveredIds: [] };
+    raw = await fs.readFile(filePath, "utf8");
   } catch (error) {
-    if (error instanceof SyntaxError) return { offset: 0, deliveredIds: [] };
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return { offset: 0, deliveredIds: [] };
-    }
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
     throw error;
   }
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    data = undefined;
+  }
+  if (
+    isRecord(data) && typeof data.offset === "number" && Number.isSafeInteger(data.offset) && data.offset >= 0 &&
+    Array.isArray(data.deliveredIds) && data.deliveredIds.every((id) => typeof id === "string")
+  ) {
+    return { offset: data.offset, deliveredIds: data.deliveredIds.slice(-MAX_RECENT_IDS) };
+  }
+  await fs.rename(filePath, `${filePath}.corrupt`);
+  return undefined;
 }
 
 async function writeCursor(filePath: string, cursor: Cursor): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const temporaryPath = `${filePath}.${process.pid}.tmp`;
-  await fs.writeFile(temporaryPath, JSON.stringify(cursor), { mode: 0o600, flag: "wx" });
+  const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
+  const handle = await fs.open(temporaryPath, "wx", 0o600);
+  try {
+    await handle.writeFile(JSON.stringify(cursor));
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
   await fs.rename(temporaryPath, filePath);
 }
 
@@ -140,7 +154,7 @@ function renderAlert(event: AlertOutboxEvent): string {
     host: esc(event.host),
     kind: esc(event.kind),
     action: esc(event.action),
-    pid: event.pid ?? "—",
+    pid: event.pid ?? "-",
     errorClass: esc(event.error_class),
     message: esc(event.message),
   });
@@ -165,24 +179,26 @@ export class AlertOutboxConsumer {
     }
 
     const cursor = await readCursor(this.cursorPath);
+    if (!cursor) {
+      await writeCursor(this.cursorPath, { offset: content.lastIndexOf(10) + 1, deliveredIds: [] });
+      logger.warn("[AlertOutbox] Cursor missing or corrupt; initialized at end of outbox");
+      return;
+    }
     if (cursor.offset > content.length) {
       logger.warn("[AlertOutbox] Cursor offset exceeds outbox size; restarting at beginning");
     }
     let offset = cursor.offset <= content.length ? cursor.offset : 0;
     let deliveredIds = [...cursor.deliveredIds];
-    const text = content.subarray(offset).toString("utf8");
-    const lines = text.split("\n");
-    lines.pop();
-    if (!text.endsWith("\n")) lines.pop();
-    for (const line of lines) {
-      const nextOffset = offset + Buffer.byteLength(`${line}\n`, "utf8");
+    let sends = 0;
+    for (let lineEnd = content.indexOf(10, offset); lineEnd !== -1; lineEnd = content.indexOf(10, offset)) {
+      const line = content.subarray(offset, lineEnd).toString("utf8");
       let raw: unknown;
       try {
         raw = JSON.parse(line);
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
         logger.warn("[AlertOutbox] Skipping invalid JSON line");
-        offset = nextOffset;
+        offset = lineEnd + 1;
         await writeCursor(this.cursorPath, { offset, deliveredIds });
         continue;
       }
@@ -192,9 +208,11 @@ export class AlertOutboxConsumer {
       } else if (!deliveredIds.includes(event.id)) {
         await this.topicManager.sendAlert(renderAlert(event));
         deliveredIds = [...deliveredIds, event.id].slice(-MAX_RECENT_IDS);
+        sends += 1;
       }
-      offset = nextOffset;
+      offset = lineEnd + 1;
       await writeCursor(this.cursorPath, { offset, deliveredIds });
+      if (sends >= MAX_SENDS_PER_TICK) break;
     }
   }
 }
