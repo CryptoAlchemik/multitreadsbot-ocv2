@@ -6,6 +6,8 @@ import { resolveRuntimeMode, setRuntimeMode } from "./runtime/mode.js";
 import { getRuntimePaths } from "./runtime/paths.js";
 import { t } from "./i18n/index.js";
 
+// Same home the running bot gets from the stack's OCV2_BOT_CMD (OPENCODE_TELEGRAM_HOME).
+const BOT_HOME_DIR = "/root/.config/multitreadsbot-ocv2";
 const EXIT_SUCCESS = 0;
 const EXIT_RUNTIME_ERROR = 1;
 const EXIT_INVALID_ARGS = 2;
@@ -24,7 +26,7 @@ const CLI_USAGE = `Usage:
   opencode-telegram-group-topics-bot stop
   opencode-telegram-group-topics-bot config [--mode installed|sources]
   opencode-telegram-group-topics-bot server add <ip> --key <path> [--id <id>] [--name <name>] [--dry-run]
-  opencode-telegram-group-topics-bot book-album-backfill <book-id> [--live]
+  opencode-telegram-group-topics-bot book-album-backfill <book-id> [--live] [--group <index>]
 
 Notes:
   - No command defaults to start
@@ -290,6 +292,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   if (parsedArgs.command === "book-album-backfill") {
     setRuntimeMode("installed");
+    process.env.OPENCODE_TELEGRAM_HOME ??= BOT_HOME_DIR;
     const [{ initBookProgressState, getBook }, { backfillCompletedBookAlbums }, { config: runtimeConfig }] = await Promise.all([
       import("./book/progress.js"),
       import("./book/telegram-audio-merge.js"),
@@ -309,7 +312,7 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const { Bot } = await import("grammy");
     const bot = new Bot(runtimeConfig.telegram.token);
-    const result = await backfillCompletedBookAlbums(bot.api, book);
+    const result = await backfillCompletedBookAlbums(bot.api, book, { group: parsedArgs.group });
     writeStdout(JSON.stringify({ mode: "live", bookId: book.id, ...result }));
     return EXIT_SUCCESS;
   }

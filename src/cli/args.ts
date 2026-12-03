@@ -21,6 +21,7 @@ export interface ParsedCliArgs {
   useGit?: boolean;
   bookId?: string;
   live?: boolean;
+  group?: number;
 }
 
 const DAEMON_ONLY_START_ERROR = "Option --daemon is supported only for the start command";
@@ -194,11 +195,23 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 
   if (command === "book-album-backfill") {
     const bookId = args[1];
-    const live = args.includes("--live");
-    if (!bookId || args.length > 3 || args.slice(2).some((arg) => arg !== "--live")) {
-      return { command, daemon: false, showHelp: true, error: "Usage: book-album-backfill <book-id> [--live]" };
+    const usage = "Usage: book-album-backfill <book-id> [--live] [--group <index>]";
+    let live = false;
+    let group: number | undefined;
+    for (let index = 2; index < args.length; index += 1) {
+      const token = args[index];
+      const value = args[index + 1];
+      if (token === "--live") {
+        live = true;
+      } else if (token === "--group" && value !== undefined && /^\d+$/.test(value)) {
+        group = Number(value);
+        index += 1;
+      } else {
+        return { command, daemon: false, showHelp: true, error: usage };
+      }
     }
-    return { command, daemon: false, showHelp: false, bookId, live };
+    if (!bookId) return { command, daemon: false, showHelp: true, error: usage };
+    return { command, daemon: false, showHelp: false, bookId, live, group };
   }
 
   while (currentIndex < args.length) {
