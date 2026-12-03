@@ -1029,6 +1029,7 @@ export const es: I18nDictionary = {
   "devops.button.refresh": "♻️ Actualizar panel",
   "devops.alert.findings_changed": "🚨 <b>Cambiaron los hallazgos de watchdog</b>\n\n{details}",
   "devops.alert.recovered": "✅ <b>Watchdog recuperado</b>: sin hallazgos.",
+  "devops.alert.publish_failure": "⚠️ <b>Falló la publicación del issue de GitHub</b>\nHost: <code>{host}</code>\nTipo: <code>{kind}</code>\nAcción: <code>{action}</code>\nPID: <code>{pid}</code>\nError: <code>{errorClass}</code>\nDetalles: {message}",
   "devops.command.unavailable": "❌ Integración de DevOps no disponible.",
   "devops.command.topic_active":
     "🛠 <b>DevOps y estado del sistema</b>\n\nTema del foro activo (ID del hilo: <code>{threadId}</code>).\nUsa los botones de abajo para ejecutar comprobaciones, sincronizar tareas o ver informes:",
