@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.65.1] - 2026-12-04
 
+Commits: `f83e705`, `59b7e6b`, `9144a2c`, `9bafdcf`, `3de6f2b`, `e2eb103`, `44d4b77`, `819a831`, `fbb9237`, `542f2dd`
+
 ### Fixed
 
 - Album audio sent at source bitrate; invented 45 MB size cap removed; album send result journal is written atomically and recoverable; unmeasured probe timeout removed
