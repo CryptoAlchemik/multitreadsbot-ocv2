@@ -5,13 +5,19 @@ import { interactionManager } from "../../interaction/manager.js";
 import { t } from "../../i18n/index.js";
 import {
   getCurrentProject,
+  getTopicSessionBinding,
   getTopicSessionBindings,
   setGroupAllowedUserIds,
   setTopicSessionBinding,
   type TopicSessionBinding,
 } from "../../settings/manager.js";
 import { getTopicBinding } from "../../topic/manager.js";
-import { SCOPE_CONTEXT, getScopeFromContext, getScopeKeyFromContext } from "../scope.js";
+import {
+  SCOPE_CONTEXT,
+  getScopeFromContext,
+  getScopeKeyFromContext,
+  resolveAdminRemoteOriginContext,
+} from "../scope.js";
 import {
   validateRemoteSePermissions,
   type RemoteSePermissionsValidationResult,
@@ -122,7 +128,8 @@ export async function startRemoteSeWizard(
   await ctx.reply(t("remote_se.prompt_chat_id"));
 }
 
-export async function remoteSeCommand(ctx: CommandContext<Context>): Promise<void> {
+export async function remoteSeCommand(inputCtx: CommandContext<Context>): Promise<void> {
+  const ctx = resolveAdminRemoteOriginContext(inputCtx, getTopicSessionBinding) ?? inputCtx;
   const scope = getScopeFromContext(ctx);
   if (scope?.context !== SCOPE_CONTEXT.GROUP_GENERAL) {
     await ctx.reply(t("remote_se.only_in_general"));

@@ -1,4 +1,8 @@
 import type { Context } from "grammy";
+import type { Message } from "grammy/types";
+import { config } from "../config.js";
+import type { TopicSessionBinding } from "../settings/manager.js";
+import { logger } from "../utils/logger.js";
 import { CHAT_TYPE } from "./constants.js";
 
 export const GLOBAL_SCOPE_KEY = "global";
@@ -302,6 +306,49 @@ export function getChatActionThreadOptions(threadId: number | null): {
   }
 
   return { message_thread_id: threadId };
+}
+
+/**
+ * For the configured admin in a remote topic, returns a context rebased onto the binding's origin
+ * General so that the handler's scope, replies and state all land in the admin's own control lane.
+ */
+export function resolveAdminRemoteOriginContext<C extends Context>(
+  ctx: C,
+  getBinding: (bindingKey: string) => TopicSessionBinding | undefined,
+): C | null {
+  const userId = ctx.from?.id;
+  const scope = getScopeFromContext(ctx);
+  if (!userId || !ctx.message || !config.telegram.allowedUserIds.includes(userId)) {
+    return null;
+  }
+  if (!scope || !isTopicScope(scope) || scope.threadId === null) {
+    return null;
+  }
+
+  const binding = getBinding(`${scope.chatId}:${scope.threadId}`);
+  if (binding?.isRemote !== true || typeof binding.originChatId !== "number") {
+    return null;
+  }
+
+  const originThreadId = typeof binding.originThreadId === "number" ? binding.originThreadId : null;
+  // The binding does not store the origin chat type; a remote topic always lives in a forum,
+  // and the origin General is the chat that created it.
+  const originMessage: Message = {
+    ...ctx.message,
+    chat: { id: binding.originChatId, type: "supergroup", title: "", is_forum: true },
+    message_thread_id: originThreadId ?? undefined,
+    is_topic_message: originThreadId !== null && originThreadId !== GENERAL_TOPIC_THREAD_ID,
+  };
+  logger.debug("[Scope] Admin remote command routed to origin General", {
+    remoteChatId: scope.chatId,
+    remoteThreadId: scope.threadId,
+    originChatId: binding.originChatId,
+    originThreadId,
+  });
+
+  return Object.create(ctx, {
+    update: { value: { ...ctx.update, message: originMessage } },
+  }) as C;
 }
 
 export function isGeneralScope(scope: ConversationScope | null): boolean {

@@ -7,9 +7,15 @@ import {
   SCOPE_CONTEXT,
   createScopeKeyFromParams,
   getScopeFromContext,
+  resolveAdminRemoteOriginContext,
 } from "../scope.js";
 import { getClientForScope } from "../../server/client-scope.js";
-import { getCurrentProject, setCurrentProject, TOPIC_SESSION_STATUS } from "../../settings/manager.js";
+import {
+  getCurrentProject,
+  getTopicSessionBinding,
+  setCurrentProject,
+  TOPIC_SESSION_STATUS,
+} from "../../settings/manager.js";
 import { setCurrentSession, type SessionInfo } from "../../session/manager.js";
 import { registerTopicSessionBinding } from "../../topic/manager.js";
 import { TOPIC_COLORS } from "../../topic/colors.js";
@@ -34,7 +40,8 @@ function isGeneralTopic(ctx: Context): boolean {
   );
 }
 
-export async function handleWhisperBookCommand(ctx: CommandContext<Context>): Promise<void> {
+export async function handleWhisperBookCommand(inputCtx: CommandContext<Context>): Promise<void> {
+  const ctx = resolveAdminRemoteOriginContext(inputCtx, getTopicSessionBinding) ?? inputCtx;
   if (!ctx.chat || !isForumSupergroup(ctx) || !isGeneralTopic(ctx)) {
     await ctx.reply(t("book.wrong_place"));
     return;

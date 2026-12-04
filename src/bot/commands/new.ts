@@ -9,6 +9,7 @@ import {
   getCurrentProject,
   getOrchestrationSettings,
   getProjectTag,
+  getTopicSessionBinding,
   setCurrentAgent,
   setCurrentModel,
   setCurrentProject,
@@ -33,6 +34,7 @@ import {
   getScopeFromContext,
   getThreadSendOptions,
   isTopicScope,
+  resolveAdminRemoteOriginContext,
 } from "../scope.js";
 import { TOPIC_COLORS } from "../../topic/colors.js";
 import { registerTopicSessionBinding } from "../../topic/manager.js";
@@ -156,7 +158,8 @@ function getErrorText(error: unknown): string {
 }
 
 export function createNewCommand(deps: NewCommandDeps) {
-  return async function newCommand(ctx: CommandContext<Context>): Promise<void> {
+  return async function newCommand(inputCtx: CommandContext<Context>): Promise<void> {
+    const ctx = resolveAdminRemoteOriginContext(inputCtx, getTopicSessionBinding) ?? inputCtx;
     try {
       const scope = getScopeFromContext(ctx);
       const scopeKey = scope?.key ?? GLOBAL_SCOPE_KEY;

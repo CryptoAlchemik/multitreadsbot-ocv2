@@ -1,12 +1,18 @@
 import type { CommandContext, Context } from "grammy";
 import { t } from "../../i18n/index.js";
+import { getTopicSessionBinding } from "../../settings/manager.js";
 import { logger } from "../../utils/logger.js";
 import {
   buildTopicLink,
   createTranscribeTopic,
   getTranscribeTopic,
 } from "../../transcribe/topic.js";
-import { GENERAL_TOPIC_THREAD_ID, SCOPE_CONTEXT, getScopeFromContext } from "../scope.js";
+import {
+  GENERAL_TOPIC_THREAD_ID,
+  SCOPE_CONTEXT,
+  getScopeFromContext,
+  resolveAdminRemoteOriginContext,
+} from "../scope.js";
 import { CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "../constants.js";
 
 function isForumSupergroup(ctx: Context): boolean {
@@ -29,7 +35,8 @@ export function isGeneralForumTopic(ctx: Context): boolean {
 }
 
 /** Creates the transcription topic from the General topic of a forum group. */
-export async function handleTranscribeCommand(ctx: CommandContext<Context>): Promise<void> {
+export async function handleTranscribeCommand(inputCtx: CommandContext<Context>): Promise<void> {
+  const ctx = resolveAdminRemoteOriginContext(inputCtx, getTopicSessionBinding) ?? inputCtx;
   if (!ctx.chat || !isGeneralForumTopic(ctx)) {
     await ctx.reply(t("transcribe.wrong_place"));
     return;

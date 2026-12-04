@@ -37,7 +37,7 @@ The admin (userId in `config.telegram.allowedUserIds`) can run every command in 
 ### Non-goals
 - No change to what remote members may run. `allowedCommands`, `REMOTE_EXCLUDED_COMMANDS`, and `isRemoteCommandAllowed` keep their current behavior for non-admin users.
 - No change to auth or secret handling. No token, password, or key is read, logged, or exposed by this work.
-- No new cross-chat routing for the General-only commands (see decision D1).
+- Cross-chat routing for the General-only commands is limited to the admin in a remote topic, and only through the binding's origin General (see decision D1-A, section 4.2).
 - No new numeric limits (AGENTS.md "Numeric Limits" rule).
 
 ---
@@ -95,7 +95,7 @@ Legend: **works** = runs in the topic. **BLOCKED** = handler refuses. **works, s
 | 43 | `/subagents` | works | `subagents.ts:53-56` requires a topic, passes |
 | 44 | `/help` | works | `index.ts:2296`; no gate |
 
-Result: **39 work**, **5 blocked by design** (`/new`, `/remote_se`, `/whisper`, `/whisper_book`, `/whisper_model`).
+Result (pre-change baseline): **39 work**, **5 blocked by design** (`/new`, `/remote_se`, `/whisper`, `/whisper_book`, `/whisper_model`). Section 4.2 (D1-A) makes those five run for the admin.
 
 `/start` is in `DM_ALLOWED_COMMANDS` and handled by `startCommand` (`index.ts:2295`). It is not in `COMMAND_DEFINITIONS` and is out of scope for this table.
 
@@ -115,35 +115,45 @@ Five commands: `/new`, `/remote_se`, `/whisper`, `/whisper_book`, `/whisper_mode
 
 ### 4.2 Five General-only gates (decision D1)
 
-Recommended option, **D1-B (no code change, default)**. The five handlers already reply with a redirect text naming the General topic (`new.topic_only_in_general`, `remote_se.only_in_general`, `transcribe.wrong_place`, `book.wrong_place`, `stt.model.wrong_place`). The admin gets a clear message, and no state is created in the remote chat. This also avoids creating topics or sessions as side effects in a remote chat.
+**Decision D1-A (chosen, user-approved "all commands" scope).** The admin can run the five General-only commands from a remote topic. Each one runs against the binding's origin General lane instead of refusing. D1-B (keep the redirect) was rejected because it does not meet the "all commands" goal.
 
-Alternative **D1-A (relax for admin)**: when `userId` is in `config.telegram.allowedUserIds` and `getTopicSessionBinding(chatId:threadId)?.isRemote === true`, run the handler against the binding's origin General (`originChatId`/`originThreadId`). Changes:
-- `new.ts:164-172`: the topic check and the forum-General check.
-- `remote_se_wizard.ts:126-130`: scope and origin source.
-- `transcribe.ts:20-36`, `whisper-book.ts:29-41`, `whisper-model.ts:63-66`: `isGeneralForumTopic` / `isGeneralTopic` and its callers.
-- A shared helper in `src/bot/scope.ts` (for example `resolveAdminRemoteOriginScope(ctx, userId)`) that returns the origin scope or null. It is called only from the five handlers above.
+Implementation:
+- Helper `resolveAdminRemoteOriginContext(ctx, getBinding)` in `src/bot/scope.ts`. It returns a context rebased onto the origin General, or `null`. It returns `null` unless all of these hold: the sender is in `config.telegram.allowedUserIds`, the message exists, the scope is a topic (`threadId` is set), and the binding for `chatId:threadId` has `isRemote === true` and a numeric `originChatId`.
+- The binding lookup is passed in as a parameter. `scope.ts` does not import `settings/manager.ts`, which would create a runtime import cycle.
+- The rebased context replaces `update.message` with the origin General (`originChatId`, `originThreadId`). grammY's `ctx.chat`, `ctx.reply`, and scope derivation then follow the origin. The synthetic origin chat is `type: "supergroup"`, `is_forum: true`, with no title or username. `is_topic_message` is true only when the origin thread is not 1.
+- Each of the five handlers starts with `const ctx = resolveAdminRemoteOriginContext(inputCtx, getTopicSessionBinding) ?? inputCtx;` and keeps its body unchanged:
+  - `/new`: `src/bot/commands/new.ts` (`createNewCommand` inner function).
+  - `/remote_se`: `src/bot/commands/remote_se_wizard.ts` (`remoteSeCommand`).
+  - `/whisper`: `src/bot/commands/transcribe.ts` (`handleTranscribeCommand`).
+  - `/whisper_book`: `src/bot/commands/whisper-book.ts` (`handleWhisperBookCommand`).
+  - `/whisper_model`: `src/bot/commands/whisper-model.ts` (`openWhisperModelMenu`).
+- Non-admin users get `null` from the helper, so their path is unchanged.
 
-D1-A is more than the minimal change, creates cross-chat side effects (topics and sessions in the origin General), and needs its own design. **Recommendation: D1-B.** It needs explicit user sign-off because the user scope says "All commands" and D1-B means five commands reply with a redirect instead of running.
+Side effects: `/new`, `/remote_se`, and `/whisper_book` create state (topics, sessions, or jobs) in the origin General chat, not in the remote chat. The admin should expect this. Reply text is unchanged and stays in the origin General.
 
 ### 4.3 Remote-only paths
 No change. `prompt.ts:920-921` and `permission.ts:466-475` are already admin-compatible. Do not gate them on user identity.
 
 ### 4.4 Documentation text
-Add to the four doc locations (section 5) a sentence: "The central admin can run every command inside a remote topic. Commands that are General-only (`/new`, `/remote_se`, `/whisper`, `/whisper_book`, `/whisper_model`) reply with a redirect to General." (Adjust if D1-A is chosen.)
+Added to `docs/MULTI_SERVER.md` and `README.md` (section 5): the central admin can run every command inside a remote topic, and the five General-only commands run against the origin General lane of that binding when invoked from a remote topic.
 
-### 4.5 Files touched (D1-B)
-- `tests/bot/middleware/auth.test.ts`: new admin cases (section 6).
-- `tests/bot/commands/remote-admin-commands.test.ts` (new): command matrix.
-- `docs/MULTI_SERVER.md`, `README.md` (feature branch).
+### 4.5 Files touched (D1-A)
+- `src/bot/scope.ts`: helper `resolveAdminRemoteOriginContext`.
+- `src/bot/commands/new.ts`, `remote_se_wizard.ts`, `transcribe.ts`, `whisper-book.ts`, `whisper-model.ts`: one wiring line each at the start of the handler, plus the `getTopicSessionBinding` import.
+- `tests/bot/scope.remote-admin.test.ts` (new): helper unit tests.
+- `tests/bot/commands/remote-admin-commands.test.ts` (new): handler-level admin and member tests.
+- `tests/bot/commands/new.test.ts`: mocks extended for the new helper export and binding lookup.
+- `tests/bot/middleware/auth.test.ts`: admin and member `/service` cases.
+- `docs/MULTI_SERVER.md`, `README.md`, and this spec (feature branch).
 - Wiki pages: post-release follow-up on `main` only (section 5).
 
-No source file changes under D1-B. If D1-A is chosen, add the files in 4.2.
+No change to `auth.ts`, `constants.ts`, or `definitions.ts`.
 
 ### 4.6 Repo rules
 - New user-facing text (D1-A only) goes through i18n in `src/i18n/*`, with parity tests in `tests/i18n/`.
 - Logging goes through `logger` only.
 - No new numeric limits.
-- Version: D1-B is `test`/`docs` only, so no bump (AGENTS.md). D1-A is `feat`, so a minor bump on merge.
+- Version: this is a `feat` change set. Per AGENTS.md, the bump happens only when the work lands on `main` (via `release.sh`), not on the feature branch.
 
 ---
 
@@ -162,32 +172,19 @@ Per repo rule (user instruction 2026-12-04), wiki changes are committed directly
 
 ## 6. Tests (Vitest, `tests/` mirrors `src/`)
 
-### Existing tests to extend
-- `tests/bot/middleware/auth.test.ts`
-  - `admin passes through in a remote topic without a binding check`: mock `config.telegram.allowedUserIds = [ADMIN]`; `getTopicSessionBindings` returns a binding with `isRemote: true` and `allowedCommands: ["status"]`; send `/service` from admin in that topic; assert `next` called, `ctx.reply` not called with `remote_se.command_not_allowed`.
-  - `member remote restriction unchanged`: non-admin with `allowedUserIds` including member id, `/service` in the same topic; assert reply `remote_se.command_not_allowed` and `next` not called.
-- `tests/bot/commands/new.test.ts`
-  - `admin in remote topic receives new.topic_only_in_general (D1-B pin)`.
-- `tests/bot/commands/remote_se.test.ts` and `remote_se_permissions.test.ts`
-  - `remoteSeCommand replies remote_se.only_in_general from a remote topic (D1-B pin)`.
-- `tests/bot/commands/whisper-model.test.ts`, `transcribe.test.ts`, `tests/bot/whisper-book.test.ts`
-  - `admin in remote topic gets the existing wrong_place reply (D1-B pin)`.
-
-### New test file
-`tests/bot/commands/remote-admin-commands.test.ts`
-- Arrange: admin id; a remote topic binding (`chatId: -100123`, `threadId: 42`, `isRemote: true`); `ctx` with `chat.type: "supergroup"`, `is_forum: true`, `message_thread_id: 42`.
-- Mocks: `vi.mock("../../../src/settings/manager.js")` for bindings; `vi.mock("../../../src/server/client-scope.js")`; `vi.mock("../../../src/bot/commands/...")` per command. Use the same mocks as the existing `tests/bot/commands/*.test.ts` files.
-- Test `admin matrix: every COMMAND_DEFINITIONS entry passes auth in a remote topic`: for each command, call `authMiddleware` with a text update `/<command>`; assert `next` called. Expected: 44 passes.
-- Test `admin matrix: General-only commands are exactly the five D1 gaps`: run each handler stub with the remote topic context; assert the set of commands that reply with a General-only redirect equals `{new, remote_se, whisper, whisper_book, whisper_model}`.
-- Test `definitions parity: getRemoteSelectableCommandNames unchanged`: snapshot of the 20-some member-selectable list (no change expected).
+### Tests as implemented
+- `tests/bot/scope.remote-admin.test.ts` (new, 4 cases): helper returns the origin-rebased context for the admin in a remote topic; returns `null` for a non-admin, a non-remote binding, a General scope, or a missing message.
+- `tests/bot/commands/remote-admin-commands.test.ts` (new, 10 cases): for each of the five handlers, the admin in a remote topic runs against the origin General, and a member in the same topic gets the existing redirect.
+- `tests/bot/commands/new.test.ts`: mocks extended with `resolveAdminRemoteOriginContext: () => null` and `getTopicSessionBinding`, so existing behavior is pinned.
+- `tests/bot/middleware/auth.test.ts`: admin `/service restart` passes in a remote topic with `allowedCommands: ["status"]`; member `/service restart` is blocked with the existing `remote_se.command_not_allowed` reply.
 
 ### Acceptance criteria (checkable)
-1. `authMiddleware` calls `next()` for the admin in a remote topic for all 44 commands.
-2. For a non-admin member in the same topic, `remote_se.command_not_allowed` is still sent for non-allowed commands, and `next()` is not called.
-3. The General-only set (D1-B) is exactly the five commands above; each replies with its existing redirect key.
-4. No change in `src/bot/middleware/auth.ts`, `src/bot/commands/constants.ts`, or `src/bot/commands/definitions.ts` (verified by `git diff main --stat`).
-5. `npm run build`, `npm run lint`, and `npm test` pass in the worktree (run in cloud CI per AGENTS.md; local single-file runs only while developing).
-6. Under D1-A only: new i18n keys exist in every locale file, and the parity test passes.
+1. `authMiddleware` lets the admin through in a remote topic (auth test).
+2. A non-admin member in the same topic is still blocked by `remote_se.command_not_allowed` for non-allowed commands, and `next()` is not called.
+3. Under D1-A, each of the five General-only handlers runs against the origin General for the admin in a remote topic, and the member path is unchanged (`remote-admin-commands.test.ts`).
+4. No change in `src/bot/middleware/auth.ts`, `src/bot/commands/constants.ts`, or `src/bot/commands/definitions.ts`.
+5. `npx tsc --noEmit`, `npx eslint` on changed files, and focused Vitest runs pass locally. The full `npm run build`, `npm run lint`, and `npm test` run in cloud CI per AGENTS.md.
+6. New i18n keys: none added (the helper emits no user-facing text). The i18n parity test is unaffected.
 
 ---
 
@@ -195,13 +192,9 @@ Per repo rule (user instruction 2026-12-04), wiki changes are committed directly
 
 Decide D1 first.
 
-### If D1-B (recommended)
-- Commit tests and docs on the feature branch (`test`/`docs`).
-- No version bump: AGENTS.md says `docs`/`test` changes do not bump unless asked. The orchestrator's brief asked for a minor bump; that conflicts with the rule for a no-behavior-change change, so confirm with the user.
-- If the user approves merge, integrate with `release.sh patch --direct` or skip the release. No runtime change means no restart is needed.
-
-### If D1-A
-1. From the worktree: `/var/opt/release-tools/scripts/release.sh minor --added "Admin can run all commands inside remote topics" --fixed "..."`. It runs build/lint/test under the lock, bumps, writes CHANGELOG, tags, and fast-forwards `main`. The scripts never push.
+### D1-A (chosen)
+- The feature branch carries conventional commits only. No version bump, CHANGELOG section, or tag on the branch (AGENTS.md, 2026-10-20 rule).
+- At merge, from the worktree: `/var/opt/release-tools/scripts/release.sh minor --added "Admin can run all commands inside remote topics" --fixed "..."`. It runs build/lint/test under the lock, bumps, writes CHANGELOG, tags, and fast-forwards `main`. The scripts never push. The minor bump is chosen because this is a `feat` with a behavior change, not a breaking change.
 2. Restart the bot only after the merge and with the approved command (standing approval 2026-12-03 covers `ocv2-bot` only):
    `OPENCODE_STACK_SERVICES_CONFIG=/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf /var/opt/opencode-stack-scripts/opencode-stack.sh restart-service ocv2-bot`
 3. Verify the running process: pidfile `/run/opencode-stack/ocv2-bot.pid` must point to cwd `/var/opt/multitreadsbot-ocv2`, and the version from `dist/build-info.json` must match the release.
@@ -223,4 +216,4 @@ Decide D1 first.
 5. **Static classification.** The table is from reading the code and grep, not a live run. The matrix test in section 6 is the runtime check. Commands with no direct gate found (for example `/goal`, `/orchestrator`, `/devops_*`) still need a live test.
 6. **Doc drift.** The wiki cites `remote-se.ts` (hyphen); the real file is `remote_se.ts`. Fix with the wiki follow-up.
 7. **Version rule conflict.** The brief asks for a minor release. D1-B is docs/test only, which AGENTS.md says does not bump. The user must confirm.
-8. **Decision D1 is open.** D1-B is recommended. D1-A changes five handlers and adds cross-chat side effects. Neither has been approved by the user.
+8. **Decision D1 is settled as D1-A.** The five handlers now create state in the origin General for the admin (section 4.2). Live verification in a real remote topic is still pending.

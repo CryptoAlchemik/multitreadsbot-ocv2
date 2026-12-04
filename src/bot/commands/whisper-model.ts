@@ -2,7 +2,7 @@ import type { CommandContext, Context } from "grammy";
 import { t } from "../../i18n/index.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import { interactionManager } from "../../interaction/manager.js";
-import { getSttSettings, setSttSettings } from "../../settings/manager.js";
+import { getSttSettings, getTopicSessionBinding, setSttSettings } from "../../settings/manager.js";
 import {
   STT_APPLY_AVAILABLE,
   unavailableSttApplyAdapter,
@@ -11,7 +11,7 @@ import {
 import { defaultSttServiceClient, readModelStatus } from "../../stt/availability.js";
 import { isSttModelId } from "../../stt/model.js";
 import type { SttServiceClient } from "../../stt/service-client.js";
-import { getScopeKeyFromContext } from "../scope.js";
+import { getScopeKeyFromContext, resolveAdminRemoteOriginContext } from "../scope.js";
 import { isGeneralForumTopic } from "./transcribe.js";
 import {
   confirmDownload,
@@ -57,9 +57,10 @@ export async function handleWhisperModelCommand(ctx: CommandContext<Context>): P
 
 /** Command body with injectable service client, used by tests and the command entry point. */
 export async function openWhisperModelMenu(
-  ctx: CommandContext<Context>,
+  inputCtx: CommandContext<Context>,
   deps: WhisperModelDeps,
 ): Promise<void> {
+  const ctx = resolveAdminRemoteOriginContext(inputCtx, getTopicSessionBinding) ?? inputCtx;
   if (!ctx.chat || !ctx.from || !isGeneralForumTopic(ctx)) {
     await ctx.reply(t("stt.model.wrong_place"));
     return;
