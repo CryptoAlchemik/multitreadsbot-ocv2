@@ -1,7 +1,6 @@
 import { InputFile, InputMediaBuilder, type Context } from "grammy";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { GrammyError } from "grammy";
@@ -59,8 +58,10 @@ async function getAlbumMedia(
   return uploadAlbumAudio(book, chapter, ogg);
 }
 
-async function probeSourceBitrate(ogg: Buffer): Promise<number> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "album-bitrate-"));
+async function probeSourceBitrate(ogg: Buffer, bookId: string): Promise<number> {
+  const dataDir = getBookDataDir(bookId);
+  await fs.mkdir(dataDir, { recursive: true });
+  const directory = await fs.mkdtemp(path.join(dataDir, "album-bitrate-"));
   const sourcePath = path.join(directory, "source.ogg");
   try {
     await fs.writeFile(sourcePath, ogg);
@@ -80,7 +81,7 @@ async function uploadAlbumAudio(
   ogg: Buffer,
 ): Promise<InputFile> {
   const converted = await convertAudio(ogg, "audio/ogg", "m4a", {
-    audioBitrate: await probeSourceBitrate(ogg),
+    audioBitrate: await probeSourceBitrate(ogg, book.id),
     seekableOutput: true,
     tempDir: getBookDataDir(book.id),
   });

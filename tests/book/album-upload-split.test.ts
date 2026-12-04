@@ -103,6 +103,33 @@ describe("album sends use the project batching", () => {
     );
   });
 
+  it("keeps the album bitrate probe copy under the book data dir, not os.tmpdir()", async () => {
+    const book = await prepareBook(10);
+    const api = makeApi();
+    const systemTmp = fsSync.mkdtempSync(path.join(os.tmpdir(), "album-probe-root-"));
+    const tmpdirSpy = vi.spyOn(os, "tmpdir").mockReturnValue(systemTmp);
+    const sourceFixture = fsSync.readFileSync(path.join(process.cwd(), "tests/fixtures/audiobook-validation.ogg"));
+    await Promise.all(book.chapters.map(({ index }) => fs.writeFile(fullChapterOggPath(getBookDataDir(book.id), index), sourceFixture)));
+    const createdProbeDirs: string[] = [];
+    const realMkdtemp = fs.mkdtemp.bind(fs);
+    const mkdtempSpy = vi.spyOn(fs, "mkdtemp").mockImplementation(async (prefix: string) => {
+      if (prefix.includes("album-bitrate-")) createdProbeDirs.push(prefix);
+      return realMkdtemp(prefix);
+    });
+
+    try {
+      await backfillCompletedBookAlbums(api as never, book, { group: 0 });
+    } finally {
+      tmpdirSpy.mockRestore();
+      mkdtempSpy.mockRestore();
+    }
+
+    expect(fsSync.readdirSync(systemTmp).filter((entry) => entry.startsWith("album-bitrate-"))).toEqual([]);
+    expect(createdProbeDirs.length).toBeGreaterThan(0);
+    expect(createdProbeDirs.every((prefix) => prefix === path.join(getBookDataDir(book.id), "album-bitrate-"))).toBe(true);
+    fsSync.rmSync(systemTmp, { recursive: true, force: true });
+  });
+
   it("sends a full ten-chapter group as one media group in chapter order", async () => {
     const book = await prepareBook(10);
     const api = makeApi();
