@@ -109,7 +109,7 @@ Current command set:
 - [x] `/new` - create a new session
 - [x] `/end` - archive the current topic session and delete its Telegram topic
 - [x] `/abort` - stop the current task
-- [x] `/sessions` - show and switch recent sessions; in General offers periods (now, last 1h, last 3h, last 24h) across all projects on current server, excluding archived sessions
+- [x] `/sessions` - show and switch recent sessions; in General with a selected project lists that project's sessions across its worktrees, with the period picker (now, last 1h, last 3h, last 24h) as buttons; in General without a selected project offers periods across all projects on current server, excluding archived sessions; project topics stay locked to their bound session
 - [x] `/subagents` - list child sessions with task and model; active children open live topic views, completed children show history
 - [x] `/projects` - show and switch projects
 - [x] `/open` - add and select a project by browsing allowed directories; create a folder by typing its name; set a per-project topic tag (`<tag>: <session title>`) for new or new and existing sessions

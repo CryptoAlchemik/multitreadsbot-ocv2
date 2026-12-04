@@ -771,7 +771,63 @@ describe("bot/commands/sessions", () => {
     expect(ctx.reply).not.toHaveBeenCalledWith(t("sessions.select_error"), expect.anything());
   });
 
-  it("in General topic, offers periods and lists sessions across all projects on current server excluding archived", async () => {
+  it("in General topic with a selected project, lists that project's sessions across its worktrees and offers periods as a button", async () => {
+    const linkedWorktreeDirectory = await mkdtemp(join(tmpdir(), "sessions-general-worktree-"));
+    temporaryDirectories.push(linkedWorktreeDirectory);
+    mocked.gitWorktreeContextMock.mockResolvedValue({
+      mainProjectPath: "/repo",
+      activeWorktreePath: "/repo",
+      branch: "main",
+      isLinkedWorktree: false,
+      worktrees: [
+        { path: "/repo", branch: "main", isCurrent: true, isMain: true },
+        { path: linkedWorktreeDirectory, branch: "feat/feature", isCurrent: false, isMain: false },
+      ],
+    });
+    mocked.sessionListMock
+      .mockResolvedValueOnce(createSessionPage([{ ...createSession(0), time: { created: 100 } }]))
+      .mockResolvedValueOnce(
+        createSessionPage([
+          {
+            ...createSession(1),
+            id: "feature-session",
+            title: "Feature Session",
+            location: { directory: linkedWorktreeDirectory },
+            time: { created: 200 },
+          },
+        ]),
+      );
+    const generalCtx = {
+      chat: { id: 111, type: "supergroup", is_forum: true },
+      message: { message_thread_id: 1 },
+      reply: vi.fn().mockResolvedValue({ message_id: 456 }),
+    } as unknown as Context;
+
+    await sessionsCommand(generalCtx as never);
+
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(1, { directory: "/repo", parentID: null, limit: 10 });
+    expect(mocked.sessionListMock).toHaveBeenNthCalledWith(2, {
+      directory: linkedWorktreeDirectory,
+      parentID: null,
+      limit: 10,
+    });
+    const rows = (generalCtx.reply as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as {
+      reply_markup: { inline_keyboard: Array<Array<{ text: string; callback_data?: string }>> };
+    };
+    const keyboard = rows.reply_markup.inline_keyboard;
+    expect(keyboard[0]?.map((button) => button.callback_data)).toEqual([
+      "session:period:now:0",
+      "session:period:1h:0",
+      "session:period:3h:0",
+      "session:period:24h:0",
+    ]);
+    expect(keyboard[1]?.[0]?.callback_data).toBe("session:feature-session");
+    expect(keyboard[1]?.[0]?.text).toContain("feat/feature");
+    expect(keyboard[2]?.[0]?.callback_data).toBe("session:session-1");
+  });
+
+  it("in General topic without a selected project, offers periods and lists sessions across all projects on current server excluding archived", async () => {
+    mocked.currentProject = null;
     const generalCtx = {
       chat: { id: 111, type: "supergroup", is_forum: true },
       message: { message_thread_id: 1 },
@@ -820,6 +876,20 @@ describe("bot/commands/sessions", () => {
     expect(keyboard[0]?.[3]?.callback_data).toBe("session:period:24h:0");
     expect(keyboard[1]?.[0]?.callback_data).toBe("session:s-active-1");
     expect(keyboard.some((row) => row.some((btn) => btn.callback_data === "session:s-archived-1"))).toBe(false);
+  });
+
+  it("keeps project topics locked to their bound session", async () => {
+    const topicCtx = {
+      chat: { id: 111, type: "supergroup", is_forum: true },
+      message: { message_thread_id: 777 },
+      reply: vi.fn().mockResolvedValue({ message_id: 456 }),
+    } as unknown as Context;
+
+    await sessionsCommand(topicCtx as never);
+
+    expect(topicCtx.reply).toHaveBeenCalledWith(t("sessions.topic_locked"), { message_thread_id: 777 });
+    expect(mocked.sessionListMock).not.toHaveBeenCalled();
+    expect(mocked.scopedSessionListMock).not.toHaveBeenCalled();
   });
 
   it("handles period callback to switch to 1h", async () => {

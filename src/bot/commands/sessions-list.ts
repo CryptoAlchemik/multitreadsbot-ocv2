@@ -12,7 +12,7 @@ import { formatServerLabel } from "../../server/labels.js";
 import { GENERAL_TOPIC_THREAD_ID, GLOBAL_SCOPE_KEY, getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions, isTopicScope, SCOPE_CONTEXT } from "../scope.js";
 import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "../constants.js";
 import { appendInlineMenuCancelButton, replyWithInlineMenu } from "../handlers/inline-menu.js";
-import { buildServerSessionsKeyboard, loadServerSessionsForPeriod, parsePeriodCallback } from "./session-periods-menu.js";
+import { appendPeriodButtons, buildServerSessionsKeyboard, loadServerSessionsForPeriod, parsePeriodCallback } from "./session-periods-menu.js";
 import { parseSessionPeriod, type SessionPeriod } from "../../session/periods.js";
 import { isTelegramMessageNotModifiedError } from "../utils/send-with-markdown-fallback.js";
 import { isSessionListCallback } from "./sessions-callbacks.js";
@@ -126,8 +126,8 @@ async function loadSessionPage(request: SessionPageRequest): Promise<SessionPage
   return { sessions: visibleSessions, hasNext, page, includeArchived };
 }
 
-export function buildSessionsKeyboard(pageData: SessionPage, pageSize: number): InlineKeyboard {
-  const keyboard = new InlineKeyboard();
+export function buildSessionsKeyboard(pageData: SessionPage, pageSize: number, withPeriodPicker = false): InlineKeyboard {
+  const keyboard = withPeriodPicker ? appendPeriodButtons(new InlineKeyboard(), null) : new InlineKeyboard();
   const localeForDate = getDateLocale();
   const pageStartIndex = pageData.page * pageSize;
   pageData.sessions.forEach((session, index) => {
@@ -188,7 +188,7 @@ export async function handleSessionPageCallback(ctx: Context): Promise<boolean> 
       await ctx.answerCallbackQuery({ text: t("sessions.page_empty_callback") });
       return true;
     }
-    const keyboard = appendInlineMenuCancelButton(buildSessionsKeyboard(pageData, pageSize), "session");
+    const keyboard = appendInlineMenuCancelButton(buildSessionsKeyboard(pageData, pageSize, isGeneralForumScope(ctx)), "session");
     await ctx.editMessageText(`${formatSessionsSelectText(pageData.page, pageData.includeArchived)}\n\n${formatServerLabel(server)}`, { reply_markup: keyboard });
     await ctx.answerCallbackQuery();
   } catch (error) {
@@ -213,7 +213,8 @@ export async function sessionsCommand(ctx: CommandContext<Context>): Promise<voi
     }
     const pageSize = config.bot.sessionsListLimit;
     const { client, server } = await getClientForScope(scopeKey);
-    if (isGeneralForumScope(ctx)) {
+    const currentProject = getCurrentProject(scopeKey);
+    if (isGeneralForumScope(ctx) && !currentProject) {
       const args = ctx.match?.trim() || "";
       const period: SessionPeriod = parseSessionPeriod(args) ?? "now";
       const pageData = await loadServerSessionsForPeriod(client, period, 0, pageSize);
@@ -224,7 +225,6 @@ export async function sessionsCommand(ctx: CommandContext<Context>): Promise<voi
       });
       return;
     }
-    const currentProject = getCurrentProject(scopeKey);
     if (!currentProject) {
       await ctx.reply(t("sessions.project_not_selected"));
       return;
@@ -247,7 +247,7 @@ export async function sessionsCommand(ctx: CommandContext<Context>): Promise<voi
     await replyWithInlineMenu(ctx, {
       menuKind: "session",
       text: `${formatSessionsSelectText(firstPage.page, firstPage.includeArchived)}\n\n${formatServerLabel(server)}`,
-      keyboard: buildSessionsKeyboard(firstPage, pageSize),
+      keyboard: buildSessionsKeyboard(firstPage, pageSize, isGeneralForumScope(ctx)),
     });
   } catch (error) {
     logger.error("[Sessions] Error fetching sessions:", error);
