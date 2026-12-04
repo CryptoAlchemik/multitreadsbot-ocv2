@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-04
+
+### Added
+
+- Admin can run all commands inside remote topics; General-only commands (/new, /remote_se, /whisper, /whisper_book, /whisper_model) run against the admin's origin General from a remote topic
+
+### Fixed
+
+- Remote topic commands for admin
+
 ## [0.67.0] - 2026-12-04
 
 Commits: `ef91211`, `56f28c6`, `db7df7f`, `b4c63bd`, `e615c29`, `952670a`, `fd3e623`, `7e6efb9`, `a940ad4`, `afd6e43`, `cad85a8`, `d2f83bb`, `d60d2f2`, `63d114e`, `44fe80f`, `977e4e5`, `d207fa1`
@@ -887,7 +897,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.67.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.68.0...HEAD
+[0.68.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.66.1...v0.67.0
 [0.66.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.66.0...v0.66.1
 [0.66.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.3...v0.66.0
