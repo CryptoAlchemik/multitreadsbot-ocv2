@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-12-04
+
+### Added
+
+- Default MCP download root is exported from config and asserted by the transcribe test, without the identity mock
+
+### Fixed
+
+- MCP download root default test runs the real resolver (CI runner has no /var/opt/.mcp)
+
 ## [0.68.0] - 2026-12-04
 
 Commits: `eb442bd`, `34530f2`, `17f7235`
@@ -899,7 +909,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.68.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.68.1...HEAD
+[0.68.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.66.1...v0.67.0
 [0.66.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.66.0...v0.66.1
