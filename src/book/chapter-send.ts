@@ -1,4 +1,4 @@
-import { InlineKeyboard, InputFile, InputMediaBuilder, type Context } from "grammy";
+import { GrammyError, InlineKeyboard, InputFile, InputMediaBuilder, type Context } from "grammy";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { BOOK_CALLBACK_PREFIX, BOOK_AUDIO_SAMPLE_RATE } from "./types.js";
@@ -113,6 +113,16 @@ export async function sendFullChapter(
   });
 }
 
+/** Telegram HTTP statuses that mean the request was not accepted (400/413 invalid, 429 rate limited). */
+const TELEGRAM_NOT_ACCEPTED_STATUSES = new Set([400, 413, 429]);
+
+function toFinalAlbumSendError(err: unknown): BookSynthesisError {
+  if (err instanceof GrammyError && TELEGRAM_NOT_ACCEPTED_STATUSES.has(err.error_code)) {
+    return new BookSynthesisError("Telegram rejected final album group", "ALBUM_GROUP_REJECTED", undefined, err);
+  }
+  return new BookSynthesisError("Telegram final album send failed", "TELEGRAM_SEND", undefined, err);
+}
+
 export async function sendFinalAlbumGroup(
   api: Context["api"],
   book: StoredBookState,
@@ -124,17 +134,22 @@ export async function sendFinalAlbumGroup(
     if (!chapter) throw new BookSynthesisError("Final album chapter missing", "INVALID_AUDIO");
     const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
     if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Saved chapter OGG is invalid", "INVALID_AUDIO");
-    await sendAudioFileWithRetry(api, book.chatId, new InputFile(ogg, formatChapterAudioFileName({
-      chapterNumber: chapter.index + 1,
-      chapterTitle: chapter.title,
-      bookTitle: book.title,
-    })), {
-      message_thread_id: book.threadId,
-      title: truncateCodePoints(normalizeTitle(chapter.title), 64),
-      performer: truncateCodePoints(book.title, 64),
-      caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }),
-      duration: Math.round(chapter.durationSec),
-    });
+    try {
+      await sendAudioFileWithRetry(api, book.chatId, new InputFile(ogg, formatChapterAudioFileName({
+        chapterNumber: chapter.index + 1,
+        chapterTitle: chapter.title,
+        bookTitle: book.title,
+      })), {
+        message_thread_id: book.threadId,
+        title: truncateCodePoints(normalizeTitle(chapter.title), 64),
+        performer: truncateCodePoints(book.title, 64),
+        caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }),
+        duration: Math.round(chapter.durationSec),
+      });
+    } catch (err) {
+      logger.error("[BookDelivery] Failed to send final audiobook album group", err);
+      throw toFinalAlbumSendError(err);
+    }
     return;
   }
   if (chapters.length > 10 || chapters.length < 2) {
@@ -160,7 +175,7 @@ export async function sendFinalAlbumGroup(
     await api.sendMediaGroup(book.chatId, media, { message_thread_id: book.threadId });
   } catch (err) {
     logger.error("[BookDelivery] Failed to send final audiobook album group", err);
-    throw new BookSynthesisError("Telegram final album send failed", "TELEGRAM_SEND", undefined, err);
+    throw toFinalAlbumSendError(err);
   }
 }
 

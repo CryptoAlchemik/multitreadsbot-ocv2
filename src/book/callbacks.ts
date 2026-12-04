@@ -428,8 +428,8 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     }
     case "auto": {
       logger.info(`[BookCallback] action=auto start bookId=${bookId} threadId=${book.threadId} finalAlbumPhase=${book.finalAlbumPhase ?? "none"}`);
-      if (book.finalAlbumPhase === "album_delivery_ambiguous") {
-        logger.info(`[BookCallback] action=auto outcome=refused reason=album_delivery_ambiguous bookId=${bookId}`);
+      if (book.finalAlbumPhase === "album_needs_operator_check" || book.finalAlbumPhase === "album_delivery_ambiguous") {
+        logger.info(`[BookCallback] action=auto outcome=refused reason=${book.finalAlbumPhase} bookId=${bookId}`);
         await ctx.answerCallbackQuery({ text: t("book.status.album_checkpoint_ambiguous"), show_alert: true }).catch(() => {});
         break;
       }
@@ -442,18 +442,24 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     }
     case "retry": {
       logger.info(`[BookCallback] action=retry start bookId=${bookId} threadId=${book.threadId} finalAlbumPhase=${book.finalAlbumPhase ?? "none"}`);
-      if (book.finalAlbumPhase === "album_delivery_ambiguous") {
+      if (book.finalAlbumPhase === "album_needs_operator_check" || book.finalAlbumPhase === "album_delivery_ambiguous") {
+        logger.info(`[BookCallback] action=retry outcome=refused reason=${book.finalAlbumPhase} bookId=${bookId}`);
+        await ctx.answerCallbackQuery({ text: t("book.status.album_checkpoint_ambiguous"), show_alert: true }).catch(() => {});
+        break;
+      }
+      if (book.finalAlbumPhase === "album_group_rejected" || book.finalAlbumPhase === "album_not_sent") {
         const reservation = reserveBookFlow(bookId);
         if (!reservation) {
           logger.info(`[BookCallback] action=retry outcome=refused reason=flow_running bookId=${bookId}`);
           break;
         }
+        const priorFinalAlbumPhase = book.finalAlbumPhase;
         book.finalAlbumPhase = "manual_album_retry_requested";
         saveBook(book);
         try {
           flushBookProgressState(true);
         } catch (error) {
-          book.finalAlbumPhase = "album_delivery_ambiguous";
+          book.finalAlbumPhase = priorFinalAlbumPhase;
           book.status = "paused";
           book.awaitingContinue = true;
           book.autoContinue = false;
@@ -469,7 +475,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         try {
           flushBookProgressState(true);
         } catch (error) {
-          book.finalAlbumPhase = "album_delivery_ambiguous";
+          book.finalAlbumPhase = priorFinalAlbumPhase;
           saveBook(book);
           try {
             flushBookProgressState(true);

@@ -92,7 +92,15 @@ export interface BookState {
   awaitingContinue: boolean;
   chapterProgress?: BookChapterProgress;
   finalAlbumSentGroups?: number[];
-  finalAlbumPhase?: "synthesizing" | "publishing_final_album" | "album_delivery_ambiguous" | "manual_album_retry_requested" | "completion_notification_pending" | "completion_checkpoint_ambiguous" | "completed_checkpoint_ambiguous" | "completed";
+  /** Open send fence: the group whose sendMediaGroup/sendAudio may be in flight. Cleared once its outcome is recorded. */
+  finalAlbumSendingGroup?: number;
+  finalAlbumSendingAttempt?: string;
+  /** Group Telegram definitively rejected (nothing from it was accepted). */
+  finalAlbumRejectedGroup?: number;
+  /** Group whose outcome is unknown or accepted-but-unsaved; only an operator may resolve it. */
+  finalAlbumUnknownGroup?: number;
+  /** "album_delivery_ambiguous" is legacy: startup migrates it to "album_needs_operator_check". */
+  finalAlbumPhase?: "synthesizing" | "publishing_final_album" | "album_delivery_ambiguous" | "album_not_sent" | "album_group_rejected" | "album_needs_operator_check" | "manual_album_retry_requested" | "completion_notification_pending" | "completion_checkpoint_ambiguous" | "completed_checkpoint_ambiguous" | "completed";
   finalAlbumComplete?: boolean;
   telegramChapterAudio?: TelegramChapterAudio[];
   telegramChapterAudioState?: Record<number, TelegramChapterAudioState>;
