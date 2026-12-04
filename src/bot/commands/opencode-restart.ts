@@ -1,4 +1,4 @@
-import { type CommandContext, type Context } from "grammy";
+import { type Api, type CommandContext, type Context } from "grammy";
 import { t } from "../../i18n/index.js";
 import { processManager } from "../../process/manager.js";
 import { formatServerLabel } from "../../server/labels.js";
@@ -7,13 +7,26 @@ import {
   getRemoteServerAlias,
   isRemoteStackServer,
   remoteServerAvailabilityManager,
+  type ServerAvailabilityResult,
 } from "../../server/availability.js";
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { resolveCurrentServerId } from "../../server/scope.js";
+import type { ServerConfig } from "../../server/types.js";
+import {
+  clearPendingRestartNotice,
+  getPendingRestartNotice,
+  setPendingRestartNotice,
+} from "../../settings/manager.js";
 import { logger } from "../../utils/logger.js";
 import { requestServerConfirmation } from "../handlers/server-confirmation.js";
-import { getScopeFromContext, getScopeKeyFromContext } from "../scope.js";
+import {
+  type ConversationScope,
+  getChatActionThreadOptions,
+  getScopeFromContext,
+  getScopeKeyFromContext,
+} from "../scope.js";
+import { sendBotText } from "../utils/telegram-text.js";
 
 function isServeMode(ctx: CommandContext<Context>): boolean {
   const text = ctx.message?.text ?? "";
@@ -41,17 +54,68 @@ async function restartServe(ctx: CommandContext<Context>): Promise<void> {
   logger.info("[Bot] OpenCode serve restart requested");
 }
 
+// A local stack restart stops this bot process, so its completion notice is persisted before the
+// stop and delivered by the new process (see deliverPendingRestartNotice). The old process must not
+// clear it after a successful restart: the new process may already have consumed it.
+async function runStackRestart(
+  server: ServerConfig,
+  scope: ConversationScope | null,
+): Promise<ServerAvailabilityResult> {
+  if (isRemoteStackServer(server) && scope) {
+    return await remoteServerAvailabilityManager.run(server, "restart", {
+      chatId: scope.chatId,
+      threadId: scope.threadId,
+    });
+  }
+
+  if (!scope) {
+    return { kind: "success", result: await serverManagementManager.run(server, "restart") };
+  }
+
+  await setPendingRestartNotice({
+    chatId: scope.chatId,
+    threadId: scope.threadId,
+    serverName: server.name,
+    requestedAt: new Date().toISOString(),
+  });
+  try {
+    const result = await serverManagementManager.run(server, "restart");
+    if (!result.success) {
+      await clearPendingRestartNotice();
+    }
+    return { kind: "success", result };
+  } catch (error) {
+    await clearPendingRestartNotice();
+    throw error;
+  }
+}
+
+export async function deliverPendingRestartNotice(api: Pick<Api, "sendMessage">): Promise<void> {
+  const notice = getPendingRestartNotice();
+  if (!notice) {
+    return;
+  }
+
+  try {
+    await sendBotText({
+      api,
+      chatId: notice.chatId,
+      text: t("opencode_restart.success", { server: notice.serverName }),
+      options: getChatActionThreadOptions(notice.threadId),
+    });
+    logger.info("[Bot] Delivered restart completion notice", { chatId: notice.chatId });
+  } catch (error) {
+    logger.error("[Bot] Failed to deliver restart completion notice", error);
+  } finally {
+    await clearPendingRestartNotice();
+  }
+}
+
 async function restartServer(ctx: CommandContext<Context>, serverId: string): Promise<void> {
   const registry = await loadServerRegistry();
   const server = registry.getServer(serverId);
   const statusMessage = await ctx.reply(`${t("opencode_restart.restarting")}\n${formatServerLabel(server)}`);
-  const scope = getScopeFromContext(ctx);
-  const availability = isRemoteStackServer(server) && scope
-    ? await remoteServerAvailabilityManager.run(server, "restart", {
-        chatId: scope.chatId,
-        threadId: scope.threadId,
-      })
-    : { kind: "success" as const, result: await serverManagementManager.run(server, "restart") };
+  const availability = await runStackRestart(server, getScopeFromContext(ctx));
 
   if (availability.kind === "unavailable") {
     await ctx.api.editMessageText(
