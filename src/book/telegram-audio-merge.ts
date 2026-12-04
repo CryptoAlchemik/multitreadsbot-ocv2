@@ -79,7 +79,11 @@ async function uploadAlbumAudio(
   chapter: StoredBookState["chapters"][number],
   ogg: Buffer,
 ): Promise<InputFile> {
-  const converted = await convertAudio(ogg, "audio/ogg", "m4a", { audioBitrate: await probeSourceBitrate(ogg), seekableOutput: true });
+  const converted = await convertAudio(ogg, "audio/ogg", "m4a", {
+    audioBitrate: await probeSourceBitrate(ogg),
+    seekableOutput: true,
+    tempDir: getBookDataDir(book.id),
+  });
   const fileName = formatChapterAudioFileName({ chapterNumber: chapter.index + 1, chapterTitle: chapter.title, bookTitle: book.title })
     .replace(/\.ogg$/, ".m4a");
   return new InputFile(converted.buffer, fileName);
