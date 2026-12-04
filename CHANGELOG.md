@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.65.3] - 2026-12-04
 
+Commits: `6857710`, `ddd99fc`
+
 ### Fixed
 
 - restart completion notice is delivered by the new bot process after a /restart_oc restart
