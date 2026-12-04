@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { config, type TtsAudioFormat } from "../config.js";
 import { logger } from "../utils/logger.js";
@@ -73,6 +72,8 @@ export interface ConvertAudioOptions {
    * A pipe cannot be seeked, so long fragmented pipe output has a broken moof and decode errors.
    */
   readonly seekableOutput?: boolean;
+  /** Directory for the seekable temp file (required with seekableOutput). Keep it off tmpfs. */
+  readonly tempDir?: string;
 }
 
 export async function convertAudio(
@@ -90,10 +91,15 @@ export async function convertAudio(
   logger.debug(`[TTS] Converting audio: ${inputMime} -> ${targetFormat}, ${input.length} bytes`);
 
   const seekable = targetFormat === "m4a" && options.seekableOutput === true;
+  if (seekable && options.tempDir === undefined) {
+    throw new Error("seekableOutput requires tempDir");
+  }
   const outputArgs = targetFormat === "m4a" && (seekable || options.audioBitrate !== undefined)
     ? m4aOutputArgs(options.audioBitrate === undefined ? "128k" : String(options.audioBitrate), seekable)
     : spec.args;
-  const buffer = seekable ? await runFfmpegToFile(input, outputArgs) : await runFfmpeg(input, outputArgs);
+  const buffer = options.tempDir !== undefined && seekable
+    ? await runFfmpegToFile(input, outputArgs, options.tempDir)
+    : await runFfmpeg(input, outputArgs);
   if (buffer.length === 0) {
     throw new Error("ffmpeg produced no output");
   }
@@ -114,8 +120,9 @@ function normalizeMimeType(mimeType: string): string {
   return MIME_ALIASES[normalized] ?? normalized;
 }
 
-async function runFfmpegToFile(input: Buffer, outputArgs: string[]): Promise<Buffer> {
-  const outputPath = path.join(os.tmpdir(), `tts-m4a-${randomUUID()}.m4a`);
+async function runFfmpegToFile(input: Buffer, outputArgs: string[], tempDir: string): Promise<Buffer> {
+  await fs.mkdir(tempDir, { recursive: true });
+  const outputPath = path.join(tempDir, `tts-m4a-${randomUUID()}.m4a`);
   try {
     await runFfmpeg(input, outputArgs, outputPath);
     return await fs.readFile(outputPath);

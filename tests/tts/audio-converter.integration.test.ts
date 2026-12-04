@@ -69,7 +69,9 @@ describe.skipIf(!isFfmpegAvailable())("convertAudio - real ffmpeg integration", 
   });
 
   it("writes a long album m4a that decodes with no error output", async () => {
-    const result = await convertAudio(createSineWav(LONG_DURATION_SEC), "audio/wav", "m4a", { seekableOutput: true });
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "album-m4a-integration-"));
+    const result = await convertAudio(createSineWav(LONG_DURATION_SEC), "audio/wav", "m4a", { seekableOutput: true, tempDir });
+    rmSync(tempDir, { recursive: true, force: true });
 
     expect(decodeErrorOutput(result.buffer)).toBe("");
   }, 60_000);

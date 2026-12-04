@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -159,15 +161,17 @@ describe("convertAudio", () => {
 
   it("writes album m4a to a seekable file with faststart and returns its bytes", async () => {
     // Arrange
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "album-m4a-temp-"));
     let outputPath = "";
     vi.mocked(spawn).mockImplementation(((_command: string, args: string[]) => {
       outputPath = args.at(-1) ?? "";
       fs.writeFileSync(outputPath, "m4a-bytes");
       return child as unknown as ReturnType<typeof spawn>;
     }) as typeof spawn);
-    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "m4a", { audioBitrate: 24_500, seekableOutput: true });
+    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "m4a", { audioBitrate: 24_500, seekableOutput: true, tempDir });
 
     // Act
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
     await finishChild(child, { code: 0 });
     const result = await pending;
 
@@ -178,6 +182,57 @@ describe("convertAudio", () => {
     expect(args).not.toContain("pipe:1");
     expect(result.buffer).toEqual(Buffer.from("m4a-bytes"));
     expect(fs.existsSync(outputPath)).toBe(false);
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("creates the seekable temp file inside tempDir, not os.tmpdir()", async () => {
+    // Arrange
+    const tempDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "album-m4a-root-")), "book-data");
+    let outputPath = "";
+    vi.mocked(spawn).mockImplementation(((_command: string, args: string[]) => {
+      outputPath = args.at(-1) ?? "";
+      fs.writeFileSync(outputPath, "m4a-bytes");
+      return child as unknown as ReturnType<typeof spawn>;
+    }) as typeof spawn);
+    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "m4a", { seekableOutput: true, tempDir });
+
+    // Act
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    await finishChild(child, { code: 0 });
+    await pending;
+
+    // Assert
+    expect(path.dirname(outputPath)).toBe(tempDir);
+    expect(fs.readdirSync(tempDir)).toEqual([]);
+    fs.rmSync(path.dirname(tempDir), { recursive: true, force: true });
+  });
+
+  it("removes the seekable temp file after an ffmpeg failure", async () => {
+    // Arrange
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "album-m4a-fail-"));
+    vi.mocked(spawn).mockImplementation(((_command: string, args: string[]) => {
+      fs.writeFileSync(args.at(-1) ?? "", "partial-m4a");
+      return child as unknown as ReturnType<typeof spawn>;
+    }) as typeof spawn);
+    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "m4a", { seekableOutput: true, tempDir });
+
+    // Act
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    await finishChild(child, { code: 1, stderr: "Conversion failed" });
+
+    // Assert
+    await expect(pending).rejects.toThrow("ffmpeg exited with code 1: Conversion failed");
+    expect(fs.readdirSync(tempDir)).toEqual([]);
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("throws when seekableOutput is set without tempDir instead of using os.tmpdir()", async () => {
+    // Act
+    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "m4a", { seekableOutput: true });
+
+    // Assert
+    await expect(pending).rejects.toThrow("seekableOutput requires tempDir");
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it("converts to ogg with libopus", async () => {
