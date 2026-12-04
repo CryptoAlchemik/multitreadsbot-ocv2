@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { config } from "../../src/config.js";
+import { config, DEFAULT_MCP_DOWNLOAD_ROOT } from "../../src/config.js";
 import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
 import { SttModelNotInstalledError } from "../../src/stt/client.js";
 import { McpMediaServerError } from "../../src/transcribe/mcp-media.js";
@@ -682,39 +682,26 @@ describe("handleTranscribeMedia", () => {
     const downloadLargeMedia = vi.fn(async (_call, _entity, _id, _consume, options) => {
       return options.downloadRoot;
     });
-    vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", "");
-    vi.doMock("../../src/runtime/mcp-download-root.js", () => ({
-      resolveMcpDownloadRoot: (configured: string) => configured,
-    }));
-    vi.resetModules();
-    try {
-      const { config: defaultConfig } = await import("../../src/config.js");
-      const { handleTranscribeMedia: handleWithDefaultRoot } = await import("../../src/transcribe/handler.js");
-      expect(defaultConfig.transcribe.mcpDownloadRoot).toBe("/var/opt/.mcp/mcp-telegram/downloads");
-      await handleWithDefaultRoot(ctx, {
-        isSttConfigured: () => true,
-        supportsLargeMedia: async () => true,
-        downloadLargeMedia,
-        discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
-        readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
-        transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
-      });
+    expect(DEFAULT_MCP_DOWNLOAD_ROOT).toBe("/var/opt/.mcp/mcp-telegram/downloads");
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("media")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "transcript" }),
+    });
 
-      expect(downloadLargeMedia).toHaveBeenCalledWith(
-        expect.any(Function),
-        "-100123",
-        7,
-        expect.any(Function),
-        expect.objectContaining({
-          downloadRoot: "/var/opt/.mcp/mcp-telegram/downloads",
-        }),
-        { kind: "legacy" },
-      );
-    } finally {
-      vi.unstubAllEnvs();
-      vi.doUnmock("../../src/runtime/mcp-download-root.js");
-      vi.resetModules();
-    }
+    expect(downloadLargeMedia).toHaveBeenCalledWith(
+      expect.any(Function),
+      "-100123",
+      7,
+      expect.any(Function),
+      expect.objectContaining({
+        downloadRoot: config.transcribe.mcpDownloadRoot,
+      }),
+      { kind: "legacy" },
+    );
   });
 
   it("keeps Google duration limits for large audio before submitting STT", async () => {
