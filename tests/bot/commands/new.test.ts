@@ -90,6 +90,7 @@ vi.mock("../../../src/settings/manager.js", () => ({
     ACTIVE: "active",
   },
   getCurrentProject: mocked.getCurrentProjectMock,
+  getTopicSessionBinding: vi.fn(() => undefined),
   getProjectTag: vi.fn(() => undefined),
   setCurrentProject: mocked.setCurrentProjectMock,
   setCurrentAgent: mocked.setCurrentAgentMock,
@@ -164,6 +165,7 @@ vi.mock("../../../src/bot/scope.js", () => ({
   getScopeFromContext: mocked.getScopeFromContextMock,
   getThreadSendOptions: mocked.getThreadSendOptionsMock,
   isTopicScope: mocked.isTopicScopeMock,
+  resolveAdminRemoteOriginContext: () => null,
 }));
 
 vi.mock("../../../src/topic/colors.js", () => ({

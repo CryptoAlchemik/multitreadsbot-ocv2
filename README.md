@@ -405,7 +405,7 @@ To add favorites, open the OpenCode TUI and press `Cmd+F` / `Ctrl+F` on a model.
 
 ## Security
 
-The Telegram user whose ID matches `TELEGRAM_ALLOWED_USER_ID` is the central administrator. A `/remote_se` binding can additionally grant explicitly listed Telegram user IDs access to that remote topic. Those users are limited to their allowlisted remote session lane, plus `/new` and `/status` in that remote forum's General topic.
+The Telegram user whose ID matches `TELEGRAM_ALLOWED_USER_ID` is the central administrator. A `/remote_se` binding can additionally grant explicitly listed Telegram user IDs access to that remote topic. Those users are limited to their allowlisted remote session lane, plus `/new` and `/status` in that remote forum's General topic. The administrator can run every command inside a remote session topic; the five General-only commands (`/new`, `/remote_se`, `/whisper`, `/whisper_book`, `/whisper_model`) act on the origin General lane of that topic's binding.
 
 Since the bot runs on a local/controlled host, no public inbound ports are exposed on the bot itself. When connecting to remote OpenCode servers, communications are secured via TLS and Basic Authentication.
 

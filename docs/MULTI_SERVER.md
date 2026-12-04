@@ -287,7 +287,7 @@ Run `/remote_se` from the origin forum's **General** topic after selecting a pro
 4. Chooses whether OpenCode permission requests are approved in the origin General topic (`admin`) or in the remote session topic (`local`).
 5. Creates the OpenCode session on the server selected in the origin scope, creates the target forum topic, and persists the server/project/session route in that topic binding.
 
-Allowlisted remote users can interact only in their bound remote session topic. They may also run `/new` and `/status` in that remote forum's General topic. The central `TELEGRAM_ALLOWED_USER_ID` remains the administrator for all scopes.
+Allowlisted remote users can interact only in their bound remote session topic. They may also run `/new` and `/status` in that remote forum's General topic. The central `TELEGRAM_ALLOWED_USER_ID` remains the administrator for all scopes. The administrator can run every command inside a remote session topic. The five General-only commands (`/new`, `/remote_se`, `/whisper`, `/whisper_book`, `/whisper_model`) run against the origin General lane of that binding when invoked from a remote topic.
 
 ## Troubleshooting
 

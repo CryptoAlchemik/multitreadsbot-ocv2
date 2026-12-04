@@ -160,6 +160,27 @@ describe("authMiddleware remote sessions", () => {
       expect(next).toHaveBeenCalledTimes(1);
     });
 
+    it("admin passes through a remote topic for a command missing from allowedCommands", async () => {
+      bindingWith(["status"]);
+
+      const { next, ctx } = await run(7413135543, "/service restart");
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(ctx.reply).not.toHaveBeenCalled();
+    });
+
+    it("member remote restriction is unchanged for a command missing from allowedCommands", async () => {
+      bindingWith(["status"]);
+
+      const { next, ctx } = await run(12345, "/service restart");
+
+      expect(next).not.toHaveBeenCalled();
+      expect(ctx.reply).toHaveBeenCalledWith(
+        expect.stringContaining("service"),
+        expect.anything(),
+      );
+    });
+
     it("treats a binding without allowedCommands as all commands allowed", async () => {
       bindingWith(undefined);
 
