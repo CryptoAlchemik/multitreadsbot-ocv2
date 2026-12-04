@@ -87,6 +87,39 @@ describe("cli/args", () => {
     });
   });
 
+  it("parses book-album-resolve with group, outcome and confirm", () => {
+    expect(parseCliArgs(["book-album-resolve", "dbd376b4", "--group", "2", "--outcome", "sent", "--confirm"])).toMatchObject({
+      command: "book-album-resolve",
+      showHelp: false,
+      bookId: "dbd376b4",
+      group: 2,
+      outcome: "sent",
+      confirm: true,
+    });
+  });
+
+  it("parses book-album-resolve without confirm as a plan-only request", () => {
+    expect(parseCliArgs(["book-album-resolve", "dbd376b4", "--group", "0", "--outcome", "not-sent"])).toMatchObject({
+      command: "book-album-resolve",
+      showHelp: false,
+      group: 0,
+      outcome: "not-sent",
+      confirm: false,
+    });
+  });
+
+  it("rejects book-album-resolve with a missing or unknown outcome", () => {
+    expect(parseCliArgs(["book-album-resolve", "dbd376b4", "--group", "2"])).toMatchObject({
+      command: "book-album-resolve",
+      showHelp: true,
+      error: "Usage: book-album-resolve <book-id> --group <index> --outcome sent|not-sent [--confirm]",
+    });
+    expect(parseCliArgs(["book-album-resolve", "dbd376b4", "--group", "2", "--outcome", "maybe"])).toMatchObject({
+      command: "book-album-resolve",
+      showHelp: true,
+    });
+  });
+
   it("shows help for invalid mode", () => {
     const parsed = parseCliArgs(["start", "--mode", "qa"]);
 

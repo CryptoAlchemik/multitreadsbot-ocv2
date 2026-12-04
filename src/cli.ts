@@ -27,6 +27,7 @@ const CLI_USAGE = `Usage:
   opencode-telegram-group-topics-bot config [--mode installed|sources]
   opencode-telegram-group-topics-bot server add <ip> --key <path> [--id <id>] [--name <name>] [--dry-run]
   opencode-telegram-group-topics-bot book-album-backfill <book-id> [--live] [--group <index>] [--clear-rejected-group <index>]
+  opencode-telegram-group-topics-bot book-album-resolve <book-id> --group <index> --outcome sent|not-sent [--confirm]
 
 Notes:
   - No command defaults to start
@@ -319,6 +320,23 @@ export async function runCli(argv: string[]): Promise<number> {
     const bot = new Bot(runtimeConfig.telegram.token);
     const result = await backfillCompletedBookAlbums(bot.api, book, { group: parsedArgs.group });
     writeStdout(JSON.stringify({ mode: "live", bookId: book.id, ...result }));
+    return EXIT_SUCCESS;
+  }
+
+  if (parsedArgs.command === "book-album-resolve") {
+    setRuntimeMode("installed");
+    process.env.OPENCODE_TELEGRAM_HOME ??= BOT_HOME_DIR;
+    const [{ initBookProgressState, getBook }, { resolveFinalAlbumGroup }] = await Promise.all([
+      import("./book/progress.js"),
+      import("./book/telegram-audio-merge.js"),
+    ]);
+    const { getRuntimePaths } = await import("./runtime/paths.js");
+    initBookProgressState(`${getRuntimePaths().appHome}/book-state.json`);
+    const book = getBook(parsedArgs.bookId ?? "");
+    if (!book) throw new Error("Book id was not found in book progress state");
+    const request = { group: parsedArgs.group ?? -1, outcome: parsedArgs.outcome ?? "sent", confirm: parsedArgs.confirm ?? false };
+    const result = await resolveFinalAlbumGroup(book, request);
+    writeStdout(JSON.stringify({ mode: request.confirm ? "resolve" : "plan", bookId: book.id, ...request, ...result }));
     return EXIT_SUCCESS;
   }
 

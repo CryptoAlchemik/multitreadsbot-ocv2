@@ -462,6 +462,27 @@ export async function clearRejectedBackfillGroup(book: StoredBookState, groupInd
   return { ambiguous, inFlight };
 }
 
+export async function resolveFinalAlbumGroup(
+  book: StoredBookState,
+  request: { group: number; outcome: "sent" | "not-sent"; confirm: boolean },
+): Promise<{ written: boolean }> {
+  if (book.finalAlbumUnknownGroup !== request.group) {
+    throw new BookMergeError("invalid", `Album group ${request.group + 1} is not the unresolved final album group`);
+  }
+  if (!request.confirm) return { written: false };
+  if (request.outcome === "sent") {
+    book.finalAlbumSentGroups = [...new Set([...(book.finalAlbumSentGroups ?? []), request.group])].sort((left, right) => left - right);
+    delete book.finalAlbumUnknownGroup;
+    book.finalAlbumPhase = "publishing_final_album";
+  } else {
+    book.finalAlbumRejectedGroup = request.group;
+    delete book.finalAlbumUnknownGroup;
+    book.finalAlbumPhase = "album_group_rejected";
+  }
+  updateBookState(book);
+  return { written: true };
+}
+
 function isDefiniteTelegramRejection(error: unknown): boolean {
   return error instanceof GrammyError;
 }
