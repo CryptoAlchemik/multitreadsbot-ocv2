@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.68.1] - 2026-12-04
 
+Commits: `e0f15e0`, `f7a41c5`, `d737a09`
+
 ### Added
 
 - Default MCP download root is exported from config and asserted by the transcribe test, without the identity mock
