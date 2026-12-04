@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { Context, InputFile } from "grammy";
+import type { Context } from "grammy";
 import { getTelegramRetryAfterMs } from "../bot/utils/send-with-markdown-fallback.js";
 
 export function truncateCodePoints(str: string, maxLen: number, ellipsis?: string): string {
@@ -92,7 +92,7 @@ export function formatDuration(sec: number): string {
 export async function sendAudioFileWithRetry(
   api: Context["api"],
   chatId: number,
-  file: InputFile,
+  file: Parameters<Context["api"]["sendAudio"]>[1],
   other: Parameters<Context["api"]["sendAudio"]>[2],
 ): Promise<Awaited<ReturnType<Context["api"]["sendAudio"]>>> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
