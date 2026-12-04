@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.67.0] - 2026-12-04
 
+Commits: `ef91211`, `56f28c6`, `db7df7f`, `b4c63bd`, `e615c29`, `952670a`, `fd3e623`, `7e6efb9`, `a940ad4`, `afd6e43`, `cad85a8`, `d2f83bb`, `d60d2f2`, `63d114e`, `44fe80f`, `977e4e5`, `d207fa1`
+
 ### Added
 
 - Operator resolution for unresolved final album groups (book-album-resolve); final album audio from recorded fileId or source-bitrate M4A; test isolation from host paths
