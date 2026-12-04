@@ -190,6 +190,19 @@ describe("AlertOutboxConsumer", () => {
     expect(sendAlert).toHaveBeenCalledTimes(1);
   });
 
+  it("does not replay history when the cursor offset is past the end of the outbox", async () => {
+    const { consumer, outboxPath, sendAlert, cursorPath } = await setup();
+    await writeFile(outboxPath, `${JSON.stringify(event)}\n`);
+    await writeFile(cursorPath, JSON.stringify({ offset: 10_000, deliveredIds: [] }), { mode: 0o600 });
+    const warning = vi.spyOn(logger, "warn");
+
+    await consumer.tick();
+
+    expect(sendAlert).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalled();
+    expect((await readCursorFile(cursorPath)).offset).toBe((await stat(outboxPath)).size);
+  });
+
   it("moves a corrupt cursor aside, treats it as missing, and delivers only later rows", async () => {
     const { consumer, outboxPath, sendAlert, cursorPath } = await setup();
     await writeFile(outboxPath, `${JSON.stringify(event)}\n`);
