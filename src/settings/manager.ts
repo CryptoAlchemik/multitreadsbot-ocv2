@@ -174,6 +174,13 @@ export interface ServerAvailabilityRecord {
   notificationsMuted?: boolean;
 }
 
+export interface PendingRestartNotice {
+  chatId: number;
+  threadId: number | null;
+  serverName: string;
+  requestedAt: string;
+}
+
 export interface DeliveryOrigin {
   readonly serverId: string;
   readonly sessionId: string;
@@ -211,6 +218,7 @@ export interface Settings {
   serverProcess?: ServerProcessInfo;
   sessionDirectoryCache?: SessionDirectoryCacheInfo;
   unavailableServers?: Record<string, ServerAvailabilityRecord>;
+  pendingRestartNotice?: PendingRestartNotice;
   devops?: DevopsSettings;
   transcribe?: TranscribeSettings;
   stt?: SttSettings;
@@ -542,6 +550,25 @@ function sanitizeServerProcessInfo(value: unknown): ServerProcessInfo | undefine
   }
 
   return { pid, startTime };
+}
+
+function sanitizePendingRestartNotice(value: unknown): PendingRestartNotice | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const { chatId, threadId, serverName, requestedAt } = value;
+  if (typeof chatId !== "number" || !Number.isInteger(chatId)) {
+    return undefined;
+  }
+  if (threadId !== null && (typeof threadId !== "number" || !Number.isInteger(threadId))) {
+    return undefined;
+  }
+  if (typeof serverName !== "string" || !isValidIsoDatetime(requestedAt)) {
+    return undefined;
+  }
+
+  return { chatId, threadId, serverName, requestedAt };
 }
 
 function isValidIsoDatetime(value: unknown): value is string {
@@ -1333,6 +1360,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
       unavailableServers && Object.keys(unavailableServers).length > 0
         ? unavailableServers
         : undefined,
+    pendingRestartNotice: sanitizePendingRestartNotice(value.pendingRestartNotice),
     devops: sanitizeDevopsSettings(value.devops),
     transcribe: sanitizeTranscribeSettings(value.transcribe),
     stt: sanitizeSttSettingsValue(value.stt),
@@ -2261,6 +2289,26 @@ export function setServerUnavailable(record: ServerAvailabilityRecord): void {
   currentSettings.unavailableServers ??= {};
   currentSettings.unavailableServers[record.serverId] = cloneServerAvailabilityRecord(record);
   void writeSettingsFile(currentSettings);
+}
+
+export function getPendingRestartNotice(): PendingRestartNotice | undefined {
+  return currentSettings.pendingRestartNotice
+    ? { ...currentSettings.pendingRestartNotice }
+    : undefined;
+}
+
+export async function setPendingRestartNotice(notice: PendingRestartNotice): Promise<void> {
+  currentSettings.pendingRestartNotice = { ...notice };
+  await writeSettingsFile(currentSettings, "delivery");
+}
+
+export async function clearPendingRestartNotice(): Promise<void> {
+  if (!currentSettings.pendingRestartNotice) {
+    return;
+  }
+
+  currentSettings.pendingRestartNotice = undefined;
+  await writeSettingsFile(currentSettings, "delivery");
 }
 
 function identity(serverId: string, sessionId: string, messageId: string): string {

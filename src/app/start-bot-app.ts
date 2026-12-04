@@ -7,6 +7,7 @@ import {
   startDevopsRuntime,
   startOrchestratorRuntime,
 } from "../bot/index.js";
+import { deliverPendingRestartNotice } from "../bot/commands/opencode-restart.js";
 import { config } from "../config.js";
 import { reconcileStoredModelSelection } from "../model/manager.js";
 import { loadSettings } from "../settings/manager.js";
@@ -136,6 +137,7 @@ export async function startBotApp(): Promise<void> {
     await bot.start({
       onStart: (botInfo) => {
         logger.info(`Bot @${botInfo.username} started!`);
+        void deliverPendingRestartNotice(bot.api);
       },
     });
   } finally {
