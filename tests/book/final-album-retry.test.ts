@@ -26,7 +26,9 @@ import { releaseBookFlowReservation, reserveBookFlow, runBookFlow, runReservedBo
 
 let statePath = "";
 
-function makeBook(finalAlbumPhase: "album_delivery_ambiguous" | "manual_album_retry_requested" = "album_delivery_ambiguous") {
+function makeBook(
+  finalAlbumPhase: "album_group_rejected" | "album_needs_operator_check" | "manual_album_retry_requested" = "album_group_rejected",
+) {
   return {
     id: "retry-book",
     chatId: 100,
@@ -43,6 +45,7 @@ function makeBook(finalAlbumPhase: "album_delivery_ambiguous" | "manual_album_re
     autoContinue: false,
     finalAlbumPhase,
     finalAlbumSentGroups: [0],
+    finalAlbumRejectedGroup: finalAlbumPhase === "album_needs_operator_check" ? undefined : 1,
     updatedAt: Date.now(),
   };
 }
@@ -72,7 +75,7 @@ describe("final album retry durability", () => {
     flushBookProgressState(true);
   });
 
-  it("persists safe ambiguous recovery if publishing-phase persistence fails", async () => {
+  it("persists safe rejected-group recovery if publishing-phase persistence fails", async () => {
     const renameSync = fsSync.renameSync;
     const phases: string[] = [];
     vi.spyOn(fsSync, "renameSync").mockImplementation((oldPath, newPath) => {
@@ -92,8 +95,8 @@ describe("final album retry durability", () => {
     const persisted = JSON.parse(fsSync.readFileSync(statePath, "utf8")) as {
       books: Record<string, { finalAlbumPhase?: string; finalAlbumSentGroups?: number[] }>;
     };
-    expect(phases).toEqual(["manual_album_retry_requested", "publishing_final_album", "album_delivery_ambiguous"]);
-    expect(persisted.books["retry-book"]?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(phases).toEqual(["manual_album_retry_requested", "publishing_final_album", "album_group_rejected"]);
+    expect(persisted.books["retry-book"]?.finalAlbumPhase).toBe("album_group_rejected");
     expect(persisted.books["retry-book"]?.finalAlbumSentGroups).toEqual([0]);
     expect(runBookFlow).not.toHaveBeenCalled();
     vi.restoreAllMocks();
@@ -129,7 +132,7 @@ describe("final album retry durability", () => {
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage.mock.calls[0]?.[2]).toHaveProperty("reply_markup");
     expect(runBookFlow).not.toHaveBeenCalled();
-    expect(getBook("retry-book")?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(getBook("retry-book")?.finalAlbumPhase).toBe("album_group_rejected");
   });
 
   it("persists manual intent then publishing phase before launching retry and preserves sent groups", async () => {
@@ -179,7 +182,7 @@ describe("final album retry durability", () => {
     expect(runBookFlow).toHaveBeenCalledTimes(1);
   });
 
-  it("persists startup recovery as ambiguous before asking for manual retry", async () => {
+  it("migrates startup recovery to needs-operator-check without sending and without retry", async () => {
     saveBook(makeBook("manual_album_retry_requested"));
     flushBookProgressState(true);
     resetBookProgressState();
@@ -192,12 +195,25 @@ describe("final album retry durability", () => {
       books: Record<string, { finalAlbumPhase?: string; status?: string; autoContinue?: boolean }>;
     };
     expect(persisted.books["retry-book"]).toMatchObject({
-      finalAlbumPhase: "album_delivery_ambiguous",
+      finalAlbumPhase: "album_group_rejected",
       status: "paused",
       autoContinue: false,
     });
-    expect(getBook("retry-book")?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(getBook("retry-book")?.finalAlbumPhase).toBe("album_group_rejected");
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(runBookFlow).not.toHaveBeenCalled();
+  });
+
+  it("refuses retry of a needs-operator-check group and never resends it", async () => {
+    saveBook(makeBook("album_needs_operator_check"));
+    flushBookProgressState(true);
+    const ctx = makeContext();
+
+    await handleBookCallback(ctx);
+
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+    expect(reserveBookFlow).not.toHaveBeenCalled();
+    expect(runReservedBookFlow).not.toHaveBeenCalled();
+    expect(getBook("retry-book")?.finalAlbumPhase).toBe("album_needs_operator_check");
   });
 });

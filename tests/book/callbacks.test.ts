@@ -554,7 +554,7 @@ describe("book callbacks", () => {
       title: "My Book", format: "txt", sourcePath: "", voice: null,
       chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" }],
       nextChapterIndex: 1, awaitingContinue: true, status: "paused", autoContinue: false,
-      finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [0], updatedAt: Date.now(),
+      finalAlbumPhase: "album_group_rejected", finalAlbumSentGroups: [0], finalAlbumRejectedGroup: 1, updatedAt: Date.now(),
     });
     flushBookProgressState();
     const renameSync = fsSync.renameSync;
@@ -568,7 +568,7 @@ describe("book callbacks", () => {
 
     expect(runReservedBookFlow).not.toHaveBeenCalled();
     expect(runBookFlow).not.toHaveBeenCalled();
-    expect(getBook("b-retry-ambiguous")?.finalAlbumPhase).toBe("album_delivery_ambiguous");
+    expect(getBook("b-retry-ambiguous")?.finalAlbumPhase).toBe("album_group_rejected");
     expect(getBook("b-retry-ambiguous")?.finalAlbumSentGroups).toEqual([0]);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
     vi.restoreAllMocks();
@@ -582,14 +582,14 @@ describe("book callbacks", () => {
       title: "My Book", format: "txt", sourcePath: "", voice: null,
       chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" }],
       nextChapterIndex: 1, awaitingContinue: true, status: "paused", autoContinue: false,
-      finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [0], updatedAt: Date.now(),
+      finalAlbumPhase: "album_group_rejected", finalAlbumSentGroups: [0], finalAlbumRejectedGroup: 1, updatedAt: Date.now(),
     });
     flushBookProgressState(true);
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
 
     await handleBookCallback(makeContext("book:b-retry-log:retry"));
 
-    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=retry start bookId=b-retry-log threadId=200 finalAlbumPhase=album_delivery_ambiguous"));
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=retry start bookId=b-retry-log threadId=200 finalAlbumPhase=album_group_rejected"));
     expect(info).toHaveBeenCalledWith(expect.stringContaining("action=retry outcome=accepted bookId=b-retry-log"));
     info.mockRestore();
   });
@@ -602,15 +602,15 @@ describe("book callbacks", () => {
       title: "My Book", format: "txt", sourcePath: "", voice: null,
       chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" }],
       nextChapterIndex: 1, awaitingContinue: true, status: "paused", autoContinue: false,
-      finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [0], updatedAt: Date.now(),
+      finalAlbumPhase: "album_needs_operator_check", finalAlbumSentGroups: [0], finalAlbumUnknownGroup: 1, updatedAt: Date.now(),
     });
     flushBookProgressState(true);
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
 
     await handleBookCallback(makeContext("book:b-auto-log:auto"));
 
-    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=auto start bookId=b-auto-log threadId=200 finalAlbumPhase=album_delivery_ambiguous"));
-    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=auto outcome=refused reason=album_delivery_ambiguous bookId=b-auto-log"));
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=auto start bookId=b-auto-log threadId=200 finalAlbumPhase=album_needs_operator_check"));
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=auto outcome=refused reason=album_needs_operator_check bookId=b-auto-log"));
     info.mockRestore();
   });
 

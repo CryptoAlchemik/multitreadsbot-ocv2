@@ -41,7 +41,7 @@ function rememberFailedSafetyCheckpoints(
   books: ReadonlyMap<string, StoredBookState> = booksById,
 ): void {
   for (const [bookId, book] of books) {
-    if (book.finalAlbumPhase === "album_delivery_ambiguous" && !book.finalAlbumSentGroups?.length) {
+    if (book.finalAlbumPhase === "album_needs_operator_check" && !book.finalAlbumSentGroups?.length) {
       failedFinalAlbumSafetyCheckpoints.add(bookId);
     }
     const groups = failedSafetyCheckpoints.get(bookId) ?? new Set<SafetyCheckpoint>();
@@ -87,7 +87,7 @@ function preserveFailedSafetyCheckpoints(
         }
       }
       if (failedFinalAlbumSafetyCheckpoints.has(bookId)) {
-        protectedBook.finalAlbumPhase = "album_delivery_ambiguous";
+        protectedBook.finalAlbumPhase = "album_needs_operator_check";
         protectedBook.status = "paused";
         protectedBook.awaitingContinue = true;
         protectedBook.autoContinue = false;
@@ -174,7 +174,7 @@ function writeStateNow(critical = false): Map<string, StoredBookState> | false {
     }
     if (critical) {
       for (const book of Object.values(state.books)) {
-        if (book.finalAlbumPhase === "publishing_final_album" || (book.finalAlbumPhase === "album_delivery_ambiguous" && !book.finalAlbumSentGroups?.length)) {
+        if (book.finalAlbumSendingGroup !== undefined || (book.finalAlbumPhase === "album_needs_operator_check" && !book.finalAlbumSentGroups?.length)) {
           failedFinalAlbumSafetyCheckpoints.add(book.id);
         }
       }
@@ -294,7 +294,7 @@ export function flushBookProgressState(critical = false): void {
     }
     for (const bookId of failedFinalAlbumSafetyCheckpoints) {
       const persistedBook = persistedSnapshot.get(bookId);
-      if (persistedBook?.finalAlbumPhase === "album_delivery_ambiguous" && persistedBook.status === "paused") {
+      if (persistedBook?.finalAlbumPhase === "album_needs_operator_check" && persistedBook.status === "paused") {
         failedFinalAlbumSafetyCheckpoints.delete(bookId);
       }
     }
@@ -342,6 +342,7 @@ export function saveBook(state: StoredBookState): void {
   booksByThread.set(threadKey(state.chatId, state.threadId), state.id);
   if (
     state.finalAlbumPhase !== "album_delivery_ambiguous" &&
+    state.finalAlbumPhase !== "album_needs_operator_check" &&
     state.finalAlbumPhase !== "manual_album_retry_requested" &&
     state.telegramChapterAudioInFlightGroup === undefined &&
     !state.telegramChapterAudioAmbiguousGroups?.length &&
@@ -435,7 +436,13 @@ export async function resumeRunningBooks(api: {
       book.finalAlbumPhase === "manual_album_retry_requested" ||
       book.finalAlbumPhase === "album_delivery_ambiguous"
     ) {
-      book.finalAlbumPhase = "album_delivery_ambiguous";
+      const rejectedGroup = book.finalAlbumRejectedGroup;
+      book.finalAlbumPhase = book.finalAlbumPhase !== "publishing_final_album" && rejectedGroup !== undefined
+        ? "album_group_rejected"
+        : "album_needs_operator_check";
+      if (book.finalAlbumPhase === "album_needs_operator_check" && book.finalAlbumUnknownGroup === undefined) {
+        book.finalAlbumUnknownGroup = book.finalAlbumSendingGroup ?? book.finalAlbumSentGroups?.length ?? 0;
+      }
       book.status = "paused";
       book.awaitingContinue = true;
       book.autoContinue = false;
@@ -445,14 +452,17 @@ export async function resumeRunningBooks(api: {
         flushBookProgressState(true);
         durable = true;
       } catch (error) {
-        logger.error("[BookProgress] Could not persist ambiguous album startup recovery", error);
+        logger.error("[BookProgress] Could not persist migrated album recovery state", error);
       }
       try {
+        const durableKey = book.finalAlbumPhase === "album_group_rejected"
+          ? "book.status.album_group_rejected"
+          : "book.status.album_checkpoint_ambiguous";
         await api.sendMessage(book.chatId, t(
-          durable ? "book.status.album_checkpoint_ambiguous" : "book.status.album_checkpoint_unpersisted",
+          durable ? durableKey : "book.status.album_checkpoint_unpersisted",
         ), {
           message_thread_id: book.threadId,
-          ...(durable ? {
+          ...(durable && book.finalAlbumPhase === "album_group_rejected" ? {
             reply_markup: new InlineKeyboard().text(
               t("book.button.retry"),
               `${BOOK_CALLBACK_PREFIX}${book.id}:retry`,
