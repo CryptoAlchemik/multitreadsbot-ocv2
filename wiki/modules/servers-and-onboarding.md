@@ -2,8 +2,8 @@
 title: Реестр серверов, онбординг и удалённое управление
 type: module
 tags: [servers, registry, onboarding, management, ssh, security, remote-sessions]
-updated: 2026-11-26
-sources: [src/server/registry.ts, src/server/types.ts, src/server/management.ts, src/server/onboarding/service.ts, src/bot/commands/server.ts]
+updated: 2026-12-05
+sources: [src/server/registry.ts, src/server/types.ts, src/server/management.ts, src/server/onboarding/service.ts, src/bot/commands/server.ts, src/bot/commands/remote_se.ts, src/bot/middleware/auth.ts, src/bot/scope.ts]
 ---
 
 # Реестр серверов, онбординг и удалённое управление
@@ -82,10 +82,12 @@ sources: [src/server/registry.ts, src/server/types.ts, src/server/management.ts,
 
 ## 5. Сессии в удалённых супергруппах (`/remote_se`)
 
-Команда `/remote_se` (`src/bot/commands/remote-se.ts`) позволяет администратору создать изолированную сессию в другой (удалённой) супергруппе Telegram:
+Команда `/remote_se` (`src/bot/commands/remote_se.ts`) позволяет администратору создать изолированную сессию в другой (удалённой) супергруппе Telegram:
 - Администратор указывает целевой `chat_id` супергруппы и список разрешённых Telegram ID пользователей.
 - Пользователи этой удалённой группы получают доступ исключительно к своему топику и базовым командам `/status` и `/new` в рамках выделенного проекта.
-- Административные команды (`/servers`, `/start_oc`, `/devops` и др.) для таких участников блокируются списком `REMOTE_EXCLUDED_COMMANDS`.
+- Ограничение для участников задаётся `allowedCommands` привязки топика (`isRemoteCommandAllowed` в `src/bot/middleware/auth.ts`). Список `REMOTE_EXCLUDED_COMMANDS` влияет только на команды, которые мастер может выдать участникам, и не запрещает их администратору.
+- Администратор (`TELEGRAM_ALLOWED_USER_ID`) может выполнять в удалённой теме любую команду бота, включая `/servers`, `/start_oc` и `/devops`.
+- Пять команд, доступных только в General (`/new`, `/remote_se`, `/whisper`, `/whisper_book`, `/whisper_model`), при вызове администратором из удалённой темы выполняются в General-чате администратора, из которого создана эта привязка (`resolveAdminRemoteOriginContext` в `src/bot/scope.ts`).
 
 ## Связанные разделы
 

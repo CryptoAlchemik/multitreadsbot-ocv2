@@ -23,6 +23,12 @@
   - `wiki/docs/wiki-maintenance.md` — руководство по сопровождению wiki, синтаксис frontmatter и викиссылок, валидатор `npm run check:wiki`.
 - Добавлен скрипт проверки `scripts/check-wiki.mjs` и npm-команда `check:wiki` без внешних зависимостей.
 
+## [2026-12-05] ingest | Администратор выполняет команды в удалённых темах
+
+- Исправлены `wiki/modules/servers-and-onboarding.md` (раздел 5) и `wiki/docs/readme-and-commands.md` (раздел 4): `REMOTE_EXCLUDED_COMMANDS` ограничивает только список мастера для участников, администратор может выполнять любую команду в удалённой теме; пять General-only команд выполняются в origin General. Путь исправлен на `src/bot/commands/remote_se.ts`.
+- Источники: `src/bot/scope.ts` (`resolveAdminRemoteOriginContext`), `src/bot/middleware/auth.ts`, спецификация `docs/superpowers/specs/2026-12-05-remote-admin-all-commands-design.md`.
+- Проверка: `npm run check:wiki`.
+
 ## [2026-12-04] ingest | consumer alert outbox в DevOps-модуле
 
 Источники: `src/devops/alert-outbox.ts`, `src/devops/scheduler.ts`, релиз v0.66.1 (`803eb6a`), `tests/devops/alert-outbox.test.ts`.
