@@ -99,7 +99,7 @@ describe("album sends use the project batching", () => {
       expect.any(Buffer),
       "audio/ogg",
       "m4a",
-      { audioBitrate: expectedBitrate },
+      { audioBitrate: expectedBitrate, seekableOutput: true },
     );
   });
 

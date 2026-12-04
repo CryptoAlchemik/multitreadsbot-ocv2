@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
@@ -18,6 +19,8 @@ import { pcmToWav } from "../../src/tts/client.js";
 const SAMPLE_RATE = 24000;
 const TONE_HZ = 440;
 const DURATION_SEC = 1;
+// Measured: a 300 s pipe-output m4a gives thousands of decode errors; 120 s decodes clean.
+const LONG_DURATION_SEC = 300;
 
 function isFfmpegAvailable(): boolean {
   try {
@@ -28,8 +31,8 @@ function isFfmpegAvailable(): boolean {
   }
 }
 
-function createSineWav(): Buffer {
-  const sampleCount = SAMPLE_RATE * DURATION_SEC;
+function createSineWav(durationSec = DURATION_SEC): Buffer {
+  const sampleCount = SAMPLE_RATE * durationSec;
   const pcm = Buffer.alloc(sampleCount * 2);
   for (let index = 0; index < sampleCount; index++) {
     const sample = Math.round(Math.sin((2 * Math.PI * TONE_HZ * index) / SAMPLE_RATE) * 12000);
@@ -65,6 +68,12 @@ describe.skipIf(!isFfmpegAvailable())("convertAudio - real ffmpeg integration", 
     writeCheckFile(result.filename, result.buffer);
   });
 
+  it("writes a long album m4a that decodes with no error output", async () => {
+    const result = await convertAudio(createSineWav(LONG_DURATION_SEC), "audio/wav", "m4a", { seekableOutput: true });
+
+    expect(decodeErrorOutput(result.buffer)).toBe("");
+  }, 60_000);
+
   it("converts a WAV sine wave to ogg (OggS capture pattern)", async () => {
     const result = await convertAudio(wav, "audio/wav", "ogg");
 
@@ -74,6 +83,18 @@ describe.skipIf(!isFfmpegAvailable())("convertAudio - real ffmpeg integration", 
     writeCheckFile(result.filename, result.buffer);
   });
 });
+
+function decodeErrorOutput(m4a: Buffer): string {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "m4a-decode-check-"));
+  try {
+    const filePath = path.join(directory, "check.m4a");
+    writeFileSync(filePath, m4a);
+    const result = spawnSync(process.env.FFMPEG_PATH || "ffmpeg", ["-v", "error", "-i", filePath, "-f", "null", "-"], { encoding: "utf8" });
+    return `${result.stderr}`.trim();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
 
 // Manual inspection hook: when TTS_CHECK_DIR is set, each converted file is written there
 // so it can be opened in a player. Unset in CI, so it is a no-op by default.
