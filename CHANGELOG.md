@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.65.2] - 2026-12-04
+
+### Fixed
+
+- Album audio conversion no longer times out at an unmeasured 60 s ffmpeg limit
+
 ## [0.65.1] - 2026-12-04
 
 Commits: `f83e705`, `59b7e6b`, `9144a2c`, `9bafdcf`, `3de6f2b`, `e2eb103`, `44d4b77`, `819a831`, `fbb9237`, `542f2dd`
@@ -843,7 +849,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.2...HEAD
+[0.65.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.1...v0.65.2
 [0.65.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.0...v0.65.1
 [0.65.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.3...v0.65.0
 [0.64.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.64.2...v0.64.3
