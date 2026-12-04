@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.66.1] - 2026-12-04
 
+Commits: `648e0aa`, `4f2ee2e`, `8540427`, `1cbe74d`, `df60782`, `ebd2f18`, `8c0a06a`, `df69303`, `bdd9423`, `803eb6a`
+
 ### Fixed
 
 - DevOps watchdog alert outbox consumer delivers watchdog findings to Telegram (byte-based cursor, cap 10 per tick, no history replay)
