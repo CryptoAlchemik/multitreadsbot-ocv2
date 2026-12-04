@@ -58,18 +58,21 @@ function getPeriodLabel(period: SessionPeriod, isActive: boolean): string {
   return isActive ? `• ${baseName} •` : baseName;
 }
 
+export function appendPeriodButtons(
+  keyboard: InlineKeyboard,
+  activePeriod: SessionPeriod | null,
+): InlineKeyboard {
+  for (const period of SESSION_PERIODS) {
+    keyboard.text(getPeriodLabel(period, period === activePeriod), buildPeriodCallback(period, 0));
+  }
+  return keyboard.row();
+}
+
 export function buildServerSessionsKeyboard(
   pageData: ServerSessionsPage,
   pageSize: number,
 ): InlineKeyboard {
-  const keyboard = new InlineKeyboard();
-
-  // Row 1: Period selectors
-  for (const period of SESSION_PERIODS) {
-    const isActive = period === pageData.period;
-    keyboard.text(getPeriodLabel(period, isActive), buildPeriodCallback(period, 0));
-  }
-  keyboard.row();
+  const keyboard = appendPeriodButtons(new InlineKeyboard(), pageData.period);
 
   // Session rows
   const localeForDate = getDateLocale();
