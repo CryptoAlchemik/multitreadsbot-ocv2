@@ -4,7 +4,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { GrammyError, InputFile } from "grammy";
-import { BookMergeError, backfillCompletedBookAlbums, clearRejectedBackfillGroup, mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js";
+import { BookMergeError, backfillCompletedBookAlbums, clearRejectedBackfillGroup, mergeDeliveredBookAudio, resolveFinalAlbumGroup } from "../../src/book/telegram-audio-merge.js";
 import { fullChapterOggPath } from "../../src/book/chapter-audio.js";
 import {
   flushBookProgressState,
@@ -1720,6 +1720,61 @@ describe("chapter audio repost", () => {
 
     expect(book.telegramChapterAudioAmbiguousGroups).toEqual([1]);
     expect(book.telegramChapterAudioInFlightGroup).toBeUndefined();
+  });
+
+  it("resolves an unknown final album group as sent without sending it again", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.finalAlbumPhase = "album_needs_operator_check";
+    book.finalAlbumSentGroups = [0];
+    book.finalAlbumUnknownGroup = 1;
+
+    await expect(resolveFinalAlbumGroup(book, { group: 1, outcome: "sent", confirm: true })).resolves.toMatchObject({ written: true });
+
+    expect(book.finalAlbumSentGroups).toEqual([0, 1]);
+    expect(book.finalAlbumUnknownGroup).toBeUndefined();
+  });
+
+  it("marks an unknown final album group as rejected when the operator confirms not-sent", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.finalAlbumPhase = "album_needs_operator_check";
+    book.finalAlbumSentGroups = [0];
+    book.finalAlbumUnknownGroup = 1;
+
+    await resolveFinalAlbumGroup(book, { group: 1, outcome: "not-sent", confirm: true });
+
+    expect(book.finalAlbumPhase).toBe("album_group_rejected");
+    expect(book.finalAlbumRejectedGroup).toBe(1);
+    expect(book.finalAlbumUnknownGroup).toBeUndefined();
+    expect(book.finalAlbumSentGroups).toEqual([0]);
+  });
+
+  it("writes nothing without --confirm", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.finalAlbumPhase = "album_needs_operator_check";
+    book.finalAlbumSentGroups = [0];
+    book.finalAlbumUnknownGroup = 1;
+
+    await expect(resolveFinalAlbumGroup(book, { group: 1, outcome: "sent", confirm: false })).resolves.toMatchObject({ written: false });
+
+    expect(book.finalAlbumPhase).toBe("album_needs_operator_check");
+    expect(book.finalAlbumSentGroups).toEqual([0]);
+    expect(book.finalAlbumUnknownGroup).toBe(1);
+  });
+
+  it("refuses to resolve a group that is not the unknown group", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(11);
+    book.finalAlbumPhase = "album_needs_operator_check";
+    book.finalAlbumSentGroups = [0];
+    book.finalAlbumUnknownGroup = 1;
+
+    await expect(resolveFinalAlbumGroup(book, { group: 0, outcome: "sent", confirm: true })).rejects.toMatchObject({ kind: "invalid" });
+
+    expect(book.finalAlbumUnknownGroup).toBe(1);
+    expect(book.finalAlbumSentGroups).toEqual([0]);
   });
 
   it("refuses to clear a group that already has a journal entry", async () => {

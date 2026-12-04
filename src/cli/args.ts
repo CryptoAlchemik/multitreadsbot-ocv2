@@ -2,7 +2,7 @@ import type { RuntimeMode } from "../runtime/mode.js";
 import { t } from "../i18n/index.js";
 import type { RemoteBotMode } from "../server/onboarding/types.js";
 
-export type CliCommand = "start" | "status" | "stop" | "config" | "server" | "book-album-backfill";
+export type CliCommand = "start" | "status" | "stop" | "config" | "server" | "book-album-backfill" | "book-album-resolve";
 
 export interface ParsedCliArgs {
   command: CliCommand;
@@ -23,11 +23,13 @@ export interface ParsedCliArgs {
   live?: boolean;
   group?: number;
   clearRejectedGroup?: number;
+  outcome?: "sent" | "not-sent";
+  confirm?: boolean;
 }
 
 const DAEMON_ONLY_START_ERROR = "Option --daemon is supported only for the start command";
 
-const SUPPORTED_COMMANDS: readonly CliCommand[] = ["start", "status", "stop", "config", "server", "book-album-backfill"];
+const SUPPORTED_COMMANDS: readonly CliCommand[] = ["start", "status", "stop", "config", "server", "book-album-backfill", "book-album-resolve"];
 
 function isCliCommand(value: string): value is CliCommand {
   return SUPPORTED_COMMANDS.includes(value as CliCommand);
@@ -217,6 +219,33 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     }
     if (!bookId) return { command, daemon: false, showHelp: true, error: usage };
     return { command, daemon: false, showHelp: false, bookId, live, group, clearRejectedGroup };
+  }
+
+  if (command === "book-album-resolve") {
+    const bookId = args[1];
+    const usage = "Usage: book-album-resolve <book-id> --group <index> --outcome sent|not-sent [--confirm]";
+    let group: number | undefined;
+    let outcome: "sent" | "not-sent" | undefined;
+    let confirm = false;
+    for (let index = 2; index < args.length; index += 1) {
+      const token = args[index];
+      const value = args[index + 1];
+      if (token === "--confirm") {
+        confirm = true;
+      } else if (token === "--group" && value !== undefined && /^\d+$/.test(value)) {
+        group = Number(value);
+        index += 1;
+      } else if (token === "--outcome" && (value === "sent" || value === "not-sent")) {
+        outcome = value;
+        index += 1;
+      } else {
+        return { command, daemon: false, showHelp: true, error: usage };
+      }
+    }
+    if (!bookId || group === undefined || outcome === undefined) {
+      return { command, daemon: false, showHelp: true, error: usage };
+    }
+    return { command, daemon: false, showHelp: false, bookId, group, outcome, confirm };
   }
 
   while (currentIndex < args.length) {
