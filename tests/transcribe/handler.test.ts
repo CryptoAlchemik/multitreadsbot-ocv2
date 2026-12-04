@@ -683,6 +683,9 @@ describe("handleTranscribeMedia", () => {
       return options.downloadRoot;
     });
     vi.stubEnv("MCP_TELEGRAM_DOWNLOAD_ROOT", "");
+    vi.doMock("../../src/runtime/mcp-download-root.js", () => ({
+      resolveMcpDownloadRoot: (configured: string) => configured,
+    }));
     vi.resetModules();
     try {
       const { config: defaultConfig } = await import("../../src/config.js");
@@ -709,6 +712,7 @@ describe("handleTranscribeMedia", () => {
       );
     } finally {
       vi.unstubAllEnvs();
+      vi.doUnmock("../../src/runtime/mcp-download-root.js");
       vi.resetModules();
     }
   });
