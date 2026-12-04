@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.65.2] - 2026-12-04
 
+Commits: `adebafb`, `25d5315`
+
 ### Fixed
 
 - Album audio conversion no longer times out at an unmeasured 60 s ffmpeg limit
