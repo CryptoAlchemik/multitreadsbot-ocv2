@@ -32,6 +32,7 @@ updated: 2026-11-26
 - [[modules/devops-and-quotas]] — DevOps dashboard/watchdog, quota reporting и ручной triage.
 - [[modules/audio-and-transcription]] — STT, транскрибация, MCP media downloads и TTS.
 - [[modules/audiobook]] — Создание аудиокниг из файлов, синтез глав и доставка альбомов.
+- [[modules/numeric-limits]] — Инвентаризация числовых ограничений в `src/` с признаком доказательства (PROOF-SOURCED / NO PROOF) и предложением действия.
 
 ## Журнал и аудит источника
 
