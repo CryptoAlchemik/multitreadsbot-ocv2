@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.66.0] - 2026-12-04
 
+Commits: `00917ea`, `cea8cbb`
+
 ### Changed
 
 - /sessions in General lists the selected project's sessions again; period buttons remain
