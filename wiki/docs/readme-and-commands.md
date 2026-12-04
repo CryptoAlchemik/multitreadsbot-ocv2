@@ -2,8 +2,8 @@
 title: Каталог команд бота и руководство оператора
 type: doc
 tags: [commands, operator, quickstart, telegram, catalog, drift]
-updated: 2026-11-26
-sources: [src/bot/commands/definitions.ts, src/bot/commands/constants.ts, src/bot/index.ts, README.md]
+updated: 2026-12-05
+sources: [src/bot/commands/definitions.ts, src/bot/commands/constants.ts, src/bot/index.ts, src/bot/scope.ts, src/bot/middleware/auth.ts, README.md]
 ---
 
 # Каталог команд бота и руководство оператора
@@ -106,8 +106,9 @@ sources: [src/bot/commands/definitions.ts, src/bot/commands/constants.ts, src/bo
 - **Личные сообщения (`DM_ALLOWED_COMMANDS`)**:
   В целях безопасности в личной переписке доступен строго ограниченный набор команд:
   `/start`, `/help`, `/status`, `/start_oc`, `/stop_oc`, `/restart_oc`, `/service`.
-- **Административные команды (`REMOTE_EXCLUDED_COMMANDS`)**:
-  При создании удалённых сессий для сторонних пользователей через `/remote_se` все команды управления серверами, стеком, DevOps-панелью, квотами и аудиоподсистемой принудительно блокируются.
+- **Удалённые темы (`/remote_se`)**:
+  Участники удалённой группы ограничены `allowedCommands` привязки топика (`isRemoteCommandAllowed` в `src/bot/middleware/auth.ts`). Список `REMOTE_EXCLUDED_COMMANDS` влияет только на команды, которые мастер может выдать участникам; администратору он не запрещает команды.
+  Администратор (`TELEGRAM_ALLOWED_USER_ID`) может выполнять в удалённой теме любую команду бота. Пять команд, доступных только в General (`/new`, `/remote_se`, `/whisper`, `/whisper_book`, `/whisper_model`), выполняются в General-чате администратора, из которого создана привязка (`resolveAdminRemoteOriginContext` в `src/bot/scope.ts`).
 
 ## Связанные разделы
 
