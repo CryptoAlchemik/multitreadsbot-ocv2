@@ -103,7 +103,11 @@ describe("final album media matches backfill", () => {
 
     await sendFinalAlbumGroup(api as never, book, metadataFor(book), 0);
 
-    expect(vi.mocked(convertAudio)).toHaveBeenCalledWith(expect.any(Buffer), "audio/ogg", "m4a", { audioBitrate: expectedBitrate });
+    expect(vi.mocked(convertAudio)).toHaveBeenCalledWith(expect.any(Buffer), "audio/ogg", "m4a", {
+      audioBitrate: expectedBitrate,
+      seekableOutput: true,
+      tempDir: getBookDataDir(book.id),
+    });
     const [, media] = api.sendMediaGroup.mock.calls[0] as unknown as [number, { media: unknown }[]];
     for (const item of media) {
       expect(item.media).toBeInstanceOf(InputFile);
