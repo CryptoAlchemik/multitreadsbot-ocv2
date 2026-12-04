@@ -2,9 +2,7 @@ import { spawn } from "node:child_process";
 import { config, type TtsAudioFormat } from "../config.js";
 import { logger } from "../utils/logger.js";
 
-const FFMPEG_TIMEOUT_MS = 60_000;
 const STDERR_TAIL_CHARS = 500;
-const MAX_STDOUT_BYTES = 50 * 1024 * 1024;
 
 export interface ConvertedAudio {
   buffer: Buffer;
@@ -60,7 +58,7 @@ if (config.tts.audioFormatInvalidValue) {
  * Converts synthesized audio to the target format via ffmpeg (piped stdin/stdout).
  * Returns the input unchanged when it is already in the target format.
  *
- * @throws Error if ffmpeg cannot be started, times out, exceeds the output size cap,
+ * @throws Error if ffmpeg cannot be started, produces no output,
  * or exits with a non-zero code
  */
 export interface ConvertAudioOptions {
@@ -114,7 +112,6 @@ function runFfmpeg(input: Buffer, outputArgs: string[]): Promise<Buffer> {
     const child = spawn(config.tts.ffmpegPath, args, { stdio: ["pipe", "pipe", "pipe"] });
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
-    let stdoutBytes = 0;
     let settled = false;
 
     const finish = (outcome: Error | Buffer): void => {
@@ -122,7 +119,6 @@ function runFfmpeg(input: Buffer, outputArgs: string[]): Promise<Buffer> {
         return;
       }
       settled = true;
-      clearTimeout(timer);
       if (outcome instanceof Error) {
         reject(outcome);
       } else {
@@ -130,31 +126,7 @@ function runFfmpeg(input: Buffer, outputArgs: string[]): Promise<Buffer> {
       }
     };
 
-    const killChild = (): void => {
-      try {
-        child.kill("SIGKILL");
-      } catch (error) {
-        logger.debug("[TTS] Failed to kill ffmpeg process", error);
-      }
-    };
-
-    const timer = setTimeout(() => {
-      killChild();
-      finish(new Error(`ffmpeg timed out after ${FFMPEG_TIMEOUT_MS}ms`));
-    }, FFMPEG_TIMEOUT_MS);
-
-    child.stdout.on("data", (chunk: Buffer) => {
-      if (settled) {
-        return;
-      }
-      stdoutBytes += chunk.length;
-      if (stdoutBytes > MAX_STDOUT_BYTES) {
-        killChild();
-        finish(new Error(`ffmpeg output exceeded ${MAX_STDOUT_BYTES} bytes`));
-        return;
-      }
-      stdoutChunks.push(chunk);
-    });
+    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
 
     child.on("error", (error) => finish(error));
