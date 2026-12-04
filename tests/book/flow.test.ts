@@ -30,8 +30,13 @@ import { encodePcmToOgg } from "../../src/book/audio-join.js";
 import { runOneShotPrompt } from "../../src/opencode/one-shot.js";
 import { deliverTranslatedBookAlbum, deliverTranslatedChapterAudio } from "../../src/book/chapter-delivery.js";
 import { translatedChapterCacheIdentity, translationSourceHash } from "../../src/book/translation.js";
+import { convertAudio } from "../../src/tts/audio-converter.js";
+import { InputFile } from "grammy";
 
 vi.mock("../../src/opencode/one-shot.js", () => ({ runOneShotPrompt: vi.fn() }));
+vi.mock("../../src/tts/audio-converter.js", () => ({
+  convertAudio: vi.fn(async () => ({ buffer: Buffer.from("m4a"), filename: "assistant-reply.m4a", mimeType: "audio/mp4" })),
+}));
 
 const validTestOgg = fsSync.readFileSync(new URL("../fixtures/audiobook-validation.ogg", import.meta.url));
 
@@ -156,6 +161,10 @@ describe("book flow", () => {
       nextChapterIndex: 2,
       chapters: [{ index: 0, title: "Chapter 1", charCount: 18, status: "done" }, { index: 1, title: "Chapter 2", charCount: 18, status: "done" }],
     });
+    const convertedM4a = [Buffer.from("m4a-chapter-1"), Buffer.from("m4a-chapter-2")];
+    vi.mocked(convertAudio)
+      .mockResolvedValueOnce({ buffer: convertedM4a[0]!, filename: "assistant-reply.m4a", mimeType: "audio/mp4" })
+      .mockResolvedValueOnce({ buffer: convertedM4a[1]!, filename: "assistant-reply.m4a", mimeType: "audio/mp4" });
     const api = makeApi();
     const events: string[] = [];
     api.sendMediaGroup.mockImplementation(async () => { events.push("original album"); return []; });
@@ -165,10 +174,14 @@ describe("book flow", () => {
 
     expect(events[0]).toBe("original album");
     expect(api.sendMediaGroup).toHaveBeenCalledOnce();
-    expect(api.sendMediaGroup.mock.calls[0]?.[1].map((item) => item.media)).toEqual([
-      expect.objectContaining({ fileData: validTestOgg }),
-      expect.objectContaining({ fileData: validTestOgg }),
-    ]);
+    const albumItems = api.sendMediaGroup.mock.calls[0]?.[1] as unknown as { type: string; title: string; media: unknown }[];
+    expect(albumItems.map((item) => item.type)).toEqual(["audio", "audio"]);
+    expect(albumItems.map((item) => item.title)).toEqual(["Chapter 1", "Chapter 2"]);
+    expect(albumItems.map((item) => item.media)).toEqual([expect.any(InputFile), expect.any(InputFile)]);
+    expect(albumItems.map((item) => (item.media as InputFile).filename)).toEqual([expect.stringMatching(/\.m4a$/), expect.stringMatching(/\.m4a$/)]);
+    expect(albumItems.map((item) => (item.media as InputFile).fileData)).toEqual(convertedM4a);
+    expect(vi.mocked(convertAudio)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(convertAudio).mock.calls.map(([, inputMime, target]) => [inputMime, target])).toEqual([["audio/ogg", "m4a"], ["audio/ogg", "m4a"]]);
     expect(api.sendAudio).not.toHaveBeenCalled();
     expect(getBook(bookId)?.finalAlbumPhase).toBe("completed");
     expect(api.sendMessage).toHaveBeenCalledTimes(1);
