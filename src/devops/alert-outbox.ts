@@ -179,15 +179,12 @@ export class AlertOutboxConsumer {
     }
 
     const cursor = await readCursor(this.cursorPath);
-    if (!cursor) {
+    if (!cursor || cursor.offset > content.length) {
       await writeCursor(this.cursorPath, { offset: content.lastIndexOf(10) + 1, deliveredIds: [] });
-      logger.warn("[AlertOutbox] Cursor missing or corrupt; initialized at end of outbox");
+      logger.warn("[AlertOutbox] Cursor missing, corrupt, or past end of outbox; initialized at end of outbox");
       return;
     }
-    if (cursor.offset > content.length) {
-      logger.warn("[AlertOutbox] Cursor offset exceeds outbox size; restarting at beginning");
-    }
-    let offset = cursor.offset <= content.length ? cursor.offset : 0;
+    let offset = cursor.offset;
     let deliveredIds = [...cursor.deliveredIds];
     let sends = 0;
     for (let lineEnd = content.indexOf(10, offset); lineEnd !== -1; lineEnd = content.indexOf(10, offset)) {
