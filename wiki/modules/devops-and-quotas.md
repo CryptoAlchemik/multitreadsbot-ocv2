@@ -2,8 +2,8 @@
 title: DevOps-панель, мониторинг квот и исследование моделей
 type: module
 tags: [devops, quotas, watchdog, pty, model-research, cliproxy]
-updated: 2026-11-26
-sources: [src/devops/manager.ts, src/devops/topic-manager.ts, src/devops/scheduler.ts, src/quotas/usage.ts, src/quotas/provider-quotas.ts, src/bot/commands/quotas.ts]
+updated: 2026-12-04
+sources: [src/devops/manager.ts, src/devops/topic-manager.ts, src/devops/scheduler.ts, src/devops/alert-outbox.ts, src/quotas/usage.ts, src/quotas/provider-quotas.ts, src/bot/commands/quotas.ts]
 ---
 
 # DevOps-панель, мониторинг квот и исследование моделей
@@ -34,6 +34,18 @@ sources: [src/devops/manager.ts, src/devops/topic-manager.ts, src/devops/schedul
   - Просмотр буфера вывода (`pty_read`);
   - Принудительное завершение зависшего процесса (`pty_kill`);
   - Перезапуск упавшей службы.
+
+## 2a. Доставка алертов watchdog из outbox (релиз v0.66.1)
+
+Бот читает JSONL-очередь `alert-outbox.jsonl`, которую пишет `opencode-devops watchdog-check --alert-sink telegram` (producer, релиз v0.7.3). Реализация: `src/devops/alert-outbox.ts`, подключение в `src/devops/scheduler.ts`.
+
+- Строка принимается только при ровно 8 ключах, `id` вида 64 hex, `created_at` в формате `Z`, `pid` 1..4194304 или `null`. `error_class` из списка: `gh_issue_comment_failed`, `gh_issue_create_failed`, `comment_limit_reached`, `watchdog_finding`.
+- Отправка только через `DevopsTopicManager.sendAlert`, прямых вызовов Telegram API нет.
+- Курсор по байтам. Курсор сдвигается только после успешной отправки (at-least-once). Отсутствующий курсор ставится в конец файла, история в Telegram не уходит. Повреждённый курсор переименовывается в `*.corrupt`.
+- Не больше 10 отправок за tick (`MAX_SENDS_PER_TICK`). Дедупликация по последним 200 `id`.
+- Сбой `tick` не блокирует `watchdogCheck` и наоборот.
+
+Что не подтверждено на живом стеке: systemd-таймер на момент 2026-12-04 запускает `watchdog-check` без `--alert-sink telegram`, поэтому строк в outbox пока нет. Подробно: `opencode-devops` → `wiki/docs/devops-alert-stack-2026-12.md`.
 
 ## 3. Мониторинг квот провайдеров (`/quotas`)
 
