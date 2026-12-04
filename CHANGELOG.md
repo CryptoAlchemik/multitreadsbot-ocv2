@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-04
+
+### Added
+
+- Operator resolution for unresolved final album groups (book-album-resolve); final album audio from recorded fileId or source-bitrate M4A; test isolation from host paths
+
+### Fixed
+
+- Album M4A written as a seekable file with faststart (fixes undecodable AAC); temp files stay out of tmpfs; final album classifies the Telegram send outcome and never resends an unknown group; invented ffmpeg timeout and size cap removed
+
 ## [0.66.1] - 2026-12-04
 
 Commits: `648e0aa`, `4f2ee2e`, `8540427`, `1cbe74d`, `df60782`, `ebd2f18`, `8c0a06a`, `df69303`, `bdd9423`, `803eb6a`
@@ -875,7 +885,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.66.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.67.0...HEAD
+[0.67.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.66.1...v0.67.0
 [0.66.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.66.0...v0.66.1
 [0.66.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.3...v0.66.0
 [0.65.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.2...v0.65.3
