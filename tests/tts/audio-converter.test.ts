@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -154,6 +155,29 @@ describe("convertAudio", () => {
     const args = vi.mocked(spawn).mock.calls[0][1] as string[];
     expect(args).toEqual(expect.arrayContaining(["-b:a", "24500"]));
     expect(args).not.toContain("128k");
+  });
+
+  it("writes album m4a to a seekable file with faststart and returns its bytes", async () => {
+    // Arrange
+    let outputPath = "";
+    vi.mocked(spawn).mockImplementation(((_command: string, args: string[]) => {
+      outputPath = args.at(-1) ?? "";
+      fs.writeFileSync(outputPath, "m4a-bytes");
+      return child as unknown as ReturnType<typeof spawn>;
+    }) as typeof spawn);
+    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "m4a", { audioBitrate: 24_500, seekableOutput: true });
+
+    // Act
+    await finishChild(child, { code: 0 });
+    const result = await pending;
+
+    // Assert
+    const args = vi.mocked(spawn).mock.calls[0][1] as string[];
+    expect(args).toEqual(expect.arrayContaining(["-movflags", "+faststart", "-b:a", "24500"]));
+    expect(args).not.toContain("frag_keyframe+empty_moov");
+    expect(args).not.toContain("pipe:1");
+    expect(result.buffer).toEqual(Buffer.from("m4a-bytes"));
+    expect(fs.existsSync(outputPath)).toBe(false);
   });
 
   it("converts to ogg with libopus", async () => {

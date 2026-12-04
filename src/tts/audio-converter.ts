@@ -1,4 +1,8 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { config, type TtsAudioFormat } from "../config.js";
 import { logger } from "../utils/logger.js";
 
@@ -64,6 +68,11 @@ if (config.tts.audioFormatInvalidValue) {
 export interface ConvertAudioOptions {
   /** Target AAC bitrate in bits per second; overrides the format default (m4a only). */
   readonly audioBitrate?: number;
+  /**
+   * Write m4a to a seekable temp file with +faststart instead of a pipe (m4a only).
+   * A pipe cannot be seeked, so long fragmented pipe output has a broken moof and decode errors.
+   */
+  readonly seekableOutput?: boolean;
 }
 
 export async function convertAudio(
@@ -80,14 +89,23 @@ export async function convertAudio(
 
   logger.debug(`[TTS] Converting audio: ${inputMime} -> ${targetFormat}, ${input.length} bytes`);
 
-  const bitrateArgs = options.audioBitrate !== undefined && targetFormat === "m4a"
-    ? ["-c:a", "aac", "-b:a", String(options.audioBitrate), "-movflags", "frag_keyframe+empty_moov", "-f", "mp4"]
+  const seekable = targetFormat === "m4a" && options.seekableOutput === true;
+  const outputArgs = targetFormat === "m4a" && (seekable || options.audioBitrate !== undefined)
+    ? m4aOutputArgs(options.audioBitrate === undefined ? "128k" : String(options.audioBitrate), seekable)
     : spec.args;
-  const buffer = await runFfmpeg(input, bitrateArgs);
+  const buffer = seekable ? await runFfmpegToFile(input, outputArgs) : await runFfmpeg(input, outputArgs);
+  if (buffer.length === 0) {
+    throw new Error("ffmpeg produced no output");
+  }
 
   logger.debug(`[TTS] Converted audio to ${targetFormat}: ${buffer.length} bytes`);
 
   return { buffer, filename: spec.filename, mimeType: spec.mimeType };
+}
+
+function m4aOutputArgs(bitrate: string, seekable: boolean): string[] {
+  const movflags = seekable ? "+faststart" : "frag_keyframe+empty_moov";
+  return ["-c:a", "aac", "-b:a", bitrate, "-movflags", movflags, "-f", "mp4"];
 }
 
 function normalizeMimeType(mimeType: string): string {
@@ -96,7 +114,17 @@ function normalizeMimeType(mimeType: string): string {
   return MIME_ALIASES[normalized] ?? normalized;
 }
 
-function runFfmpeg(input: Buffer, outputArgs: string[]): Promise<Buffer> {
+async function runFfmpegToFile(input: Buffer, outputArgs: string[]): Promise<Buffer> {
+  const outputPath = path.join(os.tmpdir(), `tts-m4a-${randomUUID()}.m4a`);
+  try {
+    await runFfmpeg(input, outputArgs, outputPath);
+    return await fs.readFile(outputPath);
+  } finally {
+    await fs.rm(outputPath, { force: true });
+  }
+}
+
+function runFfmpeg(input: Buffer, outputArgs: string[], outputPath = "pipe:1"): Promise<Buffer> {
   const args = [
     "-hide_banner",
     "-nostdin",
@@ -105,7 +133,7 @@ function runFfmpeg(input: Buffer, outputArgs: string[]): Promise<Buffer> {
     "-i",
     "pipe:0",
     ...outputArgs,
-    "pipe:1",
+    outputPath,
   ];
 
   return new Promise((resolve, reject) => {
@@ -145,8 +173,7 @@ function runFfmpeg(input: Buffer, outputArgs: string[]): Promise<Buffer> {
         return;
       }
 
-      const output = Buffer.concat(stdoutChunks);
-      finish(output.length === 0 ? new Error("ffmpeg produced no output") : output);
+      finish(Buffer.concat(stdoutChunks));
     });
 
     child.stdin.end(input);
