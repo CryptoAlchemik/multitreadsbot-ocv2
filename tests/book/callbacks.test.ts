@@ -6,6 +6,7 @@ import { mergeDeliveredBookAudio } from "../../src/book/telegram-audio-merge.js"
 import * as telegramAudioMerge from "../../src/book/telegram-audio-merge.js";
 import * as chapterDelivery from "../../src/book/chapter-delivery.js";
 import { t } from "../../src/i18n/index.js";
+import { logger } from "../../src/utils/logger.js";
 import fsSync from "node:fs";
 import path from "node:path";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../../src/tts/selection.js";
@@ -571,6 +572,46 @@ describe("book callbacks", () => {
     expect(getBook("b-retry-ambiguous")?.finalAlbumSentGroups).toEqual([0]);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
     vi.restoreAllMocks();
+  });
+
+  it("logs the start and accepted outcome of a final album retry", async () => {
+    const statePath = `${scratchDir()}/book-retry-log-state-${process.pid}.json`;
+    initBookProgressState(statePath);
+    saveBook({
+      id: "b-retry-log", chatId: 100, threadId: 200, userId: 42,
+      title: "My Book", format: "txt", sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" }],
+      nextChapterIndex: 1, awaitingContinue: true, status: "paused", autoContinue: false,
+      finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [0], updatedAt: Date.now(),
+    });
+    flushBookProgressState(true);
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+
+    await handleBookCallback(makeContext("book:b-retry-log:retry"));
+
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=retry start bookId=b-retry-log threadId=200 finalAlbumPhase=album_delivery_ambiguous"));
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=retry outcome=accepted bookId=b-retry-log"));
+    info.mockRestore();
+  });
+
+  it("logs the refusal reason when auto is pressed on an ambiguous final album", async () => {
+    const statePath = `${scratchDir()}/book-auto-log-state-${process.pid}.json`;
+    initBookProgressState(statePath);
+    saveBook({
+      id: "b-auto-log", chatId: 100, threadId: 200, userId: 42,
+      title: "My Book", format: "txt", sourcePath: "", voice: null,
+      chapters: [{ index: 0, title: "Chapter 1", charCount: 30, status: "done" }],
+      nextChapterIndex: 1, awaitingContinue: true, status: "paused", autoContinue: false,
+      finalAlbumPhase: "album_delivery_ambiguous", finalAlbumSentGroups: [0], updatedAt: Date.now(),
+    });
+    flushBookProgressState(true);
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+
+    await handleBookCallback(makeContext("book:b-auto-log:auto"));
+
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=auto start bookId=b-auto-log threadId=200 finalAlbumPhase=album_delivery_ambiguous"));
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("action=auto outcome=refused reason=album_delivery_ambiguous bookId=b-auto-log"));
+    info.mockRestore();
   });
 
   it("asks for confirmation before retrying an ambiguous chapter group", async () => {

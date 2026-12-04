@@ -427,7 +427,9 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "auto": {
+      logger.info(`[BookCallback] action=auto start bookId=${bookId} threadId=${book.threadId} finalAlbumPhase=${book.finalAlbumPhase ?? "none"}`);
       if (book.finalAlbumPhase === "album_delivery_ambiguous") {
+        logger.info(`[BookCallback] action=auto outcome=refused reason=album_delivery_ambiguous bookId=${bookId}`);
         await ctx.answerCallbackQuery({ text: t("book.status.album_checkpoint_ambiguous"), show_alert: true }).catch(() => {});
         break;
       }
@@ -439,9 +441,13 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       break;
     }
     case "retry": {
+      logger.info(`[BookCallback] action=retry start bookId=${bookId} threadId=${book.threadId} finalAlbumPhase=${book.finalAlbumPhase ?? "none"}`);
       if (book.finalAlbumPhase === "album_delivery_ambiguous") {
         const reservation = reserveBookFlow(bookId);
-        if (!reservation) break;
+        if (!reservation) {
+          logger.info(`[BookCallback] action=retry outcome=refused reason=flow_running bookId=${bookId}`);
+          break;
+        }
         book.finalAlbumPhase = "manual_album_retry_requested";
         saveBook(book);
         try {
@@ -453,6 +459,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
           book.autoContinue = false;
           saveBook(book);
           logger.error("[BookCallback] Could not persist explicit final album retry", error);
+          logger.info(`[BookCallback] action=retry outcome=failed reason=checkpoint_unpersisted bookId=${bookId}`);
           await ctx.answerCallbackQuery({ text: t("book.status.album_checkpoint_ambiguous"), show_alert: true }).catch(() => {});
           releaseBookFlowReservation(bookId, reservation);
           break;
@@ -477,6 +484,7 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
           releaseBookFlowReservation(bookId, reservation);
           break;
         }
+        logger.info(`[BookCallback] action=retry outcome=accepted bookId=${bookId}`);
         void runReservedBookFlow(ctx.api, bookId, reservation)
           .finally(() => releaseBookFlowReservation(bookId, reservation));
       } else if (book.translationEnabled && book.translatedChapters?.[book.nextChapterIndex]?.retryConfirmationRequired) {
