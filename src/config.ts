@@ -230,6 +230,8 @@ function resolveUploadStorage(value: string): {
 
 const uploadStorage = resolveUploadStorage(getEnvVar("TELEGRAM_UPLOAD_STORAGE", false));
 
+export const DEFAULT_MCP_DOWNLOAD_ROOT = "/var/opt/.mcp/mcp-telegram/downloads";
+
 export const config = {
   timezone: resolveTimezone(getEnvVar("TIMEZONE", false)),
   telegram: {
@@ -324,7 +326,7 @@ export const config = {
     directory: getEnvVar("TRANSCRIBE_DIRECTORY", false) || "/var/opt/opencode-scratch/transcribe",
     mcpTelegramUrl: getLocalHttpUrlEnvVar("MCP_TELEGRAM_URL", "http://127.0.0.1:8092/mcp"),
     mcpDownloadRoot: resolveMcpDownloadRoot(
-      process.env.MCP_TELEGRAM_DOWNLOAD_ROOT?.trim() || "/var/opt/.mcp/mcp-telegram/downloads",
+      process.env.MCP_TELEGRAM_DOWNLOAD_ROOT?.trim() || DEFAULT_MCP_DOWNLOAD_ROOT,
     ),
   },
   pdf: {
