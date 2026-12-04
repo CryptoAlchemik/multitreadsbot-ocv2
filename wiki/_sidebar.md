@@ -16,6 +16,7 @@
   - [DevOps и квоты](modules/devops-and-quotas.md)
   - [Аудио и транскрибация](modules/audio-and-transcription.md)
   - [Аудиокниги](modules/audiobook.md)
+  - [Числовые ограничения](modules/numeric-limits.md)
 - Журнал и источники
   - [Журнал изменений](log.md)
   - [Снимок источника](raw/SOURCE-SNAPSHOT.md)
