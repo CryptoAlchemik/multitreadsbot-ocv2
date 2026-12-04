@@ -243,56 +243,20 @@ describe("convertAudio", () => {
     await expect(pending).rejects.toThrow("ENOENT");
   });
 
-  it("kills ffmpeg and rejects when conversion exceeds the timeout", async () => {
+  it("runs ffmpeg to completion: no timer is armed and no timeout option is passed", async () => {
     // Arrange
-    vi.useFakeTimers();
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
     const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "mp3");
-    const assertion = expect(pending).rejects.toThrow("ffmpeg timed out after 60000ms");
 
     // Act
-    await vi.advanceTimersByTimeAsync(60_000);
+    await finishChild(child, { stdout: Buffer.from("mp3-bytes") });
+    await pending;
 
     // Assert
-    await assertion;
-    expect(child.kill).toHaveBeenCalledWith("SIGKILL");
-  });
-
-  it("settles once: a close after timeout is ignored and kills only once", async () => {
-    // Arrange
-    vi.useFakeTimers();
-    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "mp3");
-    const assertion = expect(pending).rejects.toThrow("ffmpeg timed out after 60000ms");
-    await vi.advanceTimersByTimeAsync(60_000);
-    await assertion;
-
-    // Act
-    child.stdout.end(Buffer.from("late-output"));
-    child.stderr.end();
-    child.emit("close", 0);
-    await vi.advanceTimersByTimeAsync(0);
-
-    // Assert
-    expect(child.kill).toHaveBeenCalledTimes(1);
-  });
-
-  it("logs and still rejects with the timeout when child.kill throws", async () => {
-    // Arrange
-    vi.useFakeTimers();
-    child.kill.mockImplementation(() => {
-      throw new Error("kill EPERM");
-    });
-    const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "mp3");
-    const assertion = expect(pending).rejects.toThrow("ffmpeg timed out after 60000ms");
-
-    // Act
-    await vi.advanceTimersByTimeAsync(60_000);
-
-    // Assert
-    await assertion;
-    expect(logger.debug).toHaveBeenCalledWith(
-      "[TTS] Failed to kill ffmpeg process",
-      expect.any(Error),
-    );
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
+    expect(vi.mocked(spawn).mock.calls[0][2]).toEqual({ stdio: ["pipe", "pipe", "pipe"] });
+    expect(child.kill).not.toHaveBeenCalled();
+    setTimeoutSpy.mockRestore();
   });
 
   it("suppresses EPIPE on stdin and reports the real exit code", async () => {
@@ -308,18 +272,17 @@ describe("convertAudio", () => {
     await expect(pending).rejects.toThrow("ffmpeg exited with code 1: Conversion failed");
   });
 
-  it("kills ffmpeg and rejects when stdout exceeds the size cap", async () => {
+  it("buffers large stdout without a size cap", async () => {
     // Arrange
+    const large = Buffer.alloc(52_428_801, 1);
     const pending = convertAudio(Buffer.from("wav"), WAV_MIME, "mp3");
-    const assertion = expect(pending).rejects.toThrow("ffmpeg output exceeded 52428800 bytes");
 
     // Act
-    child.stdout.write(Buffer.alloc(52_428_801));
-    await new Promise((resolve) => setImmediate(resolve));
+    await finishChild(child, { stdout: large });
+    const result = await pending;
 
     // Assert
-    await assertion;
-    expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+    expect(result.buffer.length).toBe(large.length);
   });
 
   it("normalizes input MIME parameters and case before the no-op check", async () => {
