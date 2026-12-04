@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.68.0] - 2026-12-04
 
+Commits: `eb442bd`, `34530f2`, `17f7235`
+
 ### Added
 
 - Admin can run all commands inside remote topics; General-only commands (/new, /remote_se, /whisper, /whisper_book, /whisper_model) run against the admin's origin General from a remote topic
