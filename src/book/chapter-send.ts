@@ -2,10 +2,12 @@ import { GrammyError, InlineKeyboard, InputFile, InputMediaBuilder, type Context
 import fs from "node:fs/promises";
 import path from "node:path";
 import { BOOK_CALLBACK_PREFIX, BOOK_AUDIO_SAMPLE_RATE } from "./types.js";
-import { getBookDataDir, type StoredBookState } from "./progress.js";
+import { type StoredBookState } from "./progress.js";
 import { BookSynthesisError } from "./synth-validate.js";
 import { AudioTooLargeError, concatWavToPcm, encodePcmToOgg } from "./audio-join.js";
-import { fullChapterOggPath, isValidOggAudio, pcmDurationSec } from "./chapter-audio.js";
+import { isValidOggAudio, pcmDurationSec } from "./chapter-audio.js";
+import { BookMergeError, getChapterAlbumMedia } from "./telegram-audio-merge.js";
+import type { TelegramAudioRecord } from "./telegram-audio-records.js";
 import {
   formatChapterAudioFileName,
   normalizeTitle,
@@ -123,23 +125,34 @@ function toFinalAlbumSendError(err: unknown): BookSynthesisError {
   return new BookSynthesisError("Telegram final album send failed", "TELEGRAM_SEND", undefined, err);
 }
 
+async function resolveFinalAlbumMedia(
+  book: StoredBookState,
+  chapter: { readonly index: number; readonly title: string },
+  records: ReadonlyMap<number, TelegramAudioRecord>,
+): Promise<string | InputFile> {
+  try {
+    return await getChapterAlbumMedia(book, chapter, records.get(chapter.index));
+  } catch (error) {
+    if (error instanceof BookMergeError && error.kind === "invalid") {
+      throw new BookSynthesisError(error.message, "INVALID_AUDIO", undefined, error);
+    }
+    throw error;
+  }
+}
+
 export async function sendFinalAlbumGroup(
   api: Context["api"],
   book: StoredBookState,
   chapters: readonly { readonly index: number; readonly title: string; readonly durationSec: number }[],
   groupIndex: number,
 ): Promise<void> {
+  const records = new Map((book.telegramChapterAudio ?? []).map((record) => [record.chapterIndex, record]));
   if (chapters.length === 1) {
     const [chapter] = chapters;
     if (!chapter) throw new BookSynthesisError("Final album chapter missing", "INVALID_AUDIO");
-    const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
-    if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Saved chapter OGG is invalid", "INVALID_AUDIO");
+    const media = await resolveFinalAlbumMedia(book, chapter, records);
     try {
-      await sendAudioFileWithRetry(api, book.chatId, new InputFile(ogg, formatChapterAudioFileName({
-        chapterNumber: chapter.index + 1,
-        chapterTitle: chapter.title,
-        bookTitle: book.title,
-      })), {
+      await sendAudioFileWithRetry(api, book.chatId, media, {
         message_thread_id: book.threadId,
         title: truncateCodePoints(normalizeTitle(chapter.title), 64),
         performer: truncateCodePoints(book.title, 64),
@@ -157,14 +170,7 @@ export async function sendFinalAlbumGroup(
   }
   const media = [];
   for (const [position, chapter] of chapters.entries()) {
-    const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
-    if (!(await isValidOggAudio(ogg))) throw new BookSynthesisError("Saved chapter OGG is invalid", "INVALID_AUDIO");
-    const fileName = formatChapterAudioFileName({
-      chapterNumber: chapter.index + 1,
-      chapterTitle: chapter.title,
-      bookTitle: book.title,
-    });
-    media.push(InputMediaBuilder.audio(new InputFile(ogg, fileName), {
+    media.push(InputMediaBuilder.audio(await resolveFinalAlbumMedia(book, chapter, records), {
       title: truncateCodePoints(normalizeTitle(chapter.title), 64),
       performer: truncateCodePoints(book.title, 64),
       ...(position === 0 ? { caption: t("book.album_caption", { title: book.title, part: groupIndex + 1 }) } : {}),

@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { GrammyError } from "grammy";
 import { t } from "../i18n/index.js";
 import { flushBookProgressState, getBookDataDir, saveBook, updateBookState, type StoredBookState } from "./progress.js";
-import { validateTelegramAudioRecords } from "./telegram-audio-records.js";
+import { validateTelegramAudioRecords, type TelegramAudioRecord } from "./telegram-audio-records.js";
 import { buildAlbumBatches } from "./final-album.js";
 import { formatChapterAudioFileName, truncateCodePoints } from "./text-utils.js";
 import { logger } from "../utils/logger.js";
@@ -40,9 +40,11 @@ async function buildMediaGroup(
   }));
 }
 
+type AlbumChapter = Pick<StoredBookState["chapters"][number], "index" | "title">;
+
 async function getAlbumMedia(
   book: StoredBookState,
-  chapter: StoredBookState["chapters"][number],
+  chapter: AlbumChapter,
   record: NonNullable<ReturnType<typeof validateTelegramAudioRecords>>[number],
 ): Promise<string | InputFile> {
   if (record.fileId) return record.fileId;
@@ -56,6 +58,23 @@ async function getAlbumMedia(
   }
   if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for delivered chapter ${chapter.index + 1} is invalid`);
   return uploadAlbumAudio(book, chapter, ogg);
+}
+
+export async function getChapterAlbumMedia(
+  book: StoredBookState,
+  chapter: AlbumChapter,
+  record: TelegramAudioRecord | undefined,
+): Promise<string | InputFile> {
+  if (record) return getAlbumMedia(book, chapter, record);
+  try {
+    const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
+    if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for chapter ${chapter.index + 1} is invalid`);
+    return await uploadAlbumAudio(book, chapter, ogg);
+  } catch (error) {
+    const storedFileId = book.telegramChapterAudioState?.[chapter.index]?.fileId;
+    if (storedFileId) return storedFileId;
+    throw error;
+  }
 }
 
 async function probeSourceBitrate(ogg: Buffer, bookId: string): Promise<number> {
@@ -77,7 +96,7 @@ async function probeSourceBitrate(ogg: Buffer, bookId: string): Promise<number> 
 
 async function uploadAlbumAudio(
   book: StoredBookState,
-  chapter: StoredBookState["chapters"][number],
+  chapter: AlbumChapter,
   ogg: Buffer,
 ): Promise<InputFile> {
   const converted = await convertAudio(ogg, "audio/ogg", "m4a", {
@@ -403,21 +422,7 @@ export async function backfillCompletedBookAlbums(
     let sent: readonly { message_id: number; media_group_id?: string }[] = [];
     try {
       const items = await Promise.all(batch.map(async (chapter, position) => {
-        const record = records.get(chapter.index);
-        let media: string | InputFile;
-        if (record) {
-          media = await getAlbumMedia(book, chapter, record);
-        } else {
-          try {
-            const ogg = await fs.readFile(fullChapterOggPath(getBookDataDir(book.id), chapter.index));
-            if (!(await isValidOggAudio(ogg))) throw new BookMergeError("invalid", `Saved OGG for chapter ${chapter.index + 1} is invalid`);
-            media = await uploadAlbumAudio(book, chapter, ogg);
-          } catch (error) {
-            const storedFileId = book.telegramChapterAudioState?.[chapter.index]?.fileId;
-            if (storedFileId) media = storedFileId;
-            else throw error;
-          }
-        }
+        const media = await getChapterAlbumMedia(book, chapter, records.get(chapter.index));
         return InputMediaBuilder.audio(media, {
           title: truncateCodePoints(chapter.title, 64),
           performer: truncateCodePoints(book.title, 64),
