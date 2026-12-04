@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-04
+
+### Changed
+
+- /sessions in General lists the selected project's sessions again; period buttons remain
+
 ## [0.65.3] - 2026-12-04
 
 Commits: `6857710`, `ddd99fc`
@@ -859,7 +865,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.3...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.66.0...HEAD
+[0.66.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.3...v0.66.0
 [0.65.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.2...v0.65.3
 [0.65.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.1...v0.65.2
 [0.65.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.65.0...v0.65.1
