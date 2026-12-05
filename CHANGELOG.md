@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.68.2] - 2026-12-05
 
+Commits: `e22d0bc`, `3fb400f`
+
 ### Fixed
 
 - Book state written by the CLI (album resolution) is no longer reverted by the running bot
