@@ -37,6 +37,43 @@ const safetyCheckpointSnapshots = new Map<string, Map<SafetyCheckpoint, {
 }>>();
 const failedFinalAlbumSafetyCheckpoints = new Set<string>();
 
+type AlbumFields = Pick<StoredBookState, "finalAlbumPhase" | "finalAlbumRejectedGroup" | "finalAlbumSentGroups" | "finalAlbumUnknownGroup">;
+const albumFieldsLastPersisted = new Map<string, AlbumFields>();
+
+function albumFieldsOf(book: StoredBookState): AlbumFields {
+  return {
+    finalAlbumPhase: book.finalAlbumPhase,
+    finalAlbumRejectedGroup: book.finalAlbumRejectedGroup,
+    finalAlbumSentGroups: book.finalAlbumSentGroups,
+    finalAlbumUnknownGroup: book.finalAlbumUnknownGroup,
+  };
+}
+
+function rememberAlbumFieldsLastPersisted(): void {
+  albumFieldsLastPersisted.clear();
+  for (const [bookId, book] of booksById) albumFieldsLastPersisted.set(bookId, albumFieldsOf(book));
+}
+
+/** Album resolution is written by the CLI (book-album-resolve) into the same file; adopt it instead of overwriting. */
+function adoptAlbumFieldsChangedOnDisk(): void {
+  if (!storagePath) return;
+  let disk: Partial<PersistedState>;
+  try {
+    disk = JSON.parse(fs.readFileSync(storagePath, "utf8")) as Partial<PersistedState>;
+  } catch {
+    return;
+  }
+  for (const [bookId, diskBook] of Object.entries(disk.books ?? {})) {
+    const memoryBook = booksById.get(bookId);
+    const lastPersisted = albumFieldsLastPersisted.get(bookId);
+    if (!memoryBook || !lastPersisted) continue;
+    const diskFields = albumFieldsOf(diskBook);
+    if (JSON.stringify(diskFields) === JSON.stringify(lastPersisted)) continue;
+    Object.assign(memoryBook, diskFields);
+    logger.info(`[BookProgress] Adopted album state written to disk for book ${bookId}`);
+  }
+}
+
 function rememberFailedSafetyCheckpoints(
   books: ReadonlyMap<string, StoredBookState> = booksById,
 ): void {
@@ -137,6 +174,7 @@ function writeStateNow(critical = false): Map<string, StoredBookState> | false {
     return false;
   }
 
+  adoptAlbumFieldsChangedOnDisk();
   const snapshot = preserveFailedSafetyCheckpoints(booksById);
   const state: PersistedState = { books: Object.fromEntries(snapshot) };
   const tmpPath = `${storagePath}.tmp`;
@@ -145,6 +183,7 @@ function writeStateNow(critical = false): Map<string, StoredBookState> | false {
     fs.mkdirSync(path.dirname(storagePath), { recursive: true });
     fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
     fs.renameSync(tmpPath, storagePath);
+    rememberAlbumFieldsLastPersisted();
     return snapshot;
   } catch (error) {
     if (critical)
@@ -213,6 +252,7 @@ export function initBookProgressState(filePath: string): void {
     failedSafetyCheckpoints.clear();
     safetyCheckpointSnapshots.clear();
   failedFinalAlbumSafetyCheckpoints.clear();
+  albumFieldsLastPersisted.clear();
 
   try {
     const raw = fs.readFileSync(filePath, "utf8");
@@ -226,6 +266,7 @@ export function initBookProgressState(filePath: string): void {
       }
     }
     logger.info(`[BookProgress] Loaded ${booksById.size} book states from ${filePath}`);
+    rememberAlbumFieldsLastPersisted();
     cleanupStaleBooks();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -310,6 +351,7 @@ export function cancelScheduledBookProgressWrite(): void {
 export function resetBookProgressState(): void {
   booksById.clear();
   booksByThread.clear();
+  albumFieldsLastPersisted.clear();
   storagePath = null;
   failedSafetyCheckpoints.clear();
   safetyCheckpointSnapshots.clear();
