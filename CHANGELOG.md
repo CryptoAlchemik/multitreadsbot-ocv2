@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.69.3] - 2026-12-08
 
+Commits: `49a5e76`, `7c47110`, `f035a47`
+
 ### Fixed
 
 - Pending question forms are persisted and restored after a bot restart instead of being published again as a new message.
