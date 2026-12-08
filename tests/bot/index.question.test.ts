@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { Update, UserFromGetMe } from "grammy/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { questionManager } from "../../src/question/manager.js";
@@ -181,6 +184,41 @@ describe("bot question wiring", () => {
       await presentQuestion("session-1", COUNT_FORM, "form-twice");
 
       expect(mocked.showCurrentQuestion).toHaveBeenCalledTimes(1);
+    });
+
+    it("re-attaches a form stored before restart instead of posting it again", async () => {
+      mocked.getSessionRouteTarget.mockReturnValue(target);
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "question-index-restart-"));
+      const file = path.join(dir, "question-forms.json");
+      const { initQuestionFormStore, resetQuestionFormStore, saveQuestionForm } = await import(
+        "../../src/question/form-store.js"
+      );
+      try {
+        initQuestionFormStore(file);
+        questionManager.startQuestions(COUNT_FORM, "form-restart", SCOPE_KEY, { serverId: "default", sessionId: "session-1" });
+        questionManager.setActiveMessageId(500, SCOPE_KEY);
+        saveQuestionForm(SCOPE_KEY);
+        questionManager.clear(SCOPE_KEY);
+        resetQuestionFormStore();
+        initQuestionFormStore(file);
+
+        const telegramCalls: Array<{ method: string; payload: unknown }> = [];
+        const bot = await createTestBot();
+        bot.api.config.use(async (_prev, method, payload) => {
+          telegramCalls.push({ method, payload });
+          return { ok: true, result: method === "sendMessage" ? { message_id: 999 } : true } as never;
+        });
+        const { presentQuestion } = await import("../../src/bot/index.js");
+
+        await presentQuestion("session-1", COUNT_FORM, "form-restart");
+
+        expect(telegramCalls.filter((call) => call.method === "sendMessage")).toHaveLength(0);
+        expect(telegramCalls.filter((call) => call.method === "editMessageText")).toHaveLength(1);
+        expect(questionManager.getActiveMessageId(SCOPE_KEY)).toBe(500);
+      } finally {
+        resetQuestionFormStore();
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     it("skips a form that was cancelled before it was created", async () => {
