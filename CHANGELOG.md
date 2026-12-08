@@ -9,6 +9,10 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `/new` in General refuses to create a topic when the created session directory differs from the General project, and rolls back the topic if the stored topic project, binding and session directory disagree
+
 ## [0.68.3] - 2026-12-08
 
 Commits: `186d342`, `843ff69`, `6ecd453`
