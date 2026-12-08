@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.69.3] - 2026-12-08
+
+### Fixed
+
+- Pending question forms are persisted and restored after a bot restart instead of being published again as a new message.
+
 ## [0.69.2] - 2026-12-08
 
 Commits: `1e54aed`, `e32fac6`
@@ -954,7 +960,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.3...HEAD
+[0.69.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.2...v0.69.3
 [0.69.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.1...v0.69.2
 [0.69.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.0...v0.69.1
 [0.69.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.68.3...v0.69.0
