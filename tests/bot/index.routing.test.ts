@@ -207,6 +207,7 @@ type ScopeFixture = {
   readonly threadId: number | undefined;
   readonly projectConfigured: boolean;
   readonly topicBound: boolean;
+  readonly replies: boolean;
 };
 
 const MESSAGE_KINDS: readonly MessageKind[] = ["text", "voice", "audio", "photo", "document"];
@@ -216,18 +217,21 @@ const IGNORED_SCOPES: readonly ScopeFixture[] = [
     threadId: undefined,
     projectConfigured: false,
     topicBound: false,
+    replies: false,
   },
   {
     name: "an unbound group topic",
     threadId: 42,
     projectConfigured: true,
     topicBound: false,
+    replies: true,
   },
   {
     name: "a configured General prompt lane",
     threadId: 1,
     projectConfigured: true,
     topicBound: false,
+    replies: false,
   },
 ];
 
@@ -351,12 +355,21 @@ describe("bot prompt routing", () => {
           scope.topicBound ? { scopeKey: "-100222:42" } : undefined,
         );
         const bot = await createTestBot();
+        const sent: unknown[] = [];
+        bot.api.config.use(async (_prev, method, payload) => {
+          if (method === "sendMessage") {
+            sent.push(payload);
+            return { ok: true, result: { message_id: 1 } } as never;
+          }
+          return { ok: true, result: true } as never;
+        });
 
         // When
         await bot.handleUpdate(createMessageUpdate(kind, scope.threadId));
 
         // Then
         expectNoPromptHandlerWasCalled();
+        expect(sent).toHaveLength(scope.replies ? 1 : 0);
       });
     }
   }
