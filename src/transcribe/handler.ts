@@ -306,7 +306,10 @@ export async function handleTranscribeMedia(
     if (transcriptionComplete) throw err;
     if (err instanceof SttModelNotInstalledError) {
       logger.warn(`[Transcribe] STT model not installed: ${err.model}`);
-      const message = t("stt.model.not_installed_for_transcribe");
+      const message = t("stt.model.not_installed_for_transcribe", {
+        model: err.model,
+        installed: err.installed?.join(", ") || t("stt.model.installed_unknown"),
+      });
       if (statusMessage && ctx.chat) {
         try {
           await ctx.api.editMessageText(ctx.chat.id, statusMessage.message_id, message);

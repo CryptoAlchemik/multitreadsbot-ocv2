@@ -61,6 +61,7 @@ import {
   isSttConfigured,
   transcribeAudio,
 } from "../../src/stt/client.js";
+import { logger } from "../../src/utils/logger.js";
 
 describe("computeSttTimeoutMs", () => {
   it("scales with duration: duration * 2 + 30 seconds", () => {
@@ -271,6 +272,94 @@ describe("transcribeAudio", () => {
 
     expect(error).not.toBeInstanceOf(SttModelNotInstalledError);
     expect((error as Error).message).toBe("STT API returned HTTP 409: conflict");
+  });
+
+  describe("model_not_installed fallback", () => {
+    function mockSttService(options: {
+      models: () => Response;
+      transcription: (model: string) => Response;
+    }): string[] {
+      const requestedModels: string[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/models")) {
+          return options.models();
+        }
+        const model = String((init?.body as FormData).get("model"));
+        requestedModels.push(model);
+        return options.transcription(model);
+      });
+      return requestedModels;
+    }
+
+    const modelList = (installed: Record<string, boolean>) => () =>
+      Response.json({
+        data: Object.entries(installed).map(([id, isInstalled]) => ({
+          id,
+          installed: isInstalled,
+          downloading: false,
+          download_error: null,
+        })),
+        capabilities: { download: true, prewarm: false },
+      });
+
+    const notInstalled = (model: string) =>
+      Response.json({ detail: `model_not_installed: ${model}` }, { status: 409 });
+
+    it("retries once with the first installed model in /v1/models order and warns", async () => {
+      const requested = mockSttService({
+        models: modelList({ small: false, medium: true, "large-v3-turbo": true }),
+        transcription: (model) =>
+          model === "small" ? notInstalled(model) : Response.json({ text: "Привет" }),
+      });
+
+      const result = await transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga");
+
+      expect(result).toEqual({ text: "Привет" });
+      expect(requested).toEqual(["small", "medium"]);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("medium"));
+    });
+
+    it("throws the not-installed error with the requested model and no installed models", async () => {
+      const requested = mockSttService({
+        models: modelList({ small: false, medium: false }),
+        transcription: notInstalled,
+      });
+
+      const error = await transcribeError();
+
+      expect(error).toBeInstanceOf(SttModelNotInstalledError);
+      expect((error as SttModelNotInstalledError).model).toBe("small");
+      expect((error as SttModelNotInstalledError).installed).toEqual([]);
+      expect(requested).toEqual(["small"]);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("requested=small"));
+    });
+
+    it("throws the not-installed error with unknown installed models when /v1/models fails", async () => {
+      const requested = mockSttService({
+        models: () => new Response("down", { status: 500 }),
+        transcription: notInstalled,
+      });
+
+      const error = await transcribeError();
+
+      expect(error).toBeInstanceOf(SttModelNotInstalledError);
+      expect((error as SttModelNotInstalledError).installed).toBeNull();
+      expect(requested).toEqual(["small"]);
+    });
+
+    it("retries at most once even when the fallback model is also not installed", async () => {
+      const requested = mockSttService({
+        models: modelList({ small: false, medium: true }),
+        transcription: notInstalled,
+      });
+
+      const error = await transcribeError();
+
+      expect(error).toBeInstanceOf(SttModelNotInstalledError);
+      expect((error as SttModelNotInstalledError).model).toBe("small");
+      expect((error as SttModelNotInstalledError).installed).toEqual(["medium"]);
+      expect(requested).toEqual(["small", "medium"]);
+    });
   });
 
   it("throws when response has no text field", async () => {
