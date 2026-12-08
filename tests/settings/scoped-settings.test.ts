@@ -57,6 +57,25 @@ describe("project tags", () => {
   });
 });
 
+describe("General project changes do not rewrite existing topics", () => {
+  beforeEach(() => {
+    __resetSettingsForTests();
+  });
+
+  it("keeps a created topic project when General selects another project", () => {
+    setCurrentProject({ id: "cli", worktree: "/var/opt/cli-tg", serverId: "local-v2" }, "chat:-100");
+    setCurrentProject({ id: "cli", worktree: "/var/opt/cli-tg", serverId: "local-v2" }, "-100:24831");
+
+    setCurrentProject(
+      { id: "wt", worktree: "/var/opt/multitreadsbot-ocv2-wt", serverId: "local-v2" },
+      "chat:-100",
+    );
+
+    expect(getCurrentProject("chat:-100")?.worktree).toBe("/var/opt/multitreadsbot-ocv2-wt");
+    expect(getCurrentProject("-100:24831")?.worktree).toBe("/var/opt/cli-tg");
+  });
+});
+
 describe("settings scoped values", () => {
   beforeEach(() => {
     __resetSettingsForTests();
