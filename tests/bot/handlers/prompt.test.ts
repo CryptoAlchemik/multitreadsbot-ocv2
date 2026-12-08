@@ -883,6 +883,68 @@ describe("bot/handlers/prompt", () => {
     expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
   });
 
+  it("pins the accepted prompt message silently without unpinning earlier prompts", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const ctx = createContext();
+    ctx.message!.message_id = 777;
+    const bot = {
+      api: {
+        sendMessage: vi.fn().mockResolvedValue(undefined),
+        pinChatMessage: vi.fn().mockResolvedValue(true),
+        unpinChatMessage: vi.fn().mockResolvedValue(true),
+      },
+    } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(mocked.sessionPromptMock).toHaveBeenCalledTimes(1);
+    expect(bot.api.pinChatMessage).toHaveBeenCalledTimes(1);
+    expect(bot.api.pinChatMessage).toHaveBeenCalledWith(-100123, 777, { disable_notification: true });
+    expect(bot.api.unpinChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not pin a prompt that OpenCode failed to accept", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionPromptMock.mockRejectedValueOnce(new Error("submit failed"));
+    const ctx = createContext();
+    ctx.message!.message_id = 777;
+    const bot = {
+      api: {
+        sendMessage: vi.fn().mockResolvedValue(undefined),
+        pinChatMessage: vi.fn().mockResolvedValue(true),
+      },
+    } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(bot.api.pinChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps the prompt flow successful when pinning fails", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const ctx = createContext();
+    ctx.message!.message_id = 777;
+    const bot = {
+      api: {
+        sendMessage: vi.fn().mockResolvedValue(undefined),
+        pinChatMessage: vi.fn().mockRejectedValue(new Error("not enough rights")),
+      },
+    } as unknown as Bot<Context>;
+
+    const dispatched = await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(dispatched).toBe(true);
+    expect(mocked.sessionPromptMock).toHaveBeenCalledTimes(1);
+    expect(bot.api.sendMessage).not.toHaveBeenCalledWith(
+      -100123,
+      t("bot.prompt_send_error"),
+      expect.anything(),
+    );
+  });
+
   it("uses TTS response mode by default when the scope setting is enabled", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.isTtsEnabledMock.mockReturnValue(true);
