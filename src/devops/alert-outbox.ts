@@ -17,7 +17,6 @@ import { t } from "../i18n/index.js";
 
 export const DEFAULT_ALERT_OUTBOX_PATH = "/var/opt/opencode-devops/state/alert-outbox.jsonl";
 const MAX_RECENT_IDS = 200;
-const MAX_SENDS_PER_TICK = 10;
 const EVENT_KEYS = [
   "id",
   "created_at",
@@ -186,7 +185,6 @@ export class AlertOutboxConsumer {
     }
     let offset = cursor.offset;
     let deliveredIds = [...cursor.deliveredIds];
-    let sends = 0;
     for (let lineEnd = content.indexOf(10, offset); lineEnd !== -1; lineEnd = content.indexOf(10, offset)) {
       const line = content.subarray(offset, lineEnd).toString("utf8");
       let raw: unknown;
@@ -205,11 +203,9 @@ export class AlertOutboxConsumer {
       } else if (!deliveredIds.includes(event.id)) {
         await this.topicManager.sendAlert(renderAlert(event));
         deliveredIds = [...deliveredIds, event.id].slice(-MAX_RECENT_IDS);
-        sends += 1;
       }
       offset = lineEnd + 1;
       await writeCursor(this.cursorPath, { offset, deliveredIds });
-      if (sends >= MAX_SENDS_PER_TICK) break;
     }
   }
 }

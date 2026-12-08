@@ -219,7 +219,7 @@ describe("AlertOutboxConsumer", () => {
     expect(sendAlert).toHaveBeenCalledTimes(1);
   });
 
-  it("sends at most 10 alerts per tick and delivers the rest on the next tick", async () => {
+  it("delivers every pending alert in one tick", async () => {
     const { consumer, outboxPath, sendAlert } = await setup();
     const events = Array.from({ length: 12 }, (_, index) => ({
       ...event,
@@ -228,10 +228,23 @@ describe("AlertOutboxConsumer", () => {
     await writeFile(outboxPath, `${events.map((item) => JSON.stringify(item)).join("\n")}\n`);
 
     await consumer.tick();
-    expect(sendAlert).toHaveBeenCalledTimes(10);
-
-    await consumer.tick();
     expect(sendAlert).toHaveBeenCalledTimes(12);
+  });
+
+  it("stops on a failed send and retries the same row on the next tick", async () => {
+    const { consumer, outboxPath, sendAlert } = await setup();
+    const events = Array.from({ length: 3 }, (_, index) => ({
+      ...event,
+      id: index.toString(16).padStart(64, "0"),
+    }));
+    await writeFile(outboxPath, `${events.map((item) => JSON.stringify(item)).join("\n")}\n`);
+    sendAlert.mockRejectedValueOnce(new Error("Too Many Requests"));
+
+    await expect(consumer.tick()).rejects.toThrow("Too Many Requests");
+    await consumer.tick();
+
+    expect(sendAlert).toHaveBeenCalledTimes(4);
+    expect(sendAlert.mock.calls[1]?.[0]).toBe(sendAlert.mock.calls[0]?.[0]);
   });
 
   it("renders a hyphen placeholder when pid is null", async () => {
