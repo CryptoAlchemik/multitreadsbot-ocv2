@@ -78,6 +78,20 @@ describe("bot unconfigured forum chats", () => {
     expect(__testing.isGroupGeneralControlScope(ctx)).toBe(false);
   });
 
+  it("tells the user an unbound topic is not linked instead of staying silent", async () => {
+    const reply = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -1003449530108, type: "supergroup", is_forum: true },
+      message: { text: "hello", message_thread_id: 1718, is_topic_message: true },
+      reply,
+    } as unknown as Context;
+    const { __testing } = await import("../../src/bot/index.js");
+
+    await __testing.replyTopicUnbound(ctx);
+
+    expect(reply).toHaveBeenCalledWith(expect.stringContaining("not linked"), expect.objectContaining({ message_thread_id: 1718 }));
+  });
+
   it("keeps bound session topics eligible for prompt handling", async () => {
     mocked.getCurrentProject.mockReturnValue({
       id: "project-id",

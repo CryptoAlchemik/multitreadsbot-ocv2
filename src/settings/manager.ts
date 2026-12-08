@@ -1228,7 +1228,7 @@ function sanitizeDeliveryOrigins(value: unknown): DeliveryOrigin[] | undefined {
 }
 
 function isValidTelegramChatId(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value !== 0 && Math.abs(value) <= 1_000_000_000_000;
+  return typeof value === "number" && Number.isSafeInteger(value) && value !== 0;
 }
 
 function isValidTelegramMessageId(value: unknown): value is number {

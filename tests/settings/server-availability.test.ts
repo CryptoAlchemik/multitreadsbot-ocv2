@@ -410,6 +410,13 @@ describe("settings server availability", () => {
     await expect(persistAssistantChunkMessage("staging", "invalid", "assistant-invalid", 0, 0)).rejects.toThrow();
   });
 
+  it("accepts Telegram supergroup chat IDs of any safe integer magnitude", async () => {
+    await persistDeliveryOrigin({ serverId: "staging", sessionId: "supergroup", chatId: -1003342910268, threadId: 24831 });
+    await __waitForSettingsWritesForTests();
+
+    expect(getDeliveryOrigin("staging", "supergroup")?.chatId).toBe(-1003342910268);
+  });
+
   it("sanitizes non-integer and out-of-range persisted identifiers", async () => {
     const settingsPath = path.join(tempHome, "settings.json");
     await writeFile(settingsPath, JSON.stringify({
