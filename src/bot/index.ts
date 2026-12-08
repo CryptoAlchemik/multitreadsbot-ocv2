@@ -241,7 +241,7 @@ import {
 } from "../topic/manager.js";
 import { BOT_COMMAND, DM_ALLOWED_COMMANDS } from "./commands/constants.js";
 import { INTERACTION_CLEAR_REASON } from "../interaction/constants.js";
-import { CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
+import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
 import { TELEGRAM_CHAT_ACTION } from "./telegram-constants.js";
 import { syncTopicTitleForSession } from "../topic/title-sync.js";
 import { sendTtsResponseForSession } from "./utils/send-tts-response.js";
@@ -854,6 +854,10 @@ function isUnboundGroupTopicScope(ctx: Context): boolean {
   );
 }
 
+async function replyTopicUnbound(ctx: Context): Promise<void> {
+  await ctx.reply(t(BOT_I18N_KEY.TOPIC_UNBOUND), getThreadSendOptions(getScopeFromContext(ctx)?.threadId ?? null));
+}
+
 function shouldSilentlyIgnoreGroupGeneralPrompt(ctx: Context): boolean {
   return isGroupGeneralControlScope(ctx);
 }
@@ -870,6 +874,7 @@ export const __testing = {
   isGroupGeneralControlScope,
   isUnboundGroupTopicScope,
   isUnconfiguredGroupScope,
+  replyTopicUnbound,
   shouldSilentlyIgnoreGroupGeneralPrompt,
 };
 
@@ -2639,6 +2644,7 @@ export function createBot(): Bot<Context> {
     }
 
     if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
@@ -2683,6 +2689,7 @@ export function createBot(): Bot<Context> {
     }
 
     if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
@@ -2717,6 +2724,7 @@ export function createBot(): Bot<Context> {
     }
 
     if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
@@ -2750,6 +2758,7 @@ export function createBot(): Bot<Context> {
     }
 
     if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
@@ -2841,6 +2850,7 @@ export function createBot(): Bot<Context> {
     }
 
     if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
@@ -2942,6 +2952,7 @@ export function createBot(): Bot<Context> {
 
     if (isUnboundGroupTopicScope(ctx)) {
       logger.info(`[Bot] Ignoring prompt: topic has no session binding, scope=${scopeKey}`);
+      await replyTopicUnbound(ctx);
       return;
     }
 
