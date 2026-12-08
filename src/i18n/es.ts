@@ -763,7 +763,8 @@ export const es: I18nDictionary = {
     "🎤 El servicio de voz a texto ya no lista <b>{model}</b>. Revisa el servicio.",
   "stt.model.download_running": "Ya hay una descarga de este modelo en curso.",
   "stt.model.not_installed_for_transcribe":
-    "🔴 El modelo de voz a texto no está instalado en el servicio. Abre /whisper_model para descargarlo.",
+    "🔴 El modelo de voz a texto {model} no está instalado en el servicio. Instalados: {installed}. Abre /whisper_model para descargarlo.",
+  "stt.model.installed_unknown": "desconocido (el servicio no lo informó)",
   "stt.model.idle_invalid": "🔴 Envía un número entero de minutos entre 0 y 1000.",
   "stt.model.busy": "Otra interacción está activa en este chat. Termínala o espera a que caduque y ejecuta /whisper_model de nuevo.",
   "stt.model.values": "{model}, precarga {prewarm}, inactividad {idle} min",

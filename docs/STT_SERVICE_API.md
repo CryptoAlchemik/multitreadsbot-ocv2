@@ -62,8 +62,16 @@ explicit approval. The bot adapter returns `apply_unavailable` and never calls t
 ### Transcription on a model that is not installed
 
 `POST /v1/audio/transcriptions` returns `409` with `{"detail": "model_not_installed: <id>"}` when
-the requested model is not in the local cache. The bot throws `SttModelNotInstalledError` and tells
-the user to run `/whisper_model` to download it. Any other `409` stays a plain HTTP error.
+the requested model is not in the local cache. The bot logs the requested model and then:
+
+1. Reads `GET /v1/models`. If a model is installed, it retries the transcription exactly once with
+   the first installed model in the response order and logs a `WARN`. The configured setting is not
+   changed.
+2. Otherwise, or if the status request fails, it throws `SttModelNotInstalledError` with the
+   requested model and the installed models (`null` when unknown). The user sees the requested
+   model, the installed models, and a hint to run `/whisper_model`.
+
+Any other `409` stays a plain HTTP error.
 
 ### `GET /health`
 

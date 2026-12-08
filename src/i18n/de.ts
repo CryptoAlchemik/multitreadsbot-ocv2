@@ -767,7 +767,8 @@ export const de: I18nDictionary = {
     "🎤 Der Spracherkennungsdienst führt <b>{model}</b> nicht mehr. Prüfe den Dienst.",
   "stt.model.download_running": "Ein Download dieses Modells läuft bereits.",
   "stt.model.not_installed_for_transcribe":
-    "🔴 Das Spracherkennungsmodell ist auf dem Dienst nicht installiert. Öffne /whisper_model, um es herunterzuladen.",
+    "🔴 Das Spracherkennungsmodell {model} ist auf dem Dienst nicht installiert. Installiert: {installed}. Öffne /whisper_model, um es herunterzuladen.",
+  "stt.model.installed_unknown": "unbekannt (der Dienst hat sie nicht gemeldet)",
   "stt.model.idle_invalid": "🔴 Sende eine ganze Zahl von Minuten zwischen 0 und 1000.",
   "stt.model.busy": "In diesem Chat läuft bereits eine andere Interaktion. Schließe sie ab oder warte, bis sie abläuft, und führe dann /whisper_model erneut aus.",
   "stt.model.values": "{model}, Vorladen {prewarm}, Leerlauf {idle} Min.",

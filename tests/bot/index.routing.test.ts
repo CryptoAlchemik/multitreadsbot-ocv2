@@ -227,6 +227,13 @@ const IGNORED_SCOPES: readonly ScopeFixture[] = [
     replies: true,
   },
   {
+    name: "an unbound group topic in an unconfigured chat",
+    threadId: 42,
+    projectConfigured: false,
+    topicBound: false,
+    replies: true,
+  },
+  {
     name: "a configured General prompt lane",
     threadId: 1,
     projectConfigured: true,
