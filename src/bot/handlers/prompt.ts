@@ -372,6 +372,25 @@ async function runBeforeDispatch(request: QueuedPromptRequest): Promise<void> {
   }
 }
 
+async function pinPromptMessage(bot: Bot<Context>, request: QueuedPromptRequest): Promise<void> {
+  if (request.originMessageId === undefined) {
+    return;
+  }
+
+  try {
+    await bot.api.pinChatMessage(request.chatId, request.originMessageId, {
+      disable_notification: true,
+    });
+  } catch (error) {
+    logger.warn("[Bot] Failed to pin prompt message", {
+      sessionId: request.sessionId,
+      chatId: request.chatId,
+      messageId: request.originMessageId,
+      error,
+    });
+  }
+}
+
 function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): void {
   setActivePromptResponseMode(request.sessionRoute, request.responseMode);
   if (request.actorId) {
@@ -431,7 +450,9 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
         updateId: request.updateId, messageId: request.originMessageId,
       });
       startAssistantRun(request.sessionRoute, { agent, model });
-      return client.session.prompt(promptInput);
+      const response = await client.session.prompt(promptInput);
+      await pinPromptMessage(bot, request);
+      return response;
     },
     onSuccess: () => {
       logger.info("[Bot] session.prompt accepted");
