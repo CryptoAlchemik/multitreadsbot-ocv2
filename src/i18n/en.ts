@@ -1018,7 +1018,8 @@ export const en = {
     "🎤 The speech service no longer lists <b>{model}</b>. Check the service.",
   "stt.model.download_running": "A download of this model is already running.",
   "stt.model.not_installed_for_transcribe":
-    "🔴 The speech model is not installed on the service. Open /whisper_model to download it.",
+    "🔴 The speech model {model} is not installed on the service. Installed: {installed}. Open /whisper_model to download it.",
+  "stt.model.installed_unknown": "unknown (the service did not report them)",
   "stt.model.idle_invalid": "🔴 Send a whole number of minutes from 0 to 1000.",
   "stt.model.busy": "Another interaction is active in this chat. Finish it or wait for it to expire, then run /whisper_model again.",
   "stt.model.values": "{model}, prewarm {prewarm}, idle {idle} min",

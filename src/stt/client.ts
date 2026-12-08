@@ -2,6 +2,8 @@ import { config } from "../config.js";
 import { getSttSettings } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
 import { transcribeWithGoogle } from "./google-transcribe.js";
+import type { SttModelId } from "./model.js";
+import { createSttServiceClient } from "./service-client.js";
 
 const STT_FALLBACK_TIMEOUT_MS = 120_000;
 
@@ -14,9 +16,15 @@ export interface TranscribeAudioOptions {
   timeoutMs?: number;
 }
 
-/** The service rejected the transcription because the requested model is not installed. */
+/**
+ * The service rejected the transcription because the requested model is not installed.
+ * `installed` lists the installed models from GET /v1/models, or `null` when that is unavailable.
+ */
 export class SttModelNotInstalledError extends Error {
-  constructor(readonly model: string) {
+  constructor(
+    readonly model: string,
+    readonly installed: readonly SttModelId[] | null = null,
+  ) {
     super(`STT model is not installed: ${model}`);
     this.name = "SttModelNotInstalledError";
   }
@@ -58,10 +66,91 @@ export function isSttConfigured(): boolean {
   return Boolean(config.stt.apiUrl && config.stt.apiKey);
 }
 
+async function listInstalledModels(): Promise<SttModelId[] | null> {
+  const status = await createSttServiceClient({
+    baseUrl: config.stt.apiUrl,
+    apiKey: config.stt.apiKey,
+  }).status();
+  if (!status.ok) {
+    return null;
+  }
+  return status.value.models.filter((model) => model.installed === true).map((model) => model.id);
+}
+
+async function postTranscription(
+  audioBuffer: Buffer,
+  filename: string,
+  model: string,
+  timeoutMs: number,
+): Promise<SttResult> {
+  const url = `${config.stt.apiUrl}/audio/transcriptions`;
+
+  const formData = new FormData();
+  formData.append("file", new Blob([new Uint8Array(audioBuffer)]), filename);
+  formData.append("model", model);
+  formData.append("response_format", "json");
+
+  if (config.stt.language) {
+    formData.append("language", config.stt.language);
+  }
+
+  logger.debug(
+    `[STT] Sending transcription request: url=${url}, model=${model}, filename=${filename}, size=${audioBuffer.length} bytes`,
+  );
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.stt.apiKey}`,
+      },
+      body: formData,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => "");
+      if (response.status === 409) {
+        const missingModel = parseNotInstalledModel(errorBody);
+        if (missingModel) {
+          logger.warn(`[STT] Service rejected transcription: model_not_installed, requested=${model}, reported=${missingModel}`);
+          throw new SttModelNotInstalledError(missingModel);
+        }
+      }
+      throw new Error(
+        `STT API returned HTTP ${response.status}: ${errorBody || response.statusText}`,
+      );
+    }
+
+    const data = (await response.json()) as { text?: string };
+
+    if (typeof data.text !== "string") {
+      throw new Error("STT API response does not contain a text field");
+    }
+
+    logger.debug(`[STT] Transcription result: ${data.text.length} chars`);
+
+    return { text: data.text };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error(`STT request timed out after ${timeoutMs}ms`);
+    }
+
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /**
  * Transcribes an audio buffer using a Whisper-compatible API (OpenAI / Groq / etc.).
  *
  * Sends a multipart/form-data POST to `{STT_API_URL}/audio/transcriptions`.
+ * If the configured model is not installed on the service, retries once with the first
+ * installed model from GET /v1/models. The configured setting is not changed.
  *
  * @param audioBuffer - Raw audio file bytes (ogg, mp3, wav, m4a, webm, etc.)
  * @param filename    - Original filename with extension (used by the API to detect format)
@@ -89,65 +178,32 @@ export async function transcribeAudio(
     throw new Error("STT is not configured: STT_API_URL and STT_API_KEY are required");
   }
 
-  const url = `${config.stt.apiUrl}/audio/transcriptions`;
-
-  const formData = new FormData();
-  formData.append("file", new Blob([new Uint8Array(audioBuffer)]), filename);
-  const model = getSttSettings().model;
-  formData.append("model", model);
-  formData.append("response_format", "json");
-
-  if (config.stt.language) {
-    formData.append("language", config.stt.language);
-  }
-
-  logger.debug(
-    `[STT] Sending transcription request: url=${url}, model=${model}, filename=${filename}, size=${audioBuffer.length} bytes`,
-  );
-
+  const model = settings.model;
   const timeoutMs = options?.timeoutMs ?? computeSttTimeoutMs(options?.durationSeconds);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${config.stt.apiKey}`,
-      },
-      body: formData,
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text().catch(() => "");
-      if (response.status === 409) {
-        const missingModel = parseNotInstalledModel(errorBody);
-        if (missingModel) {
-          throw new SttModelNotInstalledError(missingModel);
-        }
-      }
-      throw new Error(
-        `STT API returned HTTP ${response.status}: ${errorBody || response.statusText}`,
-      );
-    }
-
-    const data = (await response.json()) as { text?: string };
-
-    if (typeof data.text !== "string") {
-      throw new Error("STT API response does not contain a text field");
-    }
-
-    logger.debug(`[STT] Transcription result: ${data.text.length} chars`);
-
-    return { text: data.text };
+    return await postTranscription(audioBuffer, filename, model, timeoutMs);
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw new Error(`STT request timed out after ${timeoutMs}ms`);
+    if (!(err instanceof SttModelNotInstalledError)) {
+      throw err;
     }
 
-    throw err;
-  } finally {
-    clearTimeout(timeout);
+    const installed = await listInstalledModels();
+    const fallback = installed?.[0];
+    if (!fallback) {
+      throw new SttModelNotInstalledError(err.model, installed);
+    }
+
+    logger.warn(
+      `[STT] Model ${err.model} is not installed; retrying once with installed model ${fallback} (requested=${model})`,
+    );
+    try {
+      return await postTranscription(audioBuffer, filename, fallback, timeoutMs);
+    } catch (retryErr) {
+      if (retryErr instanceof SttModelNotInstalledError) {
+        throw new SttModelNotInstalledError(model, installed);
+      }
+      throw retryErr;
+    }
   }
 }

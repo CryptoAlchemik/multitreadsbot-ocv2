@@ -2635,16 +2635,12 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnconfiguredGroupScope(ctx)) {
-      return;
-    }
-
-    if (isUnconfiguredGroupScope(ctx)) {
-      return;
-    }
-
     if (isUnboundGroupTopicScope(ctx)) {
       await replyTopicUnbound(ctx);
+      return;
+    }
+
+    if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
 
@@ -2684,12 +2680,12 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnconfiguredGroupScope(ctx)) {
+    if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
 
@@ -2719,12 +2715,12 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnconfiguredGroupScope(ctx)) {
+    if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
 
@@ -2753,12 +2749,12 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnconfiguredGroupScope(ctx)) {
+    if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
 
@@ -2845,12 +2841,12 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnconfiguredGroupScope(ctx)) {
+    if (isUnboundGroupTopicScope(ctx)) {
+      await replyTopicUnbound(ctx);
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (isUnconfiguredGroupScope(ctx)) {
       return;
     }
 

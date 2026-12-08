@@ -80,7 +80,8 @@ export const fr: I18nDictionary = {
     "🎤 Le service de reconnaissance ne liste plus <b>{model}</b>. Vérifiez le service.",
   "stt.model.download_running": "Un téléchargement de ce modèle est déjà en cours.",
   "stt.model.not_installed_for_transcribe":
-    "🔴 Le modèle de reconnaissance n'est pas installé sur le service. Ouvrez /whisper_model pour le télécharger.",
+    "🔴 Le modèle de reconnaissance {model} n'est pas installé sur le service. Installés : {installed}. Ouvrez /whisper_model pour le télécharger.",
+  "stt.model.installed_unknown": "inconnu (le service ne les a pas signalés)",
   "stt.model.idle_invalid": "🔴 Envoyez un nombre entier de minutes entre 0 et 1000.",
   "stt.model.busy": "Une autre interaction est déjà active dans ce chat. Terminez-la ou attendez qu'elle expire, puis relancez /whisper_model.",
   "stt.model.values": "{model}, préchargement {prewarm}, inactivité {idle} min",
