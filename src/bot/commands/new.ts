@@ -2,10 +2,12 @@ import { applySessionSelection } from "../../opencode/session/selection.js";
 import { syncSessionOrchestrationForScope } from "../../orchestration/manager.js";
 import { CommandContext, Context } from "grammy";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
-import { setCurrentSession, SessionInfo } from "../../session/manager.js";
+import { clearSession, setCurrentSession, SessionInfo } from "../../session/manager.js";
 import { ingestSessionInfoForCache } from "../../session/cache-manager.js";
 import {
   TOPIC_SESSION_STATUS,
+  clearProject,
+  clearTopicSessionBinding,
   getCurrentProject,
   getOrchestrationSettings,
   getProjectTag,
@@ -37,7 +39,10 @@ import {
   resolveAdminRemoteOriginContext,
 } from "../scope.js";
 import { TOPIC_COLORS } from "../../topic/colors.js";
-import { registerTopicSessionBinding } from "../../topic/manager.js";
+import {
+  createTopicBindingKey,
+  registerTopicSessionBinding,
+} from "../../topic/manager.js";
 import { syncTopicTitleForSession } from "../../topic/title-sync.js";
 import { formatTopicTitle } from "../../topic/title-format.js";
 import {
@@ -203,6 +208,16 @@ export function createNewCommand(deps: NewCommandDeps) {
         "session create",
       );
 
+      if (session.location.directory !== currentProject.worktree) {
+        logger.error("[Bot] Session directory does not match General project; topic not created", {
+          scopeKey,
+          projectWorktree: currentProject.worktree,
+          sessionDirectory: session.location.directory,
+        });
+        await ctx.reply(t("new.create_error"));
+        return;
+      }
+
       const sessionTitle = session.title ?? t("session.default_title");
       const initialPrompt = parseNewCommandPrompt(ctx);
       const topicTitle = formatTopicTitle(
@@ -265,7 +280,7 @@ export function createNewCommand(deps: NewCommandDeps) {
         setOrchestrationSettings(generalOrchestration, topicScopeKey);
       }
 
-      registerTopicSessionBinding({
+      const binding = registerTopicSessionBinding({
         serverId,
         scopeKey: topicScopeKey,
         chatId: ctx.chat!.id,
@@ -276,6 +291,24 @@ export function createNewCommand(deps: NewCommandDeps) {
         topicName: topicTitle,
         status: TOPIC_SESSION_STATUS.ACTIVE,
       });
+
+      const topicProjectWorktree = getCurrentProject(topicScopeKey)?.worktree;
+      if (
+        topicProjectWorktree !== session.location.directory ||
+        binding.projectWorktree !== session.location.directory
+      ) {
+        logger.error("[Bot] Topic project invariant violated after /new", {
+          topicScopeKey,
+          topicProjectWorktree,
+          bindingProjectWorktree: binding.projectWorktree,
+          sessionDirectory: session.location.directory,
+        });
+        clearTopicSessionBinding(createTopicBindingKey(ctx.chat!.id, topicThreadId));
+        clearProject(topicScopeKey);
+        clearSession(topicScopeKey);
+        await ctx.reply(t("new.create_error"));
+        return;
+      }
 
       await withTimeout(
         deps.ensureEventSubscription(serverId, currentProject.worktree),

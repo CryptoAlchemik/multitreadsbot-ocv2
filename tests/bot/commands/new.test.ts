@@ -12,6 +12,9 @@ const mocked = vi.hoisted(() => ({
   setCurrentAgentMock: vi.fn(),
   setCurrentModelMock: vi.fn(),
   getCurrentProjectMock: vi.fn(),
+  clearProjectMock: vi.fn(),
+  clearSessionMock: vi.fn(),
+  clearTopicSessionBindingMock: vi.fn(),
   clearAllInteractionStateMock: vi.fn(),
   setSummarySessionMock: vi.fn(),
   ingestSessionInfoForCacheMock: vi.fn(),
@@ -78,6 +81,7 @@ vi.mock("../../../src/opencode/client.js", () => ({
 
 vi.mock("../../../src/session/manager.js", () => ({
   setCurrentSession: mocked.setCurrentSessionMock,
+  clearSession: mocked.clearSessionMock,
 }));
 
 vi.mock("../../../src/session/cache-manager.js", () => ({
@@ -90,6 +94,8 @@ vi.mock("../../../src/settings/manager.js", () => ({
     ACTIVE: "active",
   },
   getCurrentProject: mocked.getCurrentProjectMock,
+  clearProject: mocked.clearProjectMock,
+  clearTopicSessionBinding: mocked.clearTopicSessionBindingMock,
   getTopicSessionBinding: vi.fn(() => undefined),
   getProjectTag: vi.fn(() => undefined),
   setCurrentProject: mocked.setCurrentProjectMock,
@@ -175,6 +181,7 @@ vi.mock("../../../src/topic/colors.js", () => ({
 }));
 
 vi.mock("../../../src/topic/manager.js", () => ({
+  createTopicBindingKey: (chatId: number, threadId: number) => `${chatId}:${threadId}`,
   registerTopicSessionBinding: mocked.registerTopicSessionBindingMock,
 }));
 
@@ -250,6 +257,9 @@ describe("bot/commands/new", () => {
     mocked.createScopeKeyFromParamsMock.mockReset();
     mocked.getThreadSendOptionsMock.mockClear();
     mocked.registerTopicSessionBindingMock.mockReset();
+    mocked.clearProjectMock.mockReset();
+    mocked.clearSessionMock.mockReset();
+    mocked.clearTopicSessionBindingMock.mockReset();
     mocked.syncTopicTitleForSessionMock.mockReset();
     mocked.formatTopicTitleMock.mockReset();
     mocked.buildTopicMessageLinkMock.mockReset();
@@ -283,6 +293,9 @@ describe("bot/commands/new", () => {
     });
     mocked.isTopicScopeMock.mockReturnValue(false);
     mocked.createScopeKeyFromParamsMock.mockReturnValue("chat:-100123:thread:777");
+    mocked.registerTopicSessionBindingMock.mockImplementation((input: { projectWorktree: string }) => ({
+      projectWorktree: input.projectWorktree,
+    }));
     mocked.formatTopicTitleMock.mockImplementation(
       (_topicName: string, sessionTitle: string) => sessionTitle,
     );
@@ -290,11 +303,76 @@ describe("bot/commands/new", () => {
     mocked.sessionCreateMock.mockResolvedValue({
       id: "session-123",
       title: "Open PRs and unpushed branch audit",
+      location: { directory: "/repo/culinary-commander" },
     });
     mocked.scopedSessionCreateMock.mockResolvedValue({
       id: "session-123",
       title: "Open PRs and unpushed branch audit",
+      location: { directory: "/repo/culinary-commander" },
     });
+  });
+
+  it("creates the topic from the General project currently stored for the chat", async () => {
+    const ensureEventSubscription = vi.fn().mockResolvedValue(undefined);
+    const command = createNewCommand({ ensureEventSubscription });
+
+    await command(createContext() as never);
+
+    expect(mocked.getCurrentProjectMock).toHaveBeenCalledWith("chat:-100123:general");
+    expect(mocked.scopedSessionCreateMock).toHaveBeenCalledWith({
+      location: { directory: "/repo/culinary-commander" },
+    });
+  });
+
+  it("rolls back a topic whose binding project differs from the session directory", async () => {
+    const ensureEventSubscription = vi.fn().mockResolvedValue(undefined);
+    const command = createNewCommand({ ensureEventSubscription });
+    const ctx = createContext();
+
+    mocked.registerTopicSessionBindingMock.mockReturnValue({
+      projectWorktree: "/repo/stale-worktree",
+    });
+
+    await command(ctx as never);
+
+    expect(mocked.loggerErrorMock).toHaveBeenCalledWith(
+      "[Bot] Topic project invariant violated after /new",
+      expect.objectContaining({
+        bindingProjectWorktree: "/repo/stale-worktree",
+        sessionDirectory: "/repo/culinary-commander",
+      }),
+    );
+    expect(mocked.clearTopicSessionBindingMock).toHaveBeenCalledWith("-100123:777");
+    expect(mocked.clearProjectMock).toHaveBeenCalledWith("chat:-100123:thread:777");
+    expect(mocked.clearSessionMock).toHaveBeenCalledWith("chat:-100123:thread:777");
+    expect(ctx.reply).toHaveBeenCalledWith("new.create_error");
+  });
+
+  it("does not create a topic or bind it when the session directory differs from the project", async () => {
+    const ensureEventSubscription = vi.fn().mockResolvedValue(undefined);
+    const command = createNewCommand({ ensureEventSubscription });
+    const ctx = createContext();
+
+    mocked.scopedSessionCreateMock.mockResolvedValue({
+      id: "session-123",
+      title: "Open PRs and unpushed branch audit",
+      location: { directory: "/repo/other-worktree" },
+    });
+
+    await command(ctx as never);
+
+    expect(mocked.loggerErrorMock).toHaveBeenCalledWith(
+      "[Bot] Session directory does not match General project; topic not created",
+      expect.objectContaining({
+        projectWorktree: "/repo/culinary-commander",
+        sessionDirectory: "/repo/other-worktree",
+      }),
+    );
+    expect(ctx.api.createForumTopic).not.toHaveBeenCalled();
+    expect(mocked.registerTopicSessionBindingMock).not.toHaveBeenCalled();
+    expect(mocked.setCurrentProjectMock).not.toHaveBeenCalled();
+    expect(mocked.setCurrentSessionMock).not.toHaveBeenCalled();
+    expect(ctx.reply).toHaveBeenCalledWith("new.create_error");
   });
 
   it("ensures event subscription before tracking and prompting a new session", async () => {
