@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.69.1] - 2026-12-08
 
+Commits: `ce814ff`, `27d0daf`, `6b855ea`, `09cf87c`, `f3eb058`, `7ef34d4`, `75f40db`, `063050d`
+
 ### Fixed
 
 - Voice and audio messages in unbound forum topics of unconfigured chats get the topic-not-linked reply instead of being silently ignored; photo, video and document handlers use the same order
