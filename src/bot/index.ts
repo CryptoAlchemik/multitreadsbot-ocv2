@@ -92,6 +92,7 @@ import {
   handleQuestionCallback,
   noteQuestionTopicMessage,
   showCurrentQuestion,
+  resumePersistedQuestionForm,
   wasQuestionClosed,
   handleQuestionTextAnswer,
   releaseDetachedQuestionForText,
@@ -2097,6 +2098,13 @@ export async function presentQuestion(
 
   if (wasQuestionClosed(requestId)) {
     logger.info(`[Bot] Skipping question that was already closed: requestID=${requestId}`);
+    return;
+  }
+
+  if (
+    await resumePersistedQuestionForm(botInstance.api, target.chatId, target.scopeKey, target.threadId, requestId)
+  ) {
+    logger.info(`[Bot] Restored question form after restart: requestID=${requestId}`);
     return;
   }
 

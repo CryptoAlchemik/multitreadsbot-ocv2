@@ -18,6 +18,7 @@ import { createAppServerMonitorRuntime } from "../server-monitor/index.js";
 import { getRuntimeMode } from "../runtime/mode.js";
 import { getRuntimePaths } from "../runtime/paths.js";
 import { flushTtsSessionState, initTtsSessionState } from "../tts/session-state.js";
+import { initQuestionFormStore } from "../question/form-store.js";
 import {
   flushBookProgressState,
   initBookProgressState,
@@ -43,6 +44,7 @@ export async function startBotApp(): Promise<void> {
 
   await loadSettings();
   initTtsSessionState(path.join(runtimePaths.appHome, "tts-state.json"));
+  initQuestionFormStore(path.join(runtimePaths.appHome, "question-forms.json"));
   initBookProgressState(path.join(runtimePaths.appHome, "book-state.json"));
   initBookSamplesState(path.join(runtimePaths.appHome, "book-samples.json"));
   await processManager.initialize();
