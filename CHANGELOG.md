@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.69.2] - 2026-12-08
 
+Commits: `1e54aed`, `e32fac6`
+
 ### Fixed
 
 - Remove the 10-per-tick send cap from the watchdog alert outbox consumer; retry on next tick instead
