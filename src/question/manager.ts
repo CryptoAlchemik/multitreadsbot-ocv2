@@ -291,6 +291,14 @@ class QuestionManager {
     this.stateByScope.set(scopeKey, this.createDefaultState());
   }
 
+  getSnapshot(scopeKey: string = "global"): QuestionState {
+    return structuredClone(this.getState(scopeKey));
+  }
+
+  restore(scopeKey: string, state: QuestionState): void {
+    this.stateByScope.set(scopeKey, state);
+  }
+
   getAllAnswers(scopeKey: string = "global"): QuestionAnswer[] {
     const state = this.getState(scopeKey);
     const answers: QuestionAnswer[] = [];

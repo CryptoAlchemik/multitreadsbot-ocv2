@@ -22,7 +22,16 @@ import {
   getThreadSendOptions,
 } from "../scope.js";
 import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
-import { getTelegramRetryAfterMs } from "../utils/send-with-markdown-fallback.js";
+import {
+  getTelegramRetryAfterMs,
+  isTelegramMessageNotEditableError,
+  isTelegramMessageNotModifiedError,
+} from "../utils/send-with-markdown-fallback.js";
+import {
+  removeQuestionForm,
+  saveQuestionForm,
+  takeStoredQuestionForm,
+} from "../../question/form-store.js";
 
 const MAX_BUTTON_LENGTH = 60;
 const MAX_QUESTION_TEXT_LENGTH = 3500;
@@ -207,6 +216,7 @@ function clearQuestionState(reason: string, scopeKey: string, expectedRequestID:
   clearQuestionInteraction(reason, scopeKey);
   stopQuestionRepositioning(scopeKey);
   questionManager.clear(scopeKey);
+  removeQuestionForm(scopeKey);
 }
 
 function syncQuestionInteractionState(
@@ -287,6 +297,7 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
     }
     questionManager.clearCustomInput(scopeKey);
     questionManager.clearActiveMessage(scopeKey);
+    removeQuestionForm(scopeKey);
     syncQuestionInteractionState("callback", questionIndex, null, scopeKey);
     await ctx.editMessageText(t("question.cancelled")).catch(() => {});
     await ctx.answerCallbackQuery();
@@ -360,6 +371,7 @@ export async function handleQuestionCallback(ctx: Context): Promise<boolean> {
     }
 
     if (question.multiple) {
+      saveQuestionForm(scopeKey);
       await updateQuestionMessage(ctx, scopeKey);
       await ctx.answerCallbackQuery();
       return true;
@@ -488,6 +500,7 @@ export async function showCurrentQuestion(
 
   questionManager.addMessageId(message.message_id, scopeKey);
   questionManager.setActiveMessageId(message.message_id, scopeKey);
+  saveQuestionForm(scopeKey);
   scheduleQuestionRepositioning(bot, chatId, scopeKey, threadId);
   syncQuestionInteractionState(
     "callback",
@@ -534,8 +547,55 @@ export async function handleQuestionTextAnswer(
   await showNextQuestion(ctx, scopeKey);
 }
 
+/** Re-attaches a form that was on screen before a restart, editing its existing prompt instead of posting a new one. */
+export async function resumePersistedQuestionForm(
+  bot: Context["api"],
+  chatId: number,
+  scopeKey: string,
+  threadId: number | null,
+  requestID: string,
+): Promise<boolean> {
+  const stored = takeStoredQuestionForm(scopeKey, requestID);
+  if (!stored || stored.activeMessageId === null) {
+    return false;
+  }
+
+  questionManager.restore(scopeKey, stored);
+  const question = questionManager.getCurrentQuestion(scopeKey);
+  const messageId = stored.activeMessageId;
+  if (!question) {
+    questionManager.clear(scopeKey);
+    return false;
+  }
+
+  try {
+    await bot.editMessageText(chatId, messageId, formatQuestionText(question, scopeKey), {
+      reply_markup: buildQuestionKeyboard(
+        question,
+        questionManager.getSelectedOptions(questionManager.getCurrentIndex(scopeKey), scopeKey),
+        scopeKey,
+      ),
+    });
+  } catch (error) {
+    if (isTelegramMessageNotEditableError(error)) {
+      logger.info("[QuestionHandler] Restored prompt is gone, posting the current question again", { requestID, scopeKey });
+      questionManager.clearActiveMessage(scopeKey);
+      await showCurrentQuestion(bot, chatId, scopeKey, threadId);
+      return true;
+    }
+    if (!isTelegramMessageNotModifiedError(error)) {
+      logger.warn("[QuestionHandler] Could not re-attach restored prompt, keeping restored state", { requestID, scopeKey, error });
+    }
+  }
+
+  scheduleQuestionRepositioning(bot, chatId, scopeKey, threadId);
+  syncQuestionInteractionState("callback", questionManager.getCurrentIndex(scopeKey), messageId, scopeKey);
+  return true;
+}
+
 async function showNextQuestion(ctx: Context, scopeKey: string): Promise<void> {
   questionManager.nextQuestion(scopeKey);
+  saveQuestionForm(scopeKey);
   if (!ctx.chat) {
     return;
   }
@@ -768,6 +828,7 @@ export async function dismissQuestionRequest(
 
   if (reason === "cancelled") {
     stopQuestionRepositioning(scopeKey);
+    removeQuestionForm(scopeKey);
     if (questionManager.markDetached(scopeKey)) {
       logger.info(`[QuestionHandler] Detached question: formID=${formID}, scope=${scopeKey}`);
       await announceDetachedQuestion(api, scopeKey, formID);
@@ -828,6 +889,7 @@ async function releaseQuestion(
   stopQuestionRepositioning(scopeKey);
   clearQuestionInteraction(reason, scopeKey);
   questionManager.clear(scopeKey);
+  removeQuestionForm(scopeKey);
 
   if (chatId !== undefined && activeMessageId !== null) {
     await removeDismissedQuestionMessage(api, chatId, activeMessageId, formID);

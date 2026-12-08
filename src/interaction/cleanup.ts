@@ -1,5 +1,6 @@
 import { permissionManager } from "../permission/manager.js";
 import { questionManager } from "../question/manager.js";
+import { removeQuestionForm } from "../question/form-store.js";
 import { renameManager } from "../rename/manager.js";
 import { taskCreationManager } from "../scheduled-task/creation-manager.js";
 import { interactionManager } from "./manager.js";
@@ -13,6 +14,7 @@ export function clearAllInteractionState(reason: string, scopeKey: string = "glo
   const interactionSnapshot = interactionManager.getSnapshot(scopeKey);
 
   questionManager.clear(scopeKey);
+  removeQuestionForm(scopeKey);
   permissionManager.clear(scopeKey);
   renameManager.clear(scopeKey);
   taskCreationManager.clear(scopeKey);
