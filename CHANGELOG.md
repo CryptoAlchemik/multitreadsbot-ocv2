@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.68.3] - 2026-12-08
 
+Commits: `186d342`, `843ff69`, `6ecd453`
+
 ### Fixed
 
 - Accept Telegram supergroup chat IDs beyond 1e12 so forum topic delivery origins are persisted and prompts dispatch
