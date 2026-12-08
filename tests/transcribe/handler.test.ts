@@ -53,6 +53,13 @@ vi.mock("../../src/opencode/one-shot.js", () => ({
   runOneShotPrompt: mocked.runOneShotPrompt,
 }));
 
+function notInstalledText(model: string, installed: string[] | null = []): string {
+  return t("stt.model.not_installed_for_transcribe", {
+    model,
+    installed: installed?.join(", ") || t("stt.model.installed_unknown"),
+  });
+}
+
 function createMediaContext(message: Record<string, unknown>): Context {
   return {
     message: { message_id: 7, message_thread_id: 555, chat: { id: -100123 }, ...message },
@@ -636,7 +643,7 @@ describe("handleTranscribeMedia", () => {
       transcribeAudio: vi.fn().mockRejectedValue(new SttModelNotInstalledError("missing-model")),
     });
 
-    expect(ctx.reply).toHaveBeenLastCalledWith(t("stt.model.not_installed_for_transcribe"), {
+    expect(ctx.reply).toHaveBeenLastCalledWith(notInstalledText("missing-model"), {
       message_thread_id: 555,
       reply_parameters: { message_id: 7 },
     });
@@ -782,11 +789,48 @@ describe("handleTranscribeMedia", () => {
     expect(ctx.api.editMessageText).toHaveBeenCalledWith(
       -100123,
       9,
-      t("stt.model.not_installed_for_transcribe"),
+      notInstalledText("medium", null),
     );
     const [, , text] = (ctx.api.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(text).toContain("/whisper_model");
     expect(text).not.toContain("HTTP");
+  });
+
+  it("names the requested model and the installed models in the not-installed message", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3, file_size: 1024 } });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockRejectedValue(
+        new SttModelNotInstalledError("small", ["medium", "large-v3-turbo"]),
+      ),
+    });
+
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
+      -100123,
+      9,
+      notInstalledText("small", ["medium", "large-v3-turbo"]),
+    );
+    const [, , text] = (ctx.api.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(text).toContain("small");
+    expect(text).toContain("medium, large-v3-turbo");
+  });
+
+  it("says the installed models are unknown when the service status is unavailable", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 3, file_size: 1024 } });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockRejectedValue(new SttModelNotInstalledError("small", null)),
+    });
+
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
+      -100123,
+      9,
+      notInstalledText("small", null),
+    );
   });
 
   it("replies in the source topic when the status message could not be created", async () => {
@@ -800,7 +844,7 @@ describe("handleTranscribeMedia", () => {
     });
 
     expect(ctx.api.editMessageText).not.toHaveBeenCalled();
-    expect(ctx.reply).toHaveBeenCalledWith(t("stt.model.not_installed_for_transcribe"), {
+    expect(ctx.reply).toHaveBeenCalledWith(notInstalledText("medium", null), {
       message_thread_id: 555,
       reply_parameters: { message_id: 7 },
     });

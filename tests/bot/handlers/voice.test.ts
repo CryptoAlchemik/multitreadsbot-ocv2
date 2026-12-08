@@ -103,6 +103,24 @@ describe("bot/handlers/voice", () => {
     expect(processPromptMock).not.toHaveBeenCalled();
   });
 
+  it("names the requested model and installed models when the model is not installed", async () => {
+    const { handleVoiceMessage } = await loadVoiceModule();
+    const { SttModelNotInstalledError } = await import("../../../src/stt/client.js");
+    const { ctx, editMessageTextMock } = createVoiceContext();
+    const { deps, processPromptMock } = createVoiceDeps({
+      transcribeAudio: vi.fn().mockRejectedValue(new SttModelNotInstalledError("small", ["medium"])),
+    });
+
+    await handleVoiceMessage(ctx, deps);
+
+    expect(editMessageTextMock).toHaveBeenCalledWith(
+      777,
+      101,
+      t("stt.model.not_installed_for_transcribe", { model: "small", installed: "medium" }),
+    );
+    expect(processPromptMock).not.toHaveBeenCalled();
+  });
+
   it("shows empty-result message and skips prompt processing", async () => {
     const { handleVoiceMessage } = await loadVoiceModule();
     const { ctx, editMessageTextMock } = createVoiceContext();

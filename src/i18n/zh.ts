@@ -679,7 +679,8 @@ export const zh: I18nDictionary = {
   "stt.model.download_gone": "🎤 语音服务不再列出 <b>{model}</b>，请检查服务。",
   "stt.model.download_running": "该模型的下载已在进行中。",
   "stt.model.not_installed_for_transcribe":
-    "🔴 语音服务上未安装该转写模型。请打开 /whisper_model 进行下载。",
+    "🔴 语音服务上未安装转写模型 {model}。已安装：{installed}。请打开 /whisper_model 进行下载。",
+  "stt.model.installed_unknown": "未知（服务未报告）",
   "stt.model.idle_invalid": "🔴 请发送 0 到 1000 之间的整数分钟数。",
   "stt.model.busy": "此聊天中已有其他进行中的操作。请先完成或等待其过期，然后重新执行 /whisper_model。",
   "stt.model.values": "{model}，预加载 {prewarm}，空闲 {idle} 分钟",

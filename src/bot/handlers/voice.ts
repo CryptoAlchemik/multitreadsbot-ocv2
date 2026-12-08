@@ -2,6 +2,7 @@ import type { Context } from "grammy";
 import { config } from "../../config.js";
 import { downloadTelegramFileByUrl } from "../utils/telegram-download.js";
 import {
+  SttModelNotInstalledError,
   isSttConfigured,
   transcribeAudio,
   type SttResult,
@@ -167,7 +168,12 @@ export async function handleVoiceMessage(ctx: Context, deps: VoiceMessageDeps): 
     await processPrompt(ctx, promptText, deps);
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : "unknown error";
-    const userMessage = googleSttUserMessage(err) ?? t("stt.error", { error: errorMessage });
+    const userMessage = err instanceof SttModelNotInstalledError
+      ? t("stt.model.not_installed_for_transcribe", {
+          model: err.model,
+          installed: err.installed?.join(", ") || t("stt.model.installed_unknown"),
+        })
+      : googleSttUserMessage(err) ?? t("stt.error", { error: errorMessage });
     logger.error("[Voice] Error processing voice message:", err);
 
     try {

@@ -967,7 +967,8 @@ export const ru: I18nDictionary = {
     "🎤 Сервис распознавания больше не показывает <b>{model}</b>. Проверьте сервис.",
   "stt.model.download_running": "Загрузка этой модели уже выполняется.",
   "stt.model.not_installed_for_transcribe":
-    "🔴 Модель распознавания не установлена на сервисе. Откройте /whisper_model, чтобы загрузить её.",
+    "🔴 Модель распознавания {model} не установлена на сервисе. Установлены: {installed}. Откройте /whisper_model, чтобы загрузить её.",
+  "stt.model.installed_unknown": "неизвестно (сервис не сообщил)",
   "stt.model.idle_invalid": "🔴 Отправьте целое число минут от 0 до 1000.",
   "stt.model.busy": "В этом чате уже активно другое действие. Завершите его или дождитесь истечения и выполните /whisper_model снова.",
   "stt.model.values": "{model}, предзагрузка {prewarm}, простой {idle} мин",
