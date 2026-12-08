@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.69.2] - 2026-12-08
+
+### Fixed
+
+- Remove the 10-per-tick send cap from the watchdog alert outbox consumer; retry on next tick instead
+
 ## [0.69.1] - 2026-12-08
 
 Commits: `ce814ff`, `27d0daf`, `6b855ea`, `09cf87c`, `f3eb058`, `7ef34d4`, `75f40db`, `063050d`
@@ -946,7 +952,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.2...HEAD
+[0.69.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.1...v0.69.2
 [0.69.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.0...v0.69.1
 [0.69.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.68.3...v0.69.0
 [0.68.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.68.2...v0.68.3
