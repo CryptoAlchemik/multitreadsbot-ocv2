@@ -27,7 +27,7 @@ export async function answerTopicWithoutSession(
   await reply(unboundReplyText(chatId, threadId), getThreadSendOptions(threadId));
 }
 
-export type UnboundTopicDecision = "silent" | "unbound" | "moved_away" | "restored";
+export type UnboundTopicDecision = "silent" | "unbound" | "moved_away" | "restored" | "unavailable";
 
 /** Reply key for an unbound topic: moved-away text when the session moved to another topic. */
 export function unboundReplyKeyFor(chatId: number, threadId: number): I18nKey {
@@ -66,7 +66,12 @@ export async function decideUnboundTopic(
   if (last.event === TOPIC_LEDGER_EVENT.CREATED) {
     return "unbound";
   }
-  return (await restoreLostTopicBinding(chatId, threadId)) ? "restored" : "unbound";
+  const outcome = await restoreLostTopicBinding(chatId, threadId);
+  if (outcome === "restored") {
+    return "restored";
+  }
+  // Server unreachable: the binding is neither restored nor declared unbound; retry later.
+  return outcome === "unknown" ? "unavailable" : "unbound";
 }
 
 /**
@@ -83,6 +88,10 @@ export async function answerUnboundTopic(
     return false;
   }
   const topicKey = createTopicLedgerKey(chatId, threadId);
+  if (decision === "unavailable") {
+    logger.warn(`[TopicLedger] Topic ${createTopicLedgerKey(chatId, threadId)} not restored: server unavailable, no reply`);
+    return true;
+  }
   if (decision === "silent") {
     logger.debug(`[TopicLedger] No ledger entry for topic ${topicKey}, ignoring silently`);
     return true;
