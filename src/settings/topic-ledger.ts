@@ -38,6 +38,7 @@ export interface TopicLedgerEntry extends TopicLedgerEntryInput {
 
 const lastEventByKey = new Map<string, TopicLedgerEntry>();
 const pendingWrites = new Set<Promise<void>>();
+const NEWLINE_BYTE = 0x0a;
 
 /** Replaces the in-memory view of the last event per topic. Called once at startup. */
 export function loadTopicLedgerSnapshot(entries: readonly TopicLedgerEntry[]): void {
@@ -96,13 +97,26 @@ export async function appendTopicLedgerEntry(
 
   const entry: TopicLedgerEntry = { v: TOPIC_LEDGER_VERSION, ts: Date.now(), ...input };
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const handle = await fs.open(filePath, "a");
+  const handle = await fs.open(filePath, "a+");
   try {
-    await handle.appendFile(`${JSON.stringify(entry)}\n`, "utf8");
+    // A crash mid-write can leave a last line without "\n". Terminate it first so the
+    // new record does not get glued to the torn tail and both are lost.
+    const { size } = await handle.stat();
+    const prefix = await needsLineTerminator(handle, size) ? "\n" : "";
+    await handle.appendFile(`${prefix}${JSON.stringify(entry)}\n`, "utf8");
     await handle.sync();
   } finally {
     await handle.close();
   }
+}
+
+async function needsLineTerminator(handle: fs.FileHandle, size: number): Promise<boolean> {
+  if (size === 0) {
+    return false;
+  }
+  const lastByte = Buffer.alloc(1);
+  await handle.read(lastByte, 0, 1, size - 1);
+  return lastByte[0] !== NEWLINE_BYTE;
 }
 
 function isTopicLedgerEntry(value: unknown): value is TopicLedgerEntry {
@@ -134,6 +148,7 @@ export async function readTopicLedgerEntries(
   }
 
   const entries: TopicLedgerEntry[] = [];
+  let skipped = 0;
   content.split("\n").forEach((line, index) => {
     if (line.trim() === "") {
       return;
@@ -144,10 +159,15 @@ export async function readTopicLedgerEntries(
         entries.push(parsed);
         return;
       }
+      skipped += 1;
       logger.warn(`[TopicLedger] Skipping invalid entry at line ${index + 1}`);
     } catch {
+      skipped += 1;
       logger.warn(`[TopicLedger] Skipping corrupt JSON at line ${index + 1}`);
     }
   });
+  if (skipped > 0) {
+    logger.warn(`[TopicLedger] skipped ${skipped} unreadable line(s) in ${filePath}`);
+  }
   return entries;
 }

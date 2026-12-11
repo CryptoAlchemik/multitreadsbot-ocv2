@@ -187,3 +187,42 @@ describe("rebound_away is an intentional unbind", () => {
     expect(deps.restoreBinding).not.toHaveBeenCalled();
   });
 });
+
+describe("torn last line (crash mid-write)", () => {
+  it("a new append after a line without trailing newline is not glued to the torn tail", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { appendTopicLedgerEntry, readTopicLedgerEntries } = await import("../../src/settings/topic-ledger.js");
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "torn-ledger-"));
+    const file = path.join(dir, "topic-ledger.jsonl");
+    const valid = { v: 1, ts: 1, event: "bound", chatId: -100, threadId: 1, source: "runtime" };
+    // Torn: the first valid record is complete JSON but the newline was never written.
+    await fs.writeFile(file, `${JSON.stringify(valid)}\n{"v":1,"ts":2,"event":"bo`, "utf8");
+
+    await appendTopicLedgerEntry({ event: "unbound", chatId: -100, threadId: 1, source: "runtime", reason: "end_command" }, file);
+    const entries = await readTopicLedgerEntries(file);
+
+    expect(entries).toContainEqual(expect.objectContaining({ event: "unbound", reason: "end_command" }));
+    expect(entries.filter((entry) => entry.event === "bound")).toHaveLength(1);
+  });
+
+  it("a torn line is skipped with a WARN and counted, valid lines around it are read", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { readTopicLedgerEntries } = await import("../../src/settings/topic-ledger.js");
+    const { logger } = await import("../../src/utils/logger.js");
+    const warn = vi.spyOn(logger, "warn");
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "torn-ledger-"));
+    const file = path.join(dir, "topic-ledger.jsonl");
+    const ok = (threadId: number) => JSON.stringify({ v: 1, ts: threadId, event: "bound", chatId: -100, threadId, source: "runtime" });
+    await fs.writeFile(file, `${ok(1)}\n{"v":1,"ts":\n${ok(2)}\n`, "utf8");
+
+    const entries = await readTopicLedgerEntries(file);
+
+    expect(entries.map((entry) => entry.threadId)).toEqual([1, 2]);
+    expect(warn.mock.calls.some((call) => String(call[0]).includes("line 2"))).toBe(true);
+    expect(warn.mock.calls.some((call) => String(call[0]).includes("skipped 1"))).toBe(true);
+  });
+});
