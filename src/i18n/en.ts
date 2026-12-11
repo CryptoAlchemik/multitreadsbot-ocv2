@@ -342,6 +342,7 @@ export const en = {
   "status.dm.hint": "Use group topic threads to run OpenCode sessions.",
   "group.general.prompts_disabled":
     "⚠️ Prompts are disabled in General topic. Use /new to create a dedicated session topic.",
+  "topic.moved_away": "⚠️ The session of this topic was moved to another topic (thread {threadId}). Use that topic, or go to General and run /new.",
   "topic.unbound": "⚠️ This topic is not linked to any session. Go to General topic and run /new.",
   "topic.worktree_missing":
     "⚠️ This topic is linked to a worktree that is no longer available. Switch to Session Control, choose an available worktree, and create a new topic.",

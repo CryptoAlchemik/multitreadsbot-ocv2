@@ -930,6 +930,7 @@ export const de: I18nDictionary = {
   "status.dm.hint": "Nutze Gruppen-Topic-Threads, um OpenCode-Sitzungen auszuführen.",
   "group.general.prompts_disabled":
     "⚠️ Prompts sind im General-Thema deaktiviert. Verwende /new, um ein eigenes Sitzungs-Thema zu erstellen.",
+  "topic.moved_away": "⚠️ Die Sitzung dieses Themas wurde in ein anderes Thema verschoben (Thread {threadId}). Nutze dieses Thema oder gehe zum General-Thema und führe /new aus.",
   "topic.unbound":
     "⚠️ Dieses Thema ist keiner Sitzung zugeordnet. Gehe zum General-Thema und führe /new aus.",
   "cmd.description.skills": "Skills catalog",
