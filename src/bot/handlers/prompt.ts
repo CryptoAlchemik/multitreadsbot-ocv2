@@ -38,6 +38,7 @@ import {
 } from "../scope.js";
 import { BOT_I18N_KEY, CHAT_TYPE } from "../constants.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
+import { answerUnboundTopic } from "../../topic/unbound-gate.js";
 import {
   getTopicBindingByScopeKey,
   persistSessionDeliveryOrigin,
@@ -797,9 +798,18 @@ export async function processUserPrompt(
   let remoteModelOverride: { providerID: string; modelID: string } | undefined;
   let remoteAgentOverride: string | undefined;
 
-  if (scope?.context === SCOPE_CONTEXT.GROUP_TOPIC && !getTopicBindingByScopeKey(scopeKey)) {
-    await ctx.reply(t(BOT_I18N_KEY.TOPIC_UNBOUND), getThreadSendOptions(scope.threadId));
-    return false;
+  if (
+    scope?.context === SCOPE_CONTEXT.GROUP_TOPIC &&
+    scope.threadId !== null &&
+    !getTopicBindingByScopeKey(scopeKey)
+  ) {
+    const handled = await answerUnboundTopic(scope.chatId, scope.threadId, (text, options) =>
+      ctx.reply(text, options),
+    );
+    if (handled) {
+      return false;
+    }
+    currentSession = getCurrentSession(scopeKey);
   }
 
   if (currentSession && scope?.context === SCOPE_CONTEXT.GROUP_TOPIC) {

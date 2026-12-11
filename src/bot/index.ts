@@ -148,7 +148,6 @@ import { safeBackgroundTask } from "../utils/safe-background-task.js";
 import { pinnedMessageManager } from "../pinned/manager.js";
 import { taskCreationManager } from "../scheduled-task/creation-manager.js";
 import { t } from "../i18n/index.js";
-import type { I18nKey } from "../i18n/en.js";
 import {
   clearPromptResponseMode,
   consumePromptActor,
@@ -243,8 +242,9 @@ import {
 } from "../topic/manager.js";
 import { BOT_COMMAND, DM_ALLOWED_COMMANDS } from "./commands/constants.js";
 import { INTERACTION_CLEAR_REASON } from "../interaction/constants.js";
-import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
-import { getTopicLedgerLastEvent, TOPIC_LEDGER_EVENT } from "../settings/topic-ledger.js";
+import { CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
+import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT } from "../settings/topic-ledger.js";
+import { answerUnboundTopic, unboundReplyKeyFor } from "../topic/unbound-gate.js";
 import { TELEGRAM_CHAT_ACTION } from "./telegram-constants.js";
 import { syncTopicTitleForSession } from "../topic/title-sync.js";
 import { sendTtsResponseForSession } from "./utils/send-tts-response.js";
@@ -858,26 +858,33 @@ function isUnboundGroupTopicScope(ctx: Context): boolean {
 }
 
 /**
- * Picks the reply for an unbound topic. A topic whose session was moved to another topic
- * gets the moved-away text with its destination, everything else the generic text.
+ * Gate for a topic message without a binding. Returns true when the message is stopped here.
+ * Silent when the ledger has no entry; otherwise see src/topic/unbound-gate.ts.
  */
-function unboundReplyKeyFor(chatId: number, threadId: number): I18nKey {
-  const lastEvent = getTopicLedgerLastEvent(chatId, threadId);
-  if (lastEvent?.event === TOPIC_LEDGER_EVENT.UNBOUND && lastEvent.movedToThreadId !== undefined) {
-    return BOT_I18N_KEY.TOPIC_MOVED_AWAY;
+async function handleUnboundGroupTopic(ctx: Context): Promise<boolean> {
+  if (!isUnboundGroupTopicScope(ctx)) {
+    return false;
   }
-  return BOT_I18N_KEY.TOPIC_UNBOUND;
+  const scope = getScopeFromContext(ctx);
+  if (!scope || scope.threadId === null) {
+    return false;
+  }
+  return answerUnboundTopic(scope.chatId, scope.threadId, (text, options) =>
+    ctx.reply(text, options),
+  );
 }
 
-async function replyTopicUnbound(ctx: Context): Promise<void> {
-  const scope = getScopeFromContext(ctx);
-  const replyKey = scope?.threadId !== null && scope?.threadId !== undefined && ctx.chat
-    ? unboundReplyKeyFor(ctx.chat.id, scope.threadId)
-    : BOT_I18N_KEY.TOPIC_UNBOUND;
-  const params = replyKey === BOT_I18N_KEY.TOPIC_MOVED_AWAY
-    ? { threadId: getTopicLedgerLastEvent(ctx.chat!.id, scope!.threadId!)?.movedToThreadId ?? "" }
-    : undefined;
-  await ctx.reply(t(replyKey, params), getThreadSendOptions(scope?.threadId ?? null));
+function recordForumTopicCreated(ctx: Context): void {
+  const threadId = ctx.message?.message_thread_id;
+  if (ctx.chat?.id === undefined || threadId === undefined) {
+    return;
+  }
+  recordTopicLedgerEvent({
+    event: TOPIC_LEDGER_EVENT.CREATED,
+    chatId: ctx.chat.id,
+    threadId,
+    source: "telegram",
+  });
 }
 
 function shouldSilentlyIgnoreGroupGeneralPrompt(ctx: Context): boolean {
@@ -896,9 +903,10 @@ export const __testing = {
   isGroupGeneralControlScope,
   isUnboundGroupTopicScope,
   isUnconfiguredGroupScope,
-  replyTopicUnbound,
   shouldSilentlyIgnoreGroupGeneralPrompt,
+  handleUnboundGroupTopic,
   unboundReplyKeyFor,
+  recordForumTopicCreated,
 };
 
 async function handleReconciledAssistantCompletion(
@@ -2636,6 +2644,10 @@ export function createBot(): Bot<Context> {
   const voicePromptDeps = { bot, ensureEventSubscription, prepareSessionForPrompt };
   setQuestionPromptDeps(voicePromptDeps);
 
+  bot.on("message:forum_topic_created", (ctx) => {
+    recordForumTopicCreated(ctx);
+  });
+
   bot.on("message:voice", async (ctx) => {
     logger.debug(`[Bot] Received voice message, chatId=${ctx.chat.id}`);
     botInstance = bot;
@@ -2665,8 +2677,7 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (await handleUnboundGroupTopic(ctx)) {
       return;
     }
 
@@ -2710,8 +2721,7 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (await handleUnboundGroupTopic(ctx)) {
       return;
     }
 
@@ -2745,8 +2755,7 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (await handleUnboundGroupTopic(ctx)) {
       return;
     }
 
@@ -2779,8 +2788,7 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (await handleUnboundGroupTopic(ctx)) {
       return;
     }
 
@@ -2871,8 +2879,7 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      await replyTopicUnbound(ctx);
+    if (await handleUnboundGroupTopic(ctx)) {
       return;
     }
 
@@ -2976,9 +2983,7 @@ export function createBot(): Bot<Context> {
       return;
     }
 
-    if (isUnboundGroupTopicScope(ctx)) {
-      logger.info(`[Bot] Ignoring prompt: topic has no session binding, scope=${scopeKey}`);
-      await replyTopicUnbound(ctx);
+    if (await handleUnboundGroupTopic(ctx)) {
       return;
     }
 

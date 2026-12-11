@@ -78,7 +78,15 @@ describe("bot unconfigured forum chats", () => {
     expect(__testing.isGroupGeneralControlScope(ctx)).toBe(false);
   });
 
-  it("tells the user an unbound topic is not linked instead of staying silent", async () => {
+  it("answers an unbound topic with the unbound hint when the ledger recorded an intentional unbound", async () => {
+    const { recordTopicLedgerEvent } = await import("../../src/settings/topic-ledger.js");
+    recordTopicLedgerEvent({
+      event: "unbound",
+      chatId: -1003449530108,
+      threadId: 1718,
+      source: "runtime",
+      reason: "end_command",
+    });
     const reply = vi.fn().mockResolvedValue(undefined);
     const ctx = {
       chat: { id: -1003449530108, type: "supergroup", is_forum: true },
@@ -87,9 +95,25 @@ describe("bot unconfigured forum chats", () => {
     } as unknown as Context;
     const { __testing } = await import("../../src/bot/index.js");
 
-    await __testing.replyTopicUnbound(ctx);
+    const handled = await __testing.handleUnboundGroupTopic(ctx);
 
+    expect(handled).toBe(true);
     expect(reply).toHaveBeenCalledWith(expect.stringContaining("not linked"), expect.objectContaining({ message_thread_id: 1718 }));
+  });
+
+  it("stays silent for an unbound topic with no ledger entry", async () => {
+    const reply = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -1003449530108, type: "supergroup", is_forum: true },
+      message: { text: "hello", message_thread_id: 1719, is_topic_message: true },
+      reply,
+    } as unknown as Context;
+    const { __testing } = await import("../../src/bot/index.js");
+
+    const handled = await __testing.handleUnboundGroupTopic(ctx);
+
+    expect(handled).toBe(true);
+    expect(reply).not.toHaveBeenCalled();
   });
 
   it("keeps bound session topics eligible for prompt handling", async () => {
