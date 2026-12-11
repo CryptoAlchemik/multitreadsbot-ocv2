@@ -9,6 +9,22 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-11
+
+### Added
+
+- Append-only topic binding ledger (topic-ledger.jsonl) next to settings.json: every bind/unbind/move is journaled with a reason; reconcile at startup restores bindings dropped from settings.json when the session is still alive
+- topic.moved_away notice when a session was moved to another topic; seed script scripts/seed-topic-ledger.mjs (dry-run by default) migrates live bindings and historical ones from settings.json backups
+
+### Changed
+
+- Unbound topic gate now answers from the ledger: topic restored, intentional-unbind hint, or silence when there is no ledger entry (no more replies for unknown topics)
+
+### Fixed
+
+- settings.json is written atomically (tmp + fsync + rename, file mode kept) by saveSettings and SettingsManager, so a crash cannot truncate bindings
+- Unreachable OpenCode server during reconcile is treated as unknown liveness: bindings are never restored or unbound on a timeout
+
 ## [0.69.3] - 2026-12-08
 
 Commits: `49a5e76`, `7c47110`, `f035a47`
@@ -962,7 +978,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.3...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.0...HEAD
+[0.70.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.3...v0.70.0
 [0.69.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.2...v0.69.3
 [0.69.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.1...v0.69.2
 [0.69.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.0...v0.69.1
