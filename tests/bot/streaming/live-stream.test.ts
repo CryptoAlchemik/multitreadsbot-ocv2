@@ -171,6 +171,30 @@ describe("bot/streaming/live-stream", () => {
     expect(editText).toHaveBeenCalledWith("s1", 102, "Thinking\n\nAssistant start", "raw", false);
   });
 
+  it("keeps the first assistant message when a second messageId completes right after it", async () => {
+    // Given two assistant messages completing back to back in the same session.
+    vi.useFakeTimers();
+    const sentTexts: string[] = [];
+    const sendText = vi.fn(async (_route: SessionRoute | string, text: string) => {
+      sentTexts.push(text);
+      return 10;
+    });
+    const editText = vi.fn(async (_route: SessionRoute | string, _messageId: number, text: string) => {
+      sentTexts.push(text);
+    });
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    // When both complete and the stream is flushed.
+    await stream.completeAssistant("s1", "m1", "First message");
+    await stream.completeAssistant("s1", "m2", "Second message");
+    await stream.flushSession("s1");
+    await vi.advanceTimersByTimeAsync(50);
+
+    // Then the first text is not overwritten by the second one.
+    expect(sentTexts.join("\n")).toContain("First message");
+    expect(sentTexts.join("\n")).toContain("Second message");
+  });
+
   it("starts a new streamed message after a file boundary seal", async () => {
     vi.useFakeTimers();
 

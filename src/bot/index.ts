@@ -520,11 +520,14 @@ async function finalizeSessionDelivery(
 
   try {
     await liveStream.flushSession(route);
-    const pendingCompletion = pendingCompletionText
-      ? sessionOutputCoordinator.getPendingCompletion(route)
-      : null;
-    if (pendingCompletion) {
-      deliveryComplete = await deliverAssistantCompletion(
+    // Deliver every queued completion in completion order. A stopped delivery keeps the
+    // rest queued; the retry re-runs them and the claim dedupe skips the ones already sent.
+    const pendingCompletions = pendingCompletionText
+      ? sessionOutputCoordinator.getPendingCompletions(route)
+      : [];
+    deliveryComplete = true;
+    for (const pendingCompletion of pendingCompletions) {
+      const delivered = await deliverAssistantCompletion(
         route,
         pendingCompletion.text,
         pendingCompletion.messageId,
@@ -532,7 +535,7 @@ async function finalizeSessionDelivery(
       )
         .then(() => true)
         .catch((error) => {
-          // Exhaustion is terminal: already logged and notified, so finalization closes.
+          // Exhaustion is terminal for this message only: already logged and notified.
           if (error instanceof DeliveryExhaustedError) return true;
           const errorCode = Reflect.get(Object(error), "error_code");
           logger.error("[Bot] Failed to deliver pending assistant completion", {
@@ -543,8 +546,10 @@ async function finalizeSessionDelivery(
           });
           return false;
         });
-    } else {
-      deliveryComplete = true;
+      if (!delivered) {
+        deliveryComplete = false;
+        break;
+      }
     }
 
     if (!deliveryComplete) {
