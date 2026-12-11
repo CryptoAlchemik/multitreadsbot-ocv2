@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionOutputCoordinator } from "../../src/bot/session-output-coordinator.js";
 import { sessionRouteKey, type SessionRoute } from "../../src/session/route.js";
+import { logger } from "../../src/utils/logger.js";
 
 describe("bot/session-output-coordinator", () => {
   function createCoordinator(overrides?: {
@@ -526,5 +527,96 @@ describe("bot/session-output-coordinator", () => {
       (coordinator as unknown as { pendingAssistantCompletions: Map<string, unknown> })
         .pendingAssistantCompletions.has(sessionRouteKey(routeB)),
     ).toBe(false);
+  });
+
+  it("delivers every completion queued inside the settle window in completion order", async () => {
+    // Given two assistant messages complete before the session goes idle.
+    const delivered: string[] = [];
+    const onFinalizeSession = vi.fn(async (route: SessionRoute | string) => {
+      for (const completion of coordinator.getPendingCompletions(route)) {
+        delivered.push(completion.text);
+      }
+      return true;
+    });
+    const coordinator = createCoordinator({ onFinalizeSession });
+
+    // When both complete and the session settles.
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "First" });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m2", text: "Second" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.runAllTimersAsync();
+
+    // Then both texts are delivered once, in completion order.
+    expect(delivered).toEqual(["First", "Second"]);
+    expect(onFinalizeSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("delivers a completion that arrives after an earlier one was already committed", async () => {
+    // Given the first completion has been delivered and committed.
+    const delivered: string[] = [];
+    const onFinalizeSession = vi.fn(async (route: SessionRoute | string) => {
+      for (const completion of coordinator.getPendingCompletions(route)) {
+        delivered.push(completion.text);
+      }
+      return true;
+    });
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "First" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.advanceTimersByTimeAsync(100);
+
+    // When a second completion arrives later and the session settles again.
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m2", text: "Second" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.runAllTimersAsync();
+
+    // Then each text is delivered exactly once, in order.
+    expect(delivered).toEqual(["First", "Second"]);
+  });
+
+  it("sends a single message when the same assistant messageId completes twice", async () => {
+    // Given the same OpenCode message reports completion twice with an updated text.
+    const delivered: string[] = [];
+    const onFinalizeSession = vi.fn(async (route: SessionRoute | string) => {
+      for (const completion of coordinator.getPendingCompletions(route)) {
+        delivered.push(completion.text);
+      }
+      return true;
+    });
+    const coordinator = createCoordinator({ onFinalizeSession });
+
+    // When the duplicate arrives and the session settles.
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "First" });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "First v2" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.runAllTimersAsync();
+
+    // Then the entry is updated in place and delivered once with the latest text.
+    expect(delivered).toEqual(["First v2"]);
+  });
+
+  it("drops every queued completion when the route is cleared", () => {
+    const coordinator = createCoordinator();
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "First" });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m2", text: "Second" });
+
+    coordinator.clearSession("s1");
+
+    expect(coordinator.getPendingCompletions("s1")).toEqual([]);
+  });
+
+  it("logs debug diagnostics when a completion is queued and when a messageId is overwritten", () => {
+    const debug = vi.spyOn(logger, "debug");
+    const coordinator = createCoordinator();
+    const route: SessionRoute = { serverId: "server-a", sessionId: "s1" };
+
+    coordinator.dispatch({ kind: "assistant_complete", sessionRoute: route, sessionId: "s1", messageId: "m1", text: "First" });
+    coordinator.dispatch({ kind: "assistant_complete", sessionRoute: route, sessionId: "s1", messageId: "m1", text: "First v2" });
+    coordinator.dispatch({ kind: "assistant_complete", sessionRoute: route, sessionId: "s1", messageId: "m2", text: "Second" });
+
+    expect(debug).toHaveBeenNthCalledWith(1, "[Bot] Assistant completion queued", expect.objectContaining({ messageId: "m1", textLength: 5, version: 1 }));
+    expect(debug).toHaveBeenNthCalledWith(2, "[Bot] Assistant completion overwritten", expect.objectContaining({ messageId: "m1", textLength: 8, version: 2 }));
+    expect(debug).toHaveBeenNthCalledWith(3, "[Bot] Assistant completion queued", expect.objectContaining({ messageId: "m2", textLength: 6, version: 3 }));
+    debug.mockRestore();
   });
 });

@@ -119,10 +119,12 @@ export class SessionOutputCoordinator {
   private readonly sessionTasks = new Map<string, Promise<void>>();
   private readonly finalDeliveryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly pendingFinalDeliveries = new Set<string>();
-  private readonly pendingAssistantCompletions = new Map<string, PendingAssistantCompletion>();
+  private readonly pendingAssistantCompletions = new Map<string, PendingAssistantCompletion[]>();
   private readonly activityVersions = new Map<string, number>();
   private readonly finalDeliveryAttempts = new Map<string, number>();
   private readonly idleDeliveryCommitted = new Set<string>();
+  // Monotonic across all routes, so versions never repeat while a delivery is in flight.
+  private completionSequence = 0;
 
   constructor(options: SessionOutputCoordinatorOptions) {
     this.settleMs = options.settleMs;
@@ -218,10 +220,18 @@ export class SessionOutputCoordinator {
   }
 
   getPendingCompletion(sessionRoute: SessionRoute | string): PendingAssistantCompletion | null {
-    const completion = this.pendingAssistantCompletions.get(
+    const queue = this.pendingAssistantCompletions.get(
       sessionRouteKey(this.normalizeRoute(sessionRoute)),
     );
-    return completion ? { ...completion } : null;
+    const latest = queue?.at(-1);
+    return latest ? { ...latest } : null;
+  }
+
+  getPendingCompletions(sessionRoute: SessionRoute | string): PendingAssistantCompletion[] {
+    const queue = this.pendingAssistantCompletions.get(
+      sessionRouteKey(this.normalizeRoute(sessionRoute)),
+    );
+    return (queue ?? []).map((completion) => ({ ...completion }));
   }
 
   private enqueueTask<T>(sessionRoute: SessionRoute, task: () => Promise<T>): Promise<T> {
@@ -348,24 +358,52 @@ export class SessionOutputCoordinator {
     }
 
     const routeKey = sessionRouteKey(sessionRoute);
-    const nextVersion = (this.pendingAssistantCompletions.get(routeKey)?.version ?? 0) + 1;
-    this.pendingAssistantCompletions.set(routeKey, {
-      messageId,
-      text: normalizedText,
-      version: nextVersion,
-    });
+    const queue = this.pendingAssistantCompletions.get(routeKey) ?? [];
+    this.completionSequence += 1;
+    const version = this.completionSequence;
+    const existingIndex = queue.findIndex((completion) => completion.messageId === messageId);
+    const diagnostics = { sessionRoute, messageId, textLength: normalizedText.length, version };
+
+    if (existingIndex >= 0) {
+      // Same OpenCode message: update its own entry in place and keep its position.
+      queue[existingIndex] = { messageId, text: normalizedText, version };
+      logger.debug("[Bot] Assistant completion overwritten", diagnostics);
+    } else {
+      // A different message never replaces a pending one; it waits behind it.
+      queue.push({ messageId, text: normalizedText, version });
+      logger.debug("[Bot] Assistant completion queued", diagnostics);
+    }
+    this.pendingAssistantCompletions.set(routeKey, queue);
+  }
+
+  /** Drops entries delivered by a finalization that saw versions up to `throughVersion`. */
+  private removeCompletionsThrough(routeKey: string, throughVersion: number): PendingAssistantCompletion[] {
+    const remaining = (this.pendingAssistantCompletions.get(routeKey) ?? []).filter(
+      (completion) => completion.version > throughVersion,
+    );
+    if (remaining.length === 0) {
+      this.pendingAssistantCompletions.delete(routeKey);
+    } else {
+      this.pendingAssistantCompletions.set(routeKey, remaining);
+    }
+    return remaining;
   }
 
   private async runFinalDelivery(sessionRoute: SessionRoute): Promise<boolean> {
     const routeKey = sessionRouteKey(sessionRoute);
-    const completionSnapshot = this.pendingAssistantCompletions.get(routeKey) ?? null;
+    const completionSnapshot = this.pendingAssistantCompletions.get(routeKey) ?? [];
+    const snapshotVersion = completionSnapshot.reduce(
+      (maxVersion, completion) => Math.max(maxVersion, completion.version),
+      0,
+    );
     logger.debug("[Bot] Running final delivery", {
       sessionRoute,
-      hasCompletion: completionSnapshot !== null,
+      hasCompletion: completionSnapshot.length > 0,
+      queuedCount: completionSnapshot.length,
     });
     const finalized = await this.onFinalizeSession(
       this.callbackSessionRoute(sessionRoute),
-      completionSnapshot?.text ?? null,
+      completionSnapshot.at(-1)?.text ?? null,
     );
     if (!finalized) {
       const attempts = (this.finalDeliveryAttempts.get(routeKey) ?? 0) + 1;
@@ -381,18 +419,17 @@ export class SessionOutputCoordinator {
       return false;
     }
 
-    const latestCompletion = this.pendingAssistantCompletions.get(routeKey) ?? null;
-    const completionChanged = completionSnapshot?.version !== latestCompletion?.version;
-    if (completionChanged) {
+    // Entries queued during this delivery (or never seen by it) stay pending: settle again for them.
+    const undelivered = this.removeCompletionsThrough(routeKey, snapshotVersion);
+    if (undelivered.length > 0) {
       this.scheduleFinalDelivery(sessionRoute);
       return false;
     }
 
     this.pendingFinalDeliveries.delete(routeKey);
     this.activityVersions.delete(routeKey);
-    this.pendingAssistantCompletions.delete(routeKey);
     this.finalDeliveryAttempts.delete(routeKey);
-    if (!completionSnapshot) {
+    if (completionSnapshot.length === 0) {
       this.idleDeliveryCommitted.add(routeKey);
     }
     await this.onFinalDeliveryCommitted(this.callbackSessionRoute(sessionRoute));
