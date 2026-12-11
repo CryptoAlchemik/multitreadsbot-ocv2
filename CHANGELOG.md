@@ -9,6 +9,14 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.70.1] - 2026-12-11
+
+### Fixed
+
+- Assistant completions are queued per message, so none is dropped when several finish close together; a permanent delivery error no longer blocks the queue
+- 400 "message can't be edited" on a stale stream preview no longer aborts the user prompt: the previous stream is sealed/finalized safely and session.prompt is still called (D11)
+- Final delivery keeps retrying when onFinalizeSession throws, and a message whose in-place finalize is permanently rejected is exhausted via full fallback instead of stalling (D12)
+
 ## [0.70.0] - 2026-12-11
 
 Commits: `96a1259`, `3439c6d`, `5ef996d`, `b19c36a`, `b66614a`, `2d05076`, `ac48d9f`, `5469b22`, `f6bc223`, `7d39f97`, `91b60dd`, `f42f5eb`, `e379fbc`, `d167b3c`, `ecd44ec`, `a2b4070`, `6f81b75`, `b2a8d14`, `2d41475`, `90436a7`, `4756e8b`, `518815b`, `cc8fcd9`, `4c48599`
@@ -980,7 +988,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.1...HEAD
+[0.70.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.3...v0.70.0
 [0.69.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.2...v0.69.3
 [0.69.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.1...v0.69.2
