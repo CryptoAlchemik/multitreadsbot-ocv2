@@ -159,19 +159,49 @@ async function reconcileLoadedSnapshot(): Promise<TopicBindingReconcileResult> {
  * Gate-time restore for one topic whose last ledger event is a binding event.
  * Uses the same checks as startup reconcile. Returns true when the binding is back.
  */
-export async function restoreLostTopicBinding(chatId: number, threadId: number): Promise<boolean> {
+export async function restoreLostTopicBinding(
+  chatId: number,
+  threadId: number,
+): Promise<"restored" | "lost" | "unknown"> {
   const last = getTopicLedgerLastEvent(chatId, threadId);
   if (!last) {
-    return false;
+    return "lost";
   }
   const result = await reconcileTopicBindings([last], buildRuntimeDeps());
+  const key = createTopicLedgerKey(chatId, threadId);
   if (result.restored.length > 0) {
-    return true;
+    return "restored";
   }
-  logger.warn(
-    `[TopicLedger] Topic binding not restored: ${createTopicLedgerKey(chatId, threadId)}`,
-  );
-  return false;
+  if (result.unknown.length > 0) {
+    logger.warn(`[TopicLedger] Session liveness unknown for ${key}; not restored, will retry on the next message`);
+    return "unknown";
+  }
+  logger.warn(`[TopicLedger] Topic binding not restored: ${key}`);
+  return "lost";
+}
+
+/** Distinguishes "session not found" (false) from an unreachable server or timeout ("unknown"). */
+export async function checkSessionLiveness(
+  serverId: string,
+  sessionId: string,
+): Promise<SessionLiveness> {
+  try {
+    const { client } = await withTimeout(
+      () => getClientForServer(serverId),
+      SESSION_LIVENESS_TIMEOUT_MS,
+    );
+    await withTimeout(
+      (signal) => client.session.get({ sessionID: sessionId }, { signal }),
+      SESSION_LIVENESS_TIMEOUT_MS,
+    );
+    return true;
+  } catch (error) {
+    if (isSessionNotFoundError(error)) {
+      return false;
+    }
+    logger.warn(`[TopicLedger] Session liveness check unavailable for ${sessionId}`, error);
+    return "unknown";
+  }
 }
 
 function buildRuntimeDeps() {
@@ -194,25 +224,7 @@ function buildRuntimeDeps() {
       }
       return createTopicBindingKey(owner.chatId, owner.threadId);
     },
-    isSessionAlive: async (serverId: string, sessionId: string): Promise<SessionLiveness> => {
-      try {
-        const { client } = await withTimeout(
-          () => getClientForServer(serverId),
-          SESSION_LIVENESS_TIMEOUT_MS,
-        );
-        await withTimeout(
-          (signal) => client.session.get({ sessionID: sessionId }, { signal }),
-          SESSION_LIVENESS_TIMEOUT_MS,
-        );
-        return true;
-      } catch (error) {
-        if (isSessionNotFoundError(error)) {
-          return false;
-        }
-        logger.warn(`[TopicLedger] Session liveness check unavailable for ${sessionId}`, error);
-        return "unknown";
-      }
-    },
+    isSessionAlive: checkSessionLiveness,
     restoreBinding: (entry: TopicLedgerEntry) => {
       const bindingKey = createTopicBindingKey(entry.chatId, entry.threadId);
       const timestamp = Date.now();

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => ({
   last: undefined as undefined | Record<string, unknown>,
-  restore: vi.fn(async () => true),
+  restore: vi.fn(async (): Promise<string> => "restored"),
 }));
 
 vi.mock("../../src/settings/topic-ledger.js", async (importOriginal) => {
@@ -37,19 +37,25 @@ describe("decideUnboundTopic: the four ledger branches", () => {
 
   it("a lost binding is restored when the session is alive", async () => {
     mocked.last = { event: "bound", chatId: -100, threadId: 7, sessionId: "ses_1", serverId: "default" };
-    mocked.restore.mockResolvedValueOnce(true);
+    mocked.restore.mockResolvedValueOnce("restored");
     expect(await decideUnboundTopic(-100, 7)).toBe("restored");
     expect(mocked.restore).toHaveBeenCalledWith(-100, 7);
   });
 
   it("a lost binding that cannot be restored falls back to the generic reply", async () => {
     mocked.last = { event: "bound", chatId: -100, threadId: 7, sessionId: "ses_1", serverId: "default" };
-    mocked.restore.mockResolvedValueOnce(false);
+    mocked.restore.mockResolvedValueOnce("lost");
     expect(await decideUnboundTopic(-100, 7)).toBe("unbound");
   });
 
   it("a topic that was only created keeps the generic reply as before", async () => {
     mocked.last = { event: "created", chatId: -100, threadId: 7 };
     expect(await decideUnboundTopic(-100, 7)).toBe("unbound");
+  });
+
+  it("D-06: unknown liveness neither restores nor says unbound", async () => {
+    mocked.last = { event: "bound", chatId: -100, threadId: 7, sessionId: "ses_1", serverId: "default" };
+    mocked.restore.mockResolvedValueOnce("unknown");
+    expect(await decideUnboundTopic(-100, 7)).toBe("unavailable");
   });
 });
