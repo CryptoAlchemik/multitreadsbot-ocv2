@@ -20,6 +20,7 @@ import {
 import { getScopeForSession } from "../session/manager.js";
 import { SCOPE_CONTEXT, getScopeFromKey } from "../bot/scope.js";
 import { logger } from "../utils/logger.js";
+import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT } from "../settings/topic-ledger.js";
 
 const BINDING_KEY_SEPARATOR = ":";
 let hydratedFromScopedSessions = false;
@@ -170,7 +171,20 @@ export function registerTopicSessionBinding(input: TopicBindingInput): TopicSess
       existingBySession.threadId,
     );
     if (existingBySessionKey !== bindingKey) {
-      clearTopicSessionBinding(existingBySessionKey);
+      recordTopicLedgerEvent({
+        event: TOPIC_LEDGER_EVENT.UNBOUND,
+        chatId: existingBySession.chatId,
+        threadId: existingBySession.threadId,
+        serverId: input.serverId,
+        sessionId: input.sessionId,
+        projectId: existingBySession.projectId,
+        projectWorktree: existingBySession.projectWorktree,
+        source: "runtime",
+        reason: "rebound_away",
+        movedToChatId: input.chatId,
+        movedToThreadId: input.threadId,
+      });
+      clearTopicSessionBinding(existingBySessionKey, "rebound_away");
       logger.warn(
         `[TopicManager] Rebinding session ${input.sessionId} from topic ${existingBySessionKey} to ${bindingKey}`,
       );
@@ -288,9 +302,9 @@ export function updateTopicBindingProjectByScopeKey(
   });
 }
 
-export function removeTopicBinding(chatId: number, threadId: number): void {
+export function removeTopicBinding(chatId: number, threadId: number, reason: string = "end_command"): void {
   ensureTopicBindingsHydrated();
-  clearTopicSessionBinding(createTopicBindingKey(chatId, threadId));
+  clearTopicSessionBinding(createTopicBindingKey(chatId, threadId), reason);
 }
 
 export function getSessionRouteTarget(sessionId: string): SessionRouteTarget | null;

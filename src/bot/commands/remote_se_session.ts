@@ -178,6 +178,6 @@ export async function createRemoteSession(
 }
 
 export function deleteRemoteSessionBinding(chatId: number, threadId: number): void {
-  clearTopicSessionBinding(`${chatId}:${threadId}`);
+  clearTopicSessionBinding(`${chatId}:${threadId}`, "remote_se_removed");
   logger.info("[RemoteSe] Removed remote session binding", { chatId, threadId });
 }

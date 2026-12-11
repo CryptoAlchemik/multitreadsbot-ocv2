@@ -303,7 +303,7 @@ export function createNewCommand(deps: NewCommandDeps) {
           bindingProjectWorktree: binding.projectWorktree,
           sessionDirectory: session.location.directory,
         });
-        clearTopicSessionBinding(createTopicBindingKey(ctx.chat!.id, topicThreadId));
+        clearTopicSessionBinding(createTopicBindingKey(ctx.chat!.id, topicThreadId), "new_invariant_violation");
         clearProject(topicScopeKey);
         clearSession(topicScopeKey);
         await ctx.reply(t("new.create_error"));
