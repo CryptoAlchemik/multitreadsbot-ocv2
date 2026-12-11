@@ -901,6 +901,7 @@ export const __testingReconciledDelivery = handleReconciledAssistantCompletion;
 export const __testing = {
   deliverAssistantCompletion,
   finalizeSessionDelivery,
+  prepareSessionForPrompt,
   sessionOutputCoordinator,
   bindBotInstance,
   ensureEventSubscription,
