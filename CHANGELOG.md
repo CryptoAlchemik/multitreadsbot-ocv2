@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.70.0] - 2026-12-11
 
+Commits: `96a1259`, `3439c6d`, `5ef996d`, `b19c36a`, `b66614a`, `2d05076`, `ac48d9f`, `5469b22`, `f6bc223`, `7d39f97`, `91b60dd`, `f42f5eb`, `e379fbc`, `d167b3c`, `ecd44ec`, `a2b4070`, `6f81b75`, `b2a8d14`, `2d41475`, `90436a7`, `4756e8b`, `518815b`, `cc8fcd9`, `4c48599`
+
 ### Added
 
 - Append-only topic binding ledger (topic-ledger.jsonl) next to settings.json: every bind/unbind/move is journaled with a reason; reconcile at startup restores bindings dropped from settings.json when the session is still alive
