@@ -29,7 +29,7 @@ import {
 import { getRuntimePaths } from "../runtime/paths.js";
 import { logger } from "../utils/logger.js";
 import { writeFileAtomically } from "./atomic-write.js";
-import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT } from "./topic-ledger.js";
+import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT, type TopicLedgerEvent } from "./topic-ledger.js";
 
 export interface ProjectInfo {
   serverId?: string;
@@ -895,7 +895,7 @@ function isTopicSessionStatus(value: unknown): value is TopicSessionStatus {
   return Object.values(TOPIC_SESSION_STATUS).includes(value as TopicSessionStatus);
 }
 
-function sanitizeTopicSessionBinding(
+function sanitizeTopicSessionBindingValue(
   value: unknown,
   expectedScopeKey?: string,
   expectedChatId?: number,
@@ -1810,6 +1810,7 @@ function updateTopicBindingState(
   bindingKey: string,
   binding: TopicSessionBinding | undefined,
   reason?: string,
+  ledgerEvent?: TopicLedgerEvent,
 ): void {
   if (!guardWritableSettings(`topic binding update for ${bindingKey}`)) {
     return;
@@ -1838,7 +1839,7 @@ function updateTopicBindingState(
   pruneEmptySettings(currentSettings, targetScopeKey);
   syncIndexes();
   void writeSettingsFile(currentSettings);
-  recordBindingLedgerEvent(existingBinding, binding, reason);
+  recordBindingLedgerEvent(existingBinding, binding, reason, ledgerEvent);
 }
 
 /** Derives the ledger event for a binding change and records it. Never throws. */
@@ -1846,6 +1847,7 @@ function recordBindingLedgerEvent(
   previous: TopicSessionBinding | undefined,
   next: TopicSessionBinding | undefined,
   reason: string | undefined,
+  explicitEvent?: TopicLedgerEvent,
 ): void {
   // rebound_away is recorded by topic/manager with movedToChatId/movedToThreadId.
   // Writing it here too would make a later entry without the destination the last event.
@@ -1856,11 +1858,13 @@ function recordBindingLedgerEvent(
   // Writing it here too would make a later entry without the destination the last event.
   try {
     if (next) {
-      const event = !previous
-        ? TOPIC_LEDGER_EVENT.BOUND
-        : previous.sessionId === next.sessionId
-          ? null
-          : TOPIC_LEDGER_EVENT.REBOUND;
+      const event =
+        explicitEvent ??
+        (!previous
+          ? TOPIC_LEDGER_EVENT.BOUND
+          : previous.sessionId === next.sessionId
+            ? null
+            : TOPIC_LEDGER_EVENT.REBOUND);
       if (event === null) {
         return;
       }
@@ -2224,9 +2228,13 @@ export function getTopicSessionBinding(bindingKey: string): TopicSessionBinding 
   return binding ? cloneTopicSessionBinding(binding) : undefined;
 }
 
-export function setTopicSessionBinding(bindingKey: string, binding: TopicSessionBinding): void {
+export function setTopicSessionBinding(
+  bindingKey: string,
+  binding: TopicSessionBinding,
+  ledgerEvent?: TopicLedgerEvent,
+): void {
   assertTopicBindingKeyMatchesBinding(bindingKey, binding);
-  updateTopicBindingState(bindingKey, binding);
+  updateTopicBindingState(bindingKey, binding, undefined, ledgerEvent);
 }
 
 export function clearTopicSessionBinding(bindingKey: string, reason: string = "unspecified"): void {
@@ -3043,4 +3051,52 @@ export async function loadSettings(): Promise<void> {
   );
   pruneEmptySettings(currentSettings);
   syncIndexes();
+}
+
+/**
+ * Sanitizes a stored topic binding. A dropped binding is never silent: it is logged as WARN
+ * and journaled as unbound(sanitize_drop), so the gate can say the topic is not linked.
+ */
+function sanitizeTopicSessionBinding(
+  value: unknown,
+  expectedScopeKey?: string,
+  expectedChatId?: number,
+  expectedThreadId?: number,
+): TopicSessionBinding | undefined {
+  const binding = sanitizeTopicSessionBindingValue(
+    value,
+    expectedScopeKey,
+    expectedChatId,
+    expectedThreadId,
+  );
+  if (!binding && isObject(value)) {
+    reportDroppedTopicBinding(value, expectedChatId, expectedThreadId);
+  }
+  return binding;
+}
+
+function reportDroppedTopicBinding(
+  value: Record<string, unknown>,
+  expectedChatId?: number,
+  expectedThreadId?: number,
+): void {
+  const chatId = expectedChatId ?? (typeof value.chatId === "number" ? value.chatId : undefined);
+  const threadId =
+    expectedThreadId ?? (typeof value.threadId === "number" ? value.threadId : undefined);
+  if (chatId === undefined || threadId === undefined) {
+    logger.warn("[Settings] Dropped an invalid topic binding without topic ids");
+    return;
+  }
+  const sessionId = typeof value.sessionId === "string" ? value.sessionId : undefined;
+  logger.warn(
+    `[Settings] sanitize dropped invalid topic binding for ${chatId}:${threadId}; the topic is now unbound`,
+  );
+  recordTopicLedgerEvent({
+    event: TOPIC_LEDGER_EVENT.UNBOUND,
+    chatId,
+    threadId,
+    sessionId,
+    source: "settings",
+    reason: "sanitize_drop",
+  });
 }

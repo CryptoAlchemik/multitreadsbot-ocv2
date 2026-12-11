@@ -37,6 +37,7 @@ export interface TopicLedgerEntry extends TopicLedgerEntryInput {
 }
 
 const lastEventByKey = new Map<string, TopicLedgerEntry>();
+const pendingWrites = new Set<Promise<void>>();
 
 /** Replaces the in-memory view of the last event per topic. Called once at startup. */
 export function loadTopicLedgerSnapshot(entries: readonly TopicLedgerEntry[]): void {
@@ -61,9 +62,16 @@ export function recordTopicLedgerEvent(input: TopicLedgerEntryInput): void {
   }
   const entry: TopicLedgerEntry = { v: TOPIC_LEDGER_VERSION, ts: Date.now(), ...input };
   lastEventByKey.set(createTopicLedgerKey(input.chatId, input.threadId), entry);
-  appendTopicLedgerEntry(input).catch((error: unknown) => {
+  const write = appendTopicLedgerEntry(input).catch((error: unknown) => {
     logger.error("[TopicLedger] Failed to append event", error);
   });
+  pendingWrites.add(write);
+  void write.finally(() => pendingWrites.delete(write));
+}
+
+/** Waits for background appends started by recordTopicLedgerEvent. Never rejects. */
+export async function flushTopicLedgerWrites(): Promise<void> {
+  await Promise.allSettled([...pendingWrites]);
 }
 
 export function getTopicLedgerFilePath(): string {
