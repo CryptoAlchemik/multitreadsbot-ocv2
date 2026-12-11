@@ -419,6 +419,7 @@ export const fr: I18nDictionary = {
   "subagent.line.task": "Tâche : {task}",
   "subagent.line.agent": "Agent : {agent}",
   "cmd.description.skills": "Skills catalog",
+  "topic.moved_away": "⚠️ La session de ce sujet a été déplacée vers un autre sujet (fil {threadId}). Utilisez ce sujet-là, ou allez dans General et exécutez /new.",
   "topic.worktree_missing":
     "⚠️ This topic is linked to a worktree that is no longer available. Switch to Session Control, choose an available worktree, and create a new topic.",
   "projects.worktree_missing":

@@ -832,6 +832,7 @@ export const zh: I18nDictionary = {
   "status.dm.hint": "请使用群组话题线程运行 OpenCode 会话。",
   "group.general.prompts_disabled":
     "⚠️ General 话题中已禁用任务输入。请使用 /new 创建专用会话话题。",
+  "topic.moved_away": "⚠️ 此话题的会话已转移到另一个话题（线程 {threadId}）。请使用该话题，或前往 General 话题并执行 /new。",
   "topic.unbound": "⚠️ 此话题尚未绑定会话。请前往 General 话题并执行 /new。",
   "cmd.description.skills": "Skills catalog",
   "topic.worktree_missing":

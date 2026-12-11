@@ -31,6 +31,7 @@ export const BOT_I18N_KEY = {
   GROUP_GENERAL_PROMPTS_DISABLED: "group.general.prompts_disabled",
   GROUP_GENERAL_COMMANDS_ONLY: "group.general.commands_only",
   TOPIC_UNBOUND: "topic.unbound",
+  TOPIC_MOVED_AWAY: "topic.moved_away",
   TOPIC_CREATE_FROM_GENERAL: "topic.create_from_general",
   CLEANUP_TOPIC_USE_GENERAL: "cleanup.topic_use_general",
   CLEANUP_REQUIRES_FORUM_GENERAL: "cleanup.requires_forum_general",

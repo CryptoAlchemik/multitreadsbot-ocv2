@@ -148,6 +148,7 @@ import { safeBackgroundTask } from "../utils/safe-background-task.js";
 import { pinnedMessageManager } from "../pinned/manager.js";
 import { taskCreationManager } from "../scheduled-task/creation-manager.js";
 import { t } from "../i18n/index.js";
+import type { I18nKey } from "../i18n/en.js";
 import {
   clearPromptResponseMode,
   consumePromptActor,
@@ -243,6 +244,7 @@ import {
 import { BOT_COMMAND, DM_ALLOWED_COMMANDS } from "./commands/constants.js";
 import { INTERACTION_CLEAR_REASON } from "../interaction/constants.js";
 import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
+import { getTopicLedgerLastEvent, TOPIC_LEDGER_EVENT } from "../settings/topic-ledger.js";
 import { TELEGRAM_CHAT_ACTION } from "./telegram-constants.js";
 import { syncTopicTitleForSession } from "../topic/title-sync.js";
 import { sendTtsResponseForSession } from "./utils/send-tts-response.js";
@@ -855,8 +857,27 @@ function isUnboundGroupTopicScope(ctx: Context): boolean {
   );
 }
 
+/**
+ * Picks the reply for an unbound topic. A topic whose session was moved to another topic
+ * gets the moved-away text with its destination, everything else the generic text.
+ */
+function unboundReplyKeyFor(chatId: number, threadId: number): I18nKey {
+  const lastEvent = getTopicLedgerLastEvent(chatId, threadId);
+  if (lastEvent?.event === TOPIC_LEDGER_EVENT.UNBOUND && lastEvent.movedToThreadId !== undefined) {
+    return BOT_I18N_KEY.TOPIC_MOVED_AWAY;
+  }
+  return BOT_I18N_KEY.TOPIC_UNBOUND;
+}
+
 async function replyTopicUnbound(ctx: Context): Promise<void> {
-  await ctx.reply(t(BOT_I18N_KEY.TOPIC_UNBOUND), getThreadSendOptions(getScopeFromContext(ctx)?.threadId ?? null));
+  const scope = getScopeFromContext(ctx);
+  const replyKey = scope?.threadId !== null && scope?.threadId !== undefined && ctx.chat
+    ? unboundReplyKeyFor(ctx.chat.id, scope.threadId)
+    : BOT_I18N_KEY.TOPIC_UNBOUND;
+  const params = replyKey === BOT_I18N_KEY.TOPIC_MOVED_AWAY
+    ? { threadId: getTopicLedgerLastEvent(ctx.chat!.id, scope!.threadId!)?.movedToThreadId ?? "" }
+    : undefined;
+  await ctx.reply(t(replyKey, params), getThreadSendOptions(scope?.threadId ?? null));
 }
 
 function shouldSilentlyIgnoreGroupGeneralPrompt(ctx: Context): boolean {
@@ -877,6 +898,7 @@ export const __testing = {
   isUnconfiguredGroupScope,
   replyTopicUnbound,
   shouldSilentlyIgnoreGroupGeneralPrompt,
+  unboundReplyKeyFor,
 };
 
 async function handleReconciledAssistantCompletion(

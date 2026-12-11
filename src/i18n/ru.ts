@@ -1129,6 +1129,7 @@ export const ru: I18nDictionary = {
   "status.dm.hint": "Используйте топики в группе для запуска сессий OpenCode.",
   "group.general.prompts_disabled":
     "⚠️ Промпты отключены в теме General. Используйте /new, чтобы создать отдельную тему сессии.",
+  "topic.moved_away": "⚠️ Сессия этого топика переехала в другой топик (тред {threadId}). Перейдите в него или в General и выполните /new.",
   "topic.unbound":
     "⚠️ Эта тема не связана ни с одной сессией. Перейдите в тему General и выполните /new.",
   "cmd.description.skills": "Skills catalog",

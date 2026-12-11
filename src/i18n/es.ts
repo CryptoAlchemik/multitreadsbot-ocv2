@@ -928,6 +928,7 @@ export const es: I18nDictionary = {
   "status.dm.hint": "Usa hilos de tema en grupo para ejecutar sesiones de OpenCode.",
   "group.general.prompts_disabled":
     "⚠️ Los prompts están deshabilitados en el tema General. Usa /new para crear un tema de sesión dedicado.",
+  "topic.moved_away": "⚠️ La sesión de este tema se movió a otro tema (hilo {threadId}). Usa ese tema o ve al tema General y ejecuta /new.",
   "topic.unbound":
     "⚠️ Este tema no está vinculado a ninguna sesión. Ve al tema General y ejecuta /new.",
   "cmd.description.skills": "Skills catalog",
