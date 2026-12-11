@@ -158,6 +158,9 @@ Model picker behavior:
 - [x] Interactive question and permission flows (buttons + custom text answers)
 - [x] Single-active interaction routing with contextual blocking and cleanup recovery
 - [x] Pinned status updates (session, project, model, context usage, changed files)
+- [x] Topic binding ledger (`topic-ledger.jsonl` next to `settings.json`): append-only, fsync'd journal of bind/rebind/unbind/migrate/restore events
+- [x] Startup reconcile of topic bindings against the ledger; a binding that was lost but whose session is still alive is restored and journaled as `restored`
+- [x] Unbound topic replies: an intentional unbind (`/end`, `/new`, sanitize drop, removed session) gets the `topic.unbound` hint; a session moved to another topic gets `topic.moved_away` with the destination thread number; a topic with no ledger entry stays silent
 - [x] Session cost tracking in scoped pinned messages
 - [x] Model and agent selection from Telegram (favorites first, recent next, no duplicates)
 - [x] Context/variant controls from Telegram keyboard
