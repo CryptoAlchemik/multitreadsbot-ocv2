@@ -619,14 +619,27 @@ export class LiveStream {
       }
 
       if (latestState.lastSentText !== remainingText) {
-        await this.editText(
-          this.callbackSessionRoute(normalizedRoute),
-          latestState.messageId,
-          remainingText,
-          "raw",
-          false,
-        );
-        latestState.lastSentText = remainingText;
+        try {
+          await this.editText(
+            this.callbackSessionRoute(normalizedRoute),
+            latestState.messageId,
+            remainingText,
+            "raw",
+            false,
+          );
+          latestState.lastSentText = remainingText;
+        } catch (error) {
+          // Telegram no longer lets us edit the streamed preview (for example after 48 hours or
+          // after a rollover). The assistant text is delivered by its own completion path, so
+          // the stale preview is left as is. Skipping the edit must not fail final delivery, or
+          // the next prompt would be cancelled over an already-finished message.
+          if (!isTelegramMessageNotEditableError(error)) throw error;
+          logger.warn("[LiveStream] Stream preview is no longer editable; leaving it as is", {
+            sessionRoute: normalizedRoute,
+            messageId: latestState.messageId,
+            operation: "cleanup_after_final_delivery",
+          });
+        }
       }
 
       latestState.entries = remainingEntries;
