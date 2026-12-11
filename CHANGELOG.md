@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.70.1] - 2026-12-11
 
+Commits: `35e04b5`, `d5de92a`, `1abbc64`, `1468e80`, `0be90fb`, `7896dc0`, `ac73aac`, `0e1a42f`, `66b1dc4`, `850ade6`, `83cfda4`
+
 ### Fixed
 
 - Assistant completions are queued per message, so none is dropped when several finish close together; a permanent delivery error no longer blocks the queue
