@@ -28,6 +28,8 @@ import {
 } from "../bot/scope.js";
 import { getRuntimePaths } from "../runtime/paths.js";
 import { logger } from "../utils/logger.js";
+import { writeFileAtomically } from "./atomic-write.js";
+import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT } from "./topic-ledger.js";
 
 export interface ProjectInfo {
   serverId?: string;
@@ -1733,7 +1735,7 @@ function writeSettingsFile(
     const fs = await import("fs/promises");
     const settingsFilePath = getSettingsFilePath();
     await fs.mkdir(path.dirname(settingsFilePath), { recursive: true });
-    await fs.writeFile(settingsFilePath, JSON.stringify(settings, null, 2));
+    await writeFileAtomically(settingsFilePath, JSON.stringify(settings, null, 2));
   });
   settingsWriteQueue = write.catch((error: unknown) => {
     logger.error("[SettingsManager] Error writing settings file:", error);
@@ -1807,6 +1809,7 @@ function updateScopeState<K extends keyof ScopeState>(
 function updateTopicBindingState(
   bindingKey: string,
   binding: TopicSessionBinding | undefined,
+  reason?: string,
 ): void {
   if (!guardWritableSettings(`topic binding update for ${bindingKey}`)) {
     return;
@@ -1835,6 +1838,60 @@ function updateTopicBindingState(
   pruneEmptySettings(currentSettings, targetScopeKey);
   syncIndexes();
   void writeSettingsFile(currentSettings);
+  recordBindingLedgerEvent(existingBinding, binding, reason);
+}
+
+/** Derives the ledger event for a binding change and records it. Never throws. */
+function recordBindingLedgerEvent(
+  previous: TopicSessionBinding | undefined,
+  next: TopicSessionBinding | undefined,
+  reason: string | undefined,
+): void {
+  // rebound_away is recorded by topic/manager with movedToChatId/movedToThreadId.
+  // Writing it here too would make a later entry without the destination the last event.
+  if (reason === "rebound_away") {
+    return;
+  }
+  // rebound_away is recorded by topic/manager with movedToChatId/movedToThreadId.
+  // Writing it here too would make a later entry without the destination the last event.
+  try {
+    if (next) {
+      const event = !previous
+        ? TOPIC_LEDGER_EVENT.BOUND
+        : previous.sessionId === next.sessionId
+          ? null
+          : TOPIC_LEDGER_EVENT.REBOUND;
+      if (event === null) {
+        return;
+      }
+      recordTopicLedgerEvent({
+        event,
+        chatId: next.chatId,
+        threadId: next.threadId,
+        serverId: next.serverId ?? "default",
+        sessionId: next.sessionId,
+        projectId: next.projectId,
+        projectWorktree: next.projectWorktree,
+        source: "runtime",
+      });
+      return;
+    }
+    if (previous) {
+      recordTopicLedgerEvent({
+        event: TOPIC_LEDGER_EVENT.UNBOUND,
+        chatId: previous.chatId,
+        threadId: previous.threadId,
+        serverId: previous.serverId ?? "default",
+        sessionId: previous.sessionId,
+        projectId: previous.projectId,
+        projectWorktree: previous.projectWorktree,
+        source: "runtime",
+        reason: reason ?? "unspecified",
+      });
+    }
+  } catch (error) {
+    logger.error("[SettingsManager] Failed to record topic ledger event", error);
+  }
 }
 
 export function getCurrentProject(scopeKey: string = GLOBAL_SCOPE_KEY): ProjectInfo | undefined {
@@ -2172,8 +2229,8 @@ export function setTopicSessionBinding(bindingKey: string, binding: TopicSession
   updateTopicBindingState(bindingKey, binding);
 }
 
-export function clearTopicSessionBinding(bindingKey: string): void {
-  updateTopicBindingState(bindingKey, undefined);
+export function clearTopicSessionBinding(bindingKey: string, reason: string = "unspecified"): void {
+  updateTopicBindingState(bindingKey, undefined, reason);
 }
 
 export function findTopicSessionBindingBySessionId(
