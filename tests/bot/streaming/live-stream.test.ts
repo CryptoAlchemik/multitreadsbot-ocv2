@@ -190,9 +190,10 @@ describe("bot/streaming/live-stream", () => {
     await stream.flushSession("s1");
     await vi.advanceTimersByTimeAsync(50);
 
-    // Then the first text is not overwritten by the second one.
-    expect(sentTexts.join("\n")).toContain("First message");
-    expect(sentTexts.join("\n")).toContain("Second message");
+    // Then the first preview is exactly the first message: the second message must not be
+    // concatenated into it, and it must not be sent in the same preview text.
+    expect(sentTexts).toEqual(["First message", "Second message"]);
+    expect(sentTexts.some((text) => text.includes("First message") && text.includes("Second message"))).toBe(false);
   });
 
   it("starts a new streamed message after a file boundary seal", async () => {

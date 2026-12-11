@@ -269,6 +269,14 @@ export class LiveStream {
       return;
     }
 
+    // A different assistant message starts a new preview. Seal the previous preview first, so
+    // its text is sent on its own and is not joined with the new message by renderEntries.
+    const routeKey = sessionRouteKey(normalizedRoute);
+    const previous = this.states.get(routeKey);
+    if (previous?.assistant.messageId && previous.assistant.messageId !== assistantMessageId) {
+      await this.sealCurrentMessage(normalizedRoute, false, false);
+    }
+
     this.applyMutation(normalizedRoute, (state) => {
       this.syncAssistantEntry(state, assistantMessageId, normalizedText);
       if (state.assistant.messageId === assistantMessageId) {
