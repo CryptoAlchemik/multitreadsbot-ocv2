@@ -5,6 +5,7 @@ const mocked = vi.hoisted(() => ({
   loadSettingsMock: vi.fn(),
   createBotMock: vi.fn(),
   botStartMock: vi.fn(),
+  flushLedgerMock: vi.fn(),
   order: [] as string[],
 }));
 
@@ -35,6 +36,11 @@ vi.mock("../../src/topic/reconcile-startup.js", () => ({
   reconcileTopicBindingsOnStartup: mocked.reconcileMock,
 }));
 
+vi.mock("../../src/settings/topic-ledger.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/settings/topic-ledger.js")>();
+  return { ...actual, flushTopicLedgerWrites: mocked.flushLedgerMock };
+});
+
 vi.mock("../../src/process/manager.js", () => ({
   processManager: { initialize: vi.fn().mockResolvedValue(undefined) },
 }));
@@ -57,7 +63,7 @@ describe("startBotApp topic ledger reconcile", () => {
     });
     mocked.reconcileMock.mockImplementation(async () => {
       mocked.order.push("reconcile");
-      return { restored: [], lost: [] };
+      return { restored: [], lost: [], unknown: [] };
     });
     mocked.createBotMock.mockImplementation(() => {
       mocked.order.push("createBot");
@@ -92,5 +98,16 @@ describe("startBotApp topic ledger reconcile", () => {
 
     expect(mocked.botStartMock).toHaveBeenCalledOnce();
     expect(warn.mock.calls.some((call) => String(call[0]).includes("reconcile"))).toBe(true);
+  });
+
+  it("N-05: flushes pending ledger writes after the bot stops", async () => {
+    mocked.botStartMock.mockImplementationOnce(async () => {
+      mocked.order.push("botStart");
+    });
+    const { startBotApp } = await import("../../src/app/start-bot-app.js");
+
+    await startBotApp();
+
+    expect(mocked.flushLedgerMock).toHaveBeenCalledOnce();
   });
 });
