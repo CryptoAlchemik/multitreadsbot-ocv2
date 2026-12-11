@@ -401,10 +401,22 @@ export class SessionOutputCoordinator {
       hasCompletion: completionSnapshot.length > 0,
       queuedCount: completionSnapshot.length,
     });
-    const finalized = await this.onFinalizeSession(
-      this.callbackSessionRoute(sessionRoute),
-      completionSnapshot.at(-1)?.text ?? null,
-    );
+    let finalized = false;
+    try {
+      finalized = await this.onFinalizeSession(
+        this.callbackSessionRoute(sessionRoute),
+        completionSnapshot.at(-1)?.text ?? null,
+      );
+    } catch (error) {
+      // A thrown finalization is a failed attempt, not a stopped route. Count it like a false
+      // result so the retry bound applies and the route keeps a timer while attempts remain.
+      logger.warn("[Bot] Final session delivery threw; counting it as a failed attempt", {
+        sessionRoute,
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorCategory: classifyTelegramDeliveryError(error),
+        attempts: (this.finalDeliveryAttempts.get(routeKey) ?? 0) + 1,
+      });
+    }
     if (!finalized) {
       const attempts = (this.finalDeliveryAttempts.get(routeKey) ?? 0) + 1;
       this.finalDeliveryAttempts.set(routeKey, attempts);
