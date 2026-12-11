@@ -11,6 +11,7 @@ import { deliverPendingRestartNotice } from "../bot/commands/opencode-restart.js
 import { config } from "../config.js";
 import { reconcileStoredModelSelection } from "../model/manager.js";
 import { loadSettings } from "../settings/manager.js";
+import { reconcileTopicBindingsOnStartup } from "../topic/reconcile-startup.js";
 import { processManager } from "../process/manager.js";
 import { warmupSessionDirectoryCache } from "../session/cache-manager.js";
 import { createScheduledTaskRuntime } from "../scheduled-task/runtime.js";
@@ -32,6 +33,15 @@ import { getBotVersion } from "../utils/bot-version.js";
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 
+/** Topic ledger reconcile must never stop the bot: any failure is a WARN. */
+async function runTopicLedgerReconcile(): Promise<void> {
+  try {
+    await reconcileTopicBindingsOnStartup();
+  } catch (error) {
+    logger.warn("[TopicLedger] Startup reconcile failed; the bot continues without it", error);
+  }
+}
+
 export async function startBotApp(): Promise<void> {
   const mode = getRuntimeMode();
   const runtimePaths = getRuntimePaths();
@@ -43,6 +53,7 @@ export async function startBotApp(): Promise<void> {
   logger.debug(`[Runtime] Application start mode: ${mode}`);
 
   await loadSettings();
+  await runTopicLedgerReconcile();
   initTtsSessionState(path.join(runtimePaths.appHome, "tts-state.json"));
   initQuestionFormStore(path.join(runtimePaths.appHome, "question-forms.json"));
   initBookProgressState(path.join(runtimePaths.appHome, "book-state.json"));
