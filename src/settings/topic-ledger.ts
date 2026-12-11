@@ -12,6 +12,8 @@ export const TOPIC_LEDGER_EVENT = {
   UNBOUND: "unbound",
   MIGRATED: "migrated",
   RESTORED: "restored",
+  /** Seen in a backup file only. Never restorable: not a binding event. */
+  HISTORICAL: "historical",
 } as const;
 
 export type TopicLedgerEvent = (typeof TOPIC_LEDGER_EVENT)[keyof typeof TOPIC_LEDGER_EVENT];
@@ -38,6 +40,8 @@ export interface TopicLedgerEntry extends TopicLedgerEntryInput {
 
 const lastEventByKey = new Map<string, TopicLedgerEntry>();
 const pendingWrites = new Set<Promise<void>>();
+// Appends run one after another, so file order equals the order of recordTopicLedgerEvent calls.
+let writeChain: Promise<void> = Promise.resolve();
 const NEWLINE_BYTE = 0x0a;
 
 /** Replaces the in-memory view of the last event per topic. Called once at startup. */
@@ -63,9 +67,12 @@ export function recordTopicLedgerEvent(input: TopicLedgerEntryInput): void {
   }
   const entry: TopicLedgerEntry = { v: TOPIC_LEDGER_VERSION, ts: Date.now(), ...input };
   lastEventByKey.set(createTopicLedgerKey(input.chatId, input.threadId), entry);
-  const write = appendTopicLedgerEntry(input).catch((error: unknown) => {
-    logger.error("[TopicLedger] Failed to append event", error);
-  });
+  const write = writeChain
+    .then(() => appendTopicLedgerEntry(input))
+    .catch((error: unknown) => {
+      logger.error("[TopicLedger] Failed to append event", error);
+    });
+  writeChain = write;
   pendingWrites.add(write);
   void write.finally(() => pendingWrites.delete(write));
 }
@@ -97,6 +104,7 @@ export async function appendTopicLedgerEntry(
 
   const entry: TopicLedgerEntry = { v: TOPIC_LEDGER_VERSION, ts: Date.now(), ...input };
   await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const created = !(await fs.stat(filePath).then(() => true, () => false));
   const handle = await fs.open(filePath, "a+");
   try {
     // A crash mid-write can leave a last line without "\n". Terminate it first so the
@@ -104,6 +112,18 @@ export async function appendTopicLedgerEntry(
     const { size } = await handle.stat();
     const prefix = await needsLineTerminator(handle, size) ? "\n" : "";
     await handle.appendFile(`${prefix}${JSON.stringify(entry)}\n`, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  if (created) {
+    await syncDirectory(path.dirname(filePath));
+  }
+}
+
+async function syncDirectory(directory: string): Promise<void> {
+  const handle = await fs.open(directory, "r");
+  try {
     await handle.sync();
   } finally {
     await handle.close();

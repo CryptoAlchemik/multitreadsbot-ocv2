@@ -9,7 +9,9 @@ import {
   TOPIC_LEDGER_EVENT,
   type TopicLedgerEntry,
 } from "../settings/topic-ledger.js";
+import { isSessionNotFoundError } from "@opencode/client";
 import { logger } from "../utils/logger.js";
+import { withTimeout } from "../utils/with-timeout.js";
 import {
   findTopicSessionBindingBySessionId,
   getScopedSessions,
@@ -20,34 +22,33 @@ import {
 } from "../settings/manager.js";
 import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
 import { getClientForServer } from "../server/client-scope.js";
-import { reconcileTopicBindings, type TopicBindingReconcileResult } from "./ledger.js";
+import {
+  reconcileTopicBindings,
+  type SessionLiveness,
+  type TopicBindingReconcileResult,
+} from "./ledger.js";
 import { createTopicBindingKey } from "./manager.js";
-
-const lostBindingKeys = new Set<string>();
 
 export interface SeedDeps {
   listBindings: () => TopicSessionBinding[];
 }
 
-/** True when the ledger says the topic was bound but neither settings nor reconcile restored it. */
-export function isLostTopicBinding(chatId: number, threadId: number): boolean {
-  return lostBindingKeys.has(createTopicLedgerKey(chatId, threadId));
-}
+/**
+ * Liveness check timeout. Reuses the value the permission recovery already applies to
+ * session lookups (src/bot/permission-recovery.ts, REQUEST_TIMEOUT_MS). Registered in
+ * safety-limits as pending-user: confirm or replace it.
+ */
+const SESSION_LIVENESS_TIMEOUT_MS = 5_000;
 
 /**
- * Journals every binding that has no ledger entry yet as `migrated` (source=settings).
- * Covers a missing ledger and bindings created before the ledger existed, so no topic
- * stays silent. It only journals: it never restores or changes a binding.
+ * Journals every live binding that has no ledger entry yet as `migrated` (source=settings).
+ * Only journals: it never restores or changes a binding.
  */
 export async function seedMissingTopicBindings(
   deps: SeedDeps,
   filePath: string = getTopicLedgerFilePath(),
 ): Promise<number> {
-  const journaled = new Set(
-    (await readTopicLedgerEntries(filePath)).map((entry) =>
-      createTopicLedgerKey(entry.chatId, entry.threadId),
-    ),
-  );
+  const journaled = await journaledKeys(filePath);
   const missing = deps
     .listBindings()
     .filter((binding) => !journaled.has(createTopicLedgerKey(binding.chatId, binding.threadId)));
@@ -73,21 +74,83 @@ export async function seedMissingTopicBindings(
 }
 
 /**
- * Startup reconcile: seeds missing entries, loads the ledger snapshot and restores what
- * can be restored. Errors propagate to the caller, which logs them and keeps the bot running.
+ * Journals bindings found in a backup file as `historical`. That event is never restorable
+ * (D-05), so a stale backup cannot bring a topic back or bind a session to two topics.
+ */
+export async function seedHistoricalTopicBindings(
+  bindings: readonly TopicSessionBinding[],
+  filePath: string,
+  source: string,
+): Promise<number> {
+  const journaled = await journaledKeys(filePath);
+  let written = 0;
+  for (const binding of bindings) {
+    if (journaled.has(createTopicLedgerKey(binding.chatId, binding.threadId))) {
+      continue;
+    }
+    await appendTopicLedgerEntry(
+      {
+        event: TOPIC_LEDGER_EVENT.HISTORICAL,
+        chatId: binding.chatId,
+        threadId: binding.threadId,
+        serverId: binding.serverId ?? "default",
+        sessionId: binding.sessionId,
+        projectId: binding.projectId,
+        projectWorktree: binding.projectWorktree,
+        source,
+      },
+      filePath,
+    );
+    written += 1;
+  }
+  return written;
+}
+
+async function journaledKeys(filePath: string): Promise<Set<string>> {
+  return new Set(
+    (await readTopicLedgerEntries(filePath)).map((entry) =>
+      createTopicLedgerKey(entry.chatId, entry.threadId),
+    ),
+  );
+}
+
+/**
+ * Startup reconcile. The snapshot is loaded first and always, so a failing seed or read cannot
+ * leave the gate without data (D-04). A failed seed is logged as ERROR and startup continues.
+ * Errors from the reconcile itself propagate to the caller, which logs them as WARN.
  */
 export async function reconcileTopicBindingsOnStartup(): Promise<TopicBindingReconcileResult> {
   await flushTopicLedgerWrites();
-  await seedMissingTopicBindings({
-    listBindings: () => Object.values(getTopicSessionBindings()),
+  await runTopicLedgerReconcileForTest({
+    seed: () =>
+      seedMissingTopicBindings({ listBindings: () => Object.values(getTopicSessionBindings()) }),
+    read: () => readTopicLedgerEntries(),
   });
-  const entries: TopicLedgerEntry[] = await readTopicLedgerEntries();
+  return reconcileLoadedSnapshot();
+}
+
+/** Ordering seam used by tests: the snapshot is loaded even when seed throws. */
+export async function runTopicLedgerReconcileForTest(steps: {
+  seed: () => Promise<unknown>;
+  read: () => Promise<TopicLedgerEntry[]>;
+}): Promise<void> {
+  try {
+    await steps.seed();
+  } catch (error) {
+    logger.error("[TopicLedger] Seeding failed; the snapshot is still loaded", error);
+  }
+  const entries = await steps.read();
   loadTopicLedgerSnapshot(entries);
+}
+
+async function reconcileLoadedSnapshot(): Promise<TopicBindingReconcileResult> {
+  const entries = await readTopicLedgerEntries();
   const result = await reconcileTopicBindings(entries, buildRuntimeDeps());
-  lostBindingKeys.clear();
   for (const key of result.lost) {
-    lostBindingKeys.add(key);
     logger.warn(`[TopicLedger] Topic binding lost and not restored: ${key}`);
+  }
+  for (const key of result.unknown) {
+    logger.warn(`[TopicLedger] Session liveness unknown, not restored and not lost; retried at next start: ${key}`);
   }
   return result;
 }
@@ -105,9 +168,9 @@ export async function restoreLostTopicBinding(chatId: number, threadId: number):
   if (result.restored.length > 0) {
     return true;
   }
-  const key = createTopicLedgerKey(chatId, threadId);
-  lostBindingKeys.add(key);
-  logger.warn(`[TopicLedger] Topic binding lost and not restored: ${key}`);
+  logger.warn(
+    `[TopicLedger] Topic binding not restored: ${createTopicLedgerKey(chatId, threadId)}`,
+  );
   return false;
 }
 
@@ -131,13 +194,23 @@ function buildRuntimeDeps() {
       }
       return createTopicBindingKey(owner.chatId, owner.threadId);
     },
-    isSessionAlive: async (serverId: string, sessionId: string) => {
+    isSessionAlive: async (serverId: string, sessionId: string): Promise<SessionLiveness> => {
       try {
-        const { client } = await getClientForServer(serverId);
-        await client.session.get({ sessionID: sessionId });
+        const { client } = await withTimeout(
+          () => getClientForServer(serverId),
+          SESSION_LIVENESS_TIMEOUT_MS,
+        );
+        await withTimeout(
+          (signal) => client.session.get({ sessionID: sessionId }, { signal }),
+          SESSION_LIVENESS_TIMEOUT_MS,
+        );
         return true;
-      } catch {
-        return false;
+      } catch (error) {
+        if (isSessionNotFoundError(error)) {
+          return false;
+        }
+        logger.warn(`[TopicLedger] Session liveness check unavailable for ${sessionId}`, error);
+        return "unknown";
       }
     },
     restoreBinding: (entry: TopicLedgerEntry) => {

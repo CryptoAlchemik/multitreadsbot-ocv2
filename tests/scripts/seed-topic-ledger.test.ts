@@ -57,13 +57,14 @@ describe("scripts/seed-topic-ledger.mjs", () => {
     );
   });
 
-  it("--apply journals a backup-only binding as migrated with its file name, without restoring it", async () => {
+  it("--apply journals a backup-only binding as historical with its file name, never as restorable", async () => {
     const dir = await makeConfigDir();
     await run("node", [SCRIPT, "--dir", dir, "--apply"]);
     const entries = await readLedger(dir);
     expect(entries).toContainEqual(
-      expect.objectContaining({ event: "migrated", threadId: 755, sessionId: "ses_old", source: "settings.json.bak-old" }),
+      expect.objectContaining({ event: "historical", threadId: 755, sessionId: "ses_old", source: "settings.json.bak-old" }),
     );
+    expect(entries.some((entry) => entry.event === "migrated" && entry.threadId === 755)).toBe(false);
     expect(entries.filter((entry) => entry.threadId === 7)).toHaveLength(1);
   });
 
