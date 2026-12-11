@@ -32,6 +32,7 @@ const mocked = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   streamedMessageIds: [] as number[],
   finalizeError: null as unknown,
+  failNextChunkCheckpoint: false,
 }));
 
 const importOriginalSafeBackgroundTask = async () => {
@@ -86,6 +87,13 @@ vi.mock("../../src/settings/manager.js", async (importOriginal) => {
     ...actual,
     getCurrentProject: mocked.getCurrentProject,
     getTranscribeSettings: mocked.getTranscribeSettings,
+    persistAssistantChunkMessage: (...args: Parameters<typeof actual.persistAssistantChunkMessage>) => {
+      if (mocked.failNextChunkCheckpoint) {
+        mocked.failNextChunkCheckpoint = false;
+        return Promise.reject(new Error("local checkpoint write failed"));
+      }
+      return actual.persistAssistantChunkMessage(...args);
+    },
   };
 });
 
@@ -533,9 +541,10 @@ describe("assistant run metadata routing", () => {
     });
     const bot = await createTestBot();
     const sendMessage = vi.fn();
-    bot.api.config.use(async (_prev, method) => {
+    bot.api.config.use(async (_prev, method, payload) => {
       if (method === "sendMessage") {
-        sendMessage();
+        // Count only completion sends; the exhaustion notice is a second, intended sendMessage.
+        if (String((payload as { text?: unknown }).text ?? "") === "Full completion") sendMessage();
         throw new GrammyError(
           "Telegram request failed",
           { ok: false, error_code: 400, description: "Bad Request: message can't be edited" },
@@ -762,6 +771,110 @@ describe("assistant run metadata routing", () => {
     expect(finalized).toBe(true);
     expect(loggedArgs).toContain("[Delivery] full fallback send failed");
     expect(loggedArgs).not.toContain("SENTINEL_SECRET_TEXT");
+  });
+
+  describe("finalizeSessionDelivery queue loop", () => {
+    // Each case queues two completions for one route, then drives the real loop.
+    // The Telegram send is scripted per message text through api.config.use.
+    async function setupQueueRoute(sessionId: string, sendScript: (text: string, callIndex: number) => unknown) {
+      // Earlier tests in this describe can leave the stream mock in a failed or pending state;
+      // reset it so this route exercises the plain chunk-send path only.
+      mocked.finalizeError = null;
+      mocked.streamedMessageIds = [];
+      const { __testing } = await import("../../src/bot/index.js");
+      const route = { serverId: "unknown-server", sessionId };
+      await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
+      const bot = await createTestBot();
+      const sentTexts: string[] = [];
+      const notices: string[] = [];
+      let sendCalls = 0;
+      bot.api.config.use(async (_prev, method, payload) => {
+        if (method !== "sendMessage") return { ok: true, result: true } as never;
+        const text = String((payload as { text?: unknown }).text ?? "");
+        if (text === t("delivery.retry_exhausted")) {
+          notices.push(text);
+          return { ok: true, result: { message_id: 800 + notices.length, date: 1, chat: { id: 55, type: "private" }, text } } as never;
+        }
+        sendCalls += 1;
+        const scripted = sendScript(text, sendCalls);
+        if (scripted !== undefined) throw scripted;
+        sentTexts.push(text);
+        return { ok: true, result: { message_id: 900 + sentTexts.length, date: 1, chat: { id: 55, type: "private" }, text } } as never;
+      });
+      __testing.bindBotInstance(bot);
+      assistantRunState.startRun(route, { startedAt: 1 });
+      __testing.sessionOutputCoordinator.dispatch({ kind: "assistant_complete", sessionRoute: route, sessionId, messageId: "q-1", text: "First answer" });
+      __testing.sessionOutputCoordinator.dispatch({ kind: "assistant_complete", sessionRoute: route, sessionId, messageId: "q-2", text: "Second answer" });
+      return { __testing, route, sentTexts, getSendCalls: () => sendCalls, getNotices: () => notices };
+    }
+
+    const permanentFailure = () =>
+      new GrammyError("Call to 'sendMessage' failed! (400: Bad Request: bad)", { ok: false, error_code: 400, description: "Bad Request: bad" }, "sendMessage", {});
+    const transientFailure = () =>
+      new GrammyError("Call to 'sendMessage' failed! (500: Internal)", { ok: false, error_code: 500, description: "Internal" }, "sendMessage", {});
+
+    it("(a) a permanent error on the first message marks only that message exhausted and still delivers the second", async () => {
+      const { __testing, route, sentTexts } = await setupQueueRoute("queue-permanent", (text) =>
+        text.includes("First answer") ? permanentFailure() : undefined,
+      );
+      const { getAssistantDeliveries } = await import("../../src/settings/manager.js");
+
+      await __testing.finalizeSessionDelivery(route, "Second answer");
+
+      expect(sentTexts.join("\n")).toContain("Second answer");
+      expect(sentTexts.join("\n")).not.toContain("First answer");
+      const statuses = getAssistantDeliveries()
+        .filter((record) => record.sessionId === route.sessionId)
+        .map((record) => [record.openCodeMessageId, record.status]);
+      expect(statuses).toEqual(expect.arrayContaining([["q-1", "exhausted"], ["q-2", "delivered"]]));
+    });
+
+    it("(b) a transient local failure on the first message keeps order: second is not sent before first, then both arrive in order on retry", async () => {
+      // A checkpoint write failure after Telegram accepted the first chunk is the retryable
+      // (non-exhausted) path: deliverAssistantCompletion rethrows it and the loop must stop.
+      const { __testing, route, sentTexts } = await setupQueueRoute("queue-transient", () => undefined);
+      mocked.failNextChunkCheckpoint = true;
+
+      const firstAttempt = await __testing.finalizeSessionDelivery(route, "Second answer");
+      expect(firstAttempt).toBe(false);
+      expect(sentTexts.join("\n")).not.toContain("Second answer");
+
+      // A retry after a checkpoint failure may resend the first chunk (at-least-once, documented
+      // in index.ts). The order invariant is what this test pins; duplicates after success are (d).
+      const retry = await __testing.finalizeSessionDelivery(route, "Second answer");
+      expect(retry).toBe(true);
+      expect(sentTexts.findIndex((text) => text.includes("First answer")))
+        .toBeLessThan(sentTexts.findIndex((text) => text.includes("Second answer")));
+    });
+
+    it("(c) retry exhaustion on the first message notifies once and then continues with the second", { timeout: 15_000 }, async () => {
+      const { __testing, route, sentTexts, getNotices } = await setupQueueRoute("queue-exhaust", (text) =>
+        text.includes("First answer") ? transientFailure() : undefined,
+      );
+      const { getAssistantDeliveries } = await import("../../src/settings/manager.js");
+
+      // Every bounded attempt of the first message fails, so the chunk is exhausted in one run.
+      // Real backoff sleeps apply: min(250 * 2^(n-1), 2000) + 100 ms between attempts (index.ts).
+      const finalized = await __testing.finalizeSessionDelivery(route, "Second answer");
+
+      expect(finalized).toBe(true);
+      expect(sentTexts.join("\n")).toContain("Second answer");
+      const first = getAssistantDeliveries().find((record) => record.openCodeMessageId === "q-1");
+      expect(first?.status).toBe("exhausted");
+      expect(getNotices()).toHaveLength(1);
+    });
+
+    it("(d) rerunning the loop after a full delivery does not send already-delivered messages again", async () => {
+      const { __testing, route, sentTexts, getSendCalls } = await setupQueueRoute("queue-rerun", () => undefined);
+
+      await __testing.finalizeSessionDelivery(route, "Second answer");
+      const sendsAfterFirstRun = getSendCalls();
+      await __testing.finalizeSessionDelivery(route, "Second answer");
+
+      expect(getSendCalls()).toBe(sendsAfterFirstRun);
+      expect(sentTexts.filter((text) => text.includes("First answer")).length).toBe(1);
+      expect(sentTexts.filter((text) => text.includes("Second answer")).length).toBe(1);
+    });
   });
 
   it("logs only normalized fields when a queued delivery task fails", async () => {
