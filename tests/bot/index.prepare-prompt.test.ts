@@ -27,10 +27,24 @@ function uneditableEditError(): GrammyError {
   );
 }
 
+let nextThreadId = 0;
+
 async function setupStreamRoute(sessionId: string) {
   const { __testing, createBot } = await import("../../src/bot/index.js");
+  const { registerTopicSessionBinding } = await import("../../src/topic/manager.js");
   const route = { serverId: "unknown-server", sessionId };
-  await persistDeliveryOrigin({ ...route, chatId: 55, threadId: null });
+  // Each test gets its own topic: a topic can be bound to only one session.
+  const threadId = 1000 + nextThreadId++;
+  await persistDeliveryOrigin({ ...route, chatId: 55, threadId });
+  // A live stream preview is sent only for a route bound to a topic (getSessionRouteTarget).
+  registerTopicSessionBinding({
+    serverId: route.serverId,
+    scopeKey: `55:${threadId}`,
+    chatId: 55,
+    threadId,
+    sessionId,
+    projectId: "project-d11",
+  });
   const bot = createBot();
   bot.botInfo = BOT_INFO;
   const methods: string[] = [];
