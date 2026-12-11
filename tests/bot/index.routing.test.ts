@@ -818,6 +818,7 @@ describe("assistant run metadata routing", () => {
       // reset it so this route exercises the plain chunk-send path only.
       mocked.finalizeError = null;
       mocked.streamedMessageIds = [];
+      mocked.failNextChunkCheckpoint = false;
       const { __testing } = await import("../../src/bot/index.js");
       const route = { serverId: "unknown-server", sessionId };
       await persistDeliveryOrigin({ serverId: route.serverId, sessionId: route.sessionId, chatId: 55, threadId: null });
