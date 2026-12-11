@@ -342,7 +342,8 @@ describe("bot/commands/new", () => {
         sessionDirectory: "/repo/culinary-commander",
       }),
     );
-    expect(mocked.clearTopicSessionBindingMock).toHaveBeenCalledWith("-100123:777");
+    // The reason is required: the ledger records it as unbound(new_invariant_violation).
+    expect(mocked.clearTopicSessionBindingMock).toHaveBeenCalledWith("-100123:777", "new_invariant_violation");
     expect(mocked.clearProjectMock).toHaveBeenCalledWith("chat:-100123:thread:777");
     expect(mocked.clearSessionMock).toHaveBeenCalledWith("chat:-100123:thread:777");
     expect(ctx.reply).toHaveBeenCalledWith("new.create_error");
