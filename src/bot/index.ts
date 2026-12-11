@@ -1198,6 +1198,9 @@ async function deliverAssistantCompletion(
             errorCategory,
           });
           if (permanentEditFallback && errorCategory !== "rate_limited") {
+            // Terminal for this message only: mark it exhausted and notify, so the queue loop
+            // moves on instead of re-attempting it on every later run.
+            await markAssistantDeliveryExhaustedAndNotify(route, openCodeMessageId, target);
             logger.error("[Delivery] full fallback send failed", { ...correlation, result: "failed" });
             throw new DeliveryExhaustedError(`Full fallback send failed for chunk ${index}`, { cause: error });
           }
@@ -1207,8 +1210,16 @@ async function deliverAssistantCompletion(
             throw new DeliveryExhaustedError(`Assistant delivery retry limit reached for chunk ${index}`, { cause: error });
           }
           if (errorCategory === "permanent") {
-            logger.warn("[Delivery] bounded retries exhausted", { ...correlation, attempt, result: "failed" });
-            throw error;
+            // A permanent Telegram rejection will never succeed on retry. Mark only this
+            // message exhausted (terminal, notified) so the queue loop can continue with the
+            // next completion instead of stalling on it.
+            await markAssistantDeliveryExhaustedAndNotify(route, openCodeMessageId, target);
+            logger.error("[Delivery] permanent send failure, message exhausted", {
+              ...correlation,
+              attempt,
+              result: "permanent_exhausted",
+            });
+            throw new DeliveryExhaustedError(`Assistant delivery permanently rejected for chunk ${index}`, { cause: error });
           }
 
           const retryAfterMs = getTelegramRetryAfterMs(error) ?? Math.min(250 * 2 ** (attempt - 1), 2000);
