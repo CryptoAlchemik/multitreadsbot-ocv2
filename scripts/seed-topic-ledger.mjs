@@ -15,6 +15,10 @@ const LEDGER_NAME = "topic-ledger.jsonl";
 const LEDGER_VERSION = 1;
 const DEFAULT_DIR = process.env.OPENCODE_TELEGRAM_HOME || "/root/.config/multitreadsbot-ocv2";
 
+function print(line) {
+  process.stdout.write(`${line}\n`);
+}
+
 function parseArgs(argv) {
   const options = { dir: DEFAULT_DIR, apply: false };
   for (let index = 0; index < argv.length; index += 1) {
@@ -102,11 +106,11 @@ function main() {
   const plan = planEntries(options.dir, fileNames);
 
   if (!options.apply) {
-    console.log(`dry-run: ${plan.length} migrated event(s) would be written to ${ledgerPath}`);
+    print(`dry-run: ${plan.length} migrated event(s) would be written to ${ledgerPath}`);
     for (const entry of plan) {
-      console.log(`  ${entry.chatId}:${entry.threadId} session=${entry.sessionId} source=${entry.source}`);
+      print(`  ${entry.chatId}:${entry.threadId} session=${entry.sessionId} source=${entry.source}`);
     }
-    console.log("Re-run with --apply to write.");
+    print("Re-run with --apply to write.");
     return;
   }
 
@@ -115,7 +119,7 @@ function main() {
   }
   appendEntries(ledgerPath, plan);
   const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8"));
-  console.log(`applied: ${plan.length} migrated event(s) written to ${ledgerPath} (bot ${pkg.version})`);
+  print(`applied: ${plan.length} migrated event(s) written to ${ledgerPath} (bot ${pkg.version})`);
 }
 
 main();
