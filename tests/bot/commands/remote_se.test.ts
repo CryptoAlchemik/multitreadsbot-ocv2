@@ -307,7 +307,7 @@ describe("bot/commands/remote_se", () => {
     it("removes the binding on delete", async () => {
       expect(await click("remote_se:delete:222:2")).toBe(true);
 
-      expect(mocked.clearTopicSessionBinding).toHaveBeenCalledWith("222:2");
+      expect(mocked.clearTopicSessionBinding).toHaveBeenCalledWith("222:2", "remote_se_removed");
     });
 
     it("returns to the list from the details card", async () => {
