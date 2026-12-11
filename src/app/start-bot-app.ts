@@ -11,6 +11,7 @@ import { deliverPendingRestartNotice } from "../bot/commands/opencode-restart.js
 import { config } from "../config.js";
 import { reconcileStoredModelSelection } from "../model/manager.js";
 import { loadSettings } from "../settings/manager.js";
+import { flushTopicLedgerWrites } from "../settings/topic-ledger.js";
 import { reconcileTopicBindingsOnStartup } from "../topic/reconcile-startup.js";
 import { processManager } from "../process/manager.js";
 import { warmupSessionDirectoryCache } from "../session/cache-manager.js";
@@ -166,6 +167,7 @@ export async function startBotApp(): Promise<void> {
     await clearManagedServiceState().catch((error) => {
       logger.warn("[App] Failed to clear managed service state", error);
     });
+    await flushTopicLedgerWrites();
   }
 
   if (shutdownStarted) {
