@@ -3,6 +3,7 @@ import { syncSessionOrchestrationForScope } from "../../orchestration/manager.js
 import { access } from "node:fs/promises";
 import { Bot, Context, InlineKeyboard } from "grammy";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
+import { classifyTelegramDeliveryError } from "../utils/send-with-markdown-fallback.js";
 import { resetLastCommandCursors } from "../commands/last-cursors.js";
 import { clearSession, getCurrentSession, setCurrentSession } from "../../session/manager.js";
 import { ingestSessionInfoForCache } from "../../session/cache-manager.js";
@@ -1027,9 +1028,23 @@ export async function processUserPrompt(
       ? { ...getStoredModel(scopeKey), ...remoteModelOverride }
       : getStoredModel(scopeKey);
     if (prepareSessionForPrompt) {
-      await prepareSessionForPrompt({
-        ...sessionRoute,
-      });
+      // Finalizing the previous stream message is independent of this prompt. A failure there
+      // (for example an uneditable message, 400) must not cancel the user's prompt; the prior
+      // delivery keeps its queued or exhausted state and is logged for the operator.
+      try {
+        await prepareSessionForPrompt({
+          ...sessionRoute,
+        });
+      } catch (prepareError) {
+        logger.warn("[Bot] Previous stream finalization failed before prompt; submitting prompt anyway", {
+          sessionRoute,
+          scopeKey,
+          threadId: scope?.threadId ?? null,
+          operation: "prepare_session_for_prompt",
+          errorName: prepareError instanceof Error ? prepareError.name : typeof prepareError,
+          errorCategory: classifyTelegramDeliveryError(prepareError),
+        });
+      }
     }
 
     const request = buildPromptRequest(

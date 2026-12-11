@@ -154,6 +154,33 @@ describe("bot/handlers/document", () => {
       );
     });
 
+    it("passes a large text document to the prompt path in full even when previous stream finalization fails (D11)", async () => {
+      // The large document must reach processUserPrompt in one piece. The previous stream
+      // finalization failure is absorbed inside processUserPrompt (see prompt.test.ts), so the
+      // document handler itself must not swallow or truncate the prompt text.
+      const largeText = "patch line\n".repeat(9000);
+      const { ctx, replyMock } = createDocumentContext({
+        document: {
+          file_id: "doc-file-id",
+          file_unique_id: "unique-id",
+          file_name: "kit-0.3.0-from-0.2.0.patch",
+          mime_type: "text/plain",
+          file_size: largeText.length,
+        },
+        caption: "Review this patch",
+      });
+      const { deps, processPromptMock, downloadMock } = createDocumentDeps();
+      downloadMock.mockResolvedValue({ buffer: Buffer.from(largeText), filePath: "documents/kit.patch" });
+
+      await handleDocumentMessage(ctx, deps);
+
+      expect(replyMock).toHaveBeenCalledWith(t("bot.file_downloading"));
+      expect(processPromptMock).toHaveBeenCalledTimes(1);
+      const [, promptText] = processPromptMock.mock.calls[0] as [unknown, string];
+      expect(promptText).toContain(largeText);
+      expect(promptText).toMatch(/Review this patch$/);
+    });
+
     it("includes caption in prompt after file content", async () => {
       const { ctx } = createDocumentContext({ caption: "Please review this file" });
       const { deps, processPromptMock } = createDocumentDeps();
