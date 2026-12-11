@@ -66,10 +66,12 @@ function planEntries(dir, fileNames) {
         continue;
       }
       seen.add(key);
+      // Only the live settings.json yields a restorable `migrated`. Backups yield `historical`,
+      // which reconcile never restores (a stale backup must not bring a topic back).
       plan.push({
         v: LEDGER_VERSION,
         ts: Date.now(),
-        event: "migrated",
+        event: fileName === "settings.json" ? "migrated" : "historical",
         chatId: binding.chatId,
         threadId: binding.threadId,
         serverId: binding.serverId ?? "default",

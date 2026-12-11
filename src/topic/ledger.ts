@@ -14,13 +14,18 @@ export interface TopicBindingReconcileDeps {
   getScopedSessionId: (key: string) => LedgerScopedSession | undefined;
   /** Topic key that currently owns this session, if any. A session owned elsewhere is never restored here. */
   getSessionBindingKey: (serverId: string, sessionId: string) => string | undefined;
-  isSessionAlive: (serverId: string, sessionId: string) => Promise<boolean>;
+  /** true: alive. false: the server says the session does not exist. unknown: server unreachable or timed out. */
+  isSessionAlive: (serverId: string, sessionId: string) => Promise<SessionLiveness>;
   restoreBinding: (entry: TopicLedgerEntry) => void;
 }
+
+export type SessionLiveness = boolean | "unknown";
 
 export interface TopicBindingReconcileResult {
   restored: string[];
   lost: string[];
+  /** Liveness could not be checked: neither restored nor lost; retried at the next start. */
+  unknown: string[];
 }
 
 const BINDING_EVENTS: ReadonlySet<string> = new Set([
@@ -44,7 +49,7 @@ export async function reconcileTopicBindings(
     lastByKey.set(createTopicLedgerKey(entry.chatId, entry.threadId), entry);
   }
 
-  const result: TopicBindingReconcileResult = { restored: [], lost: [] };
+  const result: TopicBindingReconcileResult = { restored: [], lost: [], unknown: [] };
   for (const [key, last] of lastByKey) {
     if (!BINDING_EVENTS.has(last.event) || deps.getBinding(key) !== undefined) {
       continue;
@@ -58,9 +63,14 @@ export async function reconcileTopicBindings(
     const sameSession = scoped?.id === last.sessionId;
     const ownerKey = deps.getSessionBindingKey(last.serverId, last.sessionId);
     const ownedElsewhere = ownerKey !== undefined && ownerKey !== key;
-    const alive =
-      sameSession && !ownedElsewhere && (await deps.isSessionAlive(last.serverId, last.sessionId));
-    if (alive) {
+    if (!sameSession || ownedElsewhere) {
+      result.lost.push(key);
+      continue;
+    }
+    const liveness = await deps.isSessionAlive(last.serverId, last.sessionId);
+    if (liveness === "unknown") {
+      result.unknown.push(key);
+    } else if (liveness) {
       deps.restoreBinding(last);
       result.restored.push(key);
     } else {

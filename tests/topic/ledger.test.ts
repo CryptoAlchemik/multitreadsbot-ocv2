@@ -102,7 +102,7 @@ describe("reconcileTopicBindings", () => {
 
     const result = await reconcileTopicBindings([entry()], deps);
 
-    expect(result).toEqual({ restored: [], lost: [] });
+    expect(result).toEqual({ restored: [], lost: [], unknown: [] });
     expect(deps.restoreBinding).not.toHaveBeenCalled();
   });
 
@@ -114,7 +114,7 @@ describe("reconcileTopicBindings", () => {
       deps,
     );
 
-    expect(result).toEqual({ restored: [], lost: [] });
+    expect(result).toEqual({ restored: [], lost: [], unknown: [] });
     expect(deps.restoreBinding).not.toHaveBeenCalled();
   });
 
@@ -133,7 +133,7 @@ describe("reconcileTopicBindings", () => {
 
     const result = await reconcileTopicBindings([entry()], deps);
 
-    expect(result).toEqual({ restored: [], lost: ["-1003920337238:755"] });
+    expect(result).toEqual({ restored: [], lost: ["-1003920337238:755"], unknown: [] });
     expect(deps.restoreBinding).not.toHaveBeenCalled();
   });
 
@@ -142,7 +142,7 @@ describe("reconcileTopicBindings", () => {
 
     const result = await reconcileTopicBindings([entry()], deps);
 
-    expect(result).toEqual({ restored: [], lost: ["-1003920337238:755"] });
+    expect(result).toEqual({ restored: [], lost: ["-1003920337238:755"], unknown: [] });
     expect(deps.restoreBinding).not.toHaveBeenCalled();
   });
 
@@ -151,7 +151,7 @@ describe("reconcileTopicBindings", () => {
 
     const result = await reconcileTopicBindings([entry()], deps);
 
-    expect(result).toEqual({ restored: [], lost: ["-1003920337238:755"] });
+    expect(result).toEqual({ restored: [], lost: ["-1003920337238:755"], unknown: [] });
     expect(deps.restoreBinding).not.toHaveBeenCalled();
   });
 
@@ -160,7 +160,7 @@ describe("reconcileTopicBindings", () => {
 
     const result = await reconcileTopicBindings([], deps);
 
-    expect(result).toEqual({ restored: [], lost: [] });
+    expect(result).toEqual({ restored: [], lost: [], unknown: [] });
     expect(deps.getBinding).not.toHaveBeenCalled();
   });
 });
@@ -183,7 +183,7 @@ describe("rebound_away is an intentional unbind", () => {
       deps,
     );
 
-    expect(result).toEqual({ restored: [], lost: [] });
+    expect(result).toEqual({ restored: [], lost: [], unknown: [] });
     expect(deps.restoreBinding).not.toHaveBeenCalled();
   });
 });
