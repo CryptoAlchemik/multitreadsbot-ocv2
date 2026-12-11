@@ -33,11 +33,7 @@ export interface SeedDeps {
   listBindings: () => TopicSessionBinding[];
 }
 
-/**
- * Liveness check timeout. Reuses the value the permission recovery already applies to
- * session lookups (src/bot/permission-recovery.ts, REQUEST_TIMEOUT_MS). Registered in
- * safety-limits as pending-user: confirm or replace it.
- */
+/** L-23 (pending-user): one deadline for the whole liveness check. Value from REQUEST_TIMEOUT_MS in permission-recovery.ts. */
 const SESSION_LIVENESS_TIMEOUT_MS = 5_000;
 
 /**
@@ -121,30 +117,11 @@ async function journaledKeys(filePath: string): Promise<Set<string>> {
  */
 export async function reconcileTopicBindingsOnStartup(): Promise<TopicBindingReconcileResult> {
   await flushTopicLedgerWrites();
-  await runTopicLedgerReconcileForTest({
+  const entries = await seedAndLoadSnapshot({
     seed: () =>
       seedMissingTopicBindings({ listBindings: () => Object.values(getTopicSessionBindings()) }),
     read: () => readTopicLedgerEntries(),
   });
-  return reconcileLoadedSnapshot();
-}
-
-/** Ordering seam used by tests: the snapshot is loaded even when seed throws. */
-export async function runTopicLedgerReconcileForTest(steps: {
-  seed: () => Promise<unknown>;
-  read: () => Promise<TopicLedgerEntry[]>;
-}): Promise<void> {
-  try {
-    await steps.seed();
-  } catch (error) {
-    logger.error("[TopicLedger] Seeding failed; the snapshot is still loaded", error);
-  }
-  const entries = await steps.read();
-  loadTopicLedgerSnapshot(entries);
-}
-
-async function reconcileLoadedSnapshot(): Promise<TopicBindingReconcileResult> {
-  const entries = await readTopicLedgerEntries();
   const result = await reconcileTopicBindings(entries, buildRuntimeDeps());
   for (const key of result.lost) {
     logger.warn(`[TopicLedger] Topic binding lost and not restored: ${key}`);
@@ -153,6 +130,21 @@ async function reconcileLoadedSnapshot(): Promise<TopicBindingReconcileResult> {
     logger.warn(`[TopicLedger] Session liveness unknown, not restored and not lost; retried at next start: ${key}`);
   }
   return result;
+}
+
+/** Seeds, then reads the journal once and loads it as the gate snapshot, even when the seed throws. */
+export async function seedAndLoadSnapshot(steps: {
+  seed: () => Promise<unknown>;
+  read: () => Promise<TopicLedgerEntry[]>;
+}): Promise<TopicLedgerEntry[]> {
+  try {
+    await steps.seed();
+  } catch (error) {
+    logger.error("[TopicLedger] Seeding failed; the snapshot is still loaded", error);
+  }
+  const entries = await steps.read();
+  loadTopicLedgerSnapshot(entries);
+  return entries;
 }
 
 /**
@@ -186,14 +178,10 @@ export async function checkSessionLiveness(
   sessionId: string,
 ): Promise<SessionLiveness> {
   try {
-    const { client } = await withTimeout(
-      () => getClientForServer(serverId),
-      SESSION_LIVENESS_TIMEOUT_MS,
-    );
-    await withTimeout(
-      (signal) => client.session.get({ sessionID: sessionId }, { signal }),
-      SESSION_LIVENESS_TIMEOUT_MS,
-    );
+    await withTimeout(async (signal) => {
+      const { client } = await getClientForServer(serverId);
+      await client.session.get({ sessionID: sessionId }, { signal });
+    }, SESSION_LIVENESS_TIMEOUT_MS);
     return true;
   } catch (error) {
     if (isSessionNotFoundError(error)) {
