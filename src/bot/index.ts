@@ -160,6 +160,7 @@ import {
 import { handleVoiceMessage } from "./handlers/voice.js";
 import { handleTranscribeCommand } from "./commands/transcribe.js";
 import { handleWhisperBookCommand } from "./commands/whisper-book.js";
+import { handleWhisperBookAllCommand } from "./commands/whisper-book-all.js";
 import {
   handleWhisperModelCallback,
   handleWhisperModelCommand,
@@ -2361,6 +2362,7 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.QUOTAS, handleQuotasCommand);
   bot.command(BOT_COMMAND.WHISPER, handleTranscribeCommand);
   bot.command(BOT_COMMAND.WHISPER_BOOK, handleWhisperBookCommand);
+  bot.command(BOT_COMMAND.ALL_WHISPER_BOOK, handleWhisperBookAllCommand);
   bot.command(BOT_COMMAND.WHISPER_MODEL, handleWhisperModelCommand);
   bot.command(BOT_COMMAND.ORCHESTRATOR, createOrchestratorCommand(orchestratorCommandDeps));
 

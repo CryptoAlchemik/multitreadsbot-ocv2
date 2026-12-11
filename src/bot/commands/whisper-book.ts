@@ -25,14 +25,14 @@ import { formatBookError } from "../../book/error-format.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 
-function isForumSupergroup(ctx: Context): boolean {
+export function isForumSupergroup(ctx: Context): boolean {
   return (
     ctx.chat?.type === CHAT_TYPE.SUPERGROUP &&
     Reflect.get(ctx.chat, TELEGRAM_CHAT_FIELD.IS_FORUM) === true
   );
 }
 
-function isGeneralTopic(ctx: Context): boolean {
+export function isGeneralTopic(ctx: Context): boolean {
   const scope = getScopeFromContext(ctx);
   return (
     scope?.context === SCOPE_CONTEXT.GROUP_GENERAL &&
