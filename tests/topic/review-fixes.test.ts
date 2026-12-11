@@ -94,13 +94,13 @@ describe("D-06 unreachable server is unknown, not lost", () => {
 // D-02 follow-up: the seed path must not depend on the ledger being writable first.
 describe("D-04 snapshot loads even when seeding fails", () => {
   it("startup loads the snapshot after a failing seed", async () => {
-    const { runTopicLedgerReconcileForTest } = await import("../../src/topic/reconcile-startup.js");
+    const { seedAndLoadSnapshot } = await import("../../src/topic/reconcile-startup.js");
     const entries = [
       { v: 1, ts: 1, event: "unbound", chatId: -100, threadId: 9, source: "runtime", reason: "end_command" },
     ] as TopicLedgerEntry[];
     const { getTopicLedgerLastEvent } = await import("../../src/settings/topic-ledger.js");
 
-    await runTopicLedgerReconcileForTest({
+    await seedAndLoadSnapshot({
       seed: async () => {
         throw new Error("EACCES: simulated seed failure");
       },
