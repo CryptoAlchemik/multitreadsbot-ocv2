@@ -220,18 +220,18 @@ const IGNORED_SCOPES: readonly ScopeFixture[] = [
     replies: false,
   },
   {
-    name: "an unbound group topic",
+    name: "an unbound group topic with no ledger entry",
     threadId: 42,
     projectConfigured: true,
     topicBound: false,
-    replies: true,
+    replies: false,
   },
   {
-    name: "an unbound group topic in an unconfigured chat",
+    name: "an unbound group topic in an unconfigured chat with no ledger entry",
     threadId: 42,
     projectConfigured: false,
     topicBound: false,
-    replies: true,
+    replies: false,
   },
   {
     name: "a configured General prompt lane",
@@ -1033,5 +1033,27 @@ describe("bot command registration", () => {
 
     // Then
     expect(handler).toHaveBeenCalledOnce();
+  });
+});
+
+describe("bot unbound topic with an intentional unbind in the ledger", () => {
+  it("answers a text prompt with topic.unbound when the ledger recorded an end_command unbind", async () => {
+    mocked.getCurrentProject.mockReturnValue({ id: "project-id", name: "Project", worktree: "/repo/project" });
+    mocked.getTopicBindingByScopeKey.mockReturnValue(undefined);
+    const { recordTopicLedgerEvent } = await import("../../src/settings/topic-ledger.js");
+    recordTopicLedgerEvent({ event: "unbound", chatId: -100222, threadId: 42, source: "runtime", reason: "end_command" });
+    const bot = await createTestBot();
+    const sent: unknown[] = [];
+    bot.api.config.use(async (_prev, method, payload) => {
+      if (method === "sendMessage") {
+        sent.push(payload);
+      }
+      return { ok: true, result: { message_id: 1 } } as never;
+    });
+
+    await bot.handleUpdate(createMessageUpdate("text", 42));
+
+    expectNoPromptHandlerWasCalled();
+    expect(sent).toHaveLength(1);
   });
 });
