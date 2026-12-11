@@ -36,7 +36,7 @@ import {
   getScopeFromContext,
   getThreadSendOptions,
 } from "../scope.js";
-import { BOT_I18N_KEY, CHAT_TYPE } from "../constants.js";
+import { CHAT_TYPE } from "../constants.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
 import { answerTopicWithoutSession, answerUnboundTopic } from "../../topic/unbound-gate.js";
 import {
