@@ -530,6 +530,43 @@ describe("assistant run metadata routing", () => {
     });
   });
 
+  it("exhausts a message whose in-place finalize fails permanently and keeps delivering the next one (D1 in-place)", async () => {
+    const { __testing } = await import("../../src/bot/index.js");
+    const { getAssistantDeliveries } = await import("../../src/settings/manager.js");
+    const route = { serverId: "unknown-server", sessionId: "in-place-permanent" };
+    await persistDeliveryOrigin({ ...route, chatId: 55, threadId: null });
+    mocked.streamedMessageIds = [101];
+    // A non-400 permanent rejection (403) from the in-place edit is not the not-editable case.
+    mocked.finalizeError = new GrammyError(
+      "Call to 'editMessageText' failed! (403: Forbidden: bot was blocked by the user)",
+      { ok: false, error_code: 403, description: "Forbidden: bot was blocked by the user" },
+      "editMessageText",
+      {},
+    );
+    const bot = await createTestBot();
+    bot.api.config.use(async (_prev, method) => {
+      if (method === "sendMessage") {
+        // The full fallback send is rejected too, so the message is permanently undeliverable.
+        throw new GrammyError(
+          "Telegram request failed",
+          { ok: false, error_code: 403, description: "Forbidden: bot was blocked by the user" },
+          "sendMessage",
+          { chat_id: 55, text: "First completion" },
+        );
+      }
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+
+    await expect(
+      __testing.deliverAssistantCompletion(route, "First completion", "assistant-in-place-1"),
+    ).rejects.toThrow();
+
+    expect(getAssistantDeliveries().find((record) => record.openCodeMessageId === "assistant-in-place-1")).toMatchObject({
+      status: "exhausted",
+    });
+  });
+
   it("treats a permanent failure of the full fallback send as terminal", async () => {
     const { __testing } = await import("../../src/bot/index.js");
     const route = { serverId: "unknown-server", sessionId: "stale-stream-fallback-fails" };

@@ -1101,7 +1101,12 @@ async function deliverAssistantCompletion(
           inlineKeyboard: ttsKeyboard ?? undefined,
         });
       } catch (error) {
-        if (!isTelegramMessageNotEditableError(error)) throw error;
+        // Not-editable 400 and other permanent rejections are terminal for this message: fall back
+        // to one full send, then mark exhausted so the queue moves on. Transient and ambiguous
+        // errors still throw, so the queue stops and keeps order for the next run.
+        if (!isTelegramMessageNotEditableError(error) && classifyTelegramDeliveryError(error) !== "permanent") {
+          throw error;
+        }
         permanentEditFallback = true;
         finalizedInPlace = false;
       }
