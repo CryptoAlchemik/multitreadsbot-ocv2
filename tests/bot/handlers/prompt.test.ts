@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GrammyError } from "grammy";
 import type { Bot, Context } from "grammy";
 import {
   __resetQueuedPromptsForTests,
@@ -958,6 +959,32 @@ describe("bot/handlers/prompt", () => {
 
     expect(consumePromptResponseMode("session-1")).toBe("text_and_tts");
     expect(mocked.isTtsEnabledMock).toHaveBeenCalledWith();
+  });
+
+  it("still submits the user prompt when preparing the previous stream message fails with an uneditable error", async () => {
+    // D11: the previous assistant stream message can no longer be edited (400). That failure
+    // belongs to the previous message and must not cancel the new user prompt.
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    const prepareSessionForPrompt = vi.fn().mockRejectedValue(
+      new GrammyError(
+        "Call to 'editMessageText' failed! (400: Bad Request: message can't be edited)",
+        { ok: false, error_code: 400, description: "Bad Request: message can't be edited" },
+        "editMessageText",
+        {},
+      ),
+    );
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(
+      createContext(),
+      "Here is my large prompt",
+      { bot, ensureEventSubscription: vi.fn(), prepareSessionForPrompt },
+    );
+
+    await flushBackgroundTasks();
+    expect(mocked.sessionPromptMock).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionID: "session-1", text: "Here is my large prompt" }),
+    );
   });
 
   it("preserves document attachments in the V2 prompt payload", async () => {
