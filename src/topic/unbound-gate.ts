@@ -10,6 +10,23 @@ import {
 } from "../settings/topic-ledger.js";
 import { restoreLostTopicBinding } from "./reconcile-startup.js";
 
+/**
+ * Topic with a binding but no attached session. Replies only when the ledger records an
+ * intentional unbind or a move; with no such record the topic stays silent.
+ */
+export async function answerTopicWithoutSession(
+  chatId: number,
+  threadId: number,
+  reply: (text: string, options: { message_thread_id?: number }) => Promise<unknown>,
+): Promise<void> {
+  const last = getTopicLedgerLastEvent(chatId, threadId);
+  if (last?.event !== TOPIC_LEDGER_EVENT.UNBOUND) {
+    logger.debug(`[TopicLedger] Binding without session for topic ${createTopicLedgerKey(chatId, threadId)}, ignoring silently`);
+    return;
+  }
+  await reply(unboundReplyText(chatId, threadId), getThreadSendOptions(threadId));
+}
+
 export type UnboundTopicDecision = "silent" | "unbound" | "moved_away" | "restored";
 
 /** Reply key for an unbound topic: moved-away text when the session moved to another topic. */

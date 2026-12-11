@@ -38,7 +38,7 @@ import {
 } from "../scope.js";
 import { BOT_I18N_KEY, CHAT_TYPE } from "../constants.js";
 import { INTERACTION_CLEAR_REASON } from "../../interaction/constants.js";
-import { answerUnboundTopic } from "../../topic/unbound-gate.js";
+import { answerTopicWithoutSession, answerUnboundTopic } from "../../topic/unbound-gate.js";
 import {
   getTopicBindingByScopeKey,
   persistSessionDeliveryOrigin,
@@ -836,8 +836,12 @@ export async function processUserPrompt(
   }
 
   if (!currentSession) {
-    if (scope?.context === SCOPE_CONTEXT.GROUP_TOPIC) {
-      await ctx.reply(t(BOT_I18N_KEY.TOPIC_UNBOUND), getThreadSendOptions(scope.threadId));
+    if (scope?.context === SCOPE_CONTEXT.GROUP_TOPIC && scope.threadId !== null) {
+      // A binding exists here but no session is attached. Answer only what the ledger says
+      // (unbound/moved away); otherwise stay silent like the unbound-topic gate (D-11).
+      await answerTopicWithoutSession(scope.chatId, scope.threadId, (text, options) =>
+        ctx.reply(text, options),
+      );
       return false;
     }
 
