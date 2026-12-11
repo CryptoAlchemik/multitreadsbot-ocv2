@@ -302,6 +302,41 @@ describe("bot/session-output-coordinator", () => {
     expect(onFinalizeSession).toHaveBeenCalledTimes(5);
   });
 
+  it("reschedules finalization when onFinalizeSession throws, and warns with session context (D12)", async () => {
+    const warn = vi.spyOn(logger, "warn");
+    const onFinalizeSession = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("edit failed"))
+      .mockResolvedValueOnce(true);
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "Retry me" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onFinalizeSession).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Final session delivery threw"),
+      expect.objectContaining({ sessionRoute: expect.anything(), attempts: 1 }),
+    );
+
+    // The throw counts as a failed attempt, so a retry is scheduled and the route is not stuck.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onFinalizeSession).toHaveBeenCalledTimes(2);
+    expect(onFinalizeSession).toHaveBeenNthCalledWith(2, "s1", "Retry me");
+  });
+
+  it("stops rescheduling after the attempt limit when onFinalizeSession keeps throwing (D12)", async () => {
+    const onFinalizeSession = vi.fn().mockRejectedValue(new Error("edit failed"));
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "Retry me" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+
+    await vi.runAllTimersAsync();
+
+    // Same bound as a returned false: MAX_FINAL_DELIVERY_ATTEMPTS, then the route stops retrying.
+    expect(onFinalizeSession).toHaveBeenCalledTimes(5);
+  });
+
   it("does not resend a completion repeatedly after a permanent final edit error", async () => {
     // Given a final delivery that retries unsuccessfully after a permanent edit error.
     const sendMessage = vi.fn().mockResolvedValue({ message_id: 7999 });
