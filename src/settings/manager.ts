@@ -2887,7 +2887,8 @@ export class SettingsManager {
   private async save(): Promise<void> {
     const fs = await import("fs/promises");
     await fs.mkdir(path.dirname(this.filePath), { recursive: true });
-    await fs.writeFile(this.filePath, JSON.stringify(this.settings, null, 2));
+    // Same atomic path as the main settings writer (D-10): never a plain writeFile.
+    await writeFileAtomically(this.filePath, JSON.stringify(this.settings, null, 2));
   }
 
   getDevopsSettings(): DevopsSettings {
