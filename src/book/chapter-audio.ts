@@ -202,3 +202,17 @@ export function assertChapterDuration(durationSec: number, text: string): void {
 export async function discardChapterAudio(bookDir: string): Promise<void> {
   await fs.rm(path.join(bookDir, "audio"), { recursive: true, force: true });
 }
+
+/** Removes a chapter's intermediate sub-chunk WAVs, but only once its full OGG exists and is non-empty. */
+export async function discardChapterSubChunkWavs(bookDir: string, chapterIndex: number): Promise<void> {
+  const ogg = await fs.stat(fullChapterOggPath(bookDir, chapterIndex)).catch(() => undefined);
+  if (!ogg || ogg.size === 0) return;
+  const prefix = `ch${chapterIndex}-sub`;
+  const audioDir = path.join(bookDir, "audio");
+  const names = await fs.readdir(audioDir).catch(() => [] as string[]);
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith(prefix) && name.endsWith(".wav"))
+      .map((name) => fs.rm(path.join(audioDir, name), { force: true })),
+  );
+}
