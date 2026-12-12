@@ -123,4 +123,30 @@ describe("completion queue on the real stream path", () => {
     expect(withFooter).toHaveLength(1);
     expect(withFooter[0]).toContain("Second answer");
   });
+
+  it("D7: a queued message updated while an earlier one is being delivered ends up in the chat with its latest text", async () => {
+    let firstAnswerSends = 0;
+    let updated = false;
+    const ctx: { testing?: Awaited<ReturnType<typeof setupRoute>>["__testing"]; route?: { serverId: string; sessionId: string } } = {};
+    const { __testing, route, calls } = await setupRoute("queue-d7", (call) => {
+      // The first send is the stream preview, the second one is the final delivery of q-1.
+      if (call.method === "sendMessage" && call.text === "First answer" && ++firstAnswerSends === 2) {
+        updated = true;
+        complete(ctx.testing!, ctx.route!, "q-2", "Second answer v2");
+      }
+    });
+    ctx.testing = __testing;
+    ctx.route = route;
+    complete(__testing, route, "q-1", "First answer");
+    complete(__testing, route, "q-2", "Second answer v1");
+    __testing.sessionOutputCoordinator.dispatch({ kind: "session_idle", sessionRoute: route, sessionId: route.sessionId });
+
+    await __testing.sessionOutputCoordinator.flushPendingFinalDelivery(route);
+    await __testing.sessionOutputCoordinator.flushPendingFinalDelivery(route);
+
+    expect(updated).toBe(true);
+    const chat = chatAfter(calls);
+    expect(chat.some((text) => text.includes("Second answer v2"))).toBe(true);
+    expect(chat.some((text) => text.includes("Second answer v1"))).toBe(false);
+  });
 });
