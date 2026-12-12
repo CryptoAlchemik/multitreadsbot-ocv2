@@ -89,3 +89,81 @@ describe("D11: prepareSessionForPrompt on the real live-stream path", () => {
     );
   });
 });
+
+// D13 real path: only the Telegram API is mocked. The flush before the prompt rejects because
+// onFinalDeliveryCommitted throws (stopTypingIndicator) before it seals the stream. The prompt
+// still goes out, so the next answer must not be drawn into the previous run's preview message.
+describe("D13: prepareSessionForPrompt seals the stream when the pending flush fails", () => {
+  async function setupFailingFlushRoute(sessionId: string) {
+    const { __testing, createBot } = await import("../../src/bot/index.js");
+    const { registerTopicSessionBinding } = await import("../../src/topic/manager.js");
+    const route = { serverId: "unknown-server", sessionId };
+    const threadId = 2000 + nextThreadId++;
+    await persistDeliveryOrigin({ ...route, chatId: 55, threadId });
+    registerTopicSessionBinding({
+      serverId: route.serverId,
+      scopeKey: `55:${threadId}`,
+      chatId: 55,
+      threadId,
+      sessionId,
+      projectId: "project-d13",
+    });
+    const bot = createBot();
+    bot.botInfo = BOT_INFO;
+    const calls: Array<{ method: string; text: string }> = [];
+    let sentCount = 0;
+    bot.api.config.use(async (_prev, method, payload) => {
+      calls.push({ method, text: String((payload as { text?: unknown }).text ?? "") });
+      if (method === "sendMessage") {
+        sentCount += 1;
+        return { ok: true, result: { message_id: 500 + sentCount, date: 1, chat: { id: 55, type: "private" }, text: "x" } } as never;
+      }
+      return { ok: true, result: true } as never;
+    });
+    __testing.bindBotInstance(bot);
+    assistantRunState.startRun(route, { startedAt: 1 });
+    __testing.sessionOutputCoordinator.dispatch({ kind: "thinking", sessionRoute: route, sessionId, visibleToUser: true });
+    __testing.sessionOutputCoordinator.dispatch({ kind: "assistant_complete", sessionRoute: route, sessionId, messageId: "old-1", text: "Old answer" });
+    __testing.sessionOutputCoordinator.dispatch({ kind: "session_idle", sessionRoute: route, sessionId });
+    return { __testing, route, calls };
+  }
+
+  it("seals the previous run's stream so its service lines do not open the next answer's preview", async () => {
+    const { summaryAggregator } = await import("../../src/summary/aggregator.js");
+    const { __testing, route, calls } = await setupFailingFlushRoute("d13-seal");
+    vi.spyOn(summaryAggregator, "stopTypingIndicator").mockImplementationOnce(() => {
+      throw new Error("typing indicator stop failed");
+    });
+
+    await expect(__testing.prepareSessionForPrompt(route)).rejects.toThrow("typing indicator stop failed");
+
+    // The next run streams its first answer into the same route.
+    calls.length = 0;
+    await __testing.getLiveStream().updateAssistant(route, "new-1", "New answer");
+    await __testing.getLiveStream().flushSession(route);
+
+    const previewCalls = calls.filter((call) => call.method === "sendMessage" || call.method === "editMessageText");
+    expect(previewCalls.length).toBeGreaterThan(0);
+    for (const call of previewCalls) {
+      expect(call.text).not.toContain("Thinking");
+    }
+    expect(previewCalls[0]).toMatchObject({ method: "sendMessage", text: "New answer" });
+  });
+
+  it("neither loses nor repeats the old answer: it is delivered exactly once", async () => {
+    const { summaryAggregator } = await import("../../src/summary/aggregator.js");
+    const { __testing, route, calls } = await setupFailingFlushRoute("d13-once");
+    vi.spyOn(summaryAggregator, "stopTypingIndicator").mockImplementationOnce(() => {
+      throw new Error("typing indicator stop failed");
+    });
+
+    await expect(__testing.prepareSessionForPrompt(route)).rejects.toThrow();
+    await __testing.sessionOutputCoordinator.flushPendingFinalDelivery(route);
+
+    // The streamed preview carries the thinking line; the final delivery is the send without it.
+    const oldAnswerSends = calls.filter(
+      (call) => call.method === "sendMessage" && call.text.includes("Old answer") && !call.text.includes("Thinking"),
+    );
+    expect(oldAnswerSends).toHaveLength(1);
+  });
+});

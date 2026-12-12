@@ -904,6 +904,7 @@ export const __testing = {
   finalizeSessionDelivery,
   prepareSessionForPrompt,
   sessionOutputCoordinator,
+  getLiveStream: () => liveStream,
   bindBotInstance,
   ensureEventSubscription,
   ensureGeneralTopicName,
@@ -2188,8 +2189,14 @@ async function presentRecoveredForm({
 }
 
 async function prepareSessionForPrompt(sessionRoute: SessionRoute): Promise<void> {
-  await sessionOutputCoordinator.flushPendingFinalDelivery(sessionRoute);
-  await liveStream.sealCurrentMessage(sessionRoute, true);
+  try {
+    await sessionOutputCoordinator.flushPendingFinalDelivery(sessionRoute);
+  } finally {
+    // Seal even when the flush failed: the prompt still goes out (prompt.ts), and an open stream
+    // would carry the previous run's service lines into the next answer's first preview. Queued
+    // completions stay with the coordinator, so sealing neither drops nor repeats a delivery.
+    await liveStream.sealCurrentMessage(sessionRoute, true);
+  }
 }
 
 function safeCallbackCategory(data?: string): string {
