@@ -11,6 +11,7 @@ import { concatWavToPcm, encodePcmToOgg } from "./audio-join.js";
 import {
   assertChapterDuration,
   discardChapterAudio,
+  discardChapterSubChunkWavs,
   fullChapterOggPath,
   isValidOggAudio,
   pcmDurationSec,
@@ -185,6 +186,7 @@ export async function deliverChapter(
     await status.clear();
   }
 
+  await discardChapterSubChunkWavs(bookDir, chapterIndex);
   if (book.finalAlbumComplete) await discardChapterAudio(bookDir);
   delete book.chapterProgress;
   saveBook(book);
