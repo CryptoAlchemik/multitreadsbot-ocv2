@@ -246,6 +246,23 @@ describe("bot/streaming/live-stream", () => {
     );
   });
 
+  it("keeps the head of a different message that only shares the sealed sentence as a prefix (D5)", async () => {
+    vi.useFakeTimers();
+
+    const sendText = vi.fn().mockResolvedValueOnce(12).mockResolvedValueOnce(13);
+    const editText = vi.fn().mockResolvedValue(undefined);
+    const stream = new LiveStream({ sendText, editText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", "Done.");
+    await vi.advanceTimersByTimeAsync(50);
+
+    await stream.sealCurrentMessage("s1", false, true);
+    await stream.updateAssistant("s1", "m2", "Done. Next step is the deploy");
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(sendText).toHaveBeenNthCalledWith(2, "s1", "Done. Next step is the deploy", "raw", true);
+  });
+
   it("starts a fresh streamed message after a hard seal", async () => {
     vi.useFakeTimers();
 
