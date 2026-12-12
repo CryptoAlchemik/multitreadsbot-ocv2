@@ -5,8 +5,9 @@ import { flushBookProgressState, getBook, getBookDataDir, saveBook, type StoredB
 import { keyStore, loadCatalogForConfig } from "./key-gate.js";
 import type { GeminiKeyEntry } from "./key-pool.js";
 import { buildKeyChooserKeyboard } from "./key-menu.js";
-import { buildFailureKeyboard } from "./failure-menu.js";
+import { buildContinueKeyboard, buildFailureKeyboard } from "./failure-menu.js";
 import {
+  canSwitchPipelineOrder,
   checkAndSendSamples,
   getDefaultModel,
   getDefaultVoice,
@@ -25,7 +26,7 @@ import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
 
 /** Actions the router handles; anything else is logged as "unknown" so client data never reaches logs. */
 const KNOWN_ACTIONS = new Set([
-  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip", "merge", "merge_confirm", "tr", "trmodel", "translate_chapter", "translate_remaining", "translated_retry", "translated_retry_confirm", "translated_album_retry_confirm",
+  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip", "merge", "merge_confirm", "tr", "trmodel", "translate_chapter", "translate_remaining", "translated_retry", "translated_retry_confirm", "translated_album_retry_confirm", "order",
 ]);
 let bookMergeActive = false;
 
@@ -136,6 +137,27 @@ async function rotateBookKey(ctx: Context, book: StoredBookState): Promise<void>
   await ctx.answerCallbackQuery({ text: t("book.key.rotated") }).catch(() => {});
 }
 
+/** Only the next chapter uses the new order: the chapter in progress keeps the mode it started with. */
+async function switchPipelineOrder(ctx: Context, book: StoredBookState): Promise<void> {
+  const message = ctx.callbackQuery?.message;
+  if (!message || message.chat.id !== book.chatId || message.message_thread_id !== book.threadId || !canSwitchPipelineOrder(book)) {
+    await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+    return;
+  }
+  book.translationEnabled = !book.translationEnabled;
+  saveBook(book);
+  flushBookProgressState();
+  logger.info(`[BookCallback] action=order bookId=${book.id} translateFirst=${book.translationEnabled}`);
+  await ctx.answerCallbackQuery({ text: t("book.order.changed") }).catch(() => {});
+  if (message.message_id === book.menuMessageId) {
+    await updateBookMenu(ctx, book);
+    return;
+  }
+  await ctx.api.editMessageReplyMarkup(book.chatId, message.message_id, { reply_markup: buildContinueKeyboard(book) }).catch((error: unknown) => {
+    logger.debug("[BookCallback] Could not refresh the chapter prompt keyboard", error);
+  });
+}
+
 export async function handleBookCallback(ctx: Context): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
   if (!data || !data.startsWith(BOOK_CALLBACK_PREFIX)) {
@@ -163,6 +185,11 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         show_alert: true,
       })
       .catch(() => {});
+    return true;
+  }
+
+  if (action === "order") {
+    await switchPipelineOrder(ctx, book);
     return true;
   }
 

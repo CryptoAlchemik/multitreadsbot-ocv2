@@ -17,6 +17,7 @@ import type { FavoriteModel } from "../model/types.js";
 import { formatModelForButton } from "../model/types.js";
 import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
 import { createHash } from "node:crypto";
+import { orderButtonLabel } from "./failure-menu.js";
 
 
 /** Telegram rejects a reply markup that is too long; translator model buttons are capped (agreed 2026-12-12). */
@@ -33,6 +34,12 @@ export interface SamplesRunSummary {
   dmBlocked: boolean;
   delivered: number;
   total: number;
+}
+
+/** The order applies to the next chapter, so it can change while one is still left to narrate. */
+export function canSwitchPipelineOrder(book: StoredBookState): boolean {
+  const isActive = book.status === "configuring" || book.status === "running" || book.status === "paused";
+  return isActive && book.nextChapterIndex < book.chapters.length;
 }
 
 export function getDefaultModel(): string {
@@ -71,11 +78,10 @@ export async function buildBookMenuKeyboard(book: StoredBookState, options: Book
   }
   keyboard.row();
 
+  if (canSwitchPipelineOrder(book)) {
+    keyboard.text(orderButtonLabel(book), `${BOOK_CALLBACK_PREFIX}${book.id}:order`).row();
+  }
   if (book.status === "configuring") {
-    keyboard.text(
-      book.translationEnabled ? `${t("book.translation.start_toggle")}: on` : t("book.translation.start_toggle"),
-      `${BOOK_CALLBACK_PREFIX}${book.id}:tr`,
-    ).row();
     keyboard.text(
       book.postVoicingTranslationEnabled ? t("book.button.translation_on") : t("book.button.translation_off"),
       `${BOOK_CALLBACK_PREFIX}${book.id}:tr:post`,

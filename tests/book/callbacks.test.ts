@@ -327,6 +327,48 @@ describe("book callbacks", () => {
     expect(reserveBookFlow).not.toHaveBeenCalled();
   });
 
+  it("switches the pipeline order of a narrating book for the next chapter only", async () => {
+    const book: import("../../src/book/progress.js").StoredBookState = {
+      id: "b-order", chatId: 100, threadId: 200, userId: 42, title: "Book", format: "txt",
+      sourcePath: "", voice: null, nextChapterIndex: 1, awaitingContinue: true, status: "paused", menuMessageId: 10,
+      chapters: [
+        { index: 0, title: "One", charCount: 10, status: "done" },
+        { index: 1, title: "Two", charCount: 10, status: "pending" },
+      ],
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    const ctx = makeContext("book:b-order:order", 42, 200, 77);
+
+    await handleBookCallback(ctx);
+
+    const updated = getBook(book.id);
+    expect(updated?.translationEnabled).toBe(true);
+    expect(updated?.nextChapterIndex).toBe(1);
+    expect(updated?.chapters.map((chapter) => chapter.status)).toEqual(["done", "pending"]);
+    expect(runBookFlow).not.toHaveBeenCalled();
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith({ text: t("book.order.changed") });
+
+    await handleBookCallback(makeContext("book:b-order:order", 42, 200, 77));
+    expect(getBook(book.id)?.translationEnabled).toBe(false);
+  });
+
+  it("refuses the pipeline order switch when no chapter is left to narrate", async () => {
+    const book: import("../../src/book/progress.js").StoredBookState = {
+      id: "b-order-done", chatId: 100, threadId: 200, userId: 42, title: "Book", format: "txt",
+      sourcePath: "", voice: null, nextChapterIndex: 1, awaitingContinue: false, status: "done", menuMessageId: 10,
+      chapters: [{ index: 0, title: "One", charCount: 10, status: "done" }],
+      updatedAt: Date.now(),
+    };
+    saveBook(book);
+    const ctx = makeContext("book:b-order-done:order");
+
+    await handleBookCallback(ctx);
+
+    expect(getBook(book.id)?.translationEnabled).toBeUndefined();
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+  });
+
   it("rejects the translation toggle from a foreign topic or message", async () => {
     const book: import("../../src/book/progress.js").StoredBookState = {
       id: "b-scope-toggle", chatId: 100, threadId: 200, userId: 42, title: "Book", format: "txt",
