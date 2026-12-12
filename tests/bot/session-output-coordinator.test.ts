@@ -337,6 +337,37 @@ describe("bot/session-output-coordinator", () => {
     expect(onFinalizeSession).toHaveBeenCalledTimes(5);
   });
 
+  it("retries again after new activity once the attempt limit was exhausted (R3-2)", async () => {
+    const onFinalizeSession = vi.fn().mockResolvedValue(false);
+    const onFinalDeliveryCommitted = vi.fn().mockResolvedValue(undefined);
+    const coordinator = createCoordinator({ onFinalizeSession, onFinalDeliveryCommitted });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "Retry me" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.runAllTimersAsync();
+    expect(onFinalizeSession).toHaveBeenCalledTimes(5);
+
+    // The route is stuck after exhaustion. New activity restarts delivery with a fresh budget,
+    // so the next failure does not exhaust it on the very first attempt.
+    onFinalizeSession.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true);
+    coordinator.markActivity("s1");
+    await vi.runAllTimersAsync();
+
+    expect(onFinalizeSession).toHaveBeenCalledTimes(8);
+    expect(onFinalDeliveryCommitted).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the attempt bound when activity arrives before the limit is reached (R3-2)", async () => {
+    const onFinalizeSession = vi.fn().mockResolvedValue(false);
+    const coordinator = createCoordinator({ onFinalizeSession });
+    coordinator.dispatch({ kind: "assistant_complete", sessionId: "s1", messageId: "m1", text: "Retry me" });
+    coordinator.dispatch({ kind: "session_idle", sessionId: "s1" });
+    await vi.advanceTimersByTimeAsync(100);
+    coordinator.markActivity("s1");
+    await vi.runAllTimersAsync();
+
+    expect(onFinalizeSession).toHaveBeenCalledTimes(5);
+  });
+
   it("does not resend a completion repeatedly after a permanent final edit error", async () => {
     // Given a final delivery that retries unsuccessfully after a permanent edit error.
     const sendMessage = vi.fn().mockResolvedValue({ message_id: 7999 });

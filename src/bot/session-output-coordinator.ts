@@ -276,6 +276,11 @@ export class SessionOutputCoordinator {
       return;
     }
 
+    // An exhausted route restarts on new activity with a fresh budget; otherwise the first failure
+    // after the restart would exhaust it again. Below the limit the bound keeps counting.
+    if ((this.finalDeliveryAttempts.get(routeKey) ?? 0) >= MAX_FINAL_DELIVERY_ATTEMPTS) {
+      this.finalDeliveryAttempts.delete(routeKey);
+    }
     this.clearFinalDeliveryTimer(normalizedRoute);
     this.scheduleFinalDelivery(normalizedRoute);
   }
