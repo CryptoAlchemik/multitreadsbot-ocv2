@@ -37,7 +37,7 @@ const safetyCheckpointSnapshots = new Map<string, Map<SafetyCheckpoint, {
 }>>();
 const failedFinalAlbumSafetyCheckpoints = new Set<string>();
 
-type AlbumFields = Pick<StoredBookState, "finalAlbumPhase" | "finalAlbumRejectedGroup" | "finalAlbumSentGroups" | "finalAlbumUnknownGroup">;
+type AlbumFields = Pick<StoredBookState, "finalAlbumPhase" | "finalAlbumRejectedGroup" | "finalAlbumSentGroups" | "finalAlbumUnknownGroup" | "finalAlbumComplete" | "status">;
 const albumFieldsLastPersisted = new Map<string, AlbumFields>();
 
 function albumFieldsOf(book: StoredBookState): AlbumFields {
@@ -46,15 +46,17 @@ function albumFieldsOf(book: StoredBookState): AlbumFields {
     finalAlbumRejectedGroup: book.finalAlbumRejectedGroup,
     finalAlbumSentGroups: book.finalAlbumSentGroups,
     finalAlbumUnknownGroup: book.finalAlbumUnknownGroup,
+    finalAlbumComplete: book.finalAlbumComplete,
+    status: book.status,
   };
 }
 
-function rememberAlbumFieldsLastPersisted(): void {
+function rememberAlbumFieldsLastPersisted(persisted: ReadonlyMap<string, StoredBookState> = booksById): void {
   albumFieldsLastPersisted.clear();
-  for (const [bookId, book] of booksById) albumFieldsLastPersisted.set(bookId, albumFieldsOf(book));
+  for (const [bookId, book] of persisted) albumFieldsLastPersisted.set(bookId, albumFieldsOf(book));
 }
 
-/** Album resolution is written by the CLI (book-album-resolve) into the same file; adopt it instead of overwriting. */
+/** Album resolution is written by the CLI (book-album-resolve, book-mark-delivered) into the same file; adopt it instead of overwriting. */
 function adoptAlbumFieldsChangedOnDisk(): void {
   if (!storagePath) return;
   let disk: Partial<PersistedState>;
@@ -183,7 +185,7 @@ function writeStateNow(critical = false): Map<string, StoredBookState> | false {
     fs.mkdirSync(path.dirname(storagePath), { recursive: true });
     fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
     fs.renameSync(tmpPath, storagePath);
-    rememberAlbumFieldsLastPersisted();
+    rememberAlbumFieldsLastPersisted(snapshot);
     return snapshot;
   } catch (error) {
     if (critical)

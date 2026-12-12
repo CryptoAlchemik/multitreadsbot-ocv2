@@ -4,7 +4,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { GrammyError, InputFile } from "grammy";
-import { BookMergeError, backfillCompletedBookAlbums, clearRejectedBackfillGroup, mergeDeliveredBookAudio, resolveFinalAlbumGroup } from "../../src/book/telegram-audio-merge.js";
+import { BookMergeError, backfillCompletedBookAlbums, clearRejectedBackfillGroup, markFinalAlbumGroupsDelivered, mergeDeliveredBookAudio, resolveFinalAlbumGroup } from "../../src/book/telegram-audio-merge.js";
 import { fullChapterOggPath } from "../../src/book/chapter-audio.js";
 import {
   flushBookProgressState,
@@ -1720,6 +1720,49 @@ describe("chapter audio repost", () => {
 
     expect(book.telegramChapterAudioAmbiguousGroups).toEqual([1]);
     expect(book.telegramChapterAudioInFlightGroup).toBeUndefined();
+  });
+
+  it("plans marking verified album groups delivered without writing", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(23);
+    book.status = "paused";
+    book.finalAlbumPhase = "album_needs_operator_check";
+    book.finalAlbumUnknownGroup = 0;
+
+    const result = markFinalAlbumGroupsDelivered(book, { groups: [0, 1, 2], confirm: false });
+
+    expect(result).toEqual({ written: false, complete: true, groups: [{ group: 0, chapters: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }, { group: 1, chapters: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19] }, { group: 2, chapters: [20, 21, 22] }] });
+    expect(book.finalAlbumSentGroups).toBeUndefined();
+    expect(book.finalAlbumPhase).toBe("album_needs_operator_check");
+  });
+
+  it("marks every album group delivered with --confirm and completes the book", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(23);
+    book.status = "paused";
+    book.finalAlbumPhase = "album_needs_operator_check";
+    book.finalAlbumUnknownGroup = 0;
+
+    expect(markFinalAlbumGroupsDelivered(book, { groups: [2, 0, 1], confirm: true })).toMatchObject({ written: true, complete: true });
+
+    expect(book.finalAlbumSentGroups).toEqual([0, 1, 2]);
+    expect(book.finalAlbumUnknownGroup).toBeUndefined();
+    expect(book.finalAlbumPhase).toBe("completed");
+    expect(book.finalAlbumComplete).toBe(true);
+    expect(book.status).toBe("done");
+  });
+
+  it("refuses to mark groups outside operator check, out of range, or without the unknown group", async () => {
+    initBookProgressState(statePath());
+    const book = makeBook(23);
+    book.finalAlbumPhase = "album_needs_operator_check";
+    book.finalAlbumUnknownGroup = 1;
+
+    expect(() => markFinalAlbumGroupsDelivered(book, { groups: [0], confirm: true })).toThrow(BookMergeError);
+    expect(() => markFinalAlbumGroupsDelivered(book, { groups: [1, 3], confirm: true })).toThrow(BookMergeError);
+    book.finalAlbumPhase = "completed";
+    expect(() => markFinalAlbumGroupsDelivered(book, { groups: [1], confirm: true })).toThrow(BookMergeError);
+    expect(book.finalAlbumSentGroups).toBeUndefined();
   });
 
   it("resolves an unknown final album group as sent without sending it again", async () => {

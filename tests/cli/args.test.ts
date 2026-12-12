@@ -87,6 +87,20 @@ describe("cli/args", () => {
     });
   });
 
+  it("parses book-mark-delivered with a group list and confirm", () => {
+    expect(parseCliArgs(["book-mark-delivered", "dbd376b4", "--groups", "0,1,6", "--confirm"])).toMatchObject({
+      command: "book-mark-delivered",
+      bookId: "dbd376b4",
+      groups: [0, 1, 6],
+      confirm: true,
+      showHelp: false,
+    });
+    expect(parseCliArgs(["book-mark-delivered", "dbd376b4", "--groups", "0,x"])).toMatchObject({
+      showHelp: true,
+      error: "Usage: book-mark-delivered <book-id> --groups <list> [--confirm]",
+    });
+  });
+
   it("parses book-album-resolve with group, outcome and confirm", () => {
     expect(parseCliArgs(["book-album-resolve", "dbd376b4", "--group", "2", "--outcome", "sent", "--confirm"])).toMatchObject({
       command: "book-album-resolve",
