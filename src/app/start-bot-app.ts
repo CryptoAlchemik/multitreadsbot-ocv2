@@ -34,6 +34,33 @@ import { getBotVersion } from "../utils/bot-version.js";
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 
+/**
+ * Flushes pending ledger writes, but gives up at the shared shutdown deadline: a hung fsync must
+ * not hold the process open. Failures are WARN, never a crash during shutdown.
+ */
+async function flushTopicLedgerWritesBefore(deadlineAt: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<"deadline">((resolve) => {
+    timer = setTimeout(() => resolve("deadline"), Math.max(0, deadlineAt - Date.now()));
+    timer.unref?.();
+  });
+  try {
+    const outcome = await Promise.race([
+      flushTopicLedgerWrites().then(() => "flushed" as const),
+      deadline,
+    ]);
+    if (outcome === "deadline") {
+      logger.warn(
+        `[App] Topic ledger flush did not finish before the shutdown deadline (${SHUTDOWN_TIMEOUT_MS}ms); continuing shutdown`,
+      );
+    }
+  } catch (error) {
+    logger.warn("[App] Topic ledger flush failed during shutdown", error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Topic ledger reconcile must never stop the bot: any failure is a WARN. */
 async function runTopicLedgerReconcile(): Promise<void> {
   try {
@@ -78,6 +105,7 @@ export async function startBotApp(): Promise<void> {
   let shutdownStarted = false;
   let serviceStateCleared = false;
   let shutdownTimeout: ReturnType<typeof setTimeout> | null = null;
+  let shutdownDeadlineAt: number | null = null;
 
   const clearManagedServiceState = async (): Promise<void> => {
     if (!isServiceChildProcess() || serviceStateCleared) {
@@ -110,6 +138,7 @@ export async function startBotApp(): Promise<void> {
     }
 
     shutdownStarted = true;
+    shutdownDeadlineAt = Date.now() + SHUTDOWN_TIMEOUT_MS;
     logger.info(`[App] Received ${signal}, shutting down...`);
     cleanupBotRuntime(`app_shutdown_${signal.toLowerCase()}`);
     scheduledTaskRuntime.stop();
@@ -157,17 +186,20 @@ export async function startBotApp(): Promise<void> {
   } finally {
     process.off("SIGINT", handleSigint);
     process.off("SIGTERM", handleSigterm);
-    if (shutdownTimeout) {
-      clearTimeout(shutdownTimeout);
-      shutdownTimeout = null;
-    }
+    // The safety exit timer stays armed until the ledger flush is done: it is the last guard
+    // against a hang below, and it shares the same deadline.
+    const deadlineAt = shutdownDeadlineAt ?? Date.now() + SHUTDOWN_TIMEOUT_MS;
     cleanupBotRuntime("app_shutdown_complete");
     scheduledTaskRuntime.stop();
     serverMonitorRuntime?.stop();
     await clearManagedServiceState().catch((error) => {
       logger.warn("[App] Failed to clear managed service state", error);
     });
-    await flushTopicLedgerWrites();
+    await flushTopicLedgerWritesBefore(deadlineAt);
+    if (shutdownTimeout) {
+      clearTimeout(shutdownTimeout);
+      shutdownTimeout = null;
+    }
   }
 
   if (shutdownStarted) {
