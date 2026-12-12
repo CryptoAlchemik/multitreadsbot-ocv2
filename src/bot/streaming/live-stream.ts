@@ -749,7 +749,14 @@ export class LiveStream {
     };
 
     const suppressionPrefix = state.assistant.replaySuppressionPrefix;
-    if (suppressionPrefix && nextEntry.text.startsWith(suppressionPrefix)) {
+    // A replay repeats the sealed text and continues after a paragraph break. A different message
+    // that merely begins with the same words ("Done." / "Done. Next step") is not a replay, so its
+    // head must stay.
+    if (
+      suppressionPrefix &&
+      nextEntry.text.startsWith(suppressionPrefix) &&
+      /^(?:[ \t]*\r?\n|$)/.test(nextEntry.text.slice(suppressionPrefix.length))
+    ) {
       const trimmedText = nextEntry.text.slice(suppressionPrefix.length).trimStart();
       const consumedChars = nextEntry.text.length - trimmedText.length;
       state.assistant.replaySuppressionPrefix = null;
