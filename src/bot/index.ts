@@ -530,9 +530,16 @@ async function finalizeSessionDelivery(
       : [];
     deliveryComplete = true;
     for (const [index, pendingCompletion] of pendingCompletions.entries()) {
+      // The same message can be updated while an earlier one is being delivered: send its latest
+      // text, not the one captured before the loop.
+      const latestText =
+        sessionOutputCoordinator
+          .getPendingCompletions(route)
+          .find((completion) => completion.messageId === pendingCompletion.messageId)?.text ??
+        pendingCompletion.text;
       const delivered = await deliverAssistantCompletion(
         route,
-        pendingCompletion.text,
+        latestText,
         pendingCompletion.messageId,
         "streamed",
         index < pendingCompletions.length - 1,
