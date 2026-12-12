@@ -529,12 +529,13 @@ async function finalizeSessionDelivery(
       ? sessionOutputCoordinator.getPendingCompletions(route)
       : [];
     deliveryComplete = true;
-    for (const pendingCompletion of pendingCompletions) {
+    for (const [index, pendingCompletion] of pendingCompletions.entries()) {
       const delivered = await deliverAssistantCompletion(
         route,
         pendingCompletion.text,
         pendingCompletion.messageId,
         "streamed",
+        index < pendingCompletions.length - 1,
       )
         .then(() => true)
         .catch((error) => {
@@ -977,6 +978,9 @@ async function deliverAssistantCompletion(
   messageText: string,
   openCodeMessageId?: string,
   deliveryPath: "streamed" | "reconciled" = "streamed",
+  // True for every queued completion except the last one of the batch: the run footer and the end
+  // of the run belong to the last delivered message.
+  hasLaterCompletion: boolean = false,
 ): Promise<void> {
   const route = typeof sessionRoute === "string" ? defaultSessionRoute(sessionRoute) : sessionRoute;
   if (!openCodeMessageId) {
@@ -995,7 +999,7 @@ async function deliverAssistantCompletion(
     return;
   }
 
-  const currentRun = assistantRunState.getRun(route);
+  const currentRun = hasLaterCompletion ? null : assistantRunState.getRun(route);
   const finalMessageText = currentRun
     ? `${normalizedMessageText}\n\n${formatAssistantRunFooter(currentRun)}`
     : normalizedMessageText;
@@ -1146,7 +1150,9 @@ async function deliverAssistantCompletion(
           sessionRoute: route,
           ttsSent,
         });
-        assistantRunState.finishRun(route, "final_delivery_in_place");
+        if (!hasLaterCompletion) {
+          assistantRunState.finishRun(route, "final_delivery_in_place");
+        }
         return;
       }
     }
@@ -1283,7 +1289,9 @@ async function deliverAssistantCompletion(
       partCount: finalParts.length,
       ttsSent,
     });
-    assistantRunState.finishRun(route, "final_delivery_sent");
+    if (!hasLaterCompletion) {
+      assistantRunState.finishRun(route, "final_delivery_sent");
+    }
   } catch (err) {
     clearPromptResponseMode(route);
     assistantRunState.clearRun(route, "delivery_failed");
