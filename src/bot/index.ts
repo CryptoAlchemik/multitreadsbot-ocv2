@@ -523,6 +523,10 @@ async function finalizeSessionDelivery(
 
   try {
     await liveStream.flushSession(route);
+    // pendingCompletionText is only a flag here ("a completion was queued"); the queue itself is
+    // read below, after the flush, so entries that arrived meanwhile are delivered in this pass.
+    // Their removal by snapshot version in the coordinator is safe because deliverAssistantCompletion
+    // is idempotent per messageId (claimAssistantDelivery: claimed/delivered are skipped).
     // Deliver every queued completion in completion order. A stopped delivery keeps the
     // rest queued; the retry re-runs them and the claim dedupe skips the ones already sent.
     const pendingCompletions = pendingCompletionText
