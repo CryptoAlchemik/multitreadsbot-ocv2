@@ -110,4 +110,58 @@ describe("startBotApp topic ledger reconcile", () => {
 
     expect(mocked.flushLedgerMock).toHaveBeenCalledOnce();
   });
+
+  it("N-09: a hanging ledger flush does not block shutdown past the shared deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      mocked.flushLedgerMock.mockReturnValue(new Promise<void>(() => {}));
+      const { logger } = await import("../../src/utils/logger.js");
+      const warn = vi.spyOn(logger, "warn");
+      const { startBotApp } = await import("../../src/app/start-bot-app.js");
+      let settled = false;
+      const done = startBotApp().then(() => {
+        settled = true;
+      });
+
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(2);
+      await done;
+
+      expect(settled).toBe(true);
+      expect(warn.mock.calls.some((call) => String(call[0]).includes("ledger flush"))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("N-09: after SIGTERM the flush shares the shutdown deadline and the safety exit stays armed", async () => {
+    vi.useFakeTimers();
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    try {
+      let releaseBot: () => void = () => {};
+      mocked.botStartMock.mockImplementationOnce(
+        () => new Promise<void>((resolve) => {
+          releaseBot = resolve;
+        }),
+      );
+      mocked.flushLedgerMock.mockReturnValue(new Promise<void>(() => {}));
+      const { startBotApp } = await import("../../src/app/start-bot-app.js");
+      const done = startBotApp();
+      await vi.advanceTimersByTimeAsync(0);
+
+      process.emit("SIGTERM");
+      await vi.advanceTimersByTimeAsync(3000);
+      releaseBot();
+      await vi.advanceTimersByTimeAsync(0);
+      // 3000 ms are already spent: the flush gets only the rest of the deadline, not a fresh 5000.
+      await vi.advanceTimersByTimeAsync(2001);
+      await done;
+
+      expect(exitSpy).toHaveBeenCalledWith(0);
+    } finally {
+      exitSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });
