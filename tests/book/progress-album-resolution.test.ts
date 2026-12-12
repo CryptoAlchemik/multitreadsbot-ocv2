@@ -88,6 +88,28 @@ describe("book progress keeps album resolution written by another process", () =
     expect(getBook("album-book")?.finalAlbumPhase).toBe("album_group_rejected");
   });
 
+  it("does not revert a CLI book-mark-delivered completion when the running bot persists stale memory", () => {
+    initBookProgressState(tmpFile);
+    saveBook(makeBook());
+    flushBookProgressState(true);
+
+    resetBookProgressState();
+    initBookProgressState(tmpFile);
+    writeCliAlbumDecision(
+      tmpFile,
+      "album-book",
+      { finalAlbumPhase: "completed", finalAlbumSentGroups: [0], finalAlbumComplete: true, status: "done" },
+      ["finalAlbumUnknownGroup"],
+    );
+
+    saveBook(getBook("album-book") as StoredBookState);
+    flushBookProgressState(true);
+
+    const durable = readDurableBook(tmpFile, "album-book");
+    expect(durable).toMatchObject({ finalAlbumPhase: "completed", finalAlbumSentGroups: [0], finalAlbumComplete: true, status: "done" });
+    expect(durable.finalAlbumUnknownGroup).toBeUndefined();
+  });
+
   it("still persists an album change made by the bot itself", () => {
     initBookProgressState(tmpFile);
     saveBook(makeBook());

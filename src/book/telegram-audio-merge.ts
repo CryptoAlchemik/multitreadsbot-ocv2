@@ -488,6 +488,42 @@ export async function resolveFinalAlbumGroup(
   return { written: true };
 }
 
+/** Operator-verified delivery: records album groups already present in Telegram; sends nothing. */
+export function markFinalAlbumGroupsDelivered(
+  book: StoredBookState,
+  request: { groups: readonly number[]; confirm: boolean },
+): { written: boolean; complete: boolean; groups: { group: number; chapters: number[] }[] } {
+  if (book.finalAlbumPhase !== "album_needs_operator_check") {
+    throw new BookMergeError("invalid", "Book album is not waiting for an operator check");
+  }
+  const batches = buildAlbumBatches(book.chapters);
+  const requested = [...new Set(request.groups)].sort((left, right) => left - right);
+  const outOfRange = requested.filter((group) => group < 0 || group >= batches.length || group === book.finalAlbumRejectedGroup);
+  if (requested.length === 0 || outOfRange.length > 0) {
+    throw new BookMergeError("invalid", `Album groups not valid for this book: ${outOfRange.join(",")}`);
+  }
+  for (const pending of [book.finalAlbumUnknownGroup, book.finalAlbumSendingGroup]) {
+    if (pending !== undefined && !requested.includes(pending)) {
+      throw new BookMergeError("invalid", `Album group ${pending} is unresolved and must be listed`);
+    }
+  }
+  const sent = [...new Set([...(book.finalAlbumSentGroups ?? []), ...requested])].sort((left, right) => left - right);
+  const complete = sent.length === batches.length;
+  const groups = requested.map((group) => ({ group, chapters: (batches[group] ?? []).map((chapter) => chapter.index) }));
+  if (!request.confirm) return { written: false, complete, groups };
+  book.finalAlbumSentGroups = sent;
+  delete book.finalAlbumUnknownGroup;
+  delete book.finalAlbumSendingGroup;
+  delete book.finalAlbumSendingAttempt;
+  book.finalAlbumPhase = complete ? "completed" : "album_not_sent";
+  if (complete) {
+    book.finalAlbumComplete = true;
+    book.status = "done";
+  }
+  updateBookState(book);
+  return { written: true, complete, groups };
+}
+
 function isDefiniteTelegramRejection(error: unknown): boolean {
   return error instanceof GrammyError;
 }
