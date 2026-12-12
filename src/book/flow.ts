@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { InlineKeyboard, type Context } from "grammy";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
-import { buildFailureKeyboard } from "./failure-menu.js";
+import { buildContinueKeyboard, buildFailureKeyboard } from "./failure-menu.js";
 import {
   getBook,
   saveBook,
@@ -594,12 +594,7 @@ async function promptContinue(api: Context["api"], book: StoredBookState): Promi
     title: book.chapters[book.nextChapterIndex - 1]?.title ?? "",
     nextTitle: nextMeta?.title ?? "",
   });
-  const kb = new InlineKeyboard()
-    .text(t("book.button.next"), `${BOOK_CALLBACK_PREFIX}${book.id}:next`)
-    .text(t("book.button.stop"), `${BOOK_CALLBACK_PREFIX}${book.id}:stop`)
-    .row()
-    .text(t("book.button.auto"), `${BOOK_CALLBACK_PREFIX}${book.id}:auto`);
-  await api.sendMessage(book.chatId, text, { message_thread_id: book.threadId, reply_markup: kb });
+  await api.sendMessage(book.chatId, text, { message_thread_id: book.threadId, reply_markup: buildContinueKeyboard(book) });
 }
 
 /** Shows the localized cause with its error code; rate limits also get the quota hint. */

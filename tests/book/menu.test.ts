@@ -8,6 +8,7 @@ import {
   checkAndSendSamples,
 } from "../../src/book/menu.js";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../../src/tts/selection.js";
+import { buildContinueKeyboard } from "../../src/book/failure-menu.js";
 import type { StoredBookState } from "../../src/book/progress.js";
 
 vi.mock("../../src/book/samples.js", () => ({
@@ -88,8 +89,8 @@ describe("book menu", () => {
     const kb = await buildBookMenuKeyboard(book);
     const buttons = kb.inline_keyboard.flat();
 
-    expect(buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:tr")?.text)
-      .toBe("🇷🇺 Also narrate new chapters in Russian");
+    expect(buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:order")?.text)
+      .toBe("🔁 Order: narrate → translate");
     expect(buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:tr:post")?.text)
       .toBe("🇷🇺 Translation: off");
     expect(buttons.some((button) => "callback_data" in button && button.callback_data === "book:testbook123:trmodel:cliproxy:gpt-5.6"))
@@ -135,6 +136,28 @@ describe("book menu", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("shows the pipeline order button with narrate-first as the default for a new book", async () => {
+    const kb = await buildBookMenuKeyboard({ ...sampleBook, status: "configuring" });
+    const button = kb.inline_keyboard.flat().find((btn) => "callback_data" in btn && btn.callback_data === "book:testbook123:order");
+    expect(button?.text).toBe("🔁 Order: narrate → translate");
+  });
+
+  it("keeps the pipeline order button during narration and hides it once the book is done", async () => {
+    for (const status of ["running", "paused"] as const) {
+      const kb = await buildBookMenuKeyboard({ ...sampleBook, status, nextChapterIndex: 1, translationEnabled: true });
+      const button = kb.inline_keyboard.flat().find((btn) => "callback_data" in btn && btn.callback_data === "book:testbook123:order");
+      expect(button?.text, status).toBe("🔁 Order: translate → narrate");
+    }
+    const done = await buildBookMenuKeyboard({ ...sampleBook, status: "done", nextChapterIndex: 2 });
+    expect(done.inline_keyboard.flat().some((btn) => "callback_data" in btn && btn.callback_data === "book:testbook123:order")).toBe(false);
+  });
+
+  it("offers the pipeline order switch at each chapter step", () => {
+    const kb = buildContinueKeyboard({ ...sampleBook, status: "paused", nextChapterIndex: 1 });
+    const callbacks = kb.inline_keyboard.flat().flatMap((btn) => ("callback_data" in btn ? [btn.callback_data] : []));
+    expect(callbacks).toEqual(["book:testbook123:next", "book:testbook123:stop", "book:testbook123:auto", "book:testbook123:order"]);
   });
 
   it("offers separate chapter and remaining-translation actions only after original synthesis completes", async () => {

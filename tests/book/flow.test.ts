@@ -152,6 +152,54 @@ describe("book flow", () => {
     expect(getBook(bookId)?.translatedChapters?.[0]).toMatchObject({ translatedText: "Русский перевод главы", model: { providerID: "translator", modelID: "selected" }, state: "complete", sentGroups: [0] });
   });
 
+  it("narrates the original first for an old book state without the order field", async () => {
+    saveSingleChapterBook();
+
+    await runBookFlow(makeApi(), bookId);
+
+    expect(runOneShotPrompt).not.toHaveBeenCalled();
+    expect(synthesizeSubChunk).toHaveBeenCalledWith("Short chapter text", expect.anything());
+    expect(getBook(bookId)?.translationEnabled).toBeUndefined();
+  });
+
+  it("after a switch to translate-first translates the next chapter before narrating it and keeps delivered chapters", async () => {
+    vi.mocked(runOneShotPrompt).mockResolvedValue("Перевод второй главы");
+    saveSingleChapterBook({
+      translationEnabled: true,
+      translatorModel: { providerID: "translator", modelID: "selected" },
+      nextChapterIndex: 1,
+      status: "paused",
+      awaitingContinue: true,
+      chapters: [
+        { index: 0, title: "Chapter 1", charCount: 18, status: "done" },
+        { index: 1, title: "Chapter 2", charCount: 19, status: "pending" },
+      ],
+    });
+
+    await runBookFlow(makeApi(), bookId);
+
+    const narrated = vi.mocked(synthesizeSubChunk).mock.calls.map(([text]) => text);
+    expect(narrated).toEqual(["Перевод второй главы"]);
+    expect(vi.mocked(runOneShotPrompt).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(synthesizeSubChunk).mock.invocationCallOrder[0]!);
+    expect(getBook(bookId)?.chapters.map((chapter) => chapter.status)).toEqual(["done", "done"]);
+    expect(getBook(bookId)?.translatedChapters?.[0]).toBeUndefined();
+  });
+
+  it("offers the order switch in the next-chapter prompt", async () => {
+    saveSingleChapterBook({
+      chapters: [
+        { index: 0, title: "Chapter 1", charCount: 18, status: "pending" },
+        { index: 1, title: "Chapter 2", charCount: 19, status: "pending" },
+      ],
+    });
+    const api = makeApi();
+
+    await runBookFlow(api, bookId);
+
+    const markups = api.sendMessage.mock.calls.map((call) => JSON.stringify(call[2]?.reply_markup ?? {}));
+    expect(markups.some((markup) => markup.includes(`book:${bookId}:order`))).toBe(true);
+  });
+
   it("publishes the original final album before offering the remaining translation", async () => {
     await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
     await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
