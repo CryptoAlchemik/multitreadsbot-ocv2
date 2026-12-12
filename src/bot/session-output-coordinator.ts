@@ -403,6 +403,7 @@ export class SessionOutputCoordinator {
     });
     let finalized = false;
     try {
+      // The text only tells onFinalizeSession that a completion is queued; it reads the queue itself.
       finalized = await this.onFinalizeSession(
         this.callbackSessionRoute(sessionRoute),
         completionSnapshot.at(-1)?.text ?? null,
