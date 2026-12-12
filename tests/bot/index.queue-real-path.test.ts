@@ -110,4 +110,17 @@ describe("completion queue on the real stream path", () => {
     expect(chat.some((text) => text.startsWith("First answer"))).toBe(true);
     expect(chat.filter((text) => text.startsWith("Second answer"))).toHaveLength(1);
   });
+
+  it("D6: the run footer goes to the last delivered message of the run, not the first", async () => {
+    const { __testing, route, calls } = await setupRoute("queue-d6");
+    complete(__testing, route, "q-1", "First answer");
+    complete(__testing, route, "q-2", "Second answer");
+    __testing.sessionOutputCoordinator.dispatch({ kind: "session_idle", sessionRoute: route, sessionId: route.sessionId });
+
+    await __testing.sessionOutputCoordinator.flushPendingFinalDelivery(route);
+
+    const withFooter = chatAfter(calls).filter((text) => text.includes("🛠"));
+    expect(withFooter).toHaveLength(1);
+    expect(withFooter[0]).toContain("Second answer");
+  });
 });
