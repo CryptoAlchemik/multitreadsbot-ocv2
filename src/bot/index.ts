@@ -1095,6 +1095,7 @@ async function deliverAssistantCompletion(
       let finalizedInPlace: boolean;
       try {
         finalizedInPlace = await liveStream.finalizeCurrentMessage(route, {
+          assistantMessageId: openCodeMessageId,
           format,
           includeKeyboard: keyboardManager.isInitialized(target.scopeKey),
           rawFallbackText: formattedParts[0]?.rawFallbackText,

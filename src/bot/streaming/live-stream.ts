@@ -499,6 +499,8 @@ export class LiveStream {
   async finalizeCurrentMessage(
     sessionRoute: SessionRoute | string,
     options: {
+      /** OpenCode message being delivered; a stream that now holds another message is left alone. */
+      assistantMessageId?: string;
       format: TelegramTextFormat;
       includeKeyboard: boolean;
       rawFallbackText?: string;
@@ -519,6 +521,14 @@ export class LiveStream {
 
       const latestState = this.states.get(routeKey);
       if (!latestState || latestState.messageId === null) {
+        return false;
+      }
+
+      if (
+        options.assistantMessageId !== undefined &&
+        latestState.assistant.messageId !== null &&
+        latestState.assistant.messageId !== options.assistantMessageId
+      ) {
         return false;
       }
 
