@@ -9,6 +9,19 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-12
+
+### Added
+
+- Book narration order switch per book: «narrate → translate» (default) or «translate → narrate»; available in the setup menu and at every chapter step, applies from the next chapter
+- /allwhisper_book command listing whisper_book books across all topics
+- CLI book-mark-delivered <book-id> --groups <list> [--confirm] records operator-verified final album groups without sending (plan mode by default)
+
+### Fixed
+
+- Book menu keeps the reply markup within Telegram limits: translator model buttons capped at 15 with the selected model first
+- Intermediate chapter WAV files are removed after the full chapter is sent
+
 ## [0.70.1] - 2026-12-11
 
 Commits: `35e04b5`, `d5de92a`, `1abbc64`, `1468e80`, `0be90fb`, `7896dc0`, `ac73aac`, `0e1a42f`, `66b1dc4`, `850ade6`, `83cfda4`
@@ -990,7 +1003,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.0...HEAD
+[0.71.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.1...v0.71.0
 [0.70.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.3...v0.70.0
 [0.69.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.2...v0.69.3
