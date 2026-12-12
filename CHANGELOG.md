@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.71.0] - 2026-12-12
 
+Commits: `a67f411`, `82e6038`, `0f780bf`, `b0baa60`, `3efbd34`, `ea0894f`
+
 ### Added
 
 - Book narration order switch per book: «narrate → translate» (default) or «translate → narrate»; available in the setup menu and at every chapter step, applies from the next chapter
