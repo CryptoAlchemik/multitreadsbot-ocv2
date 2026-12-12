@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveStream } from "../../../src/bot/streaming/live-stream.js";
 import { sessionRouteKey, type SessionRoute } from "../../../src/session/route.js";
+import { logger } from "../../../src/utils/logger.js";
 
 describe("bot/streaming/live-stream", () => {
   afterEach(() => {
@@ -517,6 +518,46 @@ describe("bot/streaming/live-stream", () => {
 
     expect(deleteText).toHaveBeenNthCalledWith(1, "s1", 91);
     expect(deleteText).toHaveBeenNthCalledWith(2, "s1", 92);
+  });
+
+  it("skips a 400 'can't be deleted' during final cleanup, logs WARN and still deletes the rest (R3-1)", async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+
+    const sendText = vi.fn().mockResolvedValueOnce(91).mockResolvedValueOnce(92);
+    const editText = vi.fn().mockResolvedValue(undefined);
+    const tooOld = Object.assign(new Error("Bad Request: message can't be deleted"), {
+      error_code: 400,
+      description: "Bad Request: message can't be deleted",
+    });
+    const deleteText = vi.fn().mockRejectedValueOnce(tooOld).mockResolvedValue(undefined);
+    const stream = new LiveStream({ sendText, editText, deleteText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", `${"A".repeat(3000)}\n\n${"B".repeat(1800)}`);
+    await vi.advanceTimersByTimeAsync(50);
+
+    await expect(stream.cleanupAfterFinalDelivery("s1")).resolves.toBeUndefined();
+
+    expect(deleteText).toHaveBeenNthCalledWith(1, "s1", 91);
+    expect(deleteText).toHaveBeenNthCalledWith(2, "s1", 92);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Stream message is no longer deletable"),
+      expect.objectContaining({ messageId: 91, operation: "cleanup_after_final_delivery" }),
+    );
+  });
+
+  it("still rethrows other delete errors during final cleanup (R3-1)", async () => {
+    vi.useFakeTimers();
+
+    const sendText = vi.fn().mockResolvedValueOnce(91).mockResolvedValueOnce(92);
+    const editText = vi.fn().mockResolvedValue(undefined);
+    const deleteText = vi.fn().mockRejectedValue(Object.assign(new Error("Too Many Requests"), { error_code: 429 }));
+    const stream = new LiveStream({ sendText, editText, deleteText, throttleMs: 50 });
+
+    await stream.updateAssistant("s1", "m1", `${"A".repeat(3000)}\n\n${"B".repeat(1800)}`);
+    await vi.advanceTimersByTimeAsync(50);
+
+    await expect(stream.cleanupAfterFinalDelivery("s1")).rejects.toThrow("Too Many Requests");
   });
 
   it("finalizes a single assistant-only stream message in place", async () => {
