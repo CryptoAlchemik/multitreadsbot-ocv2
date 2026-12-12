@@ -580,6 +580,32 @@ export class LiveStream {
     });
   }
 
+  /**
+   * Deletes a stream message during final cleanup. Telegram refuses to delete messages that are too
+   * old or already gone (400); the leftover is harmless and must not fail final delivery, or the
+   * next prompt would be cancelled over an already-finished message. Other errors still throw.
+   */
+  private async deleteForCleanup(sessionRoute: SessionRoute, messageId: number): Promise<void> {
+    if (!this.deleteText) {
+      return;
+    }
+    try {
+      await this.deleteText(this.callbackSessionRoute(sessionRoute), messageId);
+    } catch (error) {
+      const description = String(Reflect.get(Object(error), "description") ?? "").toLowerCase();
+      const notDeletable =
+        Reflect.get(Object(error), "error_code") === 400 &&
+        (description.includes("message can't be deleted") ||
+          description.includes("message to delete not found"));
+      if (!notDeletable) throw error;
+      logger.warn("[LiveStream] Stream message is no longer deletable; leaving it as is", {
+        sessionRoute,
+        messageId,
+        operation: "cleanup_after_final_delivery",
+      });
+    }
+  }
+
   async cleanupAfterFinalDelivery(sessionRoute: SessionRoute | string): Promise<void> {
     const normalizedRoute = this.normalizeRoute(sessionRoute);
     const routeKey = sessionRouteKey(normalizedRoute);
@@ -596,7 +622,7 @@ export class LiveStream {
       if (!latestState || latestState.messageId === null) {
         if (latestState && this.deleteText) {
           for (const archivedMessageId of latestState.assistant.archivedMessageIds) {
-            await this.deleteText(this.callbackSessionRoute(normalizedRoute), archivedMessageId);
+            await this.deleteForCleanup(normalizedRoute, archivedMessageId);
           }
           latestState.assistant.archivedMessageIds = [];
         }
@@ -605,7 +631,7 @@ export class LiveStream {
 
       if (this.deleteText) {
         for (const archivedMessageId of latestState.assistant.archivedMessageIds) {
-          await this.deleteText(this.callbackSessionRoute(normalizedRoute), archivedMessageId);
+          await this.deleteForCleanup(normalizedRoute, archivedMessageId);
         }
       }
       latestState.assistant.archivedMessageIds = [];
@@ -619,9 +645,7 @@ export class LiveStream {
       const remainingText = renderEntries(remainingEntries);
 
       if (!remainingText) {
-        if (this.deleteText) {
-          await this.deleteText(this.callbackSessionRoute(normalizedRoute), latestState.messageId);
-        }
+        await this.deleteForCleanup(normalizedRoute, latestState.messageId);
         latestState.messageId = null;
         latestState.lastSentText = "";
         latestState.entries = [];
