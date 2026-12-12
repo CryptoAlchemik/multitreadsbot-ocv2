@@ -103,6 +103,40 @@ describe("book menu", () => {
     expect(callbacks.every((callback) => Buffer.byteLength(callback, "utf8") <= 64)).toBe(true);
   });
 
+  it("caps translator model buttons at 15 and keeps favorites first for a 97-model catalog", async () => {
+    const modelManager = await import("../../src/model/manager.js");
+    const available = Array.from({ length: 97 }, (_, index) => ({ providerID: "cliproxy", modelID: `model-${index}` }));
+    const favorites = [{ providerID: "cliproxy", modelID: "favorite-model" }];
+    const spy = vi.spyOn(modelManager, "getModelSelectionLists").mockResolvedValue({ favorites, recent: [], available });
+    try {
+      const kb = await buildBookMenuKeyboard(sampleBook);
+      const modelCallbacks = kb.inline_keyboard.flat().flatMap((button) =>
+        "callback_data" in button && button.callback_data.includes(":trmodel:") ? [button.callback_data] : [],
+      );
+      expect(modelCallbacks.length).toBeLessThanOrEqual(15);
+      expect(modelCallbacks.length).toBe(15);
+      expect(modelCallbacks[0]).toBe("book:testbook123:trmodel:cliproxy:favorite-model");
+      expect(modelCallbacks.every((callback) => Buffer.byteLength(callback, "utf8") <= 64)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps the selected translator model visible even when it sits past the 15-model cap", async () => {
+    const modelManager = await import("../../src/model/manager.js");
+    const available = Array.from({ length: 97 }, (_, index) => ({ providerID: "cliproxy", modelID: `model-${index}` }));
+    const spy = vi.spyOn(modelManager, "getModelSelectionLists").mockResolvedValue({ favorites: [], recent: [], available });
+    try {
+      const selected = { providerID: "cliproxy", modelID: "model-96" };
+      const kb = await buildBookMenuKeyboard({ ...sampleBook, translatorModel: selected });
+      const buttons = kb.inline_keyboard.flat();
+      const selectedButton = buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:trmodel:cliproxy:model-96");
+      expect(selectedButton?.text).toContain("✅");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("offers separate chapter and remaining-translation actions only after original synthesis completes", async () => {
     const configuring = await buildBookMenuKeyboard(sampleBook);
     expect(configuring.inline_keyboard.flat().some((button) => "callback_data" in button && button.callback_data.endsWith(":translate_remaining"))).toBe(false);

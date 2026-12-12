@@ -19,6 +19,9 @@ import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
 import { createHash } from "node:crypto";
 
 
+/** Telegram rejects a reply markup that is too long; translator model buttons are capped (agreed 2026-12-12). */
+export const TRANSLATOR_MODEL_CHOICE_LIMIT = 15;
+
 export interface BookMenuOptions {
   dmBlocked?: boolean;
   samplesPending?: boolean;
@@ -91,11 +94,11 @@ export async function buildBookMenuKeyboard(book: StoredBookState, options: Book
   const translatorModels = await getModelSelectionLists(translatorScope);
   const currentTranslator = book.translatorModel;
   const choices = uniqueModels([
+    ...(currentTranslator ? [currentTranslator] : []),
     ...translatorModels.favorites,
     ...translatorModels.recent,
     ...translatorModels.available,
-    ...(currentTranslator ? [currentTranslator] : []),
-  ]);
+  ]).slice(0, TRANSLATOR_MODEL_CHOICE_LIMIT);
   for (const model of choices) {
     const selected = currentTranslator?.providerID === model.providerID && currentTranslator.modelID === model.modelID;
     const fullCallback = `${BOOK_CALLBACK_PREFIX}${book.id}:trmodel:${model.providerID}:${model.modelID}`;
