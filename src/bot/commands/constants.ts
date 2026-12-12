@@ -43,6 +43,7 @@ export const BOT_COMMAND = {
   SUBAGENTS: "subagents",
   WHISPER: "whisper",
   WHISPER_BOOK: "whisper_book",
+  ALL_WHISPER_BOOK: "allwhisper_book",
   WHISPER_MODEL: "whisper_model",
 } as const;
 
@@ -72,6 +73,7 @@ export const REMOTE_EXCLUDED_COMMANDS: readonly BotCommandName[] = [
   BOT_COMMAND.ORCHESTRATOR,
   BOT_COMMAND.WHISPER,
   BOT_COMMAND.WHISPER_BOOK,
+  BOT_COMMAND.ALL_WHISPER_BOOK,
   BOT_COMMAND.WHISPER_MODEL,
 ];
 

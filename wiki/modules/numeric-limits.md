@@ -26,7 +26,7 @@ sources: [AGENTS.md, src/telegram/render/chunker.ts, src/book/topic-name.ts, src
 
 | # | где (file:line) | значение | что ограничивает | proof | открыт в этой задаче | почему выбрано | действие |
 |---|---|---|---|---|---|---|---|
-| A1 | src/book/menu.ts:23 (`TRANSLATOR_MODEL_CHOICE_LIMIT`) | 15 кнопок | число кнопок выбора модели переводчика в меню книги | NO URL; Telegram отклоняет слишком длинную reply markup («reply markup is too long»), точный предел не открывался | нет | согласовано пользователем 2026-12-12 («3. 15»), status agreed; порядок отбора: текущая модель первой, затем избранные, недавние, каталог; дубликаты убираются | keep (agreed) |
+| A1 | src/book/menu.ts:23 (`TRANSLATOR_MODEL_CHOICE_LIMIT`) | 15 кнопок | число кнопок выбора модели переводчика в меню книги | NO URL; Telegram отклоняет слишком длинную reply markup («reply markup is too long»), точный предел не открывался | нет | согласовано пользователем 2026-12-12 («3. 15»), status agreed; порядок отбора: избранные, недавние, каталог, текущая модель; дубликаты убираются | keep (agreed) |
 
 ## Легенда статусов
 
@@ -43,7 +43,7 @@ sources: [AGENTS.md, src/telegram/render/chunker.ts, src/book/topic-name.ts, src
 
 | # | где (file:line) | значение | что ограничивает | proof | открыт в этой задаче | почему выбрано | действие |
 |---|---|---|---|---|---|---|---|
-| 1 | src/telegram/render/chunker.ts:6; src/summary/formatter.ts:11; src/bot/commands/goal.ts:28; src/bot/commands/last.ts:24 | 4096 символов | длина одного сообщения | https://core.telegram.org/bots/api/methods/sendmessage (text 1-4096 после парсинга entities) | да, 2026-12-04 | официальный лимит Telegram | keep |
+| 1 | src/telegram/render/chunker.ts:6; src/summary/formatter.ts:11; src/bot/commands/goal.ts:28; src/bot/commands/last.ts:24; src/bot/commands/all-books.ts:8 | 4096 символов | длина одного сообщения | https://core.telegram.org/bots/api/methods/sendmessage (text 1-4096 после парсинга entities) | да, 2026-12-04 | официальный лимит Telegram | keep |
 | 2 | src/topic/title-constants.ts:1; src/book/topic-name.ts:3 | 128 | длина имени темы | https://core.telegram.org/bots/api/methods/createforumtopic (name 1-128) | да, 2026-12-04 | официальный лимит Telegram | keep |
 | 3 | src/book/audio-join.ts:7; src/book/chapter-audio.ts:42 | 50 MiB (50 × 1024 × 1024) | размер аудио для отправки файлом | https://core.telegram.org/bots/api (раздел «Sending files»: 50 MB для файлов, загруженных multipart) | да, 2026-12-04 | официальный лимит Telegram. Порог 50 MB в chapter-audio.ts:42 — без комментария о связи с этим лимитом, нужно сверить | keep |
 | 4 | src/bot/telegram-rate-limiter.ts:5; src/book/samples.ts:42 | 1100 мс | интервал между сообщениями в одном чате | https://core.telegram.org/bots/faq (не более одного сообщения в секунду в одном чате) | да, 2026-12-04 | FAQ говорит «avoid more than one per second», число 1100 с запасом это соблюдает. Точное значение 1100 не подтверждено, берётся «больше 1 с» | keep-needs-source (уточнить, что 1100 — выбор запаса над 1 с) |
