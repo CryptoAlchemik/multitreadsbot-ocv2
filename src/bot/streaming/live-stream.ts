@@ -896,9 +896,14 @@ export class LiveStream {
         }
       });
 
+    // The stored lane tail only orders later tasks; the caller gets nextTask and its error. Without
+    // the rejection handler a failed task would also reject this tail with nobody listening.
     this.sessionTasks.set(
       routeKey,
-      nextTask.then(() => undefined),
+      nextTask.then(
+        () => undefined,
+        () => undefined,
+      ),
     );
     return nextTask;
   }

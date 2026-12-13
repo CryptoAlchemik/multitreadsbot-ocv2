@@ -560,6 +560,36 @@ describe("bot/streaming/live-stream", () => {
     await expect(stream.cleanupAfterFinalDelivery("s1")).rejects.toThrow("Too Many Requests");
   });
 
+  it("hands a failed task's error to its caller without leaving an unhandled rejection (F-1)", async () => {
+    vi.useFakeTimers();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const sendText = vi.fn().mockResolvedValueOnce(91).mockResolvedValueOnce(92);
+      const editText = vi.fn().mockResolvedValue(undefined);
+      const deleteText = vi.fn().mockRejectedValue(Object.assign(new Error("Too Many Requests"), { error_code: 429 }));
+      const stream = new LiveStream({ sendText, editText, deleteText, throttleMs: 50 });
+      await stream.updateAssistant("s1", "m1", `${"A".repeat(3000)}\n\n${"B".repeat(1800)}`);
+      await vi.advanceTimersByTimeAsync(50);
+
+      // The caller still gets the task's own error.
+      await expect(stream.cleanupAfterFinalDelivery("s1")).rejects.toThrow("Too Many Requests");
+      // Let Node report unhandled rejections (it does so after the microtask queue drains).
+      vi.useRealTimers();
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(unhandled).toEqual([]);
+      // The lane keeps working after the failed task.
+      await expect(stream.flushSession("s1")).resolves.toBeUndefined();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("finalizes a single assistant-only stream message in place", async () => {
     vi.useFakeTimers();
 
