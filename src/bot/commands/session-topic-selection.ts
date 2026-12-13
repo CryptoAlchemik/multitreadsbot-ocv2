@@ -100,7 +100,8 @@ async function createSessionTopic(ctx: Context, details: TopicSelection): Promis
   const project = getProjectInfo(currentProject?.worktree === session.location.directory ? currentProject : undefined,
     session.location.directory, serverId);
   const projectTag = getProjectTag(serverId, project.worktree);
-  const title = formatTopicTitle(stripTopicTag(sessionTitle, projectTag), sessionTitle, projectTag);
+  const normalizedTitle = stripTopicTag(sessionTitle, projectTag);
+  const title = formatTopicTitle(normalizedTitle, normalizedTitle, projectTag);
   const created = await ctx.api.createForumTopic(ctx.chat.id, title, { icon_color: TOPIC_COLORS.BLUE });
   const threadId = created.message_thread_id;
   const topicScopeKey = createScopeKeyFromParams({ chatId: ctx.chat.id, threadId, context: SCOPE_CONTEXT.GROUP_TOPIC });
