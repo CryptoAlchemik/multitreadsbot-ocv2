@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.71.2] - 2026-12-13
 
+Commits: `c0f08ff`, `48fa1fa`, `510faf5`
+
 ### Fixed
 
 - Sessions: a session title that already carries the project tag no longer gets it duplicated in the General topic title (port of 080ed85)
