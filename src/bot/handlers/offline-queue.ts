@@ -114,12 +114,13 @@ export async function queueUnavailablePrompt(api: Api, prompt: UnavailablePrompt
     return true;
   }
 
-  const result = state.queue.enqueue(prompt);
-  if (result.status === "too_long" || result.status === "thread_full" || result.status === "queue_full") {
+  const result = await state.queue.enqueue(prompt);
+  if (result.status !== "queued" && result.status !== "duplicate") {
     const refusal = {
       too_long: t("offline_queue.not_saved_too_long", { limit: OFFLINE_QUEUE_MAX_TEXT_BYTES }),
       thread_full: t("offline_queue.not_saved_thread_full", { limit: OFFLINE_QUEUE_MAX_PER_THREAD }),
       queue_full: t("offline_queue.not_saved_queue_full", { limit: OFFLINE_QUEUE_MAX_TOTAL }),
+      persist_failed: t("offline_queue.not_saved_persist_failed"),
     }[result.status];
     await sendToThread(api, chatId, threadId, refusal);
     return true;

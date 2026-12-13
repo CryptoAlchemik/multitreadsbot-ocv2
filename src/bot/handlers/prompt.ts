@@ -1022,7 +1022,15 @@ export async function processUserPrompt(
     return false;
   }
 
-  const server = (await loadServerRegistry()).getServer(sessionRoute.serverId);
+  let server: ReturnType<Awaited<ReturnType<typeof loadServerRegistry>>["getServer"]>;
+  try {
+    server = (await loadServerRegistry()).getServer(sessionRoute.serverId);
+  } catch (err) {
+    if (classifyPromptSubmitError(err) === "unavailable" && (await takeOverUnavailable(sessionRoute.serverId))) {
+      return Boolean(options.onSubmitOutcome);
+    }
+    throw err;
+  }
   const topicBinding = getTopicBindingByScopeKey(scopeKey);
   const canBypassConfirmation = topicBinding?.isRemote === true;
   if (!confirmedRoute && !canBypassConfirmation && requiresServerConfirmation(server, "prompt")) {
@@ -1044,7 +1052,14 @@ export async function processUserPrompt(
     return true;
   }
 
-  await ensureEventSubscription(sessionRoute.serverId, activeSession.directory);
+  try {
+    await ensureEventSubscription(sessionRoute.serverId, activeSession.directory);
+  } catch (err) {
+    if (classifyPromptSubmitError(err) === "unavailable" && (await takeOverUnavailable(sessionRoute.serverId))) {
+      return Boolean(options.onSubmitOutcome);
+    }
+    throw err;
+  }
 
   summaryAggregator.setSession(sessionRoute);
 

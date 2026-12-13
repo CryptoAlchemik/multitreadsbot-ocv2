@@ -47,7 +47,7 @@ afterEach(() => {
 describe("offline prompt queue store", () => {
   it("persists a queued entry atomically with mode 0600", async () => {
     const queue = await fresh();
-    expect(queue.enqueue(input()).status).toBe("queued");
+    expect((await queue.enqueue(input())).status).toBe("queued");
     await queue.flush();
 
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -59,9 +59,9 @@ describe("offline prompt queue store", () => {
 
   it("restart: a new instance reads entries and resets asking/sending to queued", async () => {
     const queue = await fresh();
-    queue.enqueue(input({ messageId: 1 }));
-    queue.enqueue(input({ messageId: 2 }));
-    queue.enqueue(input({ messageId: 3, threadId: 43 }));
+    await queue.enqueue(input({ messageId: 1 }));
+    await queue.enqueue(input({ messageId: 2 }));
+    await queue.enqueue(input({ messageId: 3, threadId: 43 }));
     const ask = queue.beginAsk(-100500, 42);
     expect(ask?.entries).toHaveLength(2);
     queue.beginAsk(-100500, 43);
@@ -77,21 +77,21 @@ describe("offline prompt queue store", () => {
 
   it("limits: text exactly at L-24 bytes is stored, one byte more is refused", async () => {
     const queue = await fresh();
-    expect(queue.enqueue(input({ messageId: 1, text: "a".repeat(OFFLINE_QUEUE_MAX_TEXT_BYTES) })).status).toBe("queued");
-    expect(queue.enqueue(input({ messageId: 2, text: "a".repeat(OFFLINE_QUEUE_MAX_TEXT_BYTES + 1) })).status).toBe("too_long");
+    expect((await queue.enqueue(input({ messageId: 1, text: "a".repeat(OFFLINE_QUEUE_MAX_TEXT_BYTES) }))).status).toBe("queued");
+    expect((await queue.enqueue(input({ messageId: 2, text: "a".repeat(OFFLINE_QUEUE_MAX_TEXT_BYTES + 1) }))).status).toBe("too_long");
     // Multi-byte: 4096 four-byte characters = 16384 bytes is the limit.
-    expect(queue.enqueue(input({ messageId: 3, threadId: 9, text: "😀".repeat(4096) })).status).toBe("queued");
-    expect(queue.enqueue(input({ messageId: 4, threadId: 9, text: "😀".repeat(4096) + "a" })).status).toBe("too_long");
+    expect((await queue.enqueue(input({ messageId: 3, threadId: 9, text: "😀".repeat(4096) }))).status).toBe("queued");
+    expect((await queue.enqueue(input({ messageId: 4, threadId: 9, text: "😀".repeat(4096) + "a" }))).status).toBe("too_long");
   });
 
   it("limits: the L-25th entry in a thread is stored, the next one is refused and the file is unchanged", async () => {
     const queue = await fresh();
     for (let index = 1; index <= OFFLINE_QUEUE_MAX_PER_THREAD; index += 1) {
-      expect(queue.enqueue(input({ messageId: index })).status).toBe("queued");
+      expect((await queue.enqueue(input({ messageId: index }))).status).toBe("queued");
     }
     await queue.flush();
     const before = fs.readFileSync(file, "utf8");
-    expect(queue.enqueue(input({ messageId: 999 })).status).toBe("thread_full");
+    expect((await queue.enqueue(input({ messageId: 999 }))).status).toBe("thread_full");
     await queue.flush();
     expect(fs.readFileSync(file, "utf8")).toBe(before);
   });
@@ -100,23 +100,23 @@ describe("offline prompt queue store", () => {
     const queue = await fresh();
     for (let index = 0; index < OFFLINE_QUEUE_MAX_TOTAL; index += 1) {
       const threadId = 100 + Math.floor(index / OFFLINE_QUEUE_MAX_PER_THREAD);
-      expect(queue.enqueue(input({ messageId: index + 1, threadId })).status).toBe("queued");
+      expect((await queue.enqueue(input({ messageId: index + 1, threadId }))).status).toBe("queued");
     }
-    expect(queue.enqueue(input({ messageId: 5000, threadId: 7 })).status).toBe("queue_full");
+    expect((await queue.enqueue(input({ messageId: 5000, threadId: 7 }))).status).toBe("queue_full");
     expect(queue.list()).toHaveLength(OFFLINE_QUEUE_MAX_TOTAL);
   });
 
   it("idempotency: the same chat:thread:message id is stored once", async () => {
     const queue = await fresh();
-    expect(queue.enqueue(input()).status).toBe("queued");
-    expect(queue.enqueue(input({ text: "redelivered" })).status).toBe("duplicate");
+    expect((await queue.enqueue(input())).status).toBe("queued");
+    expect((await queue.enqueue(input({ text: "redelivered" }))).status).toBe("duplicate");
     expect(queue.list()).toHaveLength(1);
     expect(queue.list()[0]?.text).toBe("hello");
   });
 
   it("claimAsk is synchronous and single-use: a second claim of the same ask returns null", async () => {
     const queue = await fresh();
-    queue.enqueue(input({ messageId: 1 }));
+    await queue.enqueue(input({ messageId: 1 }));
     const ask = queue.beginAsk(-100500, 42)!;
     expect(ask.askId).toMatch(/^[0-9a-f]{12}$/);
     expect(queue.claimAsk(ask.askId)).toHaveLength(1);
@@ -126,9 +126,9 @@ describe("offline prompt queue store", () => {
 
   it("ttl: entries older than L-27 are taken out once", async () => {
     const queue = await fresh();
-    queue.enqueue(input({ messageId: 1 }));
+    await queue.enqueue(input({ messageId: 1 }));
     clock += OFFLINE_QUEUE_TTL_MS + 1;
-    queue.enqueue(input({ messageId: 2 }));
+    await queue.enqueue(input({ messageId: 2 }));
     const expired = queue.takeExpired("default");
     expect(expired.map((entry) => entry.messageId)).toEqual([1]);
     expect(queue.takeExpired("default")).toEqual([]);
@@ -159,11 +159,27 @@ describe("offline prompt queue store", () => {
   it("serializes concurrent writes: the last state wins on disk", async () => {
     const queue = await fresh();
     for (let index = 1; index <= 5; index += 1) {
-      queue.enqueue(input({ messageId: index }));
+      await queue.enqueue(input({ messageId: index }));
     }
     queue.remove([queue.list()[0]!.id]);
     await queue.flush();
     expect(JSON.parse(fs.readFileSync(file, "utf8")).entries).toHaveLength(4);
+  });
+
+  it("durable: a failed write is not acknowledged as queued and the entry is rolled back", async () => {
+    // A directory that does not exist makes the temp-file write fail for real (no spies).
+    const broken = new OfflinePromptQueue(path.join(dir, "missing-dir", "offline-prompt-queue.json"), { now: () => clock });
+    await broken.load();
+    const result = await broken.enqueue(input({ messageId: 1 }));
+    expect(result.status).toBe("persist_failed");
+    expect(broken.list()).toHaveLength(0);
+  });
+
+  it("durable: a successful enqueue is on disk before the promise resolves", async () => {
+    const queue = await fresh();
+    const result = await queue.enqueue(input({ messageId: 1 }));
+    expect(result.status).toBe("queued");
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).entries).toHaveLength(1);
   });
 
   it("remembers the General alert per server across restarts", async () => {

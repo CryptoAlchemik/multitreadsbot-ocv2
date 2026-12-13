@@ -46,6 +46,14 @@ vi.mock("../../src/model/manager.js", async (importOriginal) => {
   return { ...actual, getStoredModel: vi.fn(() => ({ providerID: "provider", modelID: "model" })) };
 });
 
+vi.mock("../../src/bot/handlers/prompt.js", () => ({
+  processUserPrompt: mocked.processUserPrompt,
+  projectDirectoryExists: vi.fn(async () => true),
+  dropQueuedPromptRequestsForRoute: vi.fn(() => 0),
+  consumePromptResponseMode: vi.fn(() => null),
+  getDefaultPromptResponseMode: vi.fn(() => "text_only"),
+}));
+
 vi.mock("../../src/bot/utils/file-download.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/bot/utils/file-download.js")>();
   return { ...actual, downloadTelegramFile: mocked.downloadFile };
@@ -291,9 +299,14 @@ let allowed: number[];
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
     expect(ctx.editMessageReplyMarkup).toHaveBeenCalledWith();
     await __waitForOfflineReplaysForTests();
+    // Exactly one replay with the saved text; the entry is removed only after "accepted".
+    expect(mocked.processUserPrompt).toHaveBeenCalledTimes(1);
+    expect(mocked.processUserPrompt.mock.calls[0]?.[1]).toBe("queued");
     expect(getOfflinePromptQueue()?.list()).toHaveLength(0);
-    await callbackThroughAuth(bot, first);
-    expect(ctx.answerCallbackQuery).toHaveBeenCalledTimes(1);
+    // A repeated callback for the same ask must not replay again and must get a safe answer.
+    const repeat = await callbackThroughAuth(bot, first);
+    expect(mocked.processUserPrompt).toHaveBeenCalledTimes(1);
+    expect(repeat.answerCallbackQuery).toHaveBeenCalledWith({ text: t("offline_queue.already_handled") });
     stopOfflinePromptQueue();
     await getOfflinePromptQueue()?.flush();
     await rm(dir, { recursive: true, force: true });

@@ -1404,6 +1404,7 @@ export const en = {
   "offline_queue.not_saved_too_long": "❌ OpenCode is unavailable and the message is not saved: it is longer than {limit} bytes. Send it again after recovery.",
   "offline_queue.not_saved_thread_full": "❌ OpenCode is unavailable and the message is not saved: this topic already has {limit} queued messages.",
   "offline_queue.not_saved_queue_full": "❌ OpenCode is unavailable and the message is not saved: the queue already holds {limit} messages.",
+  "offline_queue.not_saved_persist_failed": "❌ OpenCode is unavailable and the message is not saved: the write to disk failed.",
   "offline_queue.media_not_saved": "❌ OpenCode is unavailable. Attachments and voice messages are not saved; send them again after recovery.",
   "offline_queue.expired": "⌛ {count} queued message(s) are older than 24 hours and were not sent.",
   "offline_queue.resend_interrupted": "⚠️ OpenCode became unavailable again. Sent: {sent}, still queued: {left}. I will ask again after recovery.",

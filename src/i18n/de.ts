@@ -1076,6 +1076,7 @@ export const de: I18nDictionary = {
   "offline_queue.not_saved_too_long": "❌ OpenCode ist nicht erreichbar, die Nachricht wurde nicht gespeichert: sie ist länger als {limit} Bytes. Sende sie nach der Wiederherstellung erneut.",
   "offline_queue.not_saved_thread_full": "❌ OpenCode ist nicht erreichbar, die Nachricht wurde nicht gespeichert: dieses Thema hat bereits {limit} Nachrichten in der Warteschlange.",
   "offline_queue.not_saved_queue_full": "❌ OpenCode ist nicht erreichbar, die Nachricht wurde nicht gespeichert: die Warteschlange enthält bereits {limit} Nachrichten.",
+  "offline_queue.not_saved_persist_failed": "❌ OpenCode ist nicht erreichbar, die Nachricht wurde nicht gespeichert: das Schreiben auf die Festplatte ist fehlgeschlagen.",
   "offline_queue.media_not_saved": "❌ OpenCode ist nicht erreichbar. Anhänge und Sprachnachrichten werden nicht gespeichert; sende sie nach der Wiederherstellung erneut.",
   "offline_queue.expired": "⌛ {count} Nachricht(en) aus der Warteschlange sind älter als 24 Stunden und wurden nicht gesendet.",
   "offline_queue.resend_interrupted": "⚠️ OpenCode ist wieder nicht erreichbar. Gesendet: {sent}, noch in der Warteschlange: {left}. Ich frage nach der Wiederherstellung erneut.",

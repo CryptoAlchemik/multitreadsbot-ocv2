@@ -1414,6 +1414,7 @@ export const ru: I18nDictionary = {
   "offline_queue.not_saved_too_long": "❌ OpenCode недоступен, сообщение не сохранено: оно длиннее {limit} байт. Отправьте его снова после восстановления.",
   "offline_queue.not_saved_thread_full": "❌ OpenCode недоступен, сообщение не сохранено: в этом топике уже {limit} сообщений в очереди.",
   "offline_queue.not_saved_queue_full": "❌ OpenCode недоступен, сообщение не сохранено: в очереди уже {limit} сообщений.",
+  "offline_queue.not_saved_persist_failed": "❌ OpenCode недоступен, сообщение не сохранено: не удалось записать на диск.",
   "offline_queue.media_not_saved": "❌ OpenCode недоступен. Вложения и голосовые сообщения не сохраняются; отправьте их снова после восстановления.",
   "offline_queue.expired": "⌛ {count} сообщений из очереди старше 24 часов и не отправлены.",
   "offline_queue.resend_interrupted": "⚠️ OpenCode снова недоступен. Отправлено: {sent}, осталось в очереди: {left}. Спрошу снова после восстановления.",

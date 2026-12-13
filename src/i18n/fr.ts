@@ -529,6 +529,7 @@ export const fr: I18nDictionary = {
   "offline_queue.not_saved_too_long": "❌ OpenCode est indisponible et le message n'est pas enregistré : il dépasse {limit} octets. Renvoyez-le après le rétablissement.",
   "offline_queue.not_saved_thread_full": "❌ OpenCode est indisponible et le message n'est pas enregistré : ce sujet a déjà {limit} messages en file.",
   "offline_queue.not_saved_queue_full": "❌ OpenCode est indisponible et le message n'est pas enregistré : la file contient déjà {limit} messages.",
+  "offline_queue.not_saved_persist_failed": "❌ OpenCode est indisponible et le message n'est pas enregistré : l'écriture sur le disque a échoué.",
   "offline_queue.media_not_saved": "❌ OpenCode est indisponible. Les pièces jointes et messages vocaux ne sont pas enregistrés ; renvoyez-les après le rétablissement.",
   "offline_queue.expired": "⌛ {count} message(s) en file ont plus de 24 heures et n'ont pas été envoyés.",
   "offline_queue.resend_interrupted": "⚠️ OpenCode est de nouveau indisponible. Envoyés : {sent}, encore en file : {left}. Je redemanderai après le rétablissement.",

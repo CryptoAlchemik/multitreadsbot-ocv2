@@ -974,6 +974,7 @@ export const zh: I18nDictionary = {
   "offline_queue.not_saved_too_long": "❌ OpenCode 不可用，消息未保存：超过 {limit} 字节。请在恢复后重新发送。",
   "offline_queue.not_saved_thread_full": "❌ OpenCode 不可用，消息未保存：此话题已有 {limit} 条排队消息。",
   "offline_queue.not_saved_queue_full": "❌ OpenCode 不可用，消息未保存：队列已有 {limit} 条消息。",
+  "offline_queue.not_saved_persist_failed": "❌ OpenCode 不可用，消息未保存：写入磁盘失败。",
   "offline_queue.media_not_saved": "❌ OpenCode 不可用。附件和语音消息不会保存；请在恢复后重新发送。",
   "offline_queue.expired": "⌛ {count} 条排队消息已超过 24 小时，未发送。",
   "offline_queue.resend_interrupted": "⚠️ OpenCode 再次不可用。已发送：{sent}，仍在队列：{left}。恢复后我会再次询问。",

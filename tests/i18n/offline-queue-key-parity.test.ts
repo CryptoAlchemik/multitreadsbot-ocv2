@@ -21,6 +21,7 @@ const KEYS = [
   "offline_queue.not_saved_too_long",
   "offline_queue.not_saved_thread_full",
   "offline_queue.not_saved_queue_full",
+  "offline_queue.not_saved_persist_failed",
   "offline_queue.media_not_saved",
   "offline_queue.expired",
   "offline_queue.resend_interrupted",

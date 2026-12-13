@@ -1074,6 +1074,7 @@ export const es: I18nDictionary = {
   "offline_queue.not_saved_too_long": "❌ OpenCode no está disponible y el mensaje no se guardó: supera {limit} bytes. Envíalo de nuevo tras la recuperación.",
   "offline_queue.not_saved_thread_full": "❌ OpenCode no está disponible y el mensaje no se guardó: este tema ya tiene {limit} mensajes en cola.",
   "offline_queue.not_saved_queue_full": "❌ OpenCode no está disponible y el mensaje no se guardó: la cola ya tiene {limit} mensajes.",
+  "offline_queue.not_saved_persist_failed": "❌ OpenCode no está disponible y el mensaje no se guardó: falló la escritura en disco.",
   "offline_queue.media_not_saved": "❌ OpenCode no está disponible. Los adjuntos y mensajes de voz no se guardan; envíalos de nuevo tras la recuperación.",
   "offline_queue.expired": "⌛ {count} mensaje(s) en cola tienen más de 24 horas y no se enviaron.",
   "offline_queue.resend_interrupted": "⚠️ OpenCode volvió a quedar no disponible. Enviados: {sent}, aún en cola: {left}. Preguntaré de nuevo tras la recuperación.",

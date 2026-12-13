@@ -37,7 +37,7 @@ export interface OfflineQueueEntry extends OfflineQueueInput {
 
 export type EnqueueResult =
   | { status: "queued" | "duplicate"; entry: OfflineQueueEntry }
-  | { status: "too_long" | "thread_full" | "queue_full" };
+  | { status: "too_long" | "thread_full" | "queue_full" | "persist_failed" };
 
 interface QueueFile {
   v: number;
@@ -135,7 +135,8 @@ export class OfflinePromptQueue {
     this.entries.sort((a, b) => a.ts - b.ts);
   }
 
-  enqueue(input: OfflineQueueInput): EnqueueResult {
+  /** Resolves `queued` only after the entry is on disk; a failed write rolls the entry back. */
+  async enqueue(input: OfflineQueueInput): Promise<EnqueueResult> {
     const id = offlineQueueEntryId(input.chatId, input.threadId, input.messageId);
     const existing = this.entries.find((entry) => entry.id === id);
     if (existing) {
@@ -155,7 +156,13 @@ export class OfflinePromptQueue {
     }
     const entry: OfflineQueueEntry = { ...input, id, ts: this.now(), status: "queued", alerted: false };
     this.entries.push(entry);
-    this.persist();
+    try {
+      await this.persist();
+    } catch (error) {
+      this.entries = this.entries.filter((item) => item.id !== id);
+      logger.error("[OfflineQueue] Failed to persist a new prompt; not acknowledged", error);
+      return { status: "persist_failed" };
+    }
     return { status: "queued", entry };
   }
 
@@ -184,7 +191,7 @@ export class OfflinePromptQueue {
       entry.status = "asking";
       entry.askId = askId;
     }
-    this.persist();
+    this.persistBestEffort();
     return { askId, entries };
   }
 
@@ -194,7 +201,7 @@ export class OfflinePromptQueue {
         entry.askMessageId = messageId;
       }
     }
-    this.persist();
+    this.persistBestEffort();
   }
 
   entriesForAsk(askId: string): OfflineQueueEntry[] {
@@ -213,7 +220,7 @@ export class OfflinePromptQueue {
     for (const entry of entries) {
       entry.status = "sending";
     }
-    this.persist();
+    this.persistBestEffort();
     return entries;
   }
 
@@ -228,7 +235,7 @@ export class OfflinePromptQueue {
         entry.alerted = false;
       }
     }
-    this.persist();
+    this.persistBestEffort();
   }
 
   markAlerted(ids: readonly string[]): void {
@@ -238,7 +245,7 @@ export class OfflinePromptQueue {
         entry.alerted = true;
       }
     }
-    this.persist();
+    this.persistBestEffort();
   }
 
   remove(ids: readonly string[]): void {
@@ -246,7 +253,7 @@ export class OfflinePromptQueue {
     const before = this.entries.length;
     this.entries = this.entries.filter((entry) => !set.has(entry.id));
     if (this.entries.length !== before) {
-      this.persist();
+      this.persistBestEffort();
     }
   }
 
@@ -263,13 +270,13 @@ export class OfflinePromptQueue {
 
   markGeneralAlerted(serverId: string): void {
     this.generalAlerts[serverId] = this.now();
-    this.persist();
+    this.persistBestEffort();
   }
 
   clearGeneralAlert(serverId: string): void {
     if (this.generalAlerts[serverId] !== undefined) {
       delete this.generalAlerts[serverId];
-      this.persist();
+      this.persistBestEffort();
     }
   }
 
@@ -278,14 +285,18 @@ export class OfflinePromptQueue {
     await this.writeChain;
   }
 
-  private persist(): void {
-    this.writeChain = this.writeChain.then(async () => {
+  /** Serialized write; rejects when the file was not written. */
+  private persist(): Promise<void> {
+    const write = this.writeChain.then(async () => {
       const content: QueueFile = { v: FILE_VERSION, entries: this.entries, generalAlerts: this.generalAlerts };
-      try {
-        await writeFileAtomically(this.filePath, `${JSON.stringify(content, null, 2)}\n`);
-      } catch (error) {
-        logger.error("[OfflineQueue] Failed to persist the queue", error);
-      }
+      await writeFileAtomically(this.filePath, `${JSON.stringify(content, null, 2)}\n`);
     });
+    this.writeChain = write.catch(() => undefined);
+    return write;
+  }
+
+  /** Best-effort persist for state changes whose caller has already acted on them. */
+  private persistBestEffort(): void {
+    this.persist().catch((error: unknown) => logger.error("[OfflineQueue] Failed to persist the queue", error));
   }
 }

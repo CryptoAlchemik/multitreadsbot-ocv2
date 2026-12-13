@@ -512,6 +512,40 @@ describe("bot/handlers/prompt offline queue", () => {
     expect(mocked.queueUnavailablePromptMock).not.toHaveBeenCalled();
   });
 
+  // Every preparation step that can reach OpenCode must hand an unavailable failure to the same
+  // single decision point (takeOverUnavailable). Each path gets its own test (review defect b).
+  it("prep: ensureEventSubscription unavailable is queued, not thrown", async () => {
+    const error = new TypeError("fetch failed");
+    const bot = botWithApi();
+    const ctx = createContext();
+    (ctx.message as { message_id?: number }).message_id = 90;
+    const ensureEventSubscription = vi.fn().mockRejectedValue(error);
+
+    await expect(processUserPrompt(ctx, "Test", { bot, ensureEventSubscription })).resolves.toBe(false);
+
+    expect(mocked.queueUnavailablePromptMock).toHaveBeenCalledWith(
+      bot.api,
+      expect.objectContaining({ messageId: 90, text: "Test", chatId: -100123, threadId: 555 }),
+    );
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+  });
+
+  it("prep: loadServerRegistry unavailable is queued, not thrown", async () => {
+    const { loadServerRegistry } = await import("../../../src/server/registry.js");
+    vi.mocked(loadServerRegistry).mockRejectedValueOnce(new TypeError("fetch failed"));
+    const bot = botWithApi();
+    const ctx = createContext();
+    (ctx.message as { message_id?: number }).message_id = 91;
+
+    await expect(processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() })).resolves.toBe(false);
+
+    expect(mocked.queueUnavailablePromptMock).toHaveBeenCalledWith(
+      bot.api,
+      expect.objectContaining({ messageId: 91, text: "Test" }),
+    );
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+  });
+
   it("replay: an unavailable session sync reports the outcome instead of queueing", async () => {
     mocked.sessionGetMock.mockRejectedValue(new TypeError("fetch failed"));
     const outcomes: string[] = [];
