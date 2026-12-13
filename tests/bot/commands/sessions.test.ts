@@ -1101,6 +1101,17 @@ describe("bot/commands/sessions", () => {
     expect(ctx.api.createForumTopic).toHaveBeenCalledWith(111, "project: Existing title", expect.anything());
   });
 
+  it("does not duplicate the project tag when the session title has an empty tagged suffix", async () => {
+    mocked.projectTag = "project";
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("project: "));
+    startActiveSessionInlineMenu("111:1");
+    const ctx = createCallbackContext("session:session-1", 456, true);
+
+    await handleSessionSelect(ctx);
+
+    expect(ctx.api.createForumTopic).toHaveBeenCalledWith(111, "project: Session", expect.anything());
+  });
+
   it("adds the project tag to an untagged session title", async () => {
     mocked.projectTag = "project";
     mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Existing title"));
