@@ -19,8 +19,14 @@ const mocked = vi.hoisted(() => ({
   startOrchestratorRuntimeMock: vi.fn(),
 }));
 
+vi.mock("../../src/bot/handlers/offline-queue.js", () => ({
+  initOfflinePromptQueue: vi.fn(async () => undefined),
+  stopOfflinePromptQueue: vi.fn(),
+}));
+
 vi.mock("../../src/bot/index.js", () => ({
   createBot: mocked.createBotMock,
+  createPromptDeps: vi.fn(() => ({})),
   cleanupBotRuntime: mocked.cleanupBotRuntimeMock,
   startDevopsRuntime: mocked.startDevopsRuntimeMock,
   startOrchestratorRuntime: mocked.startOrchestratorRuntimeMock,

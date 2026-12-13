@@ -246,6 +246,11 @@ import { INTERACTION_CLEAR_REASON } from "../interaction/constants.js";
 import { CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "./constants.js";
 import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT } from "../settings/topic-ledger.js";
 import { answerUnboundTopic, unboundReplyKeyFor } from "../topic/unbound-gate.js";
+import {
+  handleOfflineQueueCallback,
+  hintOfflineQueueServerConnected,
+  queueUnavailablePrompt,
+} from "./handlers/offline-queue.js";
 import { TELEGRAM_CHAT_ACTION } from "./telegram-constants.js";
 import { syncTopicTitleForSession } from "../topic/title-sync.js";
 import { sendTtsResponseForSession } from "./utils/send-tts-response.js";
@@ -875,8 +880,26 @@ async function handleUnboundGroupTopic(ctx: Context): Promise<boolean> {
   if (!scope || scope.threadId === null) {
     return false;
   }
-  return answerUnboundTopic(scope.chatId, scope.threadId, (text, options) =>
-    ctx.reply(text, options),
+  return answerUnboundTopic(
+    scope.chatId,
+    scope.threadId,
+    (text, options) => ctx.reply(text, options),
+    async (serverId) => {
+      // Lost thread while OpenCode is unreachable: only plain text can be queued here (D-5).
+      const message = ctx.message;
+      if (!message || !ctx.chat || message.text?.startsWith("/")) {
+        return;
+      }
+      await queueUnavailablePrompt(ctx.api, {
+        chatId: ctx.chat.id,
+        threadId: scope.threadId as number,
+        messageId: message.message_id,
+        userId: ctx.from?.id,
+        serverId,
+        text: message.text ?? "",
+        hasFiles: message.text === undefined,
+      });
+    },
   );
 }
 
@@ -895,6 +918,11 @@ function recordForumTopicCreated(ctx: Context): void {
 
 function shouldSilentlyIgnoreGroupGeneralPrompt(ctx: Context): boolean {
   return isGroupGeneralControlScope(ctx);
+}
+
+/** Dependencies of `processUserPrompt` for callers outside the message handlers (offline queue resend). */
+export function createPromptDeps(bot: Bot<Context>): ProcessPromptDeps {
+  return { bot, ensureEventSubscription, prepareSessionForPrompt };
 }
 
 export const __testingReconciledDelivery = handleReconciledAssistantCompletion;
@@ -2007,6 +2035,7 @@ async function ensureEventSubscription(serverId: string, directory: string): Pro
       }
 
       if (event.type === "server.connected" && botInstance) {
+        hintOfflineQueueServerConnected(serverId);
         void recoverPendingPermissions(botInstance.api, { serverId });
         void recoverPendingQuestions({ serverId });
         const connectedServerId = serverId;
@@ -2435,7 +2464,9 @@ export function createBot(): Bot<Context> {
       const handledServerOnboardingCallback = await handleServerOnboardingCallback(ctx);
       const handledSession = await handleSessionSelect(ctx);
       const handledQueueSendNow =
-        (await handleQueueSendNowCallback(ctx)) || (await handleQueueCancelCallback(ctx));
+        (await handleQueueSendNowCallback(ctx)) ||
+        (await handleQueueCancelCallback(ctx)) ||
+        (await handleOfflineQueueCallback(ctx));
       const handledProject = await handleProjectSelect(ctx);
       const handledWorktree = await handleWorktreeCallback(ctx);
       const handledOpen = await handleOpenCallback(ctx);

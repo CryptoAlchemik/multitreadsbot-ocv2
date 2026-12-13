@@ -9,7 +9,19 @@ const mocked = vi.hoisted(() => ({
   handleDocument: vi.fn(),
   sent: [] as unknown[],
   restoreMock: vi.fn(async () => true),
+  restoreOutcome: "unknown" as "restored" | "lost" | "unknown",
+  queueUnavailablePrompt: vi.fn(async () => true),
 }));
+
+vi.mock("../../src/topic/reconcile-startup.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/topic/reconcile-startup.js")>();
+  return { ...actual, restoreLostTopicBinding: vi.fn(async () => mocked.restoreOutcome) };
+});
+
+vi.mock("../../src/bot/handlers/offline-queue.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/bot/handlers/offline-queue.js")>();
+  return { ...actual, queueUnavailablePrompt: mocked.queueUnavailablePrompt };
+});
 
 vi.mock("../../src/settings/topic-ledger.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/settings/topic-ledger.js")>();
@@ -107,6 +119,54 @@ describe("ledger gate: four branches", () => {
       await run(kind);
       expect(mocked.sent).toHaveLength(1);
       expect(JSON.stringify(mocked.sent[0])).toContain("9");
+    });
+  }
+});
+
+describe("ledger gate: offline queue matrix (AC-13)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocked.binding = undefined;
+    mocked.sent = [];
+    mocked.restoreOutcome = "unknown";
+  });
+
+  it("lost thread + unknown liveness: the text goes to the offline queue with the ledger server", async () => {
+    mocked.lastEvent = { event: "bound", chatId: -100222, threadId: 42, serverId: "remote-1", sessionId: "s" };
+    await run("text");
+    expect(mocked.queueUnavailablePrompt).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ chatId: -100222, threadId: 42, messageId: 10, text: "run tests", serverId: "remote-1", hasFiles: false, userId: TEST_USER_ID }),
+    );
+    expect(mocked.processUserPrompt).not.toHaveBeenCalled();
+  });
+
+  for (const kind of ["voice", "photo", "document"] as const) {
+    it(`lost thread + unknown liveness: ${kind} is refused as media, not queued`, async () => {
+      mocked.lastEvent = { event: "bound", chatId: -100222, threadId: 42, sessionId: "s" };
+      await run(kind);
+      expect(mocked.queueUnavailablePrompt).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ hasFiles: true, serverId: "default" }),
+      );
+      expect(mocked.handleVoice).not.toHaveBeenCalled();
+      expect(mocked.handleDocument).not.toHaveBeenCalled();
+    });
+  }
+
+  it("lost thread + lost liveness: topic.unbound as before, no queue", async () => {
+    mocked.restoreOutcome = "lost";
+    mocked.lastEvent = { event: "bound", chatId: -100222, threadId: 42, sessionId: "s" };
+    await run("text");
+    expect(mocked.queueUnavailablePrompt).not.toHaveBeenCalled();
+    expect(mocked.sent).toHaveLength(1);
+  });
+
+  for (const lastEvent of [undefined, { event: "unbound", reason: "end_command", chatId: -100222, threadId: 42 }]) {
+    it(`no queue for ${lastEvent ? "unbound" : "no ledger entry"}`, async () => {
+      mocked.lastEvent = lastEvent;
+      await run("text");
+      expect(mocked.queueUnavailablePrompt).not.toHaveBeenCalled();
     });
   }
 });

@@ -4,10 +4,12 @@ import path from "node:path";
 import {
   cleanupBotRuntime,
   createBot,
+  createPromptDeps,
   startDevopsRuntime,
   startOrchestratorRuntime,
 } from "../bot/index.js";
 import { deliverPendingRestartNotice } from "../bot/commands/opencode-restart.js";
+import { initOfflinePromptQueue, stopOfflinePromptQueue } from "../bot/handlers/offline-queue.js";
 import { config } from "../config.js";
 import { reconcileStoredModelSelection } from "../model/manager.js";
 import { loadSettings } from "../settings/manager.js";
@@ -64,6 +66,7 @@ export async function startBotApp(): Promise<void> {
   await warmupSessionDirectoryCache();
 
   const bot = createBot();
+  await initOfflinePromptQueue({ bot, promptDeps: createPromptDeps(bot) });
   void resumeRunningBooks(bot.api);
   const scheduledTaskRuntime = createScheduledTaskRuntime(bot);
   scheduledTaskRuntime.start();
@@ -114,6 +117,7 @@ export async function startBotApp(): Promise<void> {
     cleanupBotRuntime(`app_shutdown_${signal.toLowerCase()}`);
     scheduledTaskRuntime.stop();
     serverMonitorRuntime?.stop();
+    stopOfflinePromptQueue();
     flushTtsSessionState();
     flushBookProgressState();
     flushBookSamplesState();
