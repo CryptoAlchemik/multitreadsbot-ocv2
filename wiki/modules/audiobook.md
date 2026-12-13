@@ -2,8 +2,8 @@
 title: Модуль создания аудиокниг (/whisper_book)
 type: module
 tags: [audiobook, whisper_book, tts, gemini, epub, fb2, pdf, audio-merge]
-updated: 2026-11-26
-sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts]
+updated: 2026-12-13
+sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts]
 ---
 
 # Модуль создания аудиокниг (/whisper_book)
@@ -145,6 +145,15 @@ flowchart TD
 - `finalAlbumPhase`: состояние сборки и публикации финального альбома.
 
 Благодаря этому синтез книги может продолжаться после перезагрузок сервера, сетевых обрывов или суточных пауз на исчерпанных квотах.
+
+## 7. Переключатель переводчика «Google / Модель»
+
+- В стартовом меню книги (экран настройки) кнопка «Переводчик: Модель / Google» (`book:<id>:trprov`) переключает провайдер перевода. Выбор хранится в `StoredBookState.translatorProvider` (`"google" | "model"`).
+- Провайдер «Модель» — прежнее поведение: кнопка «Выбрать модель…» (`trpick`) открывает второй экран со списком моделей (не больше 15, `TRANSLATOR_MODEL_CHOICE_LIMIT`) и кнопкой «Назад» (`trback`). На главном экране список моделей больше не показывается. Провайдер «Google» скрывает кнопку выбора модели.
+- **Google использует неофициальный веб-эндпоинт** `https://translate.googleapis.com/translate_a/single` (`client=gtx`, без API-ключа и без биллинга; `src/book/translate-google.ts`). Он не документирован, **SLA нет**, он может перестать работать или быть заблокирован в любой момент. Риск принят оператором 2026-12-13 и записан в комментарии кода. Тихого перехода на модель при сбое нет: ошибка уходит в обычный механизм повтора книги.
+- **По умолчанию для новых книг — «Модель»**: отсутствие `translatorProvider` означает «Модель», поэтому старые книги работают без изменений и миграции данных не требуют.
+- Смена провайдера запрещена после начала перевода или озвучивания (та же защита, что и у выбора модели). Кэш перевода учитывает провайдера: результат Google не используется для модели и наоборот; идентичность кэша «Модель» не изменилась.
+- Озвучивание (Gemini TTS) не затронуто. Таймаут запроса к Google и число повторов зарегистрированы в [[modules/numeric-limits]] как `pending-user` («undocumented endpoint»).
 
 ---
 
