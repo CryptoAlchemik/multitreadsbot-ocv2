@@ -68,6 +68,7 @@ function createRemoteTopicCtx(fromId: number, text: string): CommandContext<Cont
   };
   const ctx = new Context(update as never, {} as never, undefined as never);
   ctx.reply = vi.fn().mockResolvedValue({ message_id: 1 }) as never;
+  Object.assign(ctx, { match: "" });
   return ctx as unknown as CommandContext<Context>;
 }
 

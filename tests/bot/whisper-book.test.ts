@@ -57,6 +57,7 @@ function createCtx(chatType: string, isForum: boolean): CommandContext<Context> 
   return {
     chat: { id: -100123, type: chatType, is_forum: isForum, username: "mygroup" },
     from: { id: 777 },
+    match: "",
     api: {
       createForumTopic: vi.fn().mockResolvedValue({ message_thread_id: 888 }),
       sendMessage: vi.fn().mockResolvedValue({ message_id: 1 }),
