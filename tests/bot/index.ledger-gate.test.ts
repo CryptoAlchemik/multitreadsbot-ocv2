@@ -8,7 +8,6 @@ const mocked = vi.hoisted(() => ({
   handleVoice: vi.fn(),
   handleDocument: vi.fn(),
   sent: [] as unknown[],
-  restoreMock: vi.fn(async () => true),
   restoreOutcome: "unknown" as "restored" | "lost" | "unknown",
   queueUnavailablePrompt: vi.fn(async () => true),
 }));
@@ -38,8 +37,15 @@ vi.mock("../../src/bot/handlers/prompt.js", async (importOriginal) => {
   return { ...actual, processUserPrompt: mocked.processUserPrompt };
 });
 
-vi.mock("../../src/bot/handlers/voice.js", () => ({ handleVoiceMessage: mocked.handleVoice }));
-vi.mock("../../src/bot/handlers/document.js", () => ({ handleDocumentMessage: mocked.handleDocument }));
+vi.mock("../../src/bot/handlers/voice.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/bot/handlers/voice.js")>();
+  return { ...actual, handleVoiceMessage: mocked.handleVoice };
+});
+
+vi.mock("../../src/bot/handlers/document.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/bot/handlers/document.js")>();
+  return { ...actual, handleDocumentMessage: mocked.handleDocument };
+});
 vi.mock("../../src/bot/middleware/auth.js", () => ({
   authMiddleware: vi.fn(async (_ctx, next) => await next()),
 }));
@@ -129,6 +135,7 @@ describe("ledger gate: offline queue matrix (AC-13)", () => {
     mocked.binding = undefined;
     mocked.sent = [];
     mocked.restoreOutcome = "unknown";
+    mocked.lastEvent = undefined;
   });
 
   it("lost thread + unknown liveness: the text goes to the offline queue with the ledger server", async () => {
