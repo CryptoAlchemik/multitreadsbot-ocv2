@@ -161,6 +161,7 @@ Model picker behavior:
 - [x] Topic binding ledger (`topic-ledger.jsonl` next to `settings.json`): append-only, fsync'd journal of bind/rebind/unbind/migrate/restore events
 - [x] Startup reconcile of topic bindings against the ledger; a binding that was lost but whose session is still alive is restored and journaled as `restored`
 - [x] Unbound topic replies: an intentional unbind (`/end`, `/new`, sanitize drop, removed session) gets the `topic.unbound` hint; a session moved to another topic gets `topic.moved_away` with the destination thread number; a topic with no ledger entry stays silent
+- [x] Offline prompt queue (`offline-prompt-queue.json` next to `settings.json`): when OpenCode is unreachable (connect/transport errors, HTTP 502/503/504), a topic text prompt is saved instead of lost, with one alert per topic (queued counter) and one in General per outage; recovery is confirmed by repeated `server.info` probes, then each topic gets one "Send / Discard" question; attachments and voice in lost topics are not saved (the user is told so); limits L-24…L-32 are pending user approval
 - [x] Session cost tracking in scoped pinned messages
 - [x] Model and agent selection from Telegram (favorites first, recent next, no duplicates)
 - [x] Context/variant controls from Telegram keyboard
