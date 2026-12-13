@@ -82,6 +82,7 @@ export async function answerUnboundTopic(
   chatId: number,
   threadId: number,
   reply: (text: string, options: { message_thread_id?: number }) => Promise<unknown>,
+  onUnavailable?: (serverId: string) => Promise<void>,
 ): Promise<boolean> {
   const decision = await decideUnboundTopic(chatId, threadId);
   if (decision === "restored") {
@@ -89,7 +90,12 @@ export async function answerUnboundTopic(
   }
   const topicKey = createTopicLedgerKey(chatId, threadId);
   if (decision === "unavailable") {
-    logger.warn(`[TopicLedger] Topic ${createTopicLedgerKey(chatId, threadId)} not restored: server unavailable, no reply`);
+    if (onUnavailable) {
+      logger.warn(`[TopicLedger] Topic ${topicKey} not restored: server unavailable, handing over to the offline queue`);
+      await onUnavailable(getTopicLedgerLastEvent(chatId, threadId)?.serverId ?? "default");
+      return true;
+    }
+    logger.warn(`[TopicLedger] Topic ${topicKey} not restored: server unavailable, no reply`);
     return true;
   }
   if (decision === "silent") {

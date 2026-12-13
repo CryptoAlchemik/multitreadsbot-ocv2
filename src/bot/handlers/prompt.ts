@@ -52,6 +52,7 @@ import { getClientForScope, getClientForServer } from "../../server/client-scope
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { requestServerConfirmation } from "./server-confirmation.js";
+import { queueUnavailablePrompt, type UnavailablePrompt } from "./offline-queue.js";
 
 /** Module-level references for async callbacks that don't have ctx. */
 let botInstance: Bot<Context> | null = null;
@@ -86,7 +87,13 @@ export type ProcessPromptOptions = {
    * throws, the prompt is not sent.
    */
   beforeDispatch?: () => Promise<void>;
+  /** Resend of a prompt saved by the offline queue: the original Telegram message id. */
+  replay?: { readonly messageId: number };
+  /** Reports what happened to the submitted prompt. Used by the offline queue resend. */
+  onSubmitOutcome?: (outcome: PromptSubmitOutcome) => void;
 };
+
+export type PromptSubmitOutcome = "accepted" | "unavailable" | "failed";
 
 type PromptErrorLogContext = {
   sessionId: string;
@@ -114,6 +121,9 @@ interface QueuedPromptRequest {
   scopeKey?: string;
   queueId?: string;
   beforeDispatch?: () => Promise<void>;
+  onSubmitOutcome?: (outcome: PromptSubmitOutcome) => void;
+  /** Where the prompt goes when OpenCode is unavailable; absent for replays and non-topic scopes. */
+  offlineFallback?: UnavailablePrompt;
 }
 
 const QUEUE_SEND_NOW_CALLBACK_PREFIX = "queue:now:";
@@ -458,9 +468,11 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
     },
     onSuccess: () => {
       logger.info("[Bot] session.prompt accepted");
+      request.onSubmitOutcome?.("accepted");
     },
-    onError: (error) => {
+    onError: async (error) => {
       if (error instanceof BeforeDispatchError) {
+        request.onSubmitOutcome?.("failed");
         logger.error("[Bot] Prompt not sent: beforeDispatch hook failed", {
           sessionId: request.sessionId,
           error: error.cause,
@@ -487,8 +499,11 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
       if (errorType === "busy") {
         clearPromptResponseMode(request.sessionRoute);
         clearAssistantRun(request.sessionRoute, "prompt_busy_background_requeued");
+        // The busy-session queue owns a replayed prompt from here on.
+        request.onSubmitOutcome?.("accepted");
         const position = enqueuePromptRequest({
           ...request,
+          onSubmitOutcome: undefined,
           notifyOnQueue: false,
         });
         if (request.notifyOnQueue) {
@@ -497,13 +512,25 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
         return;
       }
 
+      clearPromptResponseMode(request.sessionRoute);
+      clearAssistantRun(request.sessionRoute, "prompt_submit_background_error");
+
+      if (errorType === "unavailable") {
+        if (request.onSubmitOutcome) {
+          request.onSubmitOutcome("unavailable");
+          return;
+        }
+        if (request.offlineFallback && (await queueUnavailablePrompt(bot.api, request.offlineFallback))) {
+          return;
+        }
+      } else {
+        request.onSubmitOutcome?.("failed");
+      }
+
       const errorMessageKey =
         errorType === "session_not_found"
           ? "bot.prompt_send_error_session_not_found"
           : "bot.prompt_send_error";
-
-      clearPromptResponseMode(request.sessionRoute);
-      clearAssistantRun(request.sessionRoute, "prompt_submit_background_error");
 
       void bot.api
         .sendMessage(request.chatId, t(errorMessageKey), {
@@ -634,6 +661,7 @@ function resetMismatchedSessionContextForScope(scopeKey: string): void {
 export async function syncTopicSessionState(
   scopeKey: string,
   storedSession: SessionInfo,
+  onFailure?: (error: unknown) => void,
 ): Promise<{
   session: SessionInfo;
   project?: ProjectInfo;
@@ -718,6 +746,7 @@ export async function syncTopicSessionState(
     };
   } catch (err) {
     logger.warn(`[Bot] Could not sync session state: session=${storedSession.id}`, err);
+    onFailure?.(err);
     return null;
   }
 }
@@ -750,6 +779,34 @@ export async function processUserPrompt(
   const responseMode = options.responseMode ?? getDefaultPromptResponseMode();
   const scopeKey = scope?.key ?? GLOBAL_SCOPE_KEY;
   const usePinned = ctx.chat?.type !== CHAT_TYPE.PRIVATE;
+  const originMessageId = options.replay?.messageId ?? ctx.message?.message_id;
+  const updateId = options.replay ? undefined : ctx.update?.update_id;
+  // Thread prompts that cannot reach OpenCode go to the offline queue; a replay reports its outcome instead.
+  const offlineFallbackFor = (serverId: string): UnavailablePrompt | undefined =>
+    !options.replay &&
+    scope?.context === SCOPE_CONTEXT.GROUP_TOPIC &&
+    typeof scope.threadId === "number" &&
+    ctx.chat &&
+    originMessageId !== undefined
+      ? {
+          chatId: ctx.chat.id,
+          threadId: scope.threadId,
+          messageId: originMessageId,
+          userId: ctx.from?.id,
+          serverId,
+          text,
+          hasFiles: fileParts.length > 0,
+        }
+      : undefined;
+  /** True when the unavailable failure was taken over by the offline queue or the replay caller. */
+  const takeOverUnavailable = async (serverId: string): Promise<boolean> => {
+    if (options.onSubmitOutcome) {
+      options.onSubmitOutcome("unavailable");
+      return true;
+    }
+    const fallback = offlineFallbackFor(serverId);
+    return fallback ? await queueUnavailablePrompt(bot.api, fallback) : false;
+  };
 
   if (
     scope?.context === SCOPE_CONTEXT.GROUP_TOPIC &&
@@ -804,8 +861,13 @@ export async function processUserPrompt(
     scope.threadId !== null &&
     !getTopicBindingByScopeKey(scopeKey)
   ) {
-    const handled = await answerUnboundTopic(scope.chatId, scope.threadId, (text, options) =>
-      ctx.reply(text, options),
+    const handled = await answerUnboundTopic(
+      scope.chatId,
+      scope.threadId,
+      (text, options) => ctx.reply(text, options),
+      async (serverId) => {
+        await takeOverUnavailable(serverId);
+      },
     );
     if (handled) {
       return false;
@@ -814,8 +876,17 @@ export async function processUserPrompt(
   }
 
   if (currentSession && scope?.context === SCOPE_CONTEXT.GROUP_TOPIC) {
-    const synced = await syncTopicSessionState(scopeKey, currentSession);
+    let syncError: unknown;
+    const synced = await syncTopicSessionState(scopeKey, currentSession, (error) => {
+      syncError = error;
+    });
     if (!synced) {
+      if (
+        classifyPromptSubmitError(syncError) === "unavailable" &&
+        (await takeOverUnavailable(currentSession.serverId ?? "default"))
+      ) {
+        return Boolean(options.onSubmitOutcome);
+      }
       await ctx.reply(t("error.generic"), getThreadSendOptions(scope.threadId));
       return false;
     }
@@ -965,6 +1036,8 @@ export async function processUserPrompt(
           confirmedProject: { id: currentProject.id, worktree: currentProject.worktree },
           modelOverride: options.modelOverride,
           beforeDispatch: options.beforeDispatch,
+          replay: options.replay,
+          onSubmitOutcome: options.onSubmitOutcome,
         });
       },
     });
@@ -1000,8 +1073,8 @@ export async function processUserPrompt(
       sessionId: activeSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
-      updateId: ctx.update?.update_id,
-      originMessageId: ctx.message?.message_id,
+      updateId,
+      originMessageId,
       actorId: ctx.from?.id,
       responseMode,
       promptOptions: queuedRequest.promptOptions,
@@ -1010,7 +1083,10 @@ export async function processUserPrompt(
       scopeKey,
       queueId,
       beforeDispatch: options.beforeDispatch,
+      offlineFallback: offlineFallbackFor(sessionRoute.serverId),
     });
+    // The busy-session queue owns a replayed prompt from here on.
+    options.onSubmitOutcome?.("accepted");
 
     logger.info(
       `[Bot] Queued prompt for busy session ${activeSession.id} at position ${position}`,
@@ -1063,8 +1139,8 @@ export async function processUserPrompt(
       sessionId: activeSession.id,
       chatId: ctx.chat!.id,
       threadId: scope?.threadId ?? null,
-      updateId: ctx.update?.update_id,
-      originMessageId: ctx.message?.message_id,
+      updateId,
+      originMessageId,
       actorId: ctx.from?.id,
       responseMode,
       promptOptions: request.promptOptions,
@@ -1072,6 +1148,8 @@ export async function processUserPrompt(
       notifyOnQueue: true,
       scopeKey,
       beforeDispatch: options.beforeDispatch,
+      onSubmitOutcome: options.onSubmitOutcome,
+      offlineFallback: offlineFallbackFor(sessionRoute.serverId),
     });
 
     return true;
@@ -1079,6 +1157,9 @@ export async function processUserPrompt(
     logger.error("Error in prompt handler:", err);
     if (interactionManager.getSnapshot(scopeKey)) {
       clearAllInteractionState(INTERACTION_CLEAR_REASON.MESSAGE_HANDLER_ERROR, scopeKey);
+    }
+    if (classifyPromptSubmitError(err) === "unavailable" && (await takeOverUnavailable(sessionRoute.serverId))) {
+      return Boolean(options.onSubmitOutcome);
     }
     await ctx.reply(t("error.generic"));
     return false;
