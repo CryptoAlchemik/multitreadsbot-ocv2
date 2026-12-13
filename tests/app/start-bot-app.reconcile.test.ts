@@ -57,6 +57,9 @@ vi.mock("../../src/session/cache-manager.js", async (importOriginal) => {
 describe("startBotApp topic ledger reconcile", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // A flush left hanging by a previous test must not leak into the next one.
+    mocked.flushLedgerMock.mockReset();
+    mocked.flushLedgerMock.mockResolvedValue(undefined);
     mocked.order.length = 0;
     mocked.loadSettingsMock.mockImplementation(async () => {
       mocked.order.push("loadSettings");
@@ -114,7 +117,7 @@ describe("startBotApp topic ledger reconcile", () => {
   it("N-09: a hanging ledger flush does not block shutdown past the shared deadline", async () => {
     vi.useFakeTimers();
     try {
-      mocked.flushLedgerMock.mockReturnValue(new Promise<void>(() => {}));
+      mocked.flushLedgerMock.mockReturnValueOnce(new Promise<void>(() => {}));
       const { logger } = await import("../../src/utils/logger.js");
       const warn = vi.spyOn(logger, "warn");
       const { startBotApp } = await import("../../src/app/start-bot-app.js");
@@ -145,7 +148,7 @@ describe("startBotApp topic ledger reconcile", () => {
           releaseBot = resolve;
         }),
       );
-      mocked.flushLedgerMock.mockReturnValue(new Promise<void>(() => {}));
+      mocked.flushLedgerMock.mockReturnValueOnce(new Promise<void>(() => {}));
       const { startBotApp } = await import("../../src/app/start-bot-app.js");
       const done = startBotApp();
       await vi.advanceTimersByTimeAsync(0);
