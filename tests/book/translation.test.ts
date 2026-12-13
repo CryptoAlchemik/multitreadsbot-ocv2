@@ -8,6 +8,7 @@ const mocked = vi.hoisted(() => ({
 vi.mock("../../src/opencode/one-shot.js", () => ({ runOneShotPrompt: mocked.runOneShotPrompt }));
 vi.mock("../../src/model/manager.js", () => ({ getStoredModel: mocked.getStoredModel }));
 
+import { createHash } from "node:crypto";
 import {
   currentTranslatorModel,
   translateBookChunk,
@@ -15,7 +16,9 @@ import {
   translatedChapterCacheIdentity,
   translatedSynthesisCacheIdentity,
   translatedSubChunks,
+  translationSourceHash,
 } from "../../src/book/translation.js";
+import { translatorProviderOf } from "../../src/book/types.js";
 
 describe("book translation", () => {
   afterEach(() => vi.clearAllMocks());
@@ -112,5 +115,71 @@ describe("book translation", () => {
       .rejects.toThrow("translator unavailable");
     expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(2);
     expect(saved).toEqual({ 0: "Успешно" });
+  });
+
+  describe("translator provider", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("google provider never calls runOneShotPrompt and uses the web endpoint", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([[["Привет", "Hello"]], null, "en"]), { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const translated = await translateBookChunk("Hello", { providerID: "p", modelID: "m" }, "scope", "google");
+
+      expect(translated).toBe("Привет");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(mocked.runOneShotPrompt).not.toHaveBeenCalled();
+    });
+
+    it("an absent provider keeps the old model call and never touches fetch", async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      mocked.runOneShotPrompt.mockResolvedValue("Модель");
+
+      expect(await translateBookChunk("Hello", { providerID: "p", modelID: "m" }, "scope")).toBe("Модель");
+      expect(await translateBookChunk("Hello", { providerID: "p", modelID: "m" }, "scope", "model")).toBe("Модель");
+      expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(2);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the model cache identity byte-identical to the pre-provider formula", () => {
+      const legacy = createHash("sha256")
+        .update(JSON.stringify([translationSourceHash("text"), "p", "m", "ru"]))
+        .digest("hex");
+      expect(translationCacheIdentity("text", { providerID: "p", modelID: "m" })).toBe(legacy);
+      expect(translationCacheIdentity("text", { providerID: "p", modelID: "m" }, "ru", "model")).toBe(legacy);
+    });
+
+    it("never shares a cache identity between google and model", () => {
+      const translator = { providerID: "p", modelID: "m" };
+      expect(translationCacheIdentity("text", translator, "ru", "google"))
+        .not.toBe(translationCacheIdentity("text", translator, "ru", "model"));
+      expect(translatedChapterCacheIdentity("src", "tr", translator, "tts", "voice", "google"))
+        .not.toBe(translatedChapterCacheIdentity("src", "tr", translator, "tts", "voice", "model"));
+    });
+
+    it("does not reuse chunks cached by the model for a google run", async () => {
+      mocked.runOneShotPrompt.mockResolvedValueOnce("Модельный перевод");
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([[["Гугл перевод", "x"]], null, "en"]), { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const translator = { providerID: "p", modelID: "m" };
+      const first = await translatedSubChunks(["source"], translator, "scope");
+
+      const second = await translatedSubChunks(["source"], translator, "scope", {
+        cached: first.translated,
+        cacheIdentities: first.identities,
+        provider: "google",
+      });
+
+      expect(second.texts).toEqual(["Гугл перевод"]);
+      expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("treats a book without translatorProvider as model", () => {
+      expect(translatorProviderOf({})).toBe("model");
+      expect(translatorProviderOf({ translatorProvider: "model" })).toBe("model");
+      expect(translatorProviderOf({ translatorProvider: "google" })).toBe("google");
+    });
   });
 });
