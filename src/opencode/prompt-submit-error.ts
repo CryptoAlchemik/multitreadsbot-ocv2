@@ -1,3 +1,14 @@
+/** Connect-phase failures: the request never reached the server. */
+export const CONNECT_ERROR_CODES: ReadonlySet<string> = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "EAI_AGAIN",
+]);
+
 type PlainObject = Record<string, unknown>;
 
 function asObject(value: unknown): PlainObject | null {
@@ -110,9 +121,49 @@ function looksMissingSessionText(text: string): boolean {
   return /(session.*not found|not found.*session|unknown session)/i.test(text);
 }
 
-export type PromptSubmitErrorType = "busy" | "session_not_found" | "other";
+export type PromptSubmitErrorType = "busy" | "session_not_found" | "unavailable" | "other";
+
+const UNAVAILABLE_STATUS_CODES = new Set([502, 503, 504]);
+// Mid-request transport failures. Kept out of CONNECT_ERROR_CODES: the fallback fetch must not replay them.
+const TRANSPORT_ERROR_CODES = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED"]);
+const MAX_CAUSE_DEPTH = 5;
+
+function isUnavailableCode(code: unknown): boolean {
+  return (
+    typeof code === "string" &&
+    (CONNECT_ERROR_CODES.has(code) || TRANSPORT_ERROR_CODES.has(code) || code.startsWith("UND_ERR_"))
+  );
+}
+
+/** Network failure, 502/503/504, timeout or a server that is not running. 4xx and 429 never count. */
+function isServerUnavailableError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current; depth += 1) {
+    const root = asObject(current);
+    if (!root) {
+      break;
+    }
+    const status = readStatusCode(root);
+    if (status !== null && UNAVAILABLE_STATUS_CODES.has(status)) {
+      return true;
+    }
+    if (isUnavailableCode(root.code) || root.reason === "Transport") {
+      return true;
+    }
+    const message = typeof root.message === "string" ? root.message : "";
+    if (/fetch failed|timed out after \d+ms|server is not running/i.test(message)) {
+      return true;
+    }
+    current = root.cause;
+  }
+  return false;
+}
 
 export function classifyPromptSubmitError(error: unknown): PromptSubmitErrorType {
+  if (isServerUnavailableError(error)) {
+    return "unavailable";
+  }
+
   const statusCode = readStatusCode(error);
   const text = collectErrorTexts(error);
 

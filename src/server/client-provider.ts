@@ -1,4 +1,5 @@
 import { makeOpenCodeClient } from "../opencode/client.js";
+import { CONNECT_ERROR_CODES } from "../opencode/prompt-submit-error.js";
 import type { OpenCodeClientV2 } from "../opencode/client.js";
 import { logger } from "../utils/logger.js";
 import type { ServerRegistry } from "./registry.js";
@@ -31,15 +32,6 @@ function getAuthorizationHeaders(server: ServerConfig): Record<string, string> |
   return { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}` };
 }
 
-const CONNECT_ERROR_CODES = new Set([
-  "ECONNREFUSED",
-  "ENOTFOUND",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "ETIMEDOUT",
-  "UND_ERR_CONNECT_TIMEOUT",
-  "EAI_AGAIN",
-]);
 
 function getErrorCode(value: unknown): unknown {
   return typeof value === "object" && value !== null && "code" in value ? value.code : undefined;
