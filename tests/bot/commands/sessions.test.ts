@@ -13,6 +13,7 @@ const mocked = vi.hoisted(() => ({
     id: "project-1",
     worktree: "/repo",
   } as { id: string; worktree: string; name?: string } | null,
+  projectTag: undefined as string | undefined,
   sessionListMock: vi.fn(),
   scopedSessionListMock: vi.fn(),
   sessionGetMock: vi.fn(),
@@ -77,7 +78,7 @@ vi.mock("../../../src/opencode/client.js", () => ({
 
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: vi.fn(() => mocked.currentProject),
-  getProjectTag: vi.fn(() => undefined),
+  getProjectTag: vi.fn(() => mocked.projectTag),
   setCurrentProject: mocked.setCurrentProjectMock,
   setCurrentAgent: vi.fn(),
   setCurrentModel: mocked.setCurrentModelMock,
@@ -254,6 +255,7 @@ describe("bot/commands/sessions", () => {
       id: "project-1",
       worktree: "/repo",
     };
+    mocked.projectTag = undefined;
 
     mocked.sessionListMock.mockReset();
     mocked.scopedSessionListMock.mockReset();
@@ -1086,6 +1088,38 @@ describe("bot/commands/sessions", () => {
     );
     expect(previewCall).toBeDefined();
     expect(previewCall?.[2]).toMatchObject({ message_thread_id: 999 });
+  });
+
+  it("does not duplicate the project tag already present in the session title", async () => {
+    mocked.projectTag = "project";
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("project: Existing title"));
+    startActiveSessionInlineMenu("111:1");
+    const ctx = createCallbackContext("session:session-1", 456, true);
+
+    await handleSessionSelect(ctx);
+
+    expect(ctx.api.createForumTopic).toHaveBeenCalledWith(111, "project: Existing title", expect.anything());
+  });
+
+  it("adds the project tag to an untagged session title", async () => {
+    mocked.projectTag = "project";
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Existing title"));
+    startActiveSessionInlineMenu("111:1");
+    const ctx = createCallbackContext("session:session-1", 456, true);
+
+    await handleSessionSelect(ctx);
+
+    expect(ctx.api.createForumTopic).toHaveBeenCalledWith(111, "project: Existing title", expect.anything());
+  });
+
+  it("keeps an untagged session title when project tag is absent", async () => {
+    mocked.sessionGetMock.mockResolvedValueOnce(sessionInfo("Existing title"));
+    startActiveSessionInlineMenu("111:1");
+    const ctx = createCallbackContext("session:session-1", 456, true);
+
+    await handleSessionSelect(ctx);
+
+    expect(ctx.api.createForumTopic).toHaveBeenCalledWith(111, "Existing title", expect.anything());
   });
 
   it("uses the selected linked worktree for a reused General topic", async () => {

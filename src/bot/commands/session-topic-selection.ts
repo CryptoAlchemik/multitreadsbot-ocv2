@@ -28,7 +28,7 @@ import type { ConversationScope } from "../scope.js";
 import { BOT_I18N_KEY } from "../constants.js";
 import { getTopicBindingBySessionId, registerTopicSessionBinding } from "../../topic/manager.js";
 import { TOPIC_COLORS } from "../../topic/colors.js";
-import { formatTopicTitle } from "../../topic/title-format.js";
+import { formatTopicTitle, stripTopicTag } from "../../topic/title-format.js";
 import { buildTopicThreadLink } from "../utils/topic-link.js";
 import { getClientForScope } from "../../server/client-scope.js";
 import { formatServerLabel } from "../../server/labels.js";
@@ -99,7 +99,8 @@ async function createSessionTopic(ctx: Context, details: TopicSelection): Promis
   const { client, serverId, server, scopeKey, scope, currentProject, session, sessionTitle } = details;
   const project = getProjectInfo(currentProject?.worktree === session.location.directory ? currentProject : undefined,
     session.location.directory, serverId);
-  const title = formatTopicTitle(sessionTitle, sessionTitle, getProjectTag(serverId, project.worktree));
+  const projectTag = getProjectTag(serverId, project.worktree);
+  const title = formatTopicTitle(stripTopicTag(sessionTitle, projectTag), sessionTitle, projectTag);
   const created = await ctx.api.createForumTopic(ctx.chat.id, title, { icon_color: TOPIC_COLORS.BLUE });
   const threadId = created.message_thread_id;
   const topicScopeKey = createScopeKeyFromParams({ chatId: ctx.chat.id, threadId, context: SCOPE_CONTEXT.GROUP_TOPIC });
