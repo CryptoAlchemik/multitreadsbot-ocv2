@@ -1107,7 +1107,7 @@ async function deliverAssistantCompletion(
     });
 
     if (formattedParts.length === 1) {
-      const streamedMessageIds = liveStream.getLastDeliveredMessageIds(route);
+      const streamedMessageIds = liveStream.getLastDeliveredMessageIds(route, openCodeMessageId);
       let finalizedInPlace: boolean;
       try {
         finalizedInPlace = await liveStream.finalizeCurrentMessage(route, {

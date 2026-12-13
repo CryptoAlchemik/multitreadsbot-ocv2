@@ -80,6 +80,12 @@ interface SessionState {
   assistant: AssistantState;
   service: ServiceState;
   sealedReplaceableEntries: Map<string, string>;
+  /**
+   * Previews sealed because the next assistant message started, keyed by OpenCode message ID. Each
+   * holds the whole answer in one Telegram message, so its final delivery can edit it in place
+   * instead of sending a second copy next to it.
+   */
+  sealedPreviews: Map<string, number>;
   terminal: boolean;
 }
 
@@ -274,7 +280,12 @@ export class LiveStream {
     const routeKey = sessionRouteKey(normalizedRoute);
     const previous = this.states.get(routeKey);
     if (previous?.assistant.messageId && previous.assistant.messageId !== assistantMessageId) {
+      await this.flushSession(normalizedRoute);
+      const sealedPreview = this.wholeAnswerPreview(previous);
       await this.sealCurrentMessage(normalizedRoute, false, false);
+      if (sealedPreview) {
+        previous.sealedPreviews.set(sealedPreview.assistantMessageId, sealedPreview.telegramMessageId);
+      }
     }
 
     this.applyMutation(normalizedRoute, (state) => {
@@ -417,6 +428,7 @@ export class LiveStream {
     state.service = { thinkingText: null, updates: [] };
 
     if (resetAssistantState) {
+      state.sealedPreviews.clear();
       state.assistant = {
         messageId: null,
         fullText: "",
@@ -491,8 +503,16 @@ export class LiveStream {
     return state?.messageId ?? null;
   }
 
-  getLastDeliveredMessageIds(sessionRoute: SessionRoute | string): readonly number[] {
+  getLastDeliveredMessageIds(
+    sessionRoute: SessionRoute | string,
+    assistantMessageId?: string,
+  ): readonly number[] {
     const state = this.states.get(sessionRouteKey(this.normalizeRoute(sessionRoute)));
+    const sealedPreviewId =
+      assistantMessageId === undefined ? undefined : state?.sealedPreviews.get(assistantMessageId);
+    if (sealedPreviewId !== undefined) {
+      return [sealedPreviewId];
+    }
     return [...(state?.assistant.archivedMessageIds ?? []), ...(state?.messageId === null || state?.messageId === undefined ? [] : [state.messageId])];
   }
 
@@ -511,6 +531,24 @@ export class LiveStream {
     const normalizedRoute = this.normalizeRoute(sessionRoute);
     const routeKey = sessionRouteKey(normalizedRoute);
     const state = this.states.get(routeKey);
+    const sealedPreviewId =
+      options.assistantMessageId === undefined
+        ? undefined
+        : state?.sealedPreviews.get(options.assistantMessageId);
+    const canEditSealed =
+      (options.renderedPart !== undefined && this.editRenderedPart !== undefined) ||
+      options.rawFallbackText !== undefined;
+    if (state && options.assistantMessageId !== undefined && sealedPreviewId !== undefined && canEditSealed) {
+      const assistantMessageId = options.assistantMessageId;
+      return await this.enqueueTask(normalizedRoute, async () => {
+        // The final text comes from the completion (renderedPart or its raw fallback), not from the
+        // sealed preview, so a thinking line in the preview is dropped.
+        // One attempt only: if the edit fails, the caller falls back to a full send.
+        state.sealedPreviews.delete(assistantMessageId);
+        await this.editFinal(normalizedRoute, sealedPreviewId, options, options.rawFallbackText ?? "", "raw");
+        return true;
+      });
+    }
     if (!state || state.messageId === null) {
       return false;
     }
@@ -544,24 +582,7 @@ export class LiveStream {
         return false;
       }
 
-      if (options.renderedPart && this.editRenderedPart) {
-        await this.editRenderedPart(
-          this.callbackSessionRoute(normalizedRoute),
-          latestState.messageId,
-          options.renderedPart,
-          options.includeKeyboard,
-          options.inlineKeyboard,
-        );
-      } else {
-        await this.editText(
-          this.callbackSessionRoute(normalizedRoute),
-          latestState.messageId,
-          text,
-          options.format,
-          options.includeKeyboard,
-          options.rawFallbackText,
-        );
-      }
+      await this.editFinal(normalizedRoute, latestState.messageId, options, text);
       latestState.lastSentText = text;
       latestState.assistant.archivedMessageIds = [...latestState.assistant.archivedMessageIds, latestState.messageId];
       latestState.messageId = null;
@@ -578,6 +599,68 @@ export class LiveStream {
       };
       return true;
     });
+  }
+
+  /**
+   * The preview being sealed for a new assistant message, if it shows that whole answer in one
+   * Telegram message (an optional thinking line aside). Rolled or tool-annotated previews are not
+   * finalized in place: their service lines would be lost.
+   */
+  private wholeAnswerPreview(
+    state: SessionState,
+  ): { assistantMessageId: string; telegramMessageId: number } | null {
+    const assistantMessageId = state.assistant.messageId;
+    if (state.messageId === null || !assistantMessageId || state.assistant.archivedMessageIds.length > 0) {
+      return null;
+    }
+    const assistantEntries = state.entries.filter((entry) => entry.kind === "assistant");
+    const otherEntries = state.entries.filter((entry) => entry.kind !== "assistant");
+    const [entry] = assistantEntries;
+    if (
+      assistantEntries.length !== 1 ||
+      entry?.kind !== "assistant" ||
+      entry.messageId !== assistantMessageId ||
+      entry.startOffset !== 0 ||
+      entry.text.trim() !== state.assistant.fullText.trim() ||
+      state.lastSentText !== renderEntries(state.entries) ||
+      otherEntries.some((other) => other.kind !== "service" || other.replaceKey !== THINKING_PREFIX)
+    ) {
+      return null;
+    }
+    return { assistantMessageId, telegramMessageId: state.messageId };
+  }
+
+  private async editFinal(
+    sessionRoute: SessionRoute,
+    telegramMessageId: number,
+    options: {
+      format: TelegramTextFormat;
+      includeKeyboard: boolean;
+      rawFallbackText?: string;
+      renderedPart?: TelegramRenderedPart;
+      inlineKeyboard?: InlineKeyboard;
+    },
+    text: string,
+    format: TelegramTextFormat = options.format,
+  ): Promise<void> {
+    if (options.renderedPart && this.editRenderedPart) {
+      await this.editRenderedPart(
+        this.callbackSessionRoute(sessionRoute),
+        telegramMessageId,
+        options.renderedPart,
+        options.includeKeyboard,
+        options.inlineKeyboard,
+      );
+      return;
+    }
+    await this.editText(
+      this.callbackSessionRoute(sessionRoute),
+      telegramMessageId,
+      text,
+      format,
+      options.includeKeyboard,
+      options.rawFallbackText,
+    );
   }
 
   /**
@@ -733,6 +816,7 @@ export class LiveStream {
         updates: [],
       },
       sealedReplaceableEntries: new Map(),
+      sealedPreviews: new Map(),
       terminal: false,
     };
     this.states.set(routeKey, state);

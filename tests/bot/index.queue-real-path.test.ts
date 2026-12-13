@@ -1,3 +1,4 @@
+import { GrammyError } from "grammy";
 import type { UserFromGetMe } from "grammy/types";
 import { describe, expect, it } from "vitest";
 import { assistantRunState } from "../../src/bot/assistant-run-state.js";
@@ -20,7 +21,11 @@ let nextThreadId = 0;
 
 // Real LiveStream, real SessionOutputCoordinator, real finalizeSessionDelivery.
 // Only the Telegram API is scripted (D6, D7, D9 of the completion-queue review).
-async function setupRoute(sessionId: string, onApiCall?: (call: ApiCall) => void) {
+async function setupRoute(
+  sessionId: string,
+  onApiCall?: (call: ApiCall) => void,
+  failEdit?: (call: ApiCall) => boolean,
+) {
   const { __testing, createBot } = await import("../../src/bot/index.js");
   const { registerTopicSessionBinding } = await import("../../src/topic/manager.js");
   const route = { serverId: "unknown-server", sessionId };
@@ -47,6 +52,14 @@ async function setupRoute(sessionId: string, onApiCall?: (call: ApiCall) => void
     };
     calls.push(call);
     onApiCall?.(call);
+    if (failEdit?.(call)) {
+      throw new GrammyError(
+        "Bad Request: message can't be edited",
+        { ok: false, error_code: 400, description: "Bad Request: message can't be edited" },
+        method,
+        payload,
+      );
+    }
     if (method === "sendMessage") {
       sentCount += 1;
       call.assignedId = 700 + sentCount;
@@ -129,8 +142,9 @@ describe("completion queue on the real stream path", () => {
     let updated = false;
     const ctx: { testing?: Awaited<ReturnType<typeof setupRoute>>["__testing"]; route?: { serverId: string; sessionId: string } } = {};
     const { __testing, route, calls } = await setupRoute("queue-d7", (call) => {
-      // The first send is the stream preview, the second one is the final delivery of q-1.
-      if (call.method === "sendMessage" && call.text === "First answer" && ++firstAnswerSends === 2) {
+      // The first send is the stream preview; the next call with q-1's text is its final delivery
+      // (an in-place edit of the sealed preview, or a fresh send).
+      if (call.text === "First answer" && ++firstAnswerSends === 2) {
         updated = true;
         complete(ctx.testing!, ctx.route!, "q-2", "Second answer v2");
       }
@@ -148,5 +162,58 @@ describe("completion queue on the real stream path", () => {
     const chat = chatAfter(calls);
     expect(chat.some((text) => text.includes("Second answer v2"))).toBe(true);
     expect(chat.some((text) => text.includes("Second answer v1"))).toBe(false);
+  });
+
+  it("D9 remainder: the sealed preview of an earlier answer becomes its final message, not a duplicate", async () => {
+    const { __testing, route, calls } = await setupRoute("queue-d9-dup");
+    complete(__testing, route, "q-1", "First answer");
+    complete(__testing, route, "q-2", "Second answer");
+    __testing.sessionOutputCoordinator.dispatch({ kind: "session_idle", sessionRoute: route, sessionId: route.sessionId });
+
+    await __testing.sessionOutputCoordinator.flushPendingFinalDelivery(route);
+
+    const chat = chatAfter(calls);
+    expect(chat.filter((text) => text.includes("First answer"))).toHaveLength(1);
+    expect(chat.filter((text) => text.includes("Second answer"))).toHaveLength(1);
+    // Order is kept: the first answer stays above the second one.
+    expect(chat.findIndex((text) => text.includes("First answer"))).toBeLessThan(
+      chat.findIndex((text) => text.includes("Second answer")),
+    );
+    // The footer stays on the last answer only (D6).
+    expect(chat.filter((text) => text.includes(FOOTER_MARKER))).toHaveLength(1);
+    expect(chat.find((text) => text.includes(FOOTER_MARKER))).toContain("Second answer");
+  });
+
+  it("D9 remainder: a sealed preview that also carries the thinking line is finalized without it", async () => {
+    const { __testing, route, calls } = await setupRoute("queue-d9-thinking");
+    __testing.sessionOutputCoordinator.dispatch({ kind: "thinking", sessionRoute: route, sessionId: route.sessionId, visibleToUser: true });
+    complete(__testing, route, "q-1", "First answer");
+    complete(__testing, route, "q-2", "Second answer");
+    __testing.sessionOutputCoordinator.dispatch({ kind: "session_idle", sessionRoute: route, sessionId: route.sessionId });
+
+    await __testing.sessionOutputCoordinator.flushPendingFinalDelivery(route);
+
+    const chat = chatAfter(calls);
+    expect(chat.filter((text) => text.includes("First answer"))).toHaveLength(1);
+    expect(chat.filter((text) => text.includes("Second answer"))).toHaveLength(1);
+    expect(chat.some((text) => text.includes("Thinking") && text.includes("answer"))).toBe(false);
+  });
+
+  it("D9 remainder: when the sealed preview cannot be edited, the answer is still sent in full", async () => {
+    const { __testing, route, calls } = await setupRoute(
+      "queue-d9-edit-fails",
+      undefined,
+      (call) => call.method === "editMessageText" && call.messageId === 701,
+    );
+    complete(__testing, route, "q-1", "First answer");
+    complete(__testing, route, "q-2", "Second answer");
+    __testing.sessionOutputCoordinator.dispatch({ kind: "session_idle", sessionRoute: route, sessionId: route.sessionId });
+
+    await __testing.sessionOutputCoordinator.flushPendingFinalDelivery(route);
+
+    // No loss: a fresh send carries the first answer. The stale preview stays (it is what
+    // Telegram refused to touch), and the second answer is in the chat once.
+    expect(calls.some((call) => call.method === "sendMessage" && call.assignedId !== 701 && call.text === "First answer")).toBe(true);
+    expect(chatAfter(calls).filter((text) => text.includes("Second answer"))).toHaveLength(1);
   });
 });
