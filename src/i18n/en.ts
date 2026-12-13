@@ -1391,6 +1391,23 @@ export const en = {
   "quotas.failed": "❌ Could not build the quota report. Details are in the bot log.",
   "quotas.button.window": "{window}",
   "quotas.button.refresh": "♻️ Refresh",
+  "offline_queue.alert_thread": "⚠️ OpenCode is unavailable. Your message is saved and was not sent. Queued: {count}. When OpenCode is back I will ask whether to send it.",
+  "offline_queue.alert_general": "⚠️ OpenCode server {server} is unavailable. Topic messages are being queued; each topic will get a send-or-discard question after recovery.",
+  "offline_queue.recovered_question": "✅ OpenCode is back. Topic \"{topic}\" has {count} unsent message(s) saved during the outage:",
+  "offline_queue.question_item": "{time} — {text}",
+  "offline_queue.question_more": "…and {count} more",
+  "offline_queue.btn_send": "📤 Send",
+  "offline_queue.btn_discard": "🗑 Discard",
+  "offline_queue.result_sent": "📤 Sent: {count}.",
+  "offline_queue.result_discarded": "🗑 Discarded: {count}.",
+  "offline_queue.already_handled": "Already handled.",
+  "offline_queue.not_saved_too_long": "❌ OpenCode is unavailable and the message is not saved: it is longer than {limit} bytes. Send it again after recovery.",
+  "offline_queue.not_saved_thread_full": "❌ OpenCode is unavailable and the message is not saved: this topic already has {limit} queued messages.",
+  "offline_queue.not_saved_queue_full": "❌ OpenCode is unavailable and the message is not saved: the queue already holds {limit} messages.",
+  "offline_queue.media_not_saved": "❌ OpenCode is unavailable. Attachments and voice messages are not saved; send them again after recovery.",
+  "offline_queue.expired": "⌛ {count} queued message(s) are older than 24 hours and were not sent.",
+  "offline_queue.resend_interrupted": "⚠️ OpenCode became unavailable again. Sent: {sent}, still queued: {left}. I will ask again after recovery.",
+  "offline_queue.wrong_chat": "This button belongs to another topic.",
 } as const;
 
 export type I18nKey = keyof typeof en;
