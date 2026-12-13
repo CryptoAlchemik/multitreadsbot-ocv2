@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.71.1] - 2026-12-13
 
+Commits: `05bcfb7`, `ad79a75`, `8ffbbdb`, `1ee06c3`, `c8b9d93`, `32c72d0`, `3dd19e0`, `02d3197`, `b0e1bf1`, `7803885`, `c563776`, `30b0afd`, `c5832e0`
+
 ### Fixed
 
 - Streaming: a sealed earlier answer is finalized in place instead of sending a duplicate (D9)
