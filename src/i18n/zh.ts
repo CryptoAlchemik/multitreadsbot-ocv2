@@ -732,7 +732,7 @@ export const zh: I18nDictionary = {
   "book.toc_header": "📑 <b>目录：</b>",
   "book.no_toc_split": "📑 未找到目录。本书已拆分为 {count} 个逻辑部分（每部分约 2–3 万字）。",
   "book.menu.title":
-    "🔊 <b>有声书设置：</b>{title}\n章节/部分数：{count}\n\n请选择合成所用的模型和音色：",
+    "🔊 <b>有声书设置：</b>{title}\n章节/部分数：{count}\n\n请选择音色和翻译器：",
   "book.menu.samples_checking": "🎧 正在将声音示例发送至您的私聊：已送达 {delivered}/{total}...",
   "book.menu.samples_sent": "🎧 声音示例已发送至您的私聊。",
   "book.menu.samples_partial":
@@ -784,6 +784,9 @@ export const zh: I18nDictionary = {
   "book.button.translation_off": "🇷🇺 翻译：关闭",
   "book.translation.model_stale": "⚠️ 此翻译模型选项已不可用。",
   "book.translation.model_selected": "已选择翻译模型。",
+  "book.button.translator_model": "🌐 翻译器：模型",
+  "book.button.translator_google": "🌐 翻译器：Google",
+  "book.button.translator_pick_model": "🤖 选择模型…",
   "book.translation.model_locked": "翻译开始后无法更改翻译模型。",
   "book.translation.action_unavailable": "⚠️ 此翻译操作已不可用。",
   "book.translation.translate_chapter": "🇷🇺 翻译第 {chapter} 章",

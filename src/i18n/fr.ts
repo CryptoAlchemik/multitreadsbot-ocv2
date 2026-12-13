@@ -138,7 +138,7 @@ export const fr: I18nDictionary = {
   "book.no_toc_split":
     "📑 Aucune table des matières trouvée. Le livre a été divisé en {count} parties logiques (~20–30k caractères chacune).",
   "book.menu.title":
-    "🔊 <b>Configuration du livre audio:</b> {title}\nChapitres / parties: {count}\n\nSélectionnez le modèle et la voix pour la synthèse:",
+    "🔊 <b>Configuration du livre audio:</b> {title}\nChapitres / parties: {count}\n\nSélectionnez la voix et le traducteur:",
   "book.menu.samples_checking":
     "🎧 Envoi des échantillons de voix dans votre chat privé : {delivered}/{total} livrés...",
   "book.menu.samples_sent": "🎧 Échantillons de voix envoyés dans votre chat privé.",
@@ -194,6 +194,9 @@ export const fr: I18nDictionary = {
   "book.button.translation_off": "🇷🇺 Traduction : désactivée",
   "book.translation.model_stale": "⚠️ Ce modèle de traduction n’est plus disponible.",
   "book.translation.model_selected": "Modèle de traduction sélectionné.",
+  "book.button.translator_model": "🌐 Traducteur : Modèle",
+  "book.button.translator_google": "🌐 Traducteur : Google",
+  "book.button.translator_pick_model": "🤖 Choisir le modèle…",
   "book.translation.model_locked": "Le modèle de traduction ne peut plus être modifié après le début de la traduction.",
   "book.translation.action_unavailable": "⚠️ Cette action de traduction n’est plus disponible.",
   "book.translation.translate_chapter": "🇷🇺 Traduire le chapitre {chapter}",

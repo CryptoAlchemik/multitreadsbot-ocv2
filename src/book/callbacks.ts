@@ -1,12 +1,13 @@
 import { GrammyError, InlineKeyboard, type Context } from "grammy";
 import { GEMINI_TTS_MODELS, GEMINI_TTS_VOICES } from "../tts/selection.js";
-import { BOOK_CALLBACK_PREFIX } from "./types.js";
+import { BOOK_CALLBACK_PREFIX, translatorProviderOf } from "./types.js";
 import { flushBookProgressState, getBook, getBookDataDir, saveBook, type StoredBookState } from "./progress.js";
 import { keyStore, loadCatalogForConfig } from "./key-gate.js";
 import type { GeminiKeyEntry } from "./key-pool.js";
 import { buildKeyChooserKeyboard } from "./key-menu.js";
 import { buildContinueKeyboard, buildFailureKeyboard } from "./failure-menu.js";
 import {
+  buildTranslatorModelKeyboard,
   canSwitchPipelineOrder,
   checkAndSendSamples,
   getDefaultModel,
@@ -26,7 +27,7 @@ import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../bot/scope.js";
 
 /** Actions the router handles; anything else is logged as "unknown" so client data never reaches logs. */
 const KNOWN_ACTIONS = new Set([
-  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip", "merge", "merge_confirm", "tr", "trmodel", "translate_chapter", "translate_remaining", "translated_retry", "translated_retry_confirm", "translated_album_retry_confirm", "order",
+  "m", "v", "s", "k", "p", "keys", "rotate", "back", "start", "next", "stop", "auto", "retry", "skip", "merge", "merge_confirm", "tr", "trmodel", "trprov", "trpick", "trback", "translate_chapter", "translate_remaining", "translated_retry", "translated_retry_confirm", "translated_album_retry_confirm", "order",
 ]);
 let bookMergeActive = false;
 
@@ -158,6 +159,21 @@ async function switchPipelineOrder(ctx: Context, book: StoredBookState): Promise
   });
 }
 
+function hasTranslationStarted(book: StoredBookState): boolean {
+  const narrationStarted = book.status === "running" || book.status === "paused" || (book.status !== "configuring" && Boolean(book.translationEnabled));
+  return narrationStarted || Object.values(book.translatedChapters ?? {}).some((chapter) => chapter.state !== "pending");
+}
+
+/** Edits only the keyboard of the pressed menu message to the translator model list. */
+async function renderTranslatorModelScreen(ctx: Context, book: StoredBookState): Promise<void> {
+  const messageId = ctx.callbackQuery?.message?.message_id ?? book.menuMessageId;
+  if (!messageId) return;
+  const keyboard = await buildTranslatorModelKeyboard(book);
+  await ctx.api
+    .editMessageReplyMarkup(book.chatId, messageId, { reply_markup: keyboard })
+    .catch((err) => logger.debug(`[BookCallback] Translator model screen edit outcome=${describeEditOutcome(err)}`));
+}
+
 export async function handleBookCallback(ctx: Context): Promise<boolean> {
   const data = ctx.callbackQuery?.data;
   if (!data || !data.startsWith(BOOK_CALLBACK_PREFIX)) {
@@ -193,14 +209,14 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     return true;
   }
 
-  if (action === "tr" || action === "trmodel" || action?.startsWith("translate_") || action === "translated_retry" || action === "translated_retry_confirm" || action === "translated_album_retry_confirm") {
+  if (action === "tr" || action === "trmodel" || action === "trprov" || action === "trpick" || action === "trback" || action?.startsWith("translate_") || action === "translated_retry" || action === "translated_retry_confirm" || action === "translated_album_retry_confirm") {
     const message = ctx.callbackQuery?.message;
     if (!message || message.chat.id !== book.chatId || message.message_thread_id !== book.threadId) {
       await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
       return true;
     }
 
-    if (action === "tr" || action === "trmodel" || action === "translate_remaining") {
+    if (action === "tr" || action === "trmodel" || action === "trprov" || action === "trpick" || action === "trback" || action === "translate_remaining") {
       const isAllowed = message.message_id === book.menuMessageId ||
         (action === "translate_remaining" && book.translationRemainingPromptMessageId !== undefined && message.message_id === book.translationRemainingPromptMessageId);
       if (!isAllowed) {
@@ -291,6 +307,8 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
     action !== "merge" &&
     action !== "merge_confirm" &&
     action !== "trmodel" &&
+    action !== "trprov" &&
+    action !== "trpick" &&
     action !== "translate_chapter" &&
     action !== "translate_remaining" &&
     action !== "translated_retry_confirm" &&
@@ -373,7 +391,35 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       await updateBookMenu(ctx, book);
       break;
     }
+    case "trprov": {
+      if (hasTranslationStarted(book)) {
+        await ctx.answerCallbackQuery({ text: t("book.translation.model_locked"), show_alert: true }).catch(() => {});
+        break;
+      }
+      book.translatorProvider = translatorProviderOf(book) === "google" ? "model" : "google";
+      saveBook(book);
+      await updateBookMenu(ctx, book);
+      await ctx.answerCallbackQuery().catch(() => {});
+      break;
+    }
+    case "trpick": {
+      if (translatorProviderOf(book) === "google") {
+        await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+        break;
+      }
+      await renderTranslatorModelScreen(ctx, book);
+      await ctx.answerCallbackQuery().catch(() => {});
+      break;
+    }
+    case "trback": {
+      await updateBookMenu(ctx, book);
+      break;
+    }
     case "trmodel": {
+      if (translatorProviderOf(book) === "google") {
+        await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
+        break;
+      }
       const translatorScope = createScopeKeyFromParams({ chatId: book.chatId, threadId: book.threadId, context: book.threadId === 1 ? SCOPE_CONTEXT.GROUP_GENERAL : SCOPE_CONTEXT.GROUP_TOPIC });
       const models = await getModelSelectionLists(translatorScope);
       const available = [...models.favorites, ...models.recent, ...models.available];
@@ -385,16 +431,14 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
         await ctx.answerCallbackQuery({ text: t("book.translation.model_stale"), show_alert: true }).catch(() => {});
         break;
       }
-      const narrationStarted = book.status === "running" || book.status === "paused" || (book.status !== "configuring" && Boolean(book.translationEnabled));
-      const hasTranslationStarted = narrationStarted || Object.values(book.translatedChapters ?? {}).some((chapter) => chapter.state !== "pending");
-      if (hasTranslationStarted) {
+      if (hasTranslationStarted(book)) {
         await ctx.answerCallbackQuery({ text: t("book.translation.model_locked"), show_alert: true }).catch(() => {});
         break;
       }
       const translatorModel: BookTranslatorModel = { providerID: selected.providerID, modelID: selected.modelID };
       book.translatorModel = translatorModel;
       saveBook(book);
-      await updateBookMenu(ctx, book);
+      await renderTranslatorModelScreen(ctx, book);
       await ctx.answerCallbackQuery({ text: t("book.translation.model_selected") }).catch(() => {});
       break;
     }

@@ -1074,7 +1074,7 @@ export const en = {
   "book.no_toc_split":
     "📑 No table of contents found. The book has been split into {count} logical parts (~20–30k characters each).",
   "book.menu.title":
-    "🔊 <b>Audiobook setup:</b> {title}\nChapters / parts: {count}\n\nSelect model and voice for synthesis:",
+    "🔊 <b>Audiobook setup:</b> {title}\nChapters / parts: {count}\n\nChoose the voice and the translator:",
   "book.menu.samples_checking":
     "🎧 Sending voice samples to your private chat: {delivered}/{total} delivered...",
   "book.menu.samples_sent": "🎧 Voice samples sent to your private chat.",
@@ -1128,6 +1128,9 @@ export const en = {
   "book.button.translation_off": "🇷🇺 Translation: off",
   "book.translation.model_stale": "⚠️ This translator model choice is no longer available.",
   "book.translation.model_selected": "Translator model selected.",
+  "book.button.translator_model": "🌐 Translator: Model",
+  "book.button.translator_google": "🌐 Translator: Google",
+  "book.button.translator_pick_model": "🤖 Choose model…",
   "book.translation.model_locked": "Translator model cannot change after translation has started.",
   "book.translation.action_unavailable": "⚠️ This translation action is no longer available.",
   "book.translation.translate_chapter": "🇷🇺 Translate chapter {chapter}",

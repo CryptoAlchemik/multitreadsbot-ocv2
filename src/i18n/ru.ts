@@ -1023,7 +1023,7 @@ export const ru: I18nDictionary = {
   "book.no_toc_split":
     "📑 Оглавление не найдено. Книга разбита на {count} логических частей (~20–30 тыс. символов каждая).",
   "book.menu.title":
-    "🔊 <b>Настройка аудиокниги:</b> {title}\nГлав / частей: {count}\n\nВыберите модель и голос для озвучивания:",
+    "🔊 <b>Настройка аудиокниги:</b> {title}\nГлав / частей: {count}\n\nВыберите голос и переводчик:",
   "book.menu.samples_checking":
     "🎧 Отправляем примеры голосов в личные сообщения: {delivered}/{total} доставлено...",
   "book.menu.samples_sent": "🎧 Примеры голосов отправлены вам в личные сообщения.",
@@ -1078,6 +1078,9 @@ export const ru: I18nDictionary = {
   "book.button.translation_off": "🇷🇺 Перевод: выкл",
   "book.translation.model_stale": "⚠️ Выбор модели переводчика устарел.",
   "book.translation.model_selected": "Модель переводчика выбрана.",
+  "book.button.translator_model": "🌐 Переводчик: Модель",
+  "book.button.translator_google": "🌐 Переводчик: Google",
+  "book.button.translator_pick_model": "🤖 Выбрать модель…",
   "book.translation.model_locked": "Нельзя менять модель переводчика после начала перевода.",
   "book.translation.action_unavailable": "⚠️ Это действие перевода больше недоступно.",
   "book.translation.translate_chapter": "🇷🇺 Перевести главу {chapter}",
