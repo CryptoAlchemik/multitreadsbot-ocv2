@@ -382,6 +382,107 @@ describe("book callbacks", () => {
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
   });
 
+  describe("translator provider switch", () => {
+    function configuringBook(id: string, extra: Partial<import("../../src/book/progress.js").StoredBookState> = {}): import("../../src/book/progress.js").StoredBookState {
+      return {
+        id, chatId: 100, threadId: 200, userId: 42, title: "Book", format: "txt",
+        sourcePath: "", voice: { provider: "gemini" as const, model: "gemini-3.8-flash-tts", voice: "Kore" },
+        chapters: [], nextChapterIndex: 0, awaitingContinue: false, status: "configuring", menuMessageId: 10, updatedAt: Date.now(),
+        ...extra,
+      };
+    }
+
+    it("trprov toggles model -> google -> model and persists it", async () => {
+      saveBook(configuringBook("b-trprov"));
+
+      await handleBookCallback(makeContext("book:b-trprov:trprov"));
+      expect(getBook("b-trprov")?.translatorProvider).toBe("google");
+      await handleBookCallback(makeContext("book:b-trprov:trprov"));
+      expect(getBook("b-trprov")?.translatorProvider).toBe("model");
+    });
+
+    it("trprov re-renders the book menu", async () => {
+      saveBook(configuringBook("b-trprov-render"));
+      const ctx = makeContext("book:b-trprov-render:trprov");
+      await handleBookCallback(ctx);
+      expect(ctx.api.editMessageText).toHaveBeenCalled();
+    });
+
+    it("refuses trprov once narration or translation has started", async () => {
+      saveBook(configuringBook("b-trprov-running", { status: "running", translationEnabled: true }));
+      const running = makeContext("book:b-trprov-running:trprov");
+      await handleBookCallback(running);
+      expect(getBook("b-trprov-running")?.translatorProvider).toBeUndefined();
+      expect(running.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+
+      saveBook(configuringBook("b-trprov-translated", {
+        status: "done",
+        translatedChapters: { 0: { language: "ru", model: { providerID: "p", modelID: "m" }, sourceHash: "h", translatedText: "t", state: "running", completedSubChunks: [] } },
+      }));
+      const translated = makeContext("book:b-trprov-translated:trprov");
+      await handleBookCallback(translated);
+      expect(getBook("b-trprov-translated")?.translatorProvider).toBeUndefined();
+      expect(translated.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+    });
+
+    it("trpick opens the model screen and trback returns to the main menu", async () => {
+      saveBook(configuringBook("b-trpick"));
+
+      const pick = makeContext("book:b-trpick:trpick");
+      await handleBookCallback(pick);
+      expect(pick.api.editMessageReplyMarkup).toHaveBeenCalledTimes(1);
+      const pickMarkup = vi.mocked(pick.api.editMessageReplyMarkup).mock.calls[0]?.[2] as { reply_markup: { inline_keyboard: { callback_data?: string }[][] } };
+      const pickCallbacks = pickMarkup.reply_markup.inline_keyboard.flat().map((button) => button.callback_data);
+      expect(pickCallbacks).toContain("book:b-trpick:trback");
+      expect(pickCallbacks).not.toContain("book:b-trpick:trprov");
+
+      const back = makeContext("book:b-trpick:trback");
+      await handleBookCallback(back);
+      expect(back.api.editMessageText).toHaveBeenCalledTimes(1);
+      const backMarkup = vi.mocked(back.api.editMessageText).mock.calls[0]?.[3] as { reply_markup: { inline_keyboard: { callback_data?: string }[][] } };
+      const backCallbacks = backMarkup.reply_markup.inline_keyboard.flat().map((button) => button.callback_data);
+      expect(backCallbacks).toContain("book:b-trpick:trprov");
+      expect(backCallbacks).toContain("book:b-trpick:trpick");
+    });
+
+    it("does not open the model screen when the provider is google", async () => {
+      saveBook(configuringBook("b-trpick-google", { translatorProvider: "google" }));
+      const ctx = makeContext("book:b-trpick-google:trpick");
+      await handleBookCallback(ctx);
+      expect(ctx.api.editMessageReplyMarkup).not.toHaveBeenCalled();
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+    });
+
+    it("rejects translator navigation from a message other than the book menu", async () => {
+      saveBook(configuringBook("b-trpick-foreign"));
+      const ctx = makeContext("book:b-trpick-foreign:trpick", 42, 200, 99);
+      await handleBookCallback(ctx);
+      expect(ctx.api.editMessageReplyMarkup).not.toHaveBeenCalled();
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+    });
+
+    it("trmodel from the second level stays on the model screen and keeps the provider", async () => {
+      const modelManager = await import("../../src/model/manager.js");
+      vi.spyOn(modelManager, "getModelSelectionLists").mockResolvedValue({ favorites: [{ providerID: "cliproxy", modelID: "gpt-5.6" }], recent: [], available: [] });
+      saveBook(configuringBook("b-trmodel-l2"));
+      const ctx = makeContext("book:b-trmodel-l2:trmodel:cliproxy:gpt-5.6");
+      await handleBookCallback(ctx);
+      expect(getBook("b-trmodel-l2")?.translatorModel).toEqual({ providerID: "cliproxy", modelID: "gpt-5.6" });
+      expect(getBook("b-trmodel-l2")?.translatorProvider).toBeUndefined();
+      expect(ctx.api.editMessageReplyMarkup).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores a stale trmodel press while the provider is google", async () => {
+      const modelManager = await import("../../src/model/manager.js");
+      vi.spyOn(modelManager, "getModelSelectionLists").mockResolvedValue({ favorites: [{ providerID: "cliproxy", modelID: "gpt-5.6" }], recent: [], available: [] });
+      saveBook(configuringBook("b-trmodel-google", { translatorProvider: "google" }));
+      const ctx = makeContext("book:b-trmodel-google:trmodel:cliproxy:gpt-5.6");
+      await handleBookCallback(ctx);
+      expect(getBook("b-trmodel-google")?.translatorModel).toBeUndefined();
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+    });
+  });
+
   it("rejects a translator model change after translation state exists", async () => {
     const book: import("../../src/book/progress.js").StoredBookState = {
       id: "b-translated-model", chatId: 100, threadId: 200, userId: 42, title: "Book", format: "txt",

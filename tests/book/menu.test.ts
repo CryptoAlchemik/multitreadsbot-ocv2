@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   buildBookMenuKeyboard,
   buildBookMenuText,
+  buildTranslatorModelKeyboard,
   formatModelLabel,
   getDefaultModel,
   getDefaultVoice,
@@ -84,54 +85,82 @@ describe("book menu", () => {
     expect(labels).toContain("📦 Parts: off");
   });
 
-  it("offers independent default-off Russian translation and a selected translator model", async () => {
-    const book = { ...sampleBook, status: "configuring" as const, translatorModel: { providerID: "cliproxy", modelID: "gpt-5.6" } };
-    const kb = await buildBookMenuKeyboard(book);
+  function callbacksOf(kb: { inline_keyboard: readonly (readonly { text: string }[])[] }): string[] {
+    return kb.inline_keyboard.flat().flatMap((button) => "callback_data" in button ? [String(button.callback_data)] : []);
+  }
+
+  it("offers default-off Russian translation and the order switch on the main screen", async () => {
+    const kb = await buildBookMenuKeyboard({ ...sampleBook, status: "configuring" as const });
     const buttons = kb.inline_keyboard.flat();
 
     expect(buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:order")?.text)
       .toBe("🔁 Order: narrate → translate");
     expect(buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:tr:post")?.text)
       .toBe("🇷🇺 Translation: off");
-    expect(buttons.some((button) => "callback_data" in button && button.callback_data === "book:testbook123:trmodel:cliproxy:gpt-5.6"))
-      .toBe(true);
   });
 
-  it("keeps translator callback payload within Telegram's 64-byte UTF-8 limit for long model IDs", async () => {
-    const longModel = { providerID: "provider-with-a-long-name", modelID: "model/with/a/very/long/identifier-that-exceeds-telegram-callback-limits" };
-    const kb = await buildBookMenuKeyboard({ ...sampleBook, translatorModel: longModel });
-    const callbacks = kb.inline_keyboard.flat().flatMap((button) => "callback_data" in button ? [button.callback_data] : []);
-    expect(callbacks.every((callback) => Buffer.byteLength(callback, "utf8") <= 64)).toBe(true);
+  it("shows the translator provider toggle with the model as the default for a book without translatorProvider", async () => {
+    const kb = await buildBookMenuKeyboard({ ...sampleBook, status: "configuring" as const });
+    const toggle = kb.inline_keyboard.flat().find((button) => "callback_data" in button && button.callback_data === "book:testbook123:trprov");
+    expect(toggle?.text).toContain("Model");
+    expect(callbacksOf(kb)).toContain("book:testbook123:trpick");
   });
 
-  it("caps translator model buttons at 15 and keeps favorites first for a 97-model catalog", async () => {
+  it("does not show the model list on the main screen when the provider is model", async () => {
     const modelManager = await import("../../src/model/manager.js");
-    const available = Array.from({ length: 97 }, (_, index) => ({ providerID: "cliproxy", modelID: `model-${index}` }));
-    const favorites = [{ providerID: "cliproxy", modelID: "favorite-model" }];
-    const spy = vi.spyOn(modelManager, "getModelSelectionLists").mockResolvedValue({ favorites, recent: [], available });
+    const spy = vi.spyOn(modelManager, "getModelSelectionLists").mockResolvedValue({
+      favorites: [{ providerID: "cliproxy", modelID: "gpt-5.6" }], recent: [], available: [],
+    });
     try {
-      const kb = await buildBookMenuKeyboard(sampleBook);
-      const modelCallbacks = kb.inline_keyboard.flat().flatMap((button) =>
-        "callback_data" in button && button.callback_data.includes(":trmodel:") ? [button.callback_data] : [],
-      );
-      expect(modelCallbacks.length).toBeLessThanOrEqual(15);
-      expect(modelCallbacks.length).toBe(15);
-      expect(modelCallbacks[0]).toBe("book:testbook123:trmodel:cliproxy:favorite-model");
-      expect(modelCallbacks.every((callback) => Buffer.byteLength(callback, "utf8") <= 64)).toBe(true);
+      const kb = await buildBookMenuKeyboard({ ...sampleBook, translatorModel: { providerID: "cliproxy", modelID: "gpt-5.6" } });
+      expect(callbacksOf(kb).some((callback) => callback.includes(":trmodel:"))).toBe(false);
+      expect(callbacksOf(kb)).toContain("book:testbook123:trpick");
     } finally {
       spy.mockRestore();
     }
   });
 
-  it("keeps the selected translator model visible even when it sits past the 15-model cap", async () => {
+  it("shows Google on the toggle and hides the model button when the provider is google", async () => {
+    const kb = await buildBookMenuKeyboard({ ...sampleBook, translatorProvider: "google" as const });
+    const toggle = kb.inline_keyboard.flat().find((button) => "callback_data" in button && button.callback_data === "book:testbook123:trprov");
+    expect(toggle?.text).toContain("Google");
+    expect(callbacksOf(kb)).not.toContain("book:testbook123:trpick");
+    expect(callbacksOf(kb).some((callback) => callback.includes(":trmodel:"))).toBe(false);
+  });
+
+  it("keeps translator callback payload within Telegram's 64-byte UTF-8 limit for long model IDs", async () => {
+    const longModel = { providerID: "provider-with-a-long-name", modelID: "model/with/a/very/long/identifier-that-exceeds-telegram-callback-limits" };
+    const kb = await buildTranslatorModelKeyboard({ ...sampleBook, translatorModel: longModel });
+    expect(callbacksOf(kb).every((callback) => Buffer.byteLength(callback, "utf8") <= 64)).toBe(true);
+  });
+
+  it("second-level screen caps translator model buttons at 15, keeps favorites first and ends with Back", async () => {
+    const modelManager = await import("../../src/model/manager.js");
+    const available = Array.from({ length: 97 }, (_, index) => ({ providerID: "cliproxy", modelID: `model-${index}` }));
+    const favorites = [{ providerID: "cliproxy", modelID: "favorite-model" }];
+    const spy = vi.spyOn(modelManager, "getModelSelectionLists").mockResolvedValue({ favorites, recent: [], available });
+    try {
+      const kb = await buildTranslatorModelKeyboard(sampleBook);
+      const callbacks = callbacksOf(kb);
+      const modelCallbacks = callbacks.filter((callback) => callback.includes(":trmodel:"));
+      expect(modelCallbacks.length).toBe(15);
+      expect(modelCallbacks[0]).toBe("book:testbook123:trmodel:cliproxy:favorite-model");
+      expect(modelCallbacks.every((callback) => Buffer.byteLength(callback, "utf8") <= 64)).toBe(true);
+      expect(callbacks[callbacks.length - 1]).toBe("book:testbook123:trback");
+      expect(callbacks.filter((callback) => callback.endsWith(":trback"))).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps the selected translator model visible on the second level even past the 15-model cap", async () => {
     const modelManager = await import("../../src/model/manager.js");
     const available = Array.from({ length: 97 }, (_, index) => ({ providerID: "cliproxy", modelID: `model-${index}` }));
     const spy = vi.spyOn(modelManager, "getModelSelectionLists").mockResolvedValue({ favorites: [], recent: [], available });
     try {
       const selected = { providerID: "cliproxy", modelID: "model-96" };
-      const kb = await buildBookMenuKeyboard({ ...sampleBook, translatorModel: selected });
-      const buttons = kb.inline_keyboard.flat();
-      const selectedButton = buttons.find((button) => "callback_data" in button && button.callback_data === "book:testbook123:trmodel:cliproxy:model-96");
+      const kb = await buildTranslatorModelKeyboard({ ...sampleBook, translatorModel: selected });
+      const selectedButton = kb.inline_keyboard.flat().find((button) => "callback_data" in button && button.callback_data === "book:testbook123:trmodel:cliproxy:model-96");
       expect(selectedButton?.text).toContain("✅");
     } finally {
       spy.mockRestore();
@@ -197,6 +226,12 @@ describe("book menu", () => {
     const kb = await buildBookMenuKeyboard({ ...sampleBook, sendIntermediateParts: true });
     const labels = kb.inline_keyboard.flat().map((btn) => btn.text);
     expect(labels).toContain("📦 Parts: on");
+  });
+
+  it("does not tell the user the model on the menu is for narration", () => {
+    const text = buildBookMenuText(sampleBook);
+    expect(text).not.toMatch(/model and voice/i);
+    expect(text).toContain("translator");
   });
 
   it("builds menu text with different samples status", () => {
