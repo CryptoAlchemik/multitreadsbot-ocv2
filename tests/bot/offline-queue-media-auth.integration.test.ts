@@ -7,7 +7,7 @@ import { config } from "../../src/config.js";
 import { handleDocumentMessage } from "../../src/bot/handlers/document.js";
 import { handleVoiceMessage } from "../../src/bot/handlers/voice.js";
 import { getOfflinePromptQueue, initOfflinePromptQueue, queueUnavailablePrompt, stopOfflinePromptQueue } from "../../src/bot/handlers/offline-queue.js";
-import { __resetOfflineQueueForTests, handleOfflineQueueCallback } from "../../src/bot/handlers/offline-queue.js";
+import { __resetOfflineQueueForTests, __waitForOfflineReplaysForTests, handleOfflineQueueCallback } from "../../src/bot/handlers/offline-queue.js";
 import { t } from "../../src/i18n/index.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -22,11 +22,6 @@ const mocked = vi.hoisted(() => ({
   downloadVoice: vi.fn(),
   transcribe: vi.fn(),
 }));
-
-vi.mock("../../src/bot/handlers/prompt.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/bot/handlers/prompt.js")>();
-  return { ...actual, processUserPrompt: mocked.processUserPrompt };
-});
 
 vi.mock("../../src/server/client-scope.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/server/client-scope.js")>();
@@ -72,7 +67,6 @@ vi.mock("../../src/settings/manager.js", async (importOriginal) => {
     ...actual,
     getTopicSessionBindings: vi.fn(() => ({})),
     getGroupAllowedUserIds: vi.fn(() => []),
-    getCurrentProject: vi.fn(() => mocked.currentProject),
   };
 });
 
@@ -286,18 +280,20 @@ let allowed: number[];
 
   it("real authMiddleware permits the configured user to Send the queued prompt", async () => {
     const { bot, dir } = await queueApi();
-    const { handleOfflineQueueRecovered, __waitForOfflineReplaysForTests } = await import("../../src/bot/handlers/offline-queue.js");
+    const { handleOfflineQueueRecovered } = await import("../../src/bot/handlers/offline-queue.js");
     await queueUnavailablePrompt(bot.api, { chatId: CHAT, threadId: THREAD, messageId: 704, userId: USER_ALLOWED, serverId: "default", text: "queued", hasFiles: false });
+    await getOfflinePromptQueue()?.flush();
     await handleOfflineQueueRecovered("default");
     const askId = getOfflinePromptQueue()?.list()[0]?.askId;
     expect(askId).toBeDefined();
-
-    const ctx = await callbackThroughAuth(bot, callbackUpdate("s", USER_ALLOWED, askId ?? ""));
-
+    const first = callbackUpdate("s", USER_ALLOWED, askId ?? "");
+    const ctx = await callbackThroughAuth(bot, first);
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith();
     expect(ctx.editMessageReplyMarkup).toHaveBeenCalledWith();
     await __waitForOfflineReplaysForTests();
     expect(getOfflinePromptQueue()?.list()).toHaveLength(0);
+    await callbackThroughAuth(bot, first);
+    expect(ctx.answerCallbackQuery).toHaveBeenCalledTimes(1);
     stopOfflinePromptQueue();
     await getOfflinePromptQueue()?.flush();
     await rm(dir, { recursive: true, force: true });
