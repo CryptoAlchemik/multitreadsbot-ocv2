@@ -15,6 +15,8 @@ export interface RecoveryMonitorDeps {
   probe: (serverId: string) => Promise<boolean>;
   hasPending: (serverId: string) => boolean;
   onRecovered: (serverId: string) => Promise<void>;
+  /** Called when an outage with an empty queue ends by the idle TTL, without a recovery. */
+  onIdleClosed?: (serverId: string) => void;
   now?: () => number;
 }
 
@@ -89,6 +91,7 @@ export function createRecoveryMonitor(deps: RecoveryMonitorDeps): RecoveryMonito
     if (!deps.hasPending(serverId) && now() - state.lastActivity >= RECOVERY_IDLE_OUTAGE_TTL_MS) {
       logger.info(`[OfflineQueue] Outage of ${serverId} closed: queue empty for the idle TTL`);
       close(serverId);
+      deps.onIdleClosed?.(serverId);
       return;
     }
     schedule(serverId, state);

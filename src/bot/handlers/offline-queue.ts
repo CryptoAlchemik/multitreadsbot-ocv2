@@ -78,6 +78,8 @@ export async function initOfflinePromptQueue(init: OfflineQueueInit): Promise<vo
     probe,
     hasPending: (serverId) => queue.hasPending(serverId),
     onRecovered: handleOfflineQueueRecovered,
+    // An idle-closed outage ends without recovery; drop its General-alert flag so the next outage alerts again.
+    onIdleClosed: (serverId) => queue.clearGeneralAlert(serverId),
   });
   runtime = { api: init.bot.api, promptDeps: init.promptDeps, queue, monitor, threadAlerts: new Map(), replays: new Set() };
   for (const serverId of new Set(queue.list().map((entry) => entry.serverId))) {

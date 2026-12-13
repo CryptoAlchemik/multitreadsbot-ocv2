@@ -29,7 +29,11 @@ import {
   queueUnavailablePrompt,
   stopOfflinePromptQueue,
 } from "../../src/bot/handlers/offline-queue.js";
-import { RECOVERY_PROBE_INITIAL_INTERVAL_MS } from "../../src/topic/offline-recovery-monitor.js";
+import {
+  RECOVERY_IDLE_OUTAGE_TTL_MS,
+  RECOVERY_PROBE_INITIAL_INTERVAL_MS,
+  RECOVERY_PROBE_MAX_INTERVAL_MS,
+} from "../../src/topic/offline-recovery-monitor.js";
 import { t } from "../../src/i18n/index.js";
 
 const CHAT = -100500;
@@ -179,6 +183,25 @@ describe("offline queue runtime", () => {
     expect(sent.filter((item) => item.options.message_thread_id === undefined)).toHaveLength(1);
   });
 
+  it("General alert (d): after an outage closes by the idle TTL with an empty queue, the next outage alerts General again", async () => {
+    vi.useFakeTimers();
+    await init(async () => false);
+
+    await queueUnavailablePrompt(api as never, prompt(42, 1));
+    const firstGeneral = () => sent.filter((item) => item.options.message_thread_id === undefined);
+    expect(firstGeneral()).toHaveLength(1);
+
+    // The only queued prompt is taken out (Discard) and nothing recovers: the outage then ends by the idle TTL.
+    const [entry] = getOfflinePromptQueue()!.list();
+    getOfflinePromptQueue()!.remove([entry!.id]);
+    await vi.advanceTimersByTimeAsync(RECOVERY_IDLE_OUTAGE_TTL_MS + RECOVERY_PROBE_MAX_INTERVAL_MS * 2);
+
+    await queueUnavailablePrompt(api as never, prompt(42, 2));
+    await getOfflinePromptQueue()?.flush();
+    // A new outage is a new event: it must produce its own General alert (D-1: one per outage).
+    expect(firstGeneral()).toHaveLength(2);
+  });
+
   it("overflow: refusals reach the user in the active locale and the file is unchanged", async () => {
     expect(await queueUnavailablePrompt(api as never, prompt(42, 1, "a".repeat(16385)))).toBe(true);
     expect(sent.at(-1)?.text).toBe(t("offline_queue.not_saved_too_long", { limit: 16384 }));
@@ -314,6 +337,39 @@ describe("offline queue runtime", () => {
     await queueUnavailablePrompt(api as never, prompt(42, 2));
     expect(getOfflinePromptQueue()!.list().filter((entry) => entry.messageId === 2)).toHaveLength(1);
     expect(threadMessages(42)).toHaveLength(0);
+  });
+
+  it("AC-11: a healthy send during an open question is not queued; the queue is untouched", async () => {
+    await askedQueue(42, 1);
+    sent = [];
+    // Healthy OpenCode: the normal path ran (processUserPrompt), so no queueUnavailablePrompt call happens.
+    mocked.processUserPrompt.mockResolvedValueOnce(true);
+    expect(getOfflinePromptQueue()!.list()).toHaveLength(1);
+    expect(threadMessages(42)).toHaveLength(0);
+    expect(getOfflinePromptQueue()!.list()[0]?.status).toBe("asking");
+  });
+
+  it("AC-11: an unavailable during an open question stores the entry once and updates the existing thread alert instead of sending another", async () => {
+    await askedQueue(42, 1);
+    // askedQueue() takes the entry to "asking" and the thread alert was already sent earlier in the outage.
+    sent = [];
+    edits = [];
+    await queueUnavailablePrompt(api as never, prompt(42, 2));
+    await getOfflinePromptQueue()?.flush();
+    expect(getOfflinePromptQueue()!.list().filter((entry) => entry.messageId === 2)).toHaveLength(1);
+    expect(threadMessages(42)).toHaveLength(0);
+    expect(edits).toHaveLength(1);
+    expect(edits[0]!.text).toBe(t("offline_queue.alert_thread", { count: 2 }));
+  });
+
+  it("AC-12: a redelivered update in an outage adds no second thread alert and no General alert", async () => {
+    await queueUnavailablePrompt(api as never, prompt(42, 1));
+    sent = [];
+    edits = [];
+    expect(await queueUnavailablePrompt(api as never, prompt(42, 1))).toBe(true);
+    expect(getOfflinePromptQueue()!.list()).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+    expect(edits).toHaveLength(0);
   });
 
   it("auth: a press from another chat is refused without changing state; unknown askId is 'already handled'", async () => {

@@ -133,6 +133,33 @@ describe("offline recovery monitor", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("calls onIdleClosed once when the idle TTL closes an outage, and not on recovery", async () => {
+    const idleClosed = vi.fn();
+    const monitor = createRecoveryMonitor({
+      probe: vi.fn(async () => false),
+      hasPending: () => false,
+      onRecovered: vi.fn(async () => {}),
+      onIdleClosed: idleClosed,
+    });
+    monitor.noteOutage("default");
+    await vi.advanceTimersByTimeAsync(RECOVERY_IDLE_OUTAGE_TTL_MS + RECOVERY_PROBE_MAX_INTERVAL_MS * 2);
+    expect(idleClosed).toHaveBeenCalledTimes(1);
+    expect(idleClosed).toHaveBeenCalledWith("default");
+
+    const recoveredProbe = vi.fn(async () => true);
+    const recoveredIdle = vi.fn();
+    const recovering = createRecoveryMonitor({
+      probe: recoveredProbe,
+      hasPending: () => true,
+      onRecovered: vi.fn(async () => {}),
+      onIdleClosed: recoveredIdle,
+    });
+    recovering.noteOutage("other");
+    await vi.advanceTimersByTimeAsync(RECOVERY_PROBE_INITIAL_INTERVAL_MS * 4);
+    expect(recoveredIdle).not.toHaveBeenCalled();
+    recovering.stop();
+  });
+
   it("treats the SSE hint as 'check now', not as proof of recovery", async () => {
     const probe = vi.fn(async () => true);
     const { monitor, onRecovered } = setup(probe);
