@@ -143,7 +143,8 @@ If that works, your group workspace is ready.
 | `/new`                              | Create a new session topic                                      |
 | `/end`                              | Archive the current session and delete its topic                |
 | `/abort`                            | Abort the current task                                          |
-| `/sessions`                         | Browse and switch between recent sessions                       |
+| `/sessions`                         | Browse and switch sessions; in General, filter recent sessions by activity period on the selected server |
+| `/subagents`                        | In a session topic, list child sessions with their task and model; active children can be opened and completed children reviewed |
 | `/projects`                         | Switch between OpenCode projects                                |
 | `/tts`                              | Audio replies card: on/off, TTS service, model and voice        |
 | `/toolview`                         | Per-topic tool output mode: on / short / off                    |
