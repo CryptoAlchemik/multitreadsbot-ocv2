@@ -9,6 +9,21 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.71.1] - 2026-12-13
+
+### Fixed
+
+- Streaming: a sealed earlier answer is finalized in place instead of sending a duplicate (D9)
+- Streaming: the first preview after a failed final flush carries no stale Thinking line; the old answer is sent once (D13)
+- Streaming: a sealed preview is not replayed as a prefix of a different message (D5)
+- Completion queue: the run footer is on the last queued completion (D6)
+- Completion queue: the latest text of a queued message updated during the loop is delivered (D7)
+- Completion queue: a queued message is not finalized over another message's preview (D9)
+- Streaming: a 400 when deleting stream messages during final cleanup no longer throws (R3-1)
+- Completion queue: an exhausted final delivery restarts with a fresh budget on new activity (R3-2)
+- Shutdown: the ledger flush is bounded by the shared shutdown deadline (N-09)
+- Streaming: a failed stream task no longer leaves an unhandled rejection (F-1)
+
 ## [0.71.0] - 2026-12-12
 
 Commits: `a67f411`, `82e6038`, `0f780bf`, `b0baa60`, `3efbd34`, `ea0894f`
@@ -1005,7 +1020,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.1...HEAD
+[0.71.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.0...v0.71.1
 [0.71.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.1...v0.71.0
 [0.70.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.69.3...v0.70.0
