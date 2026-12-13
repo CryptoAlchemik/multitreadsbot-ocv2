@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.71.2] - 2026-12-13
+
+### Fixed
+
+- Sessions: a session title that already carries the project tag no longer gets it duplicated in the General topic title (port of 080ed85)
+
 ## [0.71.1] - 2026-12-13
 
 Commits: `05bcfb7`, `ad79a75`, `8ffbbdb`, `1ee06c3`, `c8b9d93`, `32c72d0`, `3dd19e0`, `02d3197`, `b0e1bf1`, `7803885`, `c563776`, `30b0afd`, `c5832e0`
@@ -1022,7 +1028,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.2...HEAD
+[0.71.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.1...v0.71.2
 [0.71.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.0...v0.71.1
 [0.71.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.1...v0.71.0
 [0.70.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.0...v0.70.1
