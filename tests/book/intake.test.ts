@@ -5,6 +5,7 @@ import { saveBook, resetBookProgressState, getBook, getBookDataDir } from "../..
 import { createScopeKeyFromParams, SCOPE_CONTEXT } from "../../src/bot/scope.js";
 import { getCurrentSession, setCurrentSession } from "../../src/session/manager.js";
 import { useIsolatedScratchDir } from "../helpers/isolated-scratch.js";
+import { logger } from "../../src/utils/logger.js";
 
 vi.mock("../../src/book/parse/index.js", () => ({
   parseBook: vi.fn(),
@@ -566,6 +567,94 @@ describe("book intake", () => {
     expect(parseText).toContain("Error: PARSE_FAILED");
     expect(parseText).toContain("Details: Missing FictionBook root element");
     expect(parseText).not.toContain("    at ");
+  });
+
+  describe("configuring book without a menu message", () => {
+    const deadEndId = "dead_end_book";
+    function configuringBook(overrides: Partial<Parameters<typeof saveBook>[0]> = {}): void {
+      saveBook({
+        id: deadEndId,
+        chatId: -1001,
+        threadId: 10,
+        userId: 42,
+        title: "Dead End",
+        format: "epub",
+        sourcePath: "",
+        voice: null,
+        chapters: Array.from({ length: 21 }, (_, index) => ({
+          index,
+          title: `Chapter ${index + 1}`,
+          charCount: 1000,
+          status: "pending" as const,
+        })),
+        nextChapterIndex: 0,
+        awaitingContinue: false,
+        status: "configuring",
+        updatedAt: Date.now(),
+        ...overrides,
+      });
+    }
+
+    it("re-sends the menu on a new message and stores its message id", async () => {
+      configuringBook();
+      const ctx = makeContext({ text: "hello?" });
+
+      const handled = await handleBookTopicMessage(ctx);
+
+      expect(handled).toBe(true);
+      expect(ctx.api.sendMessage).toHaveBeenCalledWith(
+        -1001,
+        expect.stringContaining("Dead End"),
+        expect.objectContaining({ message_thread_id: 10, reply_markup: expect.anything() }),
+      );
+      expect(getBook(deadEndId)?.menuMessageId).toBe(50);
+      expect(ctx.reply).not.toHaveBeenCalled();
+    });
+
+    it("does not throw and logs when the menu re-send fails again", async () => {
+      configuringBook();
+      const ctx = makeContext({ text: "hello?" });
+      ctx.api.sendMessage = vi.fn().mockRejectedValue(new Error("400: Bad Request: reply markup is too long"));
+      const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+      await expect(handleBookTopicMessage(ctx)).resolves.toBe(true);
+
+      expect(errorSpy).toHaveBeenCalled();
+      expect(ctx.reply).toHaveBeenCalledWith(
+        expect.stringContaining("reply markup is too long"),
+        expect.objectContaining({ message_thread_id: 10 }),
+      );
+      expect(getBook(deadEndId)?.menuMessageId).toBeUndefined();
+      errorSpy.mockRestore();
+    });
+
+    it("does not re-send the menu when the book already has a menu message", async () => {
+      configuringBook({ menuMessageId: 77 });
+      const ctx = makeContext({ text: "hello?" });
+
+      await handleBookTopicMessage(ctx);
+
+      expect(ctx.api.sendMessage).not.toHaveBeenCalled();
+      expect(getBook(deadEndId)?.menuMessageId).toBe(77);
+    });
+
+    it("does not re-send the menu for a finished book", async () => {
+      configuringBook({ status: "done" });
+      const ctx = makeContext({ text: "hello?" });
+
+      await handleBookTopicMessage(ctx);
+
+      expect(ctx.api.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("does not re-send the menu when the book has no chapters", async () => {
+      configuringBook({ chapters: [] });
+      const ctx = makeContext({ text: "hello?" });
+
+      await handleBookTopicMessage(ctx);
+
+      expect(ctx.api.sendMessage).not.toHaveBeenCalled();
+    });
   });
 
   it("sends busy hint when not awaiting_file and throttles repeated hints", async () => {
