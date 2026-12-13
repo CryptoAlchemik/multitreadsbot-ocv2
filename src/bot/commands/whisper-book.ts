@@ -22,6 +22,7 @@ import { TOPIC_COLORS } from "../../topic/colors.js";
 import { buildTopicLink } from "../../book/topic.js";
 import { saveBook, type StoredBookState } from "../../book/progress.js";
 import { formatBookError } from "../../book/error-format.js";
+import { handleAllBooksCommand } from "./all-books.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 
@@ -41,6 +42,11 @@ function isGeneralTopic(ctx: Context): boolean {
 }
 
 export async function handleWhisperBookCommand(inputCtx: CommandContext<Context>): Promise<void> {
+  if (inputCtx.match.trim().toLowerCase() === "all") {
+    await handleAllBooksCommand(inputCtx);
+    return;
+  }
+
   const ctx = resolveAdminRemoteOriginContext(inputCtx, getTopicSessionBinding) ?? inputCtx;
   if (!ctx.chat || !isForumSupergroup(ctx) || !isGeneralTopic(ctx)) {
     await ctx.reply(t("book.wrong_place"));
