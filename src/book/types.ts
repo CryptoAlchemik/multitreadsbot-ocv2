@@ -53,9 +53,18 @@ export interface BookTranslatorModel {
   readonly modelID: string;
 }
 
+/** "google" is the unofficial Google Translate web endpoint; absent means "model" so old books are unchanged. */
+export type BookTranslatorProvider = "google" | "model";
+
+export function translatorProviderOf(book: { readonly translatorProvider?: BookTranslatorProvider }): BookTranslatorProvider {
+  return book.translatorProvider === "google" ? "google" : "model";
+}
+
 export interface TranslatedChapterState {
   readonly language: "ru";
   readonly model: BookTranslatorModel;
+  /** Absent in records saved before the provider switch, which means "model". */
+  readonly translatorProvider?: BookTranslatorProvider;
   readonly sourceHash: string;
   readonly synthesisCacheIdentity?: string;
   readonly translatedText: string;
@@ -116,6 +125,7 @@ export interface BookState {
   /** Default false for books saved before translation support. */
   translationEnabled?: boolean;
   translatorModel?: BookTranslatorModel;
+  translatorProvider?: BookTranslatorProvider;
   translatedChapters?: Record<number, TranslatedChapterState>;
   translatedAudioSentGroups?: number[];
   translatedAudioSafetyGroups?: number[];

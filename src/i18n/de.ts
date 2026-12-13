@@ -824,7 +824,7 @@ export const de: I18nDictionary = {
   "book.no_toc_split":
     "📑 Kein Inhaltsverzeichnis gefunden. Das Buch wurde in {count} logische Teile (~20–30k Zeichen) aufgeteilt.",
   "book.menu.title":
-    "🔊 <b>Hörbuch-Einstellungen:</b> {title}\nKapitel / Teile: {count}\n\nWählen Sie Modell und Stimme für die Synthese:",
+    "🔊 <b>Hörbuch-Einstellungen:</b> {title}\nKapitel / Teile: {count}\n\nWählen Sie Stimme und Übersetzer:",
   "book.menu.samples_checking":
     "🎧 Sprachbeispiele werden in Ihren privaten Chat gesendet: {delivered}/{total} zugestellt...",
   "book.menu.samples_sent": "🎧 Sprachbeispiele an Ihren privaten Chat gesendet.",
@@ -879,6 +879,9 @@ export const de: I18nDictionary = {
   "book.button.translation_off": "🇷🇺 Übersetzung: aus",
   "book.translation.model_stale": "⚠️ Diese Übersetzermodell-Auswahl ist nicht mehr verfügbar.",
   "book.translation.model_selected": "Übersetzermodell ausgewählt.",
+  "book.button.translator_model": "🌐 Übersetzer: Modell",
+  "book.button.translator_google": "🌐 Übersetzer: Google",
+  "book.button.translator_pick_model": "🤖 Modell wählen…",
   "book.translation.model_locked": "Das Übersetzermodell kann nach Beginn der Übersetzung nicht geändert werden.",
   "book.translation.action_unavailable": "⚠️ Diese Übersetzungsaktion ist nicht mehr verfügbar.",
   "book.translation.translate_chapter": "🇷🇺 Kapitel {chapter} übersetzen",

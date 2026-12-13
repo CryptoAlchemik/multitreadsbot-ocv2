@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { GrammyError, InputFile, type Context } from "grammy";
 import { buildAlbumBatches } from "./final-album.js";
-import { BOOK_AUDIO_SAMPLE_RATE, type BookChapterProgress, type TranslatedChapterState } from "./types.js";
+import { BOOK_AUDIO_SAMPLE_RATE, type BookChapterProgress, type TranslatedChapterState, translatorProviderOf } from "./types.js";
 import { flushBookProgressState, getBookDataDir, saveBook, type StoredBookState } from "./progress.js";
 import { splitIntoSubchunks } from "./chunk.js";
 import { synthesizeSubChunk } from "./synthesize.js";
@@ -244,10 +244,12 @@ export async function deliverTranslatedChapter(
   if (!chapter) throw new BookSynthesisError(`Chapter ${chapterIndex} not found in book`, "INVALID_AUDIO");
   const translator = book.translatorModel ?? currentTranslatorModel(`${book.chatId}:${book.threadId}`);
   book.translatorModel = translator;
+  const provider = translatorProviderOf(book);
   const sourceHash = translationSourceHash(text);
   const existing = book.translatedChapters?.[chapter.index];
   const current = existing?.language === BOOK_TRANSLATION_LANGUAGE && existing.sourceHash === sourceHash &&
-    existing.model.providerID === translator.providerID && existing.model.modelID === translator.modelID
+    existing.model.providerID === translator.providerID && existing.model.modelID === translator.modelID &&
+    translatorProviderOf(existing) === provider
     ? existing
     : undefined;
   const sourceChunks = splitIntoSubchunks(text.trim());
@@ -271,6 +273,7 @@ export async function deliverTranslatedChapter(
   let state: TranslatedChapterState = {
     language: BOOK_TRANSLATION_LANGUAGE,
     model: translator,
+    translatorProvider: provider,
     sourceHash,
     translatedText: current?.translatedText ?? "",
     state: "running",
@@ -284,6 +287,7 @@ export async function deliverTranslatedChapter(
   const translation = await translatedSubChunks(sourceChunks, translator, `${book.chatId}:${book.threadId}`, {
     cached: state.translatedSubChunks,
     cacheIdentities: state.translatedSubChunkIdentities,
+    provider,
     onTranslated: (index, translatedText, identity) => {
       const translatedSubChunks = { ...(state.translatedSubChunks ?? {}), [index]: translatedText };
       const translatedSubChunkIdentities = { ...(state.translatedSubChunkIdentities ?? {}), [index]: identity };
@@ -306,6 +310,7 @@ export async function deliverTranslatedChapter(
       translator,
       book.voice?.model ?? "gemini-3.8-flash-tts",
       book.voice?.voice ?? "Kore",
+      provider,
     ),
   };
   book.translatedChapters = { ...(book.translatedChapters ?? {}), [chapter.index]: state };
@@ -319,6 +324,7 @@ export async function deliverTranslatedChapter(
     translator,
     book.voice?.model ?? "gemini-3.8-flash-tts",
     book.voice?.voice ?? "Kore",
+    provider,
   );
   const { cachedWavs, firstMissingIndex } = await reconcileTranslatedChapterCache(bookDir, chapter.index, translatedChunks, synthesisIdentity);
   const wavs: Buffer[] = [...cachedWavs];
@@ -371,15 +377,18 @@ export async function deliverTranslatedChapterAudio(
   const record = book.translatedChapters?.[chapter.index];
   const currentTranslator = book.translatorModel ?? currentTranslatorModel(`${book.chatId}:${book.threadId}`);
   const translatedText = record?.translatedText ?? "";
+  const provider = translatorProviderOf(book);
   const expectedSynthesisIdentity = translatedChapterCacheIdentity(
     text,
     translatedText,
     currentTranslator,
     book.voice?.model ?? "gemini-3.8-flash-tts",
     book.voice?.voice ?? "Kore",
+    provider,
   );
   const validRecord = record && translatedText && record.language === BOOK_TRANSLATION_LANGUAGE && record.sourceHash === translationSourceHash(text) &&
     record.model.providerID === currentTranslator.providerID && record.model.modelID === currentTranslator.modelID &&
+    translatorProviderOf(record) === provider &&
     record.synthesisCacheIdentity === expectedSynthesisIdentity && record.state === "complete" && Boolean(record.audioPath);
   if (!validRecord || record?.retryConfirmationRequired) {
     await deliverTranslatedChapter(api, book, options);

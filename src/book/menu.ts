@@ -5,7 +5,7 @@ import {
   getEffectiveGeminiModel,
   getEffectiveGeminiVoice,
 } from "../tts/selection.js";
-import { BOOK_CALLBACK_PREFIX } from "./types.js";
+import { BOOK_CALLBACK_PREFIX, translatorProviderOf } from "./types.js";
 import { saveBook, type StoredBookState } from "./progress.js";
 import { getSamplesStatus, ensureVoiceSamplesSent } from "./samples.js";
 import { t } from "../i18n/index.js";
@@ -92,32 +92,13 @@ export async function buildBookMenuKeyboard(book: StoredBookState, options: Book
       `${BOOK_CALLBACK_PREFIX}${book.id}:tr`,
     ).row();
   }
-  const translatorScope = createScopeKeyFromParams({
-    chatId: book.chatId,
-    threadId: book.threadId,
-    context: book.threadId === 1 ? SCOPE_CONTEXT.GROUP_GENERAL : SCOPE_CONTEXT.GROUP_TOPIC,
-  });
-  const translatorModels = await getModelSelectionLists(translatorScope);
-  const currentTranslator = book.translatorModel;
-  const choices = uniqueModels([
-    ...(currentTranslator ? [currentTranslator] : []),
-    ...translatorModels.favorites,
-    ...translatorModels.recent,
-    ...translatorModels.available,
-  ]).slice(0, TRANSLATOR_MODEL_CHOICE_LIMIT);
-  for (const model of choices) {
-    const selected = currentTranslator?.providerID === model.providerID && currentTranslator.modelID === model.modelID;
-    const fullCallback = `${BOOK_CALLBACK_PREFIX}${book.id}:trmodel:${model.providerID}:${model.modelID}`;
-    let callback = fullCallback;
-    if (Buffer.byteLength(fullCallback, "utf8") > 64) {
-      const key = createHash("sha256").update(JSON.stringify([model.providerID, model.modelID])).digest("hex");
-      callback = `${BOOK_CALLBACK_PREFIX}${book.id}:trmodel:x${key}`;
-      if (Buffer.byteLength(callback, "utf8") > 64) continue;
-    }
-    keyboard.text(
-      `${selected ? "✅ " : ""}${formatModelForButton(model.providerID, model.modelID)}`,
-      callback,
-    ).row();
+  const isGoogle = translatorProviderOf(book) === "google";
+  keyboard.text(
+    t(isGoogle ? "book.button.translator_google" : "book.button.translator_model"),
+    `${BOOK_CALLBACK_PREFIX}${book.id}:trprov`,
+  ).row();
+  if (!isGoogle) {
+    keyboard.text(t("book.button.translator_pick_model"), `${BOOK_CALLBACK_PREFIX}${book.id}:trpick`).row();
   }
   if (book.status === "done" && book.postVoicingTranslationEnabled === true) {
     const completedWithoutTranslation = book.chapters.filter((chapter) => chapter.status === "done" && book.translatedChapters?.[chapter.index]?.state !== "complete");
@@ -160,6 +141,40 @@ export async function buildBookMenuKeyboard(book: StoredBookState, options: Book
   if (book.status === "configuring") {
     keyboard.text(t("book.button.start"), `${BOOK_CALLBACK_PREFIX}${book.id}:start`);
   }
+  return keyboard;
+}
+
+/** Second-level screen: the translator model list (capped) and a Back button to the main menu. */
+export async function buildTranslatorModelKeyboard(book: StoredBookState): Promise<InlineKeyboard> {
+  const keyboard = new InlineKeyboard();
+  const translatorScope = createScopeKeyFromParams({
+    chatId: book.chatId,
+    threadId: book.threadId,
+    context: book.threadId === 1 ? SCOPE_CONTEXT.GROUP_GENERAL : SCOPE_CONTEXT.GROUP_TOPIC,
+  });
+  const translatorModels = await getModelSelectionLists(translatorScope);
+  const currentTranslator = book.translatorModel;
+  const choices = uniqueModels([
+    ...(currentTranslator ? [currentTranslator] : []),
+    ...translatorModels.favorites,
+    ...translatorModels.recent,
+    ...translatorModels.available,
+  ]).slice(0, TRANSLATOR_MODEL_CHOICE_LIMIT);
+  for (const model of choices) {
+    const selected = currentTranslator?.providerID === model.providerID && currentTranslator.modelID === model.modelID;
+    const fullCallback = `${BOOK_CALLBACK_PREFIX}${book.id}:trmodel:${model.providerID}:${model.modelID}`;
+    let callback = fullCallback;
+    if (Buffer.byteLength(fullCallback, "utf8") > 64) {
+      const key = createHash("sha256").update(JSON.stringify([model.providerID, model.modelID])).digest("hex");
+      callback = `${BOOK_CALLBACK_PREFIX}${book.id}:trmodel:x${key}`;
+      if (Buffer.byteLength(callback, "utf8") > 64) continue;
+    }
+    keyboard.text(
+      `${selected ? "✅ " : ""}${formatModelForButton(model.providerID, model.modelID)}`,
+      callback,
+    ).row();
+  }
+  keyboard.text(t("book.button.back"), `${BOOK_CALLBACK_PREFIX}${book.id}:trback`);
   return keyboard;
 }
 

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { getStoredModel } from "../model/manager.js";
 import { runOneShotPrompt } from "../opencode/one-shot.js";
-import type { BookTranslatorModel } from "./types.js";
+import { translateWithGoogle } from "./translate-google.js";
+import type { BookTranslatorModel, BookTranslatorProvider } from "./types.js";
 
 export const BOOK_TRANSLATION_LANGUAGE = "ru" as const;
 
@@ -15,7 +16,9 @@ export async function translateBookChunk(
   sourceText: string,
   translator: BookTranslatorModel,
   scopeKey: string,
+  provider: BookTranslatorProvider = "model",
 ): Promise<string> {
+  if (provider === "google") return translateWithGoogle(sourceText);
   const output = await runOneShotPrompt({
     scopeKey,
     directory: config.transcribe.directory,
@@ -39,9 +42,12 @@ export function translationCacheIdentity(
   sourceText: string,
   translator: BookTranslatorModel,
   language: string = BOOK_TRANSLATION_LANGUAGE,
+  provider: BookTranslatorProvider = "model",
 ): string {
+  // The model identity stays byte-identical to the pre-provider formula so cached model translations remain valid.
+  const parts = [translationSourceHash(sourceText), translator.providerID, translator.modelID, language];
   return createHash("sha256")
-    .update(JSON.stringify([translationSourceHash(sourceText), translator.providerID, translator.modelID, language]))
+    .update(JSON.stringify(provider === "google" ? [...parts, provider] : parts))
     .digest("hex");
 }
 
@@ -59,9 +65,10 @@ export function translatedChapterCacheIdentity(
   translator: BookTranslatorModel,
   ttsModel: string,
   voice: string,
+  provider: BookTranslatorProvider = "model",
 ): string {
   return createHash("sha256").update(JSON.stringify([
-    translationCacheIdentity(sourceText, translator),
+    translationCacheIdentity(sourceText, translator, BOOK_TRANSLATION_LANGUAGE, provider),
     translationSourceHash(translatedText),
     ttsModel,
     voice,
@@ -76,19 +83,20 @@ export async function translatedSubChunks(
     readonly cached?: Readonly<Record<number, string>>;
     readonly cacheIdentities?: Readonly<Record<number, string>>;
     readonly onTranslated?: (index: number, translatedText: string, identity: string) => void;
+    readonly provider?: BookTranslatorProvider;
   } = {},
 ): Promise<{ readonly texts: readonly string[]; readonly translated: Readonly<Record<number, string>>; readonly identities: Readonly<Record<number, string>> }> {
   const translated: Record<number, string> = {};
   const identities: Record<number, string> = {};
   for (const [index, sourceChunk] of sourceChunks.entries()) {
-    const identity = translationCacheIdentity(sourceChunk, translator);
+    const identity = translationCacheIdentity(sourceChunk, translator, BOOK_TRANSLATION_LANGUAGE, options.provider);
     const cached = options.cached?.[index];
     if (cached && options.cacheIdentities?.[index] === identity) {
       translated[index] = cached;
       identities[index] = identity;
       continue;
     }
-    translated[index] = await translateBookChunk(sourceChunk, translator, scopeKey);
+    translated[index] = await translateBookChunk(sourceChunk, translator, scopeKey, options.provider);
     identities[index] = identity;
     options.onTranslated?.(index, translated[index], identity);
   }
