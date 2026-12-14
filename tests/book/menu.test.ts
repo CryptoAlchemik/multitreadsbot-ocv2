@@ -128,6 +128,25 @@ describe("book menu", () => {
     expect(callbacksOf(kb).some((callback) => callback.includes(":trmodel:"))).toBe(false);
   });
 
+  it("labels the Google button with the free mode by default", async () => {
+    const kb = await buildBookMenuKeyboard({ ...sampleBook, translatorProvider: "google" as const });
+    const toggle = kb.inline_keyboard.flat().find((button) => "callback_data" in button && button.callback_data === "book:testbook123:trprov");
+    expect(toggle?.text).toBe("🌐 Translator: Google (free)");
+  });
+
+  it("labels the Google button with the key mode when GOOGLE_TRANSLATE_MODE is key", async () => {
+    const { config } = await import("../../src/config.js");
+    const previous = config.translator.googleMode;
+    config.translator.googleMode = "key";
+    try {
+      const kb = await buildBookMenuKeyboard({ ...sampleBook, translatorProvider: "google" as const });
+      const toggle = kb.inline_keyboard.flat().find((button) => "callback_data" in button && button.callback_data === "book:testbook123:trprov");
+      expect(toggle?.text).toBe("🌐 Translator: Google (key)");
+    } finally {
+      config.translator.googleMode = previous;
+    }
+  });
+
   it("keeps translator callback payload within Telegram's 64-byte UTF-8 limit for long model IDs", async () => {
     const longModel = { providerID: "provider-with-a-long-name", modelID: "model/with/a/very/long/identifier-that-exceeds-telegram-callback-limits" };
     const kb = await buildTranslatorModelKeyboard({ ...sampleBook, translatorModel: longModel });

@@ -9,6 +9,7 @@ import { BOOK_CALLBACK_PREFIX, translatorProviderOf } from "./types.js";
 import { saveBook, type StoredBookState } from "./progress.js";
 import { getSamplesStatus, ensureVoiceSamplesSent } from "./samples.js";
 import { t } from "../i18n/index.js";
+import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
 import { keyStore } from "./key-gate.js";
 import { formatKeyRotationLabel } from "./key-menu.js";
@@ -94,7 +95,7 @@ export async function buildBookMenuKeyboard(book: StoredBookState, options: Book
   }
   const isGoogle = translatorProviderOf(book) === "google";
   keyboard.text(
-    t(isGoogle ? "book.button.translator_google" : "book.button.translator_model"),
+    t(isGoogle ? (config.translator.googleMode === "key" ? "book.button.translator_google_key" : "book.button.translator_google_free") : "book.button.translator_model"),
     `${BOOK_CALLBACK_PREFIX}${book.id}:trprov`,
   ).row();
   if (!isGoogle) {

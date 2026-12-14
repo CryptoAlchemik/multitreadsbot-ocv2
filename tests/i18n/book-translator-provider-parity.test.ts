@@ -9,7 +9,8 @@ import { zh } from "../../src/i18n/zh.js";
 const LOCALES = { en, ru, de, es, fr, zh } as const;
 const KEYS = [
   "book.button.translator_model",
-  "book.button.translator_google",
+  "book.button.translator_google_free",
+  "book.button.translator_google_key",
   "book.button.translator_pick_model",
   "book.menu.title",
 ] as const;

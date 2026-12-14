@@ -34,6 +34,7 @@ sources: [AGENTS.md, src/telegram/render/chunker.ts, src/book/topic-name.ts, src
 |---|---|---|---|---|---|---|
 | T1 | src/book/translate-google.ts (`GOOGLE_TRANSLATE_TIMEOUT_MS`) | 30 000 мс | время ожидания одного запроса к неофициальному веб-эндпоинту Google Translate | NO PROOF: эндпоинт не документирован (undocumented endpoint), официального значения нет | зависший запрос считается неуспехом (fail-closed); число выбрано как рабочее, не из источника | pending-user |
 | T2 | src/book/translate-google.ts | 0 автоматических повторов | число повторов запроса к Google Translate | NO PROOF: эндпоинт не документирован (undocumented endpoint) | повтор не вводится: сбой фрагмента отдаётся в существующий механизм повтора книги, число не изобретается | pending-user |
+| T3 | src/book/translate-google.ts (режим `key`, один `q` на запрос) | 128 строк в `q` (документированный максимум) | число строк в одном запросе Cloud Translation v2 | PROOF-SOURCED: https://cloud.google.com/translate/docs/reference/rest/v2/translate (поле `q`: «The maximum number of strings is 128»); страница открыта в этой задаче | в коде не используется как лимит: отправляется ровно 1 строка за запрос, поэтому предел не достигается; лимит символов на запрос на странице не указан | записано для справки, source official |
 
 Квот Telegram или Google для этой функции в коде нет и не вводилось.
 

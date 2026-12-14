@@ -5,6 +5,7 @@ import { resolveMcpDownloadRoot } from "./runtime/mcp-download-root.js";
 import { normalizeLocale, type Locale } from "./i18n/index.js";
 import { resolveTimezone } from "./runtime/timezone.js";
 import { resolveGeminiKeysDir } from "./runtime/gemini-keys-dir.js";
+import { resolveGoogleTranslateSettings } from "./runtime/google-translate-config.js";
 
 const runtimePaths = getRuntimePaths();
 removeEmptyEnvVars([
@@ -16,6 +17,7 @@ removeEmptyEnvVars([
   "TTS_API_KEY",
   "TTS_GEMINI_API_KEY",
   "TTS_GCLOUD_API_KEY",
+  "GOOGLE_TRANSLATE_API_KEY",
 ]);
 dotenv.config({ path: runtimePaths.envFilePath, quiet: true });
 
@@ -26,6 +28,8 @@ export type TtsProvider = "openai" | "gemini" | "gcloud" | "piper";
 export type TtsAudioFormat = "mp3" | "m4a" | "ogg";
 
 export type UploadStorageMode = "bot" | "project";
+
+export type { GoogleTranslateMode } from "./runtime/google-translate-config.js";
 
 function resolveTtsAudioFormat(value: string): {
   format: TtsAudioFormat;
@@ -211,6 +215,8 @@ function getOptionalModelRefEnvVar(
   };
 }
 
+const googleTranslator = resolveGoogleTranslateSettings(process.env, runtimePaths.envFilePath);
+
 const ttsAudioFormat = resolveTtsAudioFormat(getEnvVar("TTS_AUDIO_FORMAT", false));
 
 /** Invalid values fall back to "bot"; the warning is logged by upload-storage (logger imports config). */
@@ -321,6 +327,10 @@ export const config = {
     audioFormat: ttsAudioFormat.format,
     audioFormatInvalidValue: ttsAudioFormat.invalidValue,
     ffmpegPath: getEnvVar("FFMPEG_PATH", false) || "ffmpeg",
+  },
+  translator: {
+    googleMode: googleTranslator.mode,
+    googleApiKey: googleTranslator.apiKey,
   },
   transcribe: {
     directory: getEnvVar("TRANSCRIBE_DIRECTORY", false) || "/var/opt/opencode-scratch/transcribe",
