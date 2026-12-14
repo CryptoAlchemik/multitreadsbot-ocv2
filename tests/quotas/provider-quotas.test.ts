@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CliproxyManagementClient } from "../../src/quotas/cliproxy.js";
 import {
   isProviderExhausted,
+  loadClaudeAdmissionSnapshot,
   loadProviderQuotas,
   pickWorstWindow,
 } from "../../src/quotas/provider-quotas.js";
@@ -89,6 +90,30 @@ const codexAccount: CliproxyAccount = {
 };
 
 describe("loadProviderQuotas", () => {
+  it("exposes a fresh raw Claude admission snapshot for all enabled accounts", async () => {
+    const secondClaude: CliproxyAccount = {
+      ...claudeAccount,
+      id: "claude-bob.json",
+      auth_index: "idx-claude-bob",
+      email: "bob@example.com",
+    };
+    const { client } = mockCliproxy([claudeAccount, secondClaude], (payload) =>
+      envelope(200, {
+        five_hour: { utilization: payload.authIndex === "idx-claude" ? 20.25 : 31.75, resets_at: "2099-01-01T00:00:00Z" },
+        seven_day: { utilization: 40.5, resets_at: "2099-01-02T00:00:00Z" },
+      }),
+    );
+
+    const snapshot = await loadClaudeAdmissionSnapshot(client, NOW + 1);
+
+    expect(snapshot).toEqual({
+      kind: "known",
+      fetchedAt: NOW + 1,
+      remainingPercent: 59.5,
+      windows: ["5h", "7d"],
+    });
+  });
+
   it("returns disabled without a client", async () => {
     const section = await loadProviderQuotas(null, NOW);
 
