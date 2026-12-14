@@ -159,6 +159,12 @@ async function switchPipelineOrder(ctx: Context, book: StoredBookState): Promise
   });
 }
 
+/** A paused book has no final album yet, so translating a chapter needs proof that its full audio reached Telegram. */
+function isChapterAudioDelivered(book: StoredBookState, chapterIndex: number): boolean {
+  const state = book.telegramChapterAudioState?.[chapterIndex];
+  return state ? state.complete === true : book.chapterAudioMessageIds?.[chapterIndex] !== undefined;
+}
+
 function hasTranslationStarted(book: StoredBookState): boolean {
   const narrationStarted = book.status === "running" || book.status === "paused" || (book.status !== "configuring" && Boolean(book.translationEnabled));
   return narrationStarted || Object.values(book.translatedChapters ?? {}).some((chapter) => chapter.state !== "pending");
@@ -232,7 +238,8 @@ export async function handleBookCallback(ctx: Context): Promise<boolean> {
       const chapterAudioMessageId = book.chapterAudioMessageIds?.[chapterIndex] ?? book.telegramChapterAudioState?.[chapterIndex]?.messageId;
       const isChapterAudioMsg = chapterAudioMessageId !== undefined && message.message_id === chapterAudioMessageId;
       const isAllowed = message.message_id === book.menuMessageId || isChapterAudioMsg;
-      if (!isAllowed || book.status !== "done" || book.translationEnabled === true) {
+      const isStatusAllowed = book.status === "done" || (book.status === "paused" && isChapterAudioDelivered(book, chapterIndex));
+      if (!isAllowed || !isStatusAllowed || book.translationEnabled === true) {
         await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
         return true;
       }
@@ -653,7 +660,7 @@ async function runTranslatedChapterAction(ctx: Context, book: StoredBookState, c
   }
   const isPostVoicing = Boolean(book.postVoicingTranslationEnabled && !book.translationEnabled);
   if (isPostVoicing) {
-    if (chapter.status !== "done" || book.status !== "done") {
+    if (chapter.status !== "done" || (book.status !== "done" && book.status !== "paused")) {
       await ctx.answerCallbackQuery({ text: t("book.translation.action_unavailable"), show_alert: true }).catch(() => {});
       return;
     }
