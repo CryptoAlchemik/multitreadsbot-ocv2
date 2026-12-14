@@ -5,6 +5,7 @@ import { InlineKeyboard } from "grammy";
 import type { BookState } from "./types.js";
 import { BOOK_CALLBACK_PREFIX } from "./types.js";
 import { normalizeTitle } from "./text-utils.js";
+import { ARTIFACT_IMAGES_DIR, ARTIFACTS_FILE, hasUndeliveredArtifacts } from "./artifacts.js";
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 
@@ -455,10 +456,15 @@ export async function cleanupBookFiles(
     if (!fs.existsSync(dir)) return;
     const book = booksById.get(bookId);
     const retainText = options?.retainChapterText ?? book !== undefined;
-    if (retainText) {
+    const keep = new Set<string>(retainText ? ["chapters"] : []);
+    // A live book keeps its artifacts file, page images and source PDF until the artifact group at the end is delivered.
+    if (book && hasUndeliveredArtifacts(dir)) {
+      for (const name of [ARTIFACTS_FILE, ARTIFACT_IMAGES_DIR, path.basename(book.sourcePath)]) if (name) keep.add(name);
+    }
+    if (keep.size > 0) {
       const entries = await fs.promises.readdir(dir, { withFileTypes: true });
       for (const entry of entries) {
-        if (entry.name === "chapters") continue;
+        if (keep.has(entry.name)) continue;
         await fs.promises.rm(path.join(dir, entry.name), { recursive: true, force: true });
       }
     } else {

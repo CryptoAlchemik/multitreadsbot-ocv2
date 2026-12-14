@@ -34,6 +34,9 @@ import { convertAudio } from "../../src/tts/audio-converter.js";
 import { InputFile } from "grammy";
 
 vi.mock("../../src/opencode/one-shot.js", () => ({ runOneShotPrompt: vi.fn() }));
+vi.mock("../../src/book/artifact-explain.js", () => ({
+  explainArtifact: vi.fn(async () => ({ explanation: "The chart explained.", textOnly: false, model: { providerID: "p", modelID: "m" } })),
+}));
 vi.mock("../../src/tts/audio-converter.js", () => ({
   convertAudio: vi.fn(async () => ({ buffer: Buffer.from("m4a"), filename: "assistant-reply.m4a", mimeType: "audio/mp4" })),
 }));
@@ -287,6 +290,24 @@ describe("book flow", () => {
     await runBookFlow(makeApi(), bookId);
 
     await expect(fs.readFile(path.join(bookDir, "chapters", "chapter-0.txt"), "utf8")).resolves.toBe("Original chapter text");
+  });
+
+  it("sends the artifact explanations as a separate group after the final album and before completion", async () => {
+    saveSingleChapterBook({ format: "pdf" });
+    await fs.writeFile(
+      path.join(bookDir, "artifacts.json"),
+      JSON.stringify([{ id: "f2-1", chapterIndex: 0, chapterTitle: "Chapter 1", page: 2, kind: "chart", caption: "Chart 1", text: "1 2", nearbyText: "", status: "pending" }]),
+    );
+    const api = makeApi();
+
+    await runBookFlow(api, bookId);
+
+    const captions = audioCaptions(api);
+    const artifactIndex = captions.findIndex((caption) => caption.includes("The chart explained."));
+    expect(artifactIndex).toBe(captions.length - 1);
+    expect(captions.slice(0, artifactIndex).some((caption) => caption.includes("The chart explained."))).toBe(false);
+    expect(getBook(bookId)?.status).toBe("done");
+    expect(fsSync.existsSync(path.join(bookDir, "artifacts.json"))).toBe(false);
   });
 
   it("retains chapter source files after normal original narration so post-voicing translation can read it", async () => {
