@@ -10,18 +10,12 @@ import {
   resolveAdminRemoteOriginContext,
 } from "../scope.js";
 import { getClientForScope } from "../../server/client-scope.js";
-import {
-  getCurrentProject,
-  getTopicSessionBinding,
-  setCurrentProject,
-  TOPIC_SESSION_STATUS,
-} from "../../settings/manager.js";
-import { setCurrentSession, type SessionInfo } from "../../session/manager.js";
-import { registerTopicSessionBinding } from "../../topic/manager.js";
+import { getCurrentProject, getTopicSessionBinding, setCurrentProject } from "../../settings/manager.js";
 import { TOPIC_COLORS } from "../../topic/colors.js";
 import { buildTopicLink } from "../../book/topic.js";
 import { saveBook, type StoredBookState } from "../../book/progress.js";
 import { formatBookError } from "../../book/error-format.js";
+import { handleAllBooksCommand } from "./all-books.js";
 import { t } from "../../i18n/index.js";
 import { logger } from "../../utils/logger.js";
 
@@ -41,6 +35,11 @@ function isGeneralTopic(ctx: Context): boolean {
 }
 
 export async function handleWhisperBookCommand(inputCtx: CommandContext<Context>): Promise<void> {
+  if (inputCtx.match.trim().toLowerCase() === "all") {
+    await handleAllBooksCommand(inputCtx);
+    return;
+  }
+
   const ctx = resolveAdminRemoteOriginContext(inputCtx, getTopicSessionBinding) ?? inputCtx;
   if (!ctx.chat || !isForumSupergroup(ctx) || !isGeneralTopic(ctx)) {
     await ctx.reply(t("book.wrong_place"));
@@ -51,16 +50,12 @@ export async function handleWhisperBookCommand(inputCtx: CommandContext<Context>
   const scopeKey = scope?.key ?? GLOBAL_SCOPE_KEY;
 
   try {
-    const { client, serverId } = await getClientForScope(scopeKey);
+    const { serverId } = await getClientForScope(scopeKey);
     const currentProject = getCurrentProject(scopeKey);
     if (!currentProject) {
       await ctx.reply(t("book.project_not_selected"));
       return;
     }
-
-    const session = await client.session.create({
-      location: { directory: currentProject.worktree },
-    });
 
     const topicTitle = t("book.topic_placeholder");
     const createdTopic = await ctx.api.createForumTopic(ctx.chat.id, topicTitle, {
@@ -74,27 +69,7 @@ export async function handleWhisperBookCommand(inputCtx: CommandContext<Context>
       context: SCOPE_CONTEXT.GROUP_TOPIC,
     });
 
-    const sessionInfo: SessionInfo = {
-      serverId,
-      id: session.id,
-      title: session.title ?? t("book.default_session_title"),
-      directory: currentProject.worktree,
-    };
-
     setCurrentProject({ ...currentProject, serverId }, topicScopeKey);
-    setCurrentSession(sessionInfo, topicScopeKey);
-
-    registerTopicSessionBinding({
-      serverId,
-      scopeKey: topicScopeKey,
-      chatId: ctx.chat.id,
-      threadId: topicThreadId,
-      sessionId: session.id,
-      projectId: currentProject.id,
-      projectWorktree: currentProject.worktree,
-      topicName: topicTitle,
-      status: TOPIC_SESSION_STATUS.ACTIVE,
-    });
 
     const bookId = randomBytes(4).toString("hex");
     const bookState: StoredBookState = {
@@ -110,7 +85,6 @@ export async function handleWhisperBookCommand(inputCtx: CommandContext<Context>
       nextChapterIndex: 0,
       awaitingContinue: false,
       status: "awaiting_file",
-      sessionId: session.id,
       serverId,
       updatedAt: Date.now(),
     };

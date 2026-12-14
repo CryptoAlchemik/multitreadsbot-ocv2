@@ -31,6 +31,11 @@ export async function handleBookTopicMessage(ctx: Context): Promise<boolean> {
   const book = getBookFromContext(ctx);
   if (!book) return false;
 
+  if (book.status === "configuring" && !book.menuMessageId && book.chapters.length > 0) {
+    await resendBookMenu(ctx, book);
+    return true;
+  }
+
   if (book.status && book.status !== "awaiting_file") {
     const now = Date.now();
     const lastHint = lastBusyHintTime.get(book.id) ?? 0;
@@ -69,6 +74,20 @@ export async function handleBookTopicMessage(ctx: Context): Promise<boolean> {
 
   await processBookUpload(ctx, book, doc, format);
   return true;
+}
+
+/** A configuring book without a menu message has dead buttons; send the menu again. */
+async function resendBookMenu(ctx: Context, book: StoredBookState): Promise<void> {
+  try {
+    await sendBookMenu(ctx, book);
+  } catch (err: unknown) {
+    logger.error(`[BookIntake] Failed to re-send the menu: bookId=${book.id}`, err);
+    await ctx
+      .reply(t("book.error_generic", { error: formatBookError(t, err) }), {
+        message_thread_id: book.threadId,
+      })
+      .catch(() => {});
+  }
 }
 
 async function processBookUpload(

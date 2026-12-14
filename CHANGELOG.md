@@ -9,6 +9,19 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-14
+
+Commits: `55ce069`, `4203e4e`, `596b517`, `216eeb9`, `6e0a85b`
+
+### Added
+
+- New books translate through experimental generate.text with an explicit translator model, and /whisper_book creates no persistent OpenCode session for them
+
+### Fixed
+
+- Book menu no longer dead-ends for a configuring book without a menu message
+- /whisper_book all opens the all-books listing
+
 ## [0.71.2] - 2026-12-13
 
 Commits: `c0f08ff`, `48fa1fa`, `510faf5`
@@ -1030,7 +1043,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.72.0...HEAD
+[0.72.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.2...v0.72.0
 [0.71.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.1...v0.71.2
 [0.71.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.0...v0.71.1
 [0.71.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.70.1...v0.71.0

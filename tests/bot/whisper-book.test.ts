@@ -57,6 +57,7 @@ function createCtx(chatType: string, isForum: boolean): CommandContext<Context> 
   return {
     chat: { id: -100123, type: chatType, is_forum: isForum, username: "mygroup" },
     from: { id: 777 },
+    match: "",
     api: {
       createForumTopic: vi.fn().mockResolvedValue({ message_thread_id: 888 }),
       sendMessage: vi.fn().mockResolvedValue({ message_id: 1 }),
@@ -124,23 +125,22 @@ describe("handleWhisperBookCommand", () => {
     expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("No OpenCode project selected"));
   });
 
-  it("creates session, forum topic and awaiting_file book state on success", async () => {
+  it("creates a forum topic and awaiting_file book state without any OpenCode session", async () => {
+    const sessionCreate = vi.fn();
+    mocked.getClientForScope.mockResolvedValue({ serverId: "default", client: { session: { create: sessionCreate } } });
     const ctx = createCtx("supergroup", true);
     await handleWhisperBookCommand(ctx);
 
     expect(ctx.api.createForumTopic).toHaveBeenCalledWith(-100123, expect.any(String), expect.anything());
-    expect(mocked.registerTopicSessionBinding).toHaveBeenCalledWith(
-      expect.objectContaining({
-        chatId: -100123,
-        threadId: 888,
-        sessionId: "ses_123",
-      }),
-    );
+    expect(sessionCreate).not.toHaveBeenCalled();
+    expect(mocked.setCurrentSession).not.toHaveBeenCalled();
+    expect(mocked.registerTopicSessionBinding).not.toHaveBeenCalled();
 
     const book = getBookByThread(-100123, 888);
     expect(book).toBeDefined();
     expect(book?.userId).toBe(777);
     expect(book?.status).toBe("awaiting_file");
+    expect(book?.sessionId).toBeUndefined();
 
     expect(ctx.api.sendMessage).toHaveBeenCalledWith(
       -100123,
