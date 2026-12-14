@@ -3,7 +3,7 @@ title: Модуль создания аудиокниг (/whisper_book)
 type: module
 tags: [audiobook, whisper_book, tts, gemini, epub, fb2, pdf, audio-merge]
 updated: 2026-12-14
-sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts, src/runtime/google-translate-config.ts, src/book/running-lines.ts, src/book/parse/pdf.ts]
+sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts, src/runtime/google-translate-config.ts, src/book/running-lines.ts, src/book/figure-blocks.ts, src/book/parse/pdf.ts]
 ---
 
 # Модуль создания аудиокниг (/whisper_book)
@@ -173,6 +173,20 @@ flowchart TD
 - Порог 0.15 выше всех измеренных краевых повторов, не являющихся колонтитулами (максимум 0.10 у «Chapter #» и «Часть #: Запуск IT-бизнеса»), и ниже самых слабых настоящих колонтитулов (0.19). Порог 0.2 пропускал бы колонтитул «Часть #…» (0.19); 0.1 и ниже удалял бы заголовки глав. Два краевых ряда нужны потому, что в BCG колонтитул и номер стоят в разных строках (K=1 убирал 46 строк из 48, K=2 убирает 48).
 - Результат на тех же файлах: 063cbff0 — удалено 467 строк из 12 643 (3.7%); 39d25e60 — 48 из 2 706 (1.8%); d02865cc — 57 из 2 478 (2.3%). У BCG остаются «номера» внутри таблиц и графиков (106 штук в середине страницы), потому что они не краевые.
 - Ограничение: номер, слитый с текстом в одну строку («4 Не тысячу лет живем»), распознаётся через повтор нормализованной формы, а не как голый номер. Повторяющийся колонтитул на менее чем 15% страниц останется в тексте.
+
+## 9. Таблицы, графики и подписи в PDF (`src/book/figure-blocks.ts`)
+
+- Только PDF; применяется в `parsePdf` после правила колонтитулов и до разбиения на главы, поэтому вырезанное не попадает ни в озвучку, ни в перевод. Книги без таких строк не меняются.
+- Правило `removeFigureBlocks(pages)`: (а) строка, которая **начинается** с маркера подписи («Таблица N», «Рис. N», «Рисунок N», «Figure N», «Table N», «Fig. N», без учёта регистра), удаляется; (б) блок из не менее чем `TABLE_BLOCK_MIN_LINES` подряд идущих строк одной страницы, где доля числовых токенов (числа, проценты, годы, валюта) не ниже `TABLE_LINE_NUMERIC_SHARE`, удаляется. Одиночная числовая строка в тексте не удаляется. Блоки не склеиваются между страницами.
+- Значения (новые числа, `pending-user`, реестр T7–T8 в [[modules/numeric-limits]]): 4 строки, доля 0.7. Основа: измерение 2026-12-14 на трёх реальных PDF из `/var/opt/opencode-scratch/book`.
+
+| книга | строк | подписей по маркеру | блоков 4+ строк (доля 0.7) | блоков 3 строки |
+|---|---|---|---|---|
+| 063cbff0 | 12 643 | 0 | 0 | 0 |
+| 39d25e60 (BCG) | 2 706 | 0 (в книге «EXHIBIT N», маркера в списке нет) | 27 (180 строк) | 6 |
+| d02865cc | 2 478 | 0 | 0 | 0 |
+
+- Ограничение: график, подписи осей которого содержат слова, и таблица со словесными ячейками этим правилом не распознаются; подпись «EXHIBIT N» не входит в согласованный список маркеров.
 
 ---
 
