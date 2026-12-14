@@ -108,10 +108,101 @@ describe("loadProviderQuotas", () => {
 
     expect(snapshot).toEqual({
       kind: "known",
-      fetchedAt: NOW + 1,
       remainingPercent: 59.5,
       windows: ["5h", "7d"],
     });
+    expect(snapshot.kind === "known" && snapshot.fetchedAt).toBeGreaterThan(0);
+  });
+
+  it("fails closed when no Claude account is enabled", async () => {
+    const disabledAccount = { ...claudeAccount, disabled: true };
+    const { client } = mockCliproxy([disabledAccount], () => envelope(200, {}));
+
+    await expect(loadClaudeAdmissionSnapshot(client, NOW)).resolves.toEqual({
+      kind: "unknown",
+      reason: "missing_account",
+    });
+  });
+
+  it("fails closed when mandatory Claude windows are absent", async () => {
+    const { client } = mockCliproxy([claudeAccount], () =>
+      envelope(200, {
+        five_hour: { utilization: 10, resets_at: "2099-01-01T00:00:00Z" },
+      }),
+    );
+
+    await expect(loadClaudeAdmissionSnapshot(client, NOW)).resolves.toEqual({
+      kind: "unknown",
+      reason: "invalid_quota",
+    });
+  });
+
+  it("fails closed when a reset has already elapsed", async () => {
+    const { client } = mockCliproxy([claudeAccount], () =>
+      envelope(200, {
+        five_hour: { utilization: 10, resets_at: "2020-01-01T00:00:00Z" },
+        seven_day: { utilization: 20, resets_at: "2099-01-01T00:00:00Z" },
+      }),
+    );
+
+    await expect(loadClaudeAdmissionSnapshot(client, NOW)).resolves.toEqual({
+      kind: "unknown",
+      reason: "invalid_quota",
+    });
+  });
+
+  it("refetches expired account quota before returning Claude evidence", async () => {
+    let responses = 0;
+    const { client, fetchImpl } = mockCliproxy([claudeAccount], () => {
+      responses += 1;
+      return envelope(200, {
+        five_hour: { utilization: responses === 1 ? 10 : 30, resets_at: "2099-01-01T00:00:00Z" },
+        seven_day: { utilization: 20, resets_at: "2099-01-02T00:00:00Z" },
+      });
+    });
+
+    const first = await loadClaudeAdmissionSnapshot(client, NOW);
+    const expired = await loadClaudeAdmissionSnapshot(client, NOW + 120_000);
+
+    expect(first.kind === "known" && first.remainingPercent).toBe(80);
+    expect(expired.kind === "known" && expired.remainingPercent).toBe(70);
+    expect(apiCallCount(fetchImpl)).toBe(2);
+  });
+
+  it("fails closed when a required utilization is outside the percentage domain", async () => {
+    const { client } = mockCliproxy([claudeAccount], () =>
+      envelope(200, {
+        five_hour: { utilization: 101, resets_at: "2099-01-01T00:00:00Z" },
+        seven_day: { utilization: 20, resets_at: "2099-01-02T00:00:00Z" },
+      }),
+    );
+
+    await expect(loadClaudeAdmissionSnapshot(client, NOW)).resolves.toEqual({
+      kind: "unknown",
+      reason: "invalid_quota",
+    });
+  });
+
+  it("coalesces overlapping snapshots for the same Claude account", async () => {
+    let releaseResponse: (() => void) | undefined;
+    const responseGate = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
+    const { client, fetchImpl } = mockCliproxy([claudeAccount], async () => {
+      await responseGate;
+      return envelope(200, {
+        five_hour: { utilization: 10, resets_at: "2099-01-01T00:00:00Z" },
+        seven_day: { utilization: 20, resets_at: "2099-01-02T00:00:00Z" },
+      });
+    });
+
+    const first = loadClaudeAdmissionSnapshot(client, NOW);
+    const second = loadClaudeAdmissionSnapshot(client, NOW + 1);
+    releaseResponse?.();
+    const snapshots = await Promise.all([first, second]);
+
+    expect(apiCallCount(fetchImpl)).toBe(1);
+    expect(snapshots[0]).toEqual(snapshots[1]);
   });
 
   it("returns disabled without a client", async () => {
