@@ -102,6 +102,16 @@ describe("bot/commands/abort", () => {
     expect(mocked.interruptMock).not.toHaveBeenCalled();
   });
 
+  it("replies that the agent was not started when there is no session and no interaction", async () => {
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = { reply: replyMock } as unknown as Context;
+
+    await abortCommand(ctx as never);
+
+    expect(replyMock).toHaveBeenCalledWith(t("stop.no_active_session"));
+    expect(mocked.interruptMock).not.toHaveBeenCalled();
+  });
+
   it("cancels scheduled task setup even when there is no active session", async () => {
     taskCreationManager.start(
       "project-1",
