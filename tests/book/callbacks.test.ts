@@ -327,6 +327,103 @@ describe("book callbacks", () => {
     expect(reserveBookFlow).not.toHaveBeenCalled();
   });
 
+  describe("translate_chapter while the book is paused", () => {
+    function chapterBook(id: string, overrides: Partial<import("../../src/book/progress.js").StoredBookState> = {}): import("../../src/book/progress.js").StoredBookState {
+      return {
+        id, chatId: 100, threadId: 200, userId: 42, title: "Book", format: "txt",
+        sourcePath: "", voice: null,
+        chapters: [
+          { index: 0, title: "Chapter 1", charCount: 10, status: "done" as const },
+          { index: 1, title: "Chapter 2", charCount: 10, status: "pending" as const },
+        ],
+        nextChapterIndex: 1, awaitingContinue: true, status: "paused" as const,
+        menuMessageId: 10, postVoicingTranslationEnabled: true,
+        chapterAudioMessageIds: { 0: 555 },
+        telegramChapterAudioState: { 0: { complete: true, messageId: 555, fileId: "file-555" } },
+        updatedAt: Date.now(),
+        ...overrides,
+      };
+    }
+
+    async function pressOnChapterAudio(book: import("../../src/book/progress.js").StoredBookState, messageId = 555) {
+      saveBook(book);
+      const ctx = makeContext(`book:${book.id}:translate_chapter:0`, 42, 200, messageId, 100);
+      Object.assign(ctx.api, { sendMessage: vi.fn().mockResolvedValue({ message_id: 20 }) });
+      await handleBookCallback(ctx);
+      return ctx;
+    }
+
+    it("accepts a finished chapter of a paused book", async () => {
+      const ctx = await pressOnChapterAudio(chapterBook("b-paused-accept"));
+
+      expect(ctx.answerCallbackQuery).not.toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+      expect(reserveBookFlow).toHaveBeenCalledWith("b-paused-accept");
+    });
+
+    it("keeps the book paused and the narration position untouched by the accepted action", async () => {
+      await pressOnChapterAudio(chapterBook("b-paused-untouched"));
+
+      const stored = getBook("b-paused-untouched");
+      expect(stored?.status).toBe("paused");
+      expect(stored?.awaitingContinue).toBe(true);
+      expect(stored?.nextChapterIndex).toBe(1);
+      expect(stored?.chapters[1]?.status).toBe("pending");
+    });
+
+    it.each(["configuring", "awaiting_file"] as const)("refuses a %s book", async (status) => {
+      const ctx = await pressOnChapterAudio(chapterBook(`b-status-${status}`, { status, awaitingContinue: false }));
+
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+      expect(reserveBookFlow).not.toHaveBeenCalled();
+    });
+
+    it("still accepts a done book", async () => {
+      const ctx = await pressOnChapterAudio(chapterBook("b-done-accept", { status: "done", awaitingContinue: false }));
+
+      expect(ctx.answerCallbackQuery).not.toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+      expect(reserveBookFlow).toHaveBeenCalledWith("b-done-accept");
+    });
+
+    it("refuses a paused book whose chapter has no delivered audio", async () => {
+      const book = chapterBook("b-paused-no-audio", { chapterAudioMessageIds: {}, telegramChapterAudioState: {} });
+      saveBook(book);
+      const ctx = makeContext("book:b-paused-no-audio:translate_chapter:0", 42, 200, 10, 100);
+      Object.assign(ctx.api, { sendMessage: vi.fn().mockResolvedValue({ message_id: 20 }) });
+
+      await handleBookCallback(ctx);
+
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+      expect(reserveBookFlow).not.toHaveBeenCalled();
+    });
+
+    it("refuses a paused book whose chapter audio is marked incomplete", async () => {
+      const book = chapterBook("b-paused-incomplete", { chapterAudioMessageIds: {}, telegramChapterAudioState: { 0: { complete: false } } });
+      saveBook(book);
+      const ctx = makeContext("book:b-paused-incomplete:translate_chapter:0", 42, 200, 10, 100);
+
+      await handleBookCallback(ctx);
+
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+      expect(reserveBookFlow).not.toHaveBeenCalled();
+    });
+
+    it("refuses a paused book that already translates the whole book", async () => {
+      const ctx = await pressOnChapterAudio(chapterBook("b-paused-fulltrans", { translationEnabled: true }));
+
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+      expect(reserveBookFlow).not.toHaveBeenCalled();
+    });
+
+    it("refuses a paused book when the chapter itself is not finished", async () => {
+      const book = chapterBook("b-paused-chapter-pending", {
+        chapters: [{ index: 0, title: "Chapter 1", charCount: 10, status: "pending" as const }],
+      });
+      const ctx = await pressOnChapterAudio(book);
+
+      expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+    });
+  });
+
   it("switches the pipeline order of a narrating book for the next chapter only", async () => {
     const book: import("../../src/book/progress.js").StoredBookState = {
       id: "b-order", chatId: 100, threadId: 200, userId: 42, title: "Book", format: "txt",
