@@ -256,6 +256,19 @@ describe("bot/commands/end", () => {
     expect(ctx.api.deleteForumTopic).not.toHaveBeenCalled();
   });
 
+  it("replies that there is no active session and keeps a book topic that has none", async () => {
+    mocked.currentSession = null;
+    mocked.topicBinding = null;
+    const ctx = createContext();
+
+    await endCommand(ctx as never);
+
+    expect(ctx.reply).toHaveBeenCalledWith("end.no_active_session", { message_thread_id: 777 });
+    expect(mocked.sessionUpdateMock).not.toHaveBeenCalled();
+    expect(ctx.api.deleteForumTopic).not.toHaveBeenCalled();
+    expect(mocked.removeTopicBindingMock).not.toHaveBeenCalled();
+  });
+
   it("keeps the topic when OpenCode archive fails", async () => {
     mocked.sessionUpdateMock.mockRejectedValueOnce(new Error("server down"));
     const ctx = createContext();

@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocked = vi.hoisted(() => ({
-  runOneShotPrompt: vi.fn(),
+  generateText: vi.fn(),
+  sessionCreate: vi.fn(),
+  getClientForScope: vi.fn(),
   getStoredModel: vi.fn(),
 }));
 
-vi.mock("../../src/opencode/one-shot.js", () => ({ runOneShotPrompt: mocked.runOneShotPrompt }));
+vi.mock("../../src/server/client-scope.js", () => ({ getClientForScope: mocked.getClientForScope }));
 vi.mock("../../src/model/manager.js", () => ({ getStoredModel: mocked.getStoredModel }));
 
 import { createHash } from "node:crypto";
@@ -21,24 +23,32 @@ import {
 import { translatorProviderOf } from "../../src/book/types.js";
 
 describe("book translation", () => {
+  beforeEach(() => {
+    mocked.getClientForScope.mockResolvedValue({
+      serverId: "default",
+      client: { generate: { text: mocked.generateText }, session: { create: mocked.sessionCreate } },
+    });
+  });
   afterEach(() => vi.clearAllMocks());
 
-  it("uses the selected OpenCode model and returns translated text", async () => {
+  it("translates through generate.text with the selected model and creates no session", async () => {
     mocked.getStoredModel.mockReturnValue({ providerID: "cliproxy", modelID: "gpt-5.6" });
-    mocked.runOneShotPrompt.mockResolvedValue("Переведённый фрагмент");
+    mocked.generateText.mockResolvedValue({ text: "  Переведённый фрагмент\n" });
     const selected = currentTranslatorModel("-100:123");
 
     const translated = await translateBookChunk("Source text", selected, "-100:123");
 
     expect(translated).toBe("Переведённый фрагмент");
-    expect(mocked.runOneShotPrompt).toHaveBeenCalledWith(expect.objectContaining({
-      scopeKey: "-100:123",
-      selection: { providerID: "cliproxy", modelID: "gpt-5.6" },
-    }));
+    expect(mocked.getClientForScope).toHaveBeenCalledWith("-100:123");
+    expect(mocked.generateText).toHaveBeenCalledWith({
+      prompt: expect.stringContaining("Source text"),
+      model: { id: "gpt-5.6", providerID: "cliproxy" },
+    });
+    expect(mocked.sessionCreate).not.toHaveBeenCalled();
   });
 
   it("does not return source text when translation output is empty", async () => {
-    mocked.runOneShotPrompt.mockResolvedValue("  \n");
+    mocked.generateText.mockResolvedValue({ text: "  \n" });
 
     await expect(translateBookChunk("Source text", { providerID: "p", modelID: "m" }, "scope"))
       .rejects.toThrow("Translator returned empty text");
@@ -67,19 +77,19 @@ describe("book translation", () => {
   });
 
   it("translates each source subchunk once and reuses successful translated chunks", async () => {
-    mocked.runOneShotPrompt
-      .mockResolvedValueOnce("Первый")
-      .mockResolvedValueOnce("Второй");
+    mocked.generateText
+      .mockResolvedValueOnce({ text: "Первый" })
+      .mockResolvedValueOnce({ text: "Второй" });
     const translator = { providerID: "provider", modelID: "model" };
     const first = await translatedSubChunks(["source 1", "source 2"], translator, "scope");
     const resumed = await translatedSubChunks(["source 1", "source 2"], translator, "scope", { cached: first.translated, cacheIdentities: first.identities });
 
     expect(resumed.texts).toEqual(["Первый", "Второй"]);
-    expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(2);
+    expect(mocked.generateText).toHaveBeenCalledTimes(2);
   });
 
   it("retranslates a cached chunk when its source changes at the same index", async () => {
-    mocked.runOneShotPrompt.mockResolvedValueOnce("Перевод старого текста").mockResolvedValueOnce("Перевод нового текста");
+    mocked.generateText.mockResolvedValueOnce({ text: "Перевод старого текста" }).mockResolvedValueOnce({ text: "Перевод нового текста" });
     const translator = { providerID: "provider", modelID: "model" };
     const first = await translatedSubChunks(["old source"], translator, "scope");
 
@@ -89,11 +99,11 @@ describe("book translation", () => {
     });
 
     expect(changed.texts).toEqual(["Перевод нового текста"]);
-    expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(2);
+    expect(mocked.generateText).toHaveBeenCalledTimes(2);
   });
 
   it("retranslates cached chunks when the translator model changes", async () => {
-    mocked.runOneShotPrompt.mockResolvedValueOnce("Старая модель").mockResolvedValueOnce("Новая модель");
+    mocked.generateText.mockResolvedValueOnce({ text: "Старая модель" }).mockResolvedValueOnce({ text: "Новая модель" });
     const first = await translatedSubChunks(["source"], { providerID: "provider", modelID: "old" }, "scope");
 
     const changed = await translatedSubChunks(["source"], { providerID: "provider", modelID: "new" }, "scope", {
@@ -102,18 +112,18 @@ describe("book translation", () => {
     });
 
     expect(changed.texts).toEqual(["Новая модель"]);
-    expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(2);
+    expect(mocked.generateText).toHaveBeenCalledTimes(2);
   });
 
   it("keeps successful translated chunks when a later translation fails", async () => {
-    mocked.runOneShotPrompt.mockResolvedValueOnce("Успешно").mockRejectedValueOnce(new Error("translator unavailable"));
+    mocked.generateText.mockResolvedValueOnce({ text: "Успешно" }).mockRejectedValueOnce(new Error("translator unavailable"));
     const saved: Record<number, string> = {};
 
     await expect(translatedSubChunks(["source one", "source two"], { providerID: "p", modelID: "m" }, "scope", {
       onTranslated: (index, text) => { saved[index] = text; },
     }))
       .rejects.toThrow("translator unavailable");
-    expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(2);
+    expect(mocked.generateText).toHaveBeenCalledTimes(2);
     expect(saved).toEqual({ 0: "Успешно" });
   });
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "grammy";
 import { statusCommand } from "../../../src/bot/commands/status.js";
+import { t } from "../../../src/i18n/index.js";
 
 const mocked = vi.hoisted(() => ({
   healthMock: vi.fn(),
@@ -232,6 +233,22 @@ describe("bot/commands/status", () => {
 
     expect(replyMock).toHaveBeenCalledTimes(1);
     expect(replyMock.mock.calls[0]?.[1]).toMatchObject({ message_thread_id: 55 });
+  });
+
+  it("reports no selected session in a topic without one", async () => {
+    mocked.getCurrentSessionMock.mockReturnValue(null);
+    const replyMock = vi.fn().mockResolvedValue(undefined);
+    const ctx = {
+      chat: { id: -100, type: "supergroup" },
+      message: { text: "/status", message_thread_id: 55 },
+      api: {},
+      reply: replyMock,
+    } as unknown as Context;
+
+    await statusCommand(ctx as never);
+
+    expect(replyMock).toHaveBeenCalledTimes(1);
+    expect(replyMock.mock.calls[0]?.[0]).toContain(t("status.session_not_selected"));
   });
 
   it("shows DM global overview via direct reply", async () => {
