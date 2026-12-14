@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { config } from "../config.js";
 import { getStoredModel } from "../model/manager.js";
-import { runOneShotPrompt } from "../opencode/one-shot.js";
+import { getClientForScope } from "../server/client-scope.js";
 import type { BookTranslatorModel } from "./types.js";
 
 export const BOOK_TRANSLATION_LANGUAGE = "ru" as const;
@@ -16,17 +15,13 @@ export async function translateBookChunk(
   translator: BookTranslatorModel,
   scopeKey: string,
 ): Promise<string> {
-  const output = await runOneShotPrompt({
-    scopeKey,
-    directory: config.transcribe.directory,
-    title: "Book translation",
+  const { client } = await getClientForScope(scopeKey);
+  // generate.text is an experimental endpoint (POST /api/experimental/generate); it creates no session.
+  const { text } = await client.generate.text({
     prompt: `Translate the following book text into Russian. Preserve meaning and structure. Return only the translated text.\n\n${sourceText}`,
-    selection: {
-      providerID: translator.providerID,
-      modelID: translator.modelID,
-    },
+    model: { id: translator.modelID, providerID: translator.providerID },
   });
-  const translated = output.trim();
+  const translated = text.trim();
   if (!translated) throw new Error("Translator returned empty text");
   return translated;
 }
