@@ -889,6 +889,28 @@ describe("bot/handlers/prompt", () => {
     );
   });
 
+  it("refuses Codex-only dispatch when no configured Codex model is available", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      directory: "/project",
+      agent: "build",
+      model: { providerID: "anthropic", id: "claude-current" },
+    });
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "anthropic", modelID: "claude-current" });
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+    expect(mocked.switchModelMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ model: expect.objectContaining({ providerID: "openai" }) }),
+    );
+  });
+
   it("drops queued prompts for a specific session route", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });
