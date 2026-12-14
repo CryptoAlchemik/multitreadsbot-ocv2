@@ -870,17 +870,23 @@ describe("bot/handlers/prompt", () => {
   it("rejects explicit non-Codex selection in Codex-only admission before prompt dispatch", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.sessionActiveMock.mockResolvedValueOnce({});
-    const beforeDispatch = vi.fn(async () => {
-      throw new Error("Codex-only mode requires a Codex selection");
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "anthropic", modelID: "claude-explicit" });
+    mocked.sessionGetMock.mockResolvedValue({
+      id: "session-1",
+      directory: "/project",
+      agent: "build",
+      model: { providerID: "anthropic", id: "claude-explicit" },
     });
     const ctx = createContext();
     const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
 
-    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() }, [], { beforeDispatch });
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
     await flushBackgroundTasks();
 
-    expect(beforeDispatch).toHaveBeenCalledTimes(1);
     expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+    expect(mocked.switchModelMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ model: { providerID: "anthropic", id: "claude-explicit" } }),
+    );
   });
 
   it("drops queued prompts for a specific session route", async () => {
