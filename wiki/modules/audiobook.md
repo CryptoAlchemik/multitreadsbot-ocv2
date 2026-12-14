@@ -3,7 +3,7 @@ title: Модуль создания аудиокниг (/whisper_book)
 type: module
 tags: [audiobook, whisper_book, tts, gemini, epub, fb2, pdf, audio-merge]
 updated: 2026-12-14
-sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts, src/runtime/google-translate-config.ts, src/book/running-lines.ts, src/book/figure-blocks.ts, src/book/parse/pdf.ts]
+sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts, src/runtime/google-translate-config.ts, src/book/running-lines.ts, src/book/figure-blocks.ts, src/book/parse/pdf.ts, src/book/parse/pdf-lines.ts]
 ---
 
 # Модуль создания аудиокниг (/whisper_book)
@@ -174,7 +174,7 @@ flowchart TD
 - Результат на тех же файлах: 063cbff0 — удалено 467 строк из 12 643 (3.7%); 39d25e60 — 48 из 2 706 (1.8%); d02865cc — 57 из 2 478 (2.3%). У BCG остаются «номера» внутри таблиц и графиков (106 штук в середине страницы), потому что они не краевые.
 - Ограничение: номер, слитый с текстом в одну строку («4 Не тысячу лет живем»), распознаётся через повтор нормализованной формы, а не как голый номер. Повторяющийся колонтитул на менее чем 15% страниц останется в тексте.
 
-## 9. Таблицы, графики и подписи в PDF (`src/book/figure-blocks.ts`)
+## 9. Таблицы, графики, подписи и теги в PDF (`src/book/figure-blocks.ts`, `src/book/parse/pdf-lines.ts`)
 
 - Только PDF; применяется в `parsePdf` после правила колонтитулов и до разбиения на главы, поэтому вырезанное не попадает ни в озвучку, ни в перевод. Книги без таких строк не меняются.
 - Правило `removeFigureBlocks(pages)`: (а) строка, которая **начинается** с маркера подписи («Таблица N», «Рис. N», «Рисунок N», «Figure N», «Table N», «Fig. N», без учёта регистра), удаляется; (б) блок из не менее чем `TABLE_BLOCK_MIN_LINES` подряд идущих строк одной страницы, где доля числовых токенов (числа, проценты, годы, валюта) не ниже `TABLE_LINE_NUMERIC_SHARE`, удаляется. Одиночная числовая строка в тексте не удаляется. Блоки не склеиваются между страницами.
@@ -188,6 +188,9 @@ flowchart TD
 
 - **Записи о блоках.** Для каждой вырезанной подписи (вместе с числовым блоком сразу после неё) и каждого блока без подписи `parsePdf` собирает запись `FigureBlock` (`src/book/types.ts`): `id` вида `f<страница>-<номер на странице>` (например `f6-1`, не длиннее 16 байт, укладывается в `callback_data` Telegram в 64 байта), `page` (с 1), `kind` (`table` для «Таблица/Table», иначе `figure`), `caption` (строка подписи или пусто), `text` (до `FIGURE_BLOCK_TEXT_MAX_CHARS`), `nearbyText` (абзац до и абзац после блока на той же странице, каждый до `FIGURE_BLOCK_NEARBY_MAX_CHARS`, через пустую строку). Записи возвращаются в `ParsedBook.figureBlocks` (не задано, если ничего не найдено); текст озвучки от них не зависит. Нигде не сохраняются и пока никем не используются: кнопка «озвучить график/таблицу» и обращение к модели не реализованы.
 - Записей на реальных книгах: 063cbff0 — 0; 39d25e60 (BCG) — 25 (все `figure`, подписей по маркеру нет); d02865cc — 0. Длина `text`: среднее 36, максимум 98; сторона `nearbyText`: среднее 498, p90 1912, максимум 2103. Лимиты 2000/2000 — `pending-user` T9–T10.
+
+- **Теги PDF (первое правило).** `parsePdf` запрашивает `getTextContent({ includeMarkedContent: true })`, `pageLinesFromItems` (`src/book/parse/pdf-lines.ts`) отбрасывает текст внутри маркированного содержимого `Artifact` (колонтитулы и номера страниц размеченного PDF), а эвристика выше остаётся запасным правилом для неразмеченных PDF и для того, что в разметку не попало. Версия pdfjs 5.4.394 отдаёт только имя тега (`Artifact`), но не его `/Type` (`Pagination`, `Layout`) и не `/Subtype` (`Header`, `Footer`), поэтому отбрасывается любой `Artifact`. Числа не вводятся.
+- Размечены (`/MarkInfo`, `/StructTreeRoot`, `Artifact`) 1 книга из 3 реальных PDF: 063cbff0 (784 текстовых элемента в `Artifact`, из них 196 пустых, 14 различных текстов, все колонтитулы, номера или заголовки раздела, самый длинный элемент 30 символов; 392 страницы из 395). 39d25e60 (BCG) и d02865cc (OceanofPDF) без разметки (нет `/MarkInfo` и `/StructTreeRoot`, `Artifact` нет), для них работает только эвристика. На 063cbff0 теги убирают ещё 2845 символов текста (631 913 против 634 758) сверх эвристики, включая заголовки разделов («Введение», «Об авторе», «Содержание»), которые эвристика пропускала.
 
 - Ограничение: график, подписи осей которого содержат слова, и таблица со словесными ячейками этим правилом не распознаются; подпись «EXHIBIT N» не входит в согласованный список маркеров.
 
