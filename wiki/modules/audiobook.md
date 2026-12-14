@@ -2,8 +2,8 @@
 title: Модуль создания аудиокниг (/whisper_book)
 type: module
 tags: [audiobook, whisper_book, tts, gemini, epub, fb2, pdf, audio-merge]
-updated: 2026-12-13
-sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts]
+updated: 2026-12-14
+sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts, src/runtime/google-translate-config.ts]
 ---
 
 # Модуль создания аудиокниг (/whisper_book)
@@ -150,7 +150,9 @@ flowchart TD
 
 - В стартовом меню книги (экран настройки) кнопка «Переводчик: Модель / Google» (`book:<id>:trprov`) переключает провайдер перевода. Выбор хранится в `StoredBookState.translatorProvider` (`"google" | "model"`).
 - Провайдер «Модель» — прежнее поведение: кнопка «Выбрать модель…» (`trpick`) открывает второй экран со списком моделей (не больше 15, `TRANSLATOR_MODEL_CHOICE_LIMIT`) и кнопкой «Назад» (`trback`). На главном экране список моделей больше не показывается. Провайдер «Google» скрывает кнопку выбора модели.
-- **Google использует неофициальный веб-эндпоинт** `https://translate.googleapis.com/translate_a/single` (`client=gtx`, без API-ключа и без биллинга; `src/book/translate-google.ts`). Он не документирован, **SLA нет**, он может перестать работать или быть заблокирован в любой момент. Риск принят оператором 2026-12-13 и записан в комментарии кода. Тихого перехода на модель при сбое нет: ошибка уходит в обычный механизм повтора книги.
+- **Режимы Google (конфиг `GOOGLE_TRANSLATE_MODE`: `free` | `key`, по умолчанию `free`)**; подпись кнопки показывает режим: «Google (бесплатно)» или «Google (ключ)» (во всех шести локалях).
+  - `free` — **неофициальный веб-эндпоинт** `https://translate.googleapis.com/translate_a/single` (`client=gtx`, без API-ключа и без биллинга; `src/book/translate-google.ts`). Он не документирован, **SLA нет**, он может перестать работать или быть заблокирован в любой момент. Измерено: с этого сервера 2026-12-13 живой запрос вернул **HTTP 429**. Риск принят оператором 2026-12-13. Тихого перехода на модель при сбое нет: ошибка уходит в обычный механизм повтора книги.
+  - `key` — официальный Cloud Translation v2: `POST https://translation.googleapis.com/language/translate/v2`, JSON `{q, target: "ru", format: "text"}`, ключ `GOOGLE_TRANSLATE_API_KEY` в заголовке `X-goog-api-key` (не в URL; источники: [translate](https://cloud.google.com/translate/docs/reference/rest/v2/translate), [api-keys-use](https://cloud.google.com/docs/authentication/api-keys-use)). Ответ читается из `data.translations[].translatedText`. Без непустого ключа бот **не стартует** (ошибка валидации конфига). Ключ не попадает в URL, логи, тексты ошибок и Telegram; ошибки 401/403 имеют вид `auth`, 429 и прочие — `http`. Живой вызов режима `key` не выполнялся (ключа на сервере нет).
 - **По умолчанию для новых книг — «Модель»**: отсутствие `translatorProvider` означает «Модель», поэтому старые книги работают без изменений и миграции данных не требуют.
 - Смена провайдера запрещена после начала перевода или озвучивания (та же защита, что и у выбора модели). Кэш перевода учитывает провайдера: результат Google не используется для модели и наоборот; идентичность кэша «Модель» не изменилась.
 - Озвучивание (Gemini TTS) не затронуто. Таймаут запроса к Google и число повторов зарегистрированы в [[modules/numeric-limits]] как `pending-user` («undocumented endpoint»).

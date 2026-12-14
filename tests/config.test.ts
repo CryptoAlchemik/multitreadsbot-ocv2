@@ -462,4 +462,33 @@ describe("config boolean env parsing", () => {
       expect(config.pdf.fallbackModel).toBeNull();
     },
   );
+  describe("Google translator mode", () => {
+    it("defaults to free mode without a key", async () => {
+      vi.stubEnv("GOOGLE_TRANSLATE_MODE", "");
+      vi.stubEnv("GOOGLE_TRANSLATE_API_KEY", "");
+
+      const config = await loadConfig();
+
+      expect(config.translator.googleMode).toBe("free");
+      expect(config.translator.googleApiKey).toBe("");
+    });
+
+    it("loads key mode when the API key is set", async () => {
+      vi.stubEnv("GOOGLE_TRANSLATE_MODE", " KEY ");
+      vi.stubEnv("GOOGLE_TRANSLATE_API_KEY", "test-google-key");
+
+      const config = await loadConfig();
+
+      expect(config.translator.googleMode).toBe("key");
+      expect(config.translator.googleApiKey).toBe("test-google-key");
+    });
+
+    it("falls back to free mode for an unknown mode value", async () => {
+      vi.stubEnv("GOOGLE_TRANSLATE_MODE", "paid");
+
+      const config = await loadConfig();
+
+      expect(config.translator.googleMode).toBe("free");
+    });
+  });
 });
