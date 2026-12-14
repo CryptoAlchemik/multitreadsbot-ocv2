@@ -18,11 +18,6 @@ import {
 import { t } from "../../../src/i18n/index.js";
 import { assistantRunState } from "../../../src/bot/assistant-run-state.js";
 
-vi.mock("../../../src/i18n/index.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/i18n/index.js")>();
-  return { ...actual };
-});
-
 const mocked = vi.hoisted(() => ({
   getCurrentProjectMock: vi.fn(),
   setCurrentProjectMock: vi.fn(),
@@ -209,6 +204,11 @@ vi.mock("../../../src/config.js", async (importOriginal) => {
       },
     },
   };
+});
+
+vi.mock("../../../src/i18n/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/i18n/index.js")>();
+  return { ...actual };
 });
 
 vi.mock("../../../src/opencode/models.js", () => ({
