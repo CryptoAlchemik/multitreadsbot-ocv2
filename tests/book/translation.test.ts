@@ -130,7 +130,7 @@ describe("book translation", () => {
   describe("translator provider", () => {
     afterEach(() => vi.unstubAllGlobals());
 
-    it("google provider never calls runOneShotPrompt and uses the web endpoint", async () => {
+    it("google provider never calls generate.text and uses the web endpoint", async () => {
       const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([[["Привет", "Hello"]], null, "en"]), { status: 200 }));
       vi.stubGlobal("fetch", fetchMock);
 
@@ -138,17 +138,17 @@ describe("book translation", () => {
 
       expect(translated).toBe("Привет");
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(mocked.runOneShotPrompt).not.toHaveBeenCalled();
+      expect(mocked.generateText).not.toHaveBeenCalled();
     });
 
     it("an absent provider keeps the old model call and never touches fetch", async () => {
       const fetchMock = vi.fn();
       vi.stubGlobal("fetch", fetchMock);
-      mocked.runOneShotPrompt.mockResolvedValue("Модель");
+      mocked.generateText.mockResolvedValue({ text: "Модель" });
 
       expect(await translateBookChunk("Hello", { providerID: "p", modelID: "m" }, "scope")).toBe("Модель");
       expect(await translateBookChunk("Hello", { providerID: "p", modelID: "m" }, "scope", "model")).toBe("Модель");
-      expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(2);
+      expect(mocked.generateText).toHaveBeenCalledTimes(2);
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -169,7 +169,7 @@ describe("book translation", () => {
     });
 
     it("does not reuse chunks cached by the model for a google run", async () => {
-      mocked.runOneShotPrompt.mockResolvedValueOnce("Модельный перевод");
+      mocked.generateText.mockResolvedValueOnce({ text: "Модельный перевод" });
       const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([[["Гугл перевод", "x"]], null, "en"]), { status: 200 }));
       vi.stubGlobal("fetch", fetchMock);
       const translator = { providerID: "p", modelID: "m" };
@@ -182,7 +182,7 @@ describe("book translation", () => {
       });
 
       expect(second.texts).toEqual(["Гугл перевод"]);
-      expect(mocked.runOneShotPrompt).toHaveBeenCalledTimes(1);
+      expect(mocked.generateText).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
