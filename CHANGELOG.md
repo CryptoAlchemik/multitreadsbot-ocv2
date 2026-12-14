@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.73.0] - 2026-12-14
 
+Commits: `9804cd5`, `2314c5f`, `3c0a50c`, `f5362e6`, `3a5d9b4`, `863bd85`, `0d38292`, `d174320`, `319c6f6`, `b1624f0`, `b6fb956`, `599fd4c`, `b9febb8`, `c3cfc54`, `59383ca`, `fb94e2e`, `ccd0724`, `f3591df`
+
 ### Added
 
 - Google translator with free and key modes; chart and table explanations as a separate artifact group with chapter and page; running header removal for PDF books; translation of finished chapters in paused books; clickable book titles in /allwhisper_book
