@@ -27,6 +27,7 @@ import { BookMergeError, mergeDeliveredBookAudio } from "./telegram-audio-merge.
 import { validateTelegramAudioRecords } from "./telegram-audio-records.js";
 import { fullChapterOggPath, isValidOggAudio } from "./chapter-audio.js";
 import { sendFinalAlbumGroup } from "./chapter-send.js";
+import { deliverArtifactGroup } from "./artifact-delivery.js";
 
 export { formatDuration };
 
@@ -143,6 +144,7 @@ export async function publishBookAlbums(
     saveBook(book);
   }
 
+  await deliverArtifactGroup(api, book, controller.signal);
   await completeBook(api, book);
 }
 
