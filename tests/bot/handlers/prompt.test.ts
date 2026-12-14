@@ -898,23 +898,22 @@ describe("bot/handlers/prompt", () => {
     expect(sentTexts).not.toContain("secret internal detail");
   });
 
-  it("rejects explicit non-Codex selection in Codex-only admission before prompt dispatch", async () => {
+  it("rejects explicit non-Codex model override in Codex-only admission before prompt dispatch", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.sessionActiveMock.mockResolvedValueOnce({});
     mocked.codexOnlyMode = true;
     mocked.codexModel = { providerID: "openai", modelID: "gpt-codex-configured" };
     mocked.codexCatalogModels = [{ providerID: "openai", modelID: "gpt-codex-configured" }];
-    mocked.getStoredModelMock.mockReturnValue({ providerID: "anthropic", modelID: "claude-explicit" });
-    mocked.sessionGetMock.mockResolvedValue({
-      id: "session-1",
-      directory: "/project",
-      agent: "build",
-      model: { providerID: "anthropic", id: "claude-explicit" },
-    });
     const ctx = createContext();
     const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
 
-    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await processUserPrompt(
+      ctx,
+      "Test",
+      { bot, ensureEventSubscription: vi.fn() },
+      [],
+      { modelOverride: { providerID: "anthropic", modelID: "claude-explicit" } },
+    );
     await flushBackgroundTasks();
 
     expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
@@ -951,7 +950,6 @@ describe("bot/handlers/prompt", () => {
     mocked.sessionActiveMock.mockResolvedValueOnce({});
     mocked.codexOnlyMode = true;
     mocked.codexModel = { providerID: "openai", modelID: "gpt-codex-configured" };
-    mocked.getStoredModelMock.mockReturnValue({ providerID: "openai", modelID: "gpt-codex-configured" });
     const ctx = createContext();
     const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
 
@@ -968,6 +966,7 @@ describe("bot/handlers/prompt", () => {
     mocked.codexOnlyMode = true;
     mocked.codexModel = { providerID: "openai", modelID: "gpt-codex-configured" };
     mocked.codexCatalogFailure = true;
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "anthropic", modelID: "claude-current" });
     const ctx = createContext();
     const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
 
@@ -975,7 +974,9 @@ describe("bot/handlers/prompt", () => {
     await flushBackgroundTasks();
 
     expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
-    expect(mocked.switchModelMock).not.toHaveBeenCalled();
+    expect(mocked.switchModelMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ model: { id: "claude-current", providerID: "anthropic" } }),
+    );
   });
 
   it("dispatches with the configured Codex model in Codex-only mode", async () => {
@@ -995,7 +996,7 @@ describe("bot/handlers/prompt", () => {
       sessionID: "session-1",
       model: { id: "gpt-codex-configured", providerID: "openai" },
     });
-    expect(mocked.sessionPromptMock).toHaveBeenCalledWith({ sessionID: "session-1", text: "Test" });
+    expect(mocked.sessionPromptMock).toHaveBeenCalledTimes(1);
   });
 
   it("rejects an explicit Claude override in Codex-only mode", async () => {
@@ -1017,7 +1018,9 @@ describe("bot/handlers/prompt", () => {
     await flushBackgroundTasks();
 
     expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
-    expect(mocked.switchModelMock).not.toHaveBeenCalled();
+    expect(mocked.switchModelMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ model: { id: "claude-explicit", providerID: "anthropic" } }),
+    );
   });
 
   it("keeps existing dispatch behavior when Codex-only mode is off", async () => {

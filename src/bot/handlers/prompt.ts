@@ -111,6 +111,7 @@ interface QueuedPromptRequest {
   actorId?: number;
   responseMode: PromptResponseMode;
   promptOptions: PromptRequestOptions;
+  explicitModelOverride?: { providerID: string; modelID: string };
   promptErrorLogContext: PromptErrorLogContext;
   notifyOnQueue: boolean;
   scopeKey?: string;
@@ -431,9 +432,9 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
           throw new BeforeDispatchError("Codex-only mode requires an available configured Codex model");
         }
         if (
-          request.promptOptions.model &&
-          (request.promptOptions.model.providerID !== codexModel.providerID ||
-            request.promptOptions.model.modelID !== codexModel.modelID)
+          request.explicitModelOverride &&
+          (request.explicitModelOverride.providerID !== codexModel.providerID ||
+            request.explicitModelOverride.modelID !== codexModel.modelID)
         ) {
           throw new BeforeDispatchError("Codex-only mode rejects explicit non-Codex model selections");
         }
@@ -1096,6 +1097,7 @@ export async function processUserPrompt(
       actorId: ctx.from?.id,
       responseMode,
       promptOptions: request.promptOptions,
+      explicitModelOverride: options.modelOverride,
       promptErrorLogContext: request.promptErrorLogContext,
       notifyOnQueue: true,
       scopeKey,
