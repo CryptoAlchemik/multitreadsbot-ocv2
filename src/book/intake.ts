@@ -14,6 +14,7 @@ import { detectBookFormat, parseBook } from "./parse/index.js";
 import { formatToc, splitTocForMessages } from "./toc.js";
 import type { ParsedBook } from "./types.js";
 import { sendBookMenu } from "./menu.js";
+import { buildArtifacts, writeArtifacts } from "./artifacts.js";
 import { sanitizeSourceFileName, titleFromFileName } from "./text-utils.js";
 import { buildTopicName } from "./topic-name.js";
 import { formatBookError } from "./error-format.js";
@@ -90,6 +91,7 @@ async function processBookUpload(
     await ctx.api.deleteMessage(book.chatId, statusMsg.message_id).catch(() => {});
 
     await storeParsedBook(book, safeName, buffer, parsed.chapters);
+    if (parsed.figureBlocks?.length) await writeArtifacts(getBookDataDir(book.id), buildArtifacts(parsed.figureBlocks, parsed.chapters));
 
     await rename(buildTopicName(parsed.title, parsed.author));
     await sendTableOfContents(ctx, book, parsed);

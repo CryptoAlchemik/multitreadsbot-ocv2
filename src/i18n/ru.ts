@@ -1063,6 +1063,13 @@ export const ru: I18nDictionary = {
   "book.status.completion_checkpoint_unpersisted": "🚨 Альбом и/или уведомление могли уже отправиться, но состояние завершения сохранить не удалось. Безопасно повторить пока нельзя. Сначала восстановите хранилище; аудиофайлы сохранены.",
   "book.status.skip_unavailable": "Нельзя пропускать главы во время публикации полного аудиоальбома.",
   "book.album_caption": "📚 {title} — аудиоальбом {part}",
+  "book.artifact.group_title": "📊 {title}: пояснения к графикам и таблицам ({count})",
+  "book.artifact.label": "Глава {chapter}, стр. {page} — {kind}",
+  "book.artifact.label_page": "Стр. {page} — {kind}",
+  "book.artifact.kind.figure": "рисунок",
+  "book.artifact.kind.chart": "график",
+  "book.artifact.kind.table": "таблица",
+  "book.artifact.text_only": "(пояснение по тексту, без изображения)",
   "book.status.stopped": "⏹ Озвучивание книги остановлено.",
   "book.status.failed": "🔴 Ошибка озвучивания главы {current} «{title}»: {error}",
   "book.status.restarted":

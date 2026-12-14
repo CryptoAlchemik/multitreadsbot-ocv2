@@ -55,6 +55,17 @@ async function flattenOutline(doc: PdfDocument, nodes: OutlineNode[]): Promise<{
   return result;
 }
 
+/** The chapter holding the most kept lines of the page, so a footer repeated across chapters cannot decide; null when none matches. */
+function chapterOfPage(pageLines: readonly string[], chapters: readonly BookChapter[]): number | null {
+  const lines = pageLines.map(cleanBookText).filter(Boolean);
+  let best: { index: number; hits: number } | null = null;
+  for (const chapter of chapters) {
+    const hits = lines.filter((line) => chapter.text.includes(line)).length;
+    if (hits > 0 && hits > (best?.hits ?? 0)) best = { index: chapter.index, hits };
+  }
+  return best?.index ?? null;
+}
+
 export async function parsePdf(buffer: Buffer, fileName: string): Promise<ParsedBook> {
   let doc: PdfDocument;
   try {
@@ -143,6 +154,8 @@ export async function parsePdf(buffer: Buffer, fileName: string): Promise<Parsed
     author,
     chapters,
     hasToc,
-    ...(figures.records.length > 0 ? { figureBlocks: figures.records } : {}),
+    ...(figures.records.length > 0
+      ? { figureBlocks: figures.records.map((record) => ({ ...record, chapterIndex: chapterOfPage(figures.pages[record.page - 1] ?? [], chapters) })) }
+      : {}),
   };
 }

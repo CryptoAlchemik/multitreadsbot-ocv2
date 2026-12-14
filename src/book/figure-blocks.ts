@@ -14,10 +14,17 @@ export const TABLE_BLOCK_MIN_LINES = 4;
 export const TABLE_LINE_NUMERIC_SHARE = 0.7;
 
 const CAPTION = /^\s*(?:таблица|рис\.|рисунок|figure|table|fig\.)\s*\d+/iu;
+/** «EXHIBIT 1», «График 3. Динамика», «Chart 4: Prices»: the marker and number end the line or are followed by punctuation, so «Exhibit 3 shows …» in body text stays. */
+const CHART_CAPTION = /^\s*(?:exhibit|график|диаграмма|chart|graph)\s*\d+\s*(?:[.:—–-].*)?$/iu;
 const NUMERIC_TOKEN = /^[\p{Sc}(+\-–—±]?\d[\d.,:/%)\p{Sc}\-–—]*$/u;
 
 function isCaptionLine(line: string): boolean {
-  return CAPTION.test(line);
+  return CAPTION.test(line) || CHART_CAPTION.test(line);
+}
+
+function captionKind(caption: string): FigureBlock["kind"] {
+  if (TABLE_CAPTION.test(caption)) return "table";
+  return CHART_CAPTION.test(caption) ? "chart" : "figure";
 }
 
 function isNumericLine(line: string): boolean {
@@ -88,7 +95,7 @@ function pageRecords(page: readonly string[], dropped: readonly boolean[], table
     records.push({
       id: `f${pageNumber}-${records.length + 1}`,
       page: pageNumber,
-      kind: TABLE_CAPTION.test(caption) ? "table" : "figure",
+      kind: captionKind(caption),
       caption,
       text: page.slice(blockStart, index).join("\n").slice(0, FIGURE_BLOCK_TEXT_MAX_CHARS),
       nearbyText: [
@@ -102,7 +109,7 @@ function pageRecords(page: readonly string[], dropped: readonly boolean[], table
 
 /**
  * Drops a line that starts with a caption marker («Таблица N», «Рис. N», «Рисунок N», «Figure N», «Table N»,
- * «Fig. N») and every run of at least TABLE_BLOCK_MIN_LINES consecutive numeric lines on one page.
+ * «Fig. N»), a chart caption line («EXHIBIT N», «График N», «Диаграмма N», «Chart N», «Graph N») and every run of at least TABLE_BLOCK_MIN_LINES consecutive numeric lines on one page.
  * Each caption, with the numeric block right after it, and each caption-less block also becomes a record.
  */
 export function removeFigureBlocks(pages: readonly (readonly string[])[]): FigureBlocksResult {
