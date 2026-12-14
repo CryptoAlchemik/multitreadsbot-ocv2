@@ -86,6 +86,61 @@ describe("/all<whisper_book> all-topics book listing", () => {
     expect(text.split("\n").filter((line) => line.includes("Beta Book"))).toHaveLength(1);
   });
 
+  it("renders each title as an HTML link to its forum topic and sends the list with parse_mode HTML", async () => {
+    saveBook(makeBook("alpha001", 10, "Alpha Book", [], "running"));
+    saveBook({ ...makeBook("beta0002", 20, "Beta Book", [], "done"), chatId: -1003342910268 });
+
+    const ctx = createGeneralCtx();
+    await handleAllBooksCommand(ctx);
+
+    const text = replyText(ctx);
+    expect(text).toContain('<a href="https://t.me/c/1/10">Alpha Book</a>');
+    expect(text).toContain('<a href="https://t.me/c/3342910268/20">Beta Book</a>');
+    expect(vi.mocked(ctx.reply).mock.calls[0]?.[1]).toMatchObject({ parse_mode: "HTML" });
+  });
+
+  it("escapes HTML special characters in titles so the message stays valid", async () => {
+    saveBook(makeBook("alpha001", 10, "A_b *c* [d] <e> & f", [], "running"));
+
+    const ctx = createGeneralCtx();
+    await handleAllBooksCommand(ctx);
+
+    expect(replyText(ctx)).toContain(
+      '<a href="https://t.me/c/1/10">A_b *c* [d] &lt;e&gt; &amp; f</a>',
+    );
+  });
+
+  it("keeps the escaped plain title without a link when the chat is not a -100 supergroup", async () => {
+    saveBook({ ...makeBook("alpha001", 10, "Plain <Book>", [], "running"), chatId: -12345 });
+
+    const ctx = createGeneralCtx();
+    await handleAllBooksCommand(ctx);
+
+    const text = replyText(ctx);
+    expect(text).toContain("Plain &lt;Book&gt;");
+    expect(text).not.toContain("<a ");
+  });
+
+  it("splits a long list into messages within the Telegram limit without breaking links", async () => {
+    for (let i = 1; i <= 120; i += 1) {
+      saveBook(makeBook(`book${String(i).padStart(4, "0")}`, i + 1, `Long title number ${i} ${"x".repeat(60)}`, [], "running"));
+    }
+
+    const ctx = createGeneralCtx();
+    await handleAllBooksCommand(ctx);
+
+    const parts = vi.mocked(ctx.reply).mock.calls.map((call) => String(call[0]));
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(part.length).toBeLessThanOrEqual(4096);
+      expect(part.split("<a ").length).toBe(part.split("</a>").length);
+    }
+    expect(parts.join("\n")).toContain('<a href="https://t.me/c/1/121">');
+    for (const call of vi.mocked(ctx.reply).mock.calls) {
+      expect(call[1]).toMatchObject({ parse_mode: "HTML" });
+    }
+  });
+
   it("answers with the empty-state text when no book topic exists", async () => {
     const ctx = createGeneralCtx();
     await handleAllBooksCommand(ctx);
