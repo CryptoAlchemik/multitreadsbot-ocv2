@@ -3,6 +3,7 @@ import type { ParsedBook, BookChapter } from "../types.js";
 import { cleanBookText, splitIntoLogicalChunks } from "../chunk.js";
 import { BookParseError } from "./txt.js";
 import { removeRunningLines } from "../running-lines.js";
+import { removeFigureBlocks } from "../figure-blocks.js";
 
 interface OutlineNode {
   title: string;
@@ -94,7 +95,8 @@ export async function parsePdf(buffer: Buffer, fileName: string): Promise<Parsed
     }
   }
   // PDF only: running headers, footers and page numbers must reach neither the narration nor the translation.
-  const pageTexts = removeRunningLines(pageLines).pages.map((lines) => lines.join(" "));
+  // Tables, charts and their captions are not narrated either.
+  const pageTexts = removeFigureBlocks(removeRunningLines(pageLines).pages).pages.map((lines) => lines.join(" "));
 
   const outlineNodes = (await doc.getOutline().catch(() => null)) as OutlineNode[] | null;
   let resolvedOutline: { title: string; pageIndex: number }[] = [];
