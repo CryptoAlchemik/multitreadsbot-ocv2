@@ -2,6 +2,7 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { ParsedBook, BookChapter } from "../types.js";
 import { cleanBookText, splitIntoLogicalChunks } from "../chunk.js";
 import { BookParseError } from "./txt.js";
+import { removeRunningLines } from "../running-lines.js";
 
 interface OutlineNode {
   title: string;
@@ -13,7 +14,7 @@ interface PdfDocument {
   numPages: number;
   getMetadata(): Promise<{ info?: Record<string, unknown> } | null>;
   getPage(pageNumber: number): Promise<{
-    getTextContent(): Promise<{ items: Array<{ str?: string }> }>;
+    getTextContent(): Promise<{ items: Array<{ str?: string; hasEOL?: boolean }> }>;
   }>;
   getOutline(): Promise<OutlineNode[] | null>;
   getDestination(dest: string): Promise<unknown[] | null>;
@@ -72,19 +73,28 @@ export async function parsePdf(buffer: Buffer, fileName: string): Promise<Parsed
   const title = rawTitle || fileName.replace(/\.[^/.]+$/, "").trim() || "Untitled";
   const author = typeof info?.Author === "string" && info.Author.trim() ? info.Author.trim() : undefined;
 
-  const pageTexts: string[] = [];
+  const pageLines: string[][] = [];
   for (let i = 1; i <= doc.numPages; i++) {
     try {
       const page = await doc.getPage(i);
       const content = await page.getTextContent();
-      const pageStr = content.items
-        .map((it) => (typeof it.str === "string" ? it.str : ""))
-        .join(" ");
-      pageTexts.push(cleanBookText(pageStr));
+      const lines: string[] = [];
+      let current = "";
+      for (const item of content.items) {
+        if (typeof item.str === "string") current += current ? ` ${item.str}` : item.str;
+        if (item.hasEOL) {
+          lines.push(current);
+          current = "";
+        }
+      }
+      lines.push(current);
+      pageLines.push(lines.map((line) => cleanBookText(line)).filter(Boolean));
     } catch {
-      pageTexts.push("");
+      pageLines.push([]);
     }
   }
+  // PDF only: running headers, footers and page numbers must reach neither the narration nor the translation.
+  const pageTexts = removeRunningLines(pageLines).pages.map((lines) => lines.join(" "));
 
   const outlineNodes = (await doc.getOutline().catch(() => null)) as OutlineNode[] | null;
   let resolvedOutline: { title: string; pageIndex: number }[] = [];

@@ -3,7 +3,7 @@ title: Модуль создания аудиокниг (/whisper_book)
 type: module
 tags: [audiobook, whisper_book, tts, gemini, epub, fb2, pdf, audio-merge]
 updated: 2026-12-14
-sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts, src/runtime/google-translate-config.ts]
+sources: [src/bot/commands/whisper-book.ts, src/book/flow.ts, src/book/parse/index.ts, src/book/chunk.ts, src/book/synthesize.ts, src/book/chapter-delivery.ts, src/book/telegram-audio-merge.ts, src/book/key-pool.ts, src/book/key-cooldown-store.ts, src/book/translate-google.ts, src/book/translation.ts, src/book/menu.ts, src/runtime/google-translate-config.ts, src/book/running-lines.ts, src/book/parse/pdf.ts]
 ---
 
 # Модуль создания аудиокниг (/whisper_book)
@@ -156,6 +156,23 @@ flowchart TD
 - **По умолчанию для новых книг — «Модель»**: отсутствие `translatorProvider` означает «Модель», поэтому старые книги работают без изменений и миграции данных не требуют.
 - Смена провайдера запрещена после начала перевода или озвучивания (та же защита, что и у выбора модели). Кэш перевода учитывает провайдера: результат Google не используется для модели и наоборот; идентичность кэша «Модель» не изменилась.
 - Озвучивание (Gemini TTS) не затронуто. Таймаут запроса к Google и число повторов зарегистрированы в [[modules/numeric-limits]] как `pending-user` («undocumented endpoint»).
+
+## 8. Колонтитулы в PDF (`src/book/running-lines.ts`)
+
+- Только PDF. EPUB, FB2, TXT и Markdown не затрагиваются: у них нет страниц. Правило применяется в `parsePdf` (`src/book/parse/pdf.ts`) до разбиения на главы и подчанки, поэтому колонтитулы не попадают ни в озвучку, ни в перевод (`chapters/*.txt` пишутся уже очищенными).
+- Границы страниц сохранялись и раньше: `parsePdf` читает текст постранично (`getPage(i).getTextContent()`, `pageTexts[i]`). Изменение минимальное: элементы текста `pdfjs` с признаком `hasEOL` собираются в строки каждой страницы, новой зависимости нет.
+- Правило `removeRunningLines(pages)`: строка отбрасывается, если она в числе первых или последних `RUNNING_LINE_EDGE_LINES` строк страницы и (а) это «голый» номер страницы (только цифры, римские цифры, «N из M», «Стр. N», «Page N»; номер должен занимать всю строку) либо (б) её нормализованный вид (цифры заменены на `#`, нижний регистр) встречается среди краевых строк не менее чем на доле `RUNNING_LINE_PAGE_FRACTION` страниц. Строки в середине страницы не трогаются никогда. Книги короче `RUNNING_LINE_MIN_PAGES` страниц остаются без изменений.
+- Значения (новые числа, все `pending-user`, реестр T4–T6 в [[modules/numeric-limits]]): доля 0.15, минимум 40 страниц, 2 краевые строки. Основа: измерение 2026-12-14 на трёх реальных PDF из `/var/opt/opencode-scratch/book`.
+
+| книга | страниц | строк | колонтитулы (доля страниц) | прочие краевые повторы |
+|---|---|---|---|---|
+| 063cbff0 (рус.) | 395 | 12 643 | «# Не тысячу лет живем» 0.50, голый номер 0.50, «Часть #: Счастлив с собой» 0.19 | «Часть #: Запуск IT-бизнеса» 0.10, «Приложение» 0.056 |
+| 39d25e60 (BCG, англ.) | 48 | 2 706 | «BEYOND TOMORROW…2050 #» 0.46, «# BOSTON CONSULTING GROUP…» 0.46, голый номер 0.42 | «Chapter #» 0.10 |
+| d02865cc (англ.) | 144 | 2 478 | «OceanofPDF.com» 0.40 | «during sex» 0.04 (середина страницы) |
+
+- Порог 0.15 выше всех измеренных краевых повторов, не являющихся колонтитулами (максимум 0.10 у «Chapter #» и «Часть #: Запуск IT-бизнеса»), и ниже самых слабых настоящих колонтитулов (0.19). Порог 0.2 пропускал бы колонтитул «Часть #…» (0.19); 0.1 и ниже удалял бы заголовки глав. Два краевых ряда нужны потому, что в BCG колонтитул и номер стоят в разных строках (K=1 убирал 46 строк из 48, K=2 убирает 48).
+- Результат на тех же файлах: 063cbff0 — удалено 467 строк из 12 643 (3.7%); 39d25e60 — 48 из 2 706 (1.8%); d02865cc — 57 из 2 478 (2.3%). У BCG остаются «номера» внутри таблиц и графиков (106 штук в середине страницы), потому что они не краевые.
+- Ограничение: номер, слитый с текстом в одну строку («4 Не тысячу лет живем»), распознаётся через повтор нормализованной формы, а не как голый номер. Повторяющийся колонтитул на менее чем 15% страниц останется в тексте.
 
 ---
 
