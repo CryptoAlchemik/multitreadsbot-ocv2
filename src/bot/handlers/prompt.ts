@@ -52,6 +52,8 @@ import { getClientForScope, getClientForServer } from "../../server/client-scope
 import { requiresServerConfirmation } from "../../server/policy.js";
 import { loadServerRegistry } from "../../server/registry.js";
 import { requestServerConfirmation } from "./server-confirmation.js";
+import { config } from "../../config.js";
+import { findModel } from "../../opencode/models.js";
 
 /** Module-level references for async callbacks that don't have ctx. */
 let botInstance: Bot<Context> | null = null;
@@ -420,6 +422,32 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
             variant: pendingModel?.variant ?? variant,
           }
         : { agent, providerID: model?.providerID, modelID: model?.modelID, variant };
+      if (config.quotaRouting.codexOnly) {
+        const codexModel = config.quotaRouting.codexModel;
+        if (
+          !codexModel ||
+          codexModel.providerID !== "openai"
+        ) {
+          throw new BeforeDispatchError("Codex-only mode requires an available configured Codex model");
+        }
+        if (
+          request.promptOptions.model &&
+          (request.promptOptions.model.providerID !== codexModel.providerID ||
+            request.promptOptions.model.modelID !== codexModel.modelID)
+        ) {
+          throw new BeforeDispatchError("Codex-only mode rejects explicit non-Codex model selections");
+        }
+        try {
+          if (!(await findModel(client, codexModel.providerID, codexModel.modelID))) {
+            throw new BeforeDispatchError("Codex-only mode requires an available configured Codex model");
+          }
+        } catch {
+          throw new BeforeDispatchError("Codex-only mode requires an available configured Codex model");
+        }
+        selection.providerID = codexModel.providerID;
+        selection.modelID = codexModel.modelID;
+        selection.variant = undefined;
+      }
       await applySessionSelection(client, promptInput.sessionID, {
         ...selection,
       });

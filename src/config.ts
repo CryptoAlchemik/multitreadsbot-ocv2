@@ -205,9 +205,15 @@ function getOptionalModelRefEnvVar(
     return null;
   }
 
+  const providerID = value.slice(0, separatorIndex).trim();
+  const modelID = value.slice(separatorIndex + 1).trim();
+  if (!providerID || !modelID) {
+    return null;
+  }
+
   return {
-    providerID: value.slice(0, separatorIndex),
-    modelID: value.slice(separatorIndex + 1),
+    providerID,
+    modelID,
   };
 }
 
@@ -254,6 +260,11 @@ export const config = {
       provider: getEnvVar("OPENCODE_MODEL_PROVIDER", true), // Required
       modelId: getEnvVar("OPENCODE_MODEL_ID", true), // Required
     },
+  },
+  quotaRouting: {
+    // Operator-controlled fixed model; defaults off and does not change Telegram selection state.
+    codexOnly: getOptionalBooleanEnvVar("CODEX_ONLY_MODE", false),
+    codexModel: getOptionalModelRefEnvVar("CODEX_ONLY_MODEL", ""),
   },
   server: {
     logLevel: getEnvVar("LOG_LEVEL", false) || "info",

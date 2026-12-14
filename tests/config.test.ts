@@ -465,6 +465,14 @@ describe("config boolean env parsing", () => {
     });
   });
 
+  it("rejects malformed Codex model references", async () => {
+    vi.stubEnv("CODEX_ONLY_MODEL", "openai/");
+
+    const config = await loadConfig();
+
+    expect(config.quotaRouting.codexModel).toBeNull();
+  });
+
   it("disables the PDF fallback when PDF_MODEL is empty", async () => {
     vi.stubEnv("PDF_MODEL", "");
 
