@@ -52,7 +52,7 @@ interface ProviderSpec {
 }
 
 interface CachedAccountQuota {
-  fetchedAt: number;
+  readonly fetchedAt: number;
   quota: AccountQuota;
 }
 
@@ -67,6 +67,13 @@ export type ClaudeAdmissionSnapshot =
       readonly kind: "unknown";
       readonly reason: "missing_account" | "stale" | "invalid_quota";
     };
+
+const CLAUDE_REQUIRED_WINDOWS = ["5h", "7d"] as const;
+type ClaudeRequiredWindow = (typeof CLAUDE_REQUIRED_WINDOWS)[number];
+const CLAUDE_WINDOW_KEYS: Readonly<Record<ClaudeRequiredWindow, string>> = {
+  "5h": "five_hour",
+  "7d": "seven_day",
+};
 
 class QuotaParseError extends Error {}
 
@@ -194,14 +201,8 @@ function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
-function percentWindow(
-  label: string,
-  used: unknown,
-  resetAt: unknown,
-  rawPercent?: (value: number | null) => void,
-): QuotaWindow {
+function percentWindow(label: string, used: unknown, resetAt: unknown): QuotaWindow {
   const usedValue = toNumber(used);
-  rawPercent?.(usedValue);
   const usedPercent = usedValue === null ? null : clampPercent(usedValue);
   return {
     label,
@@ -209,10 +210,10 @@ function percentWindow(
     remainingPercent: usedPercent === null ? null : 100 - usedPercent,
     resetsAt: toEpochMs(resetAt),
   };
+}
 
 const claudeRawPercentByWindow = new WeakMap<AccountQuota, ReadonlyMap<string, number | null>>();
 const accountFetchTimes = new WeakMap<AccountQuota, number>();
-}
 
 function windowLabel(seconds: number | null, fallback: string): string {
   if (seconds === null || seconds <= 0) {
@@ -245,6 +246,7 @@ function parseClaude(
 ): ParsedQuota {
   const data = expectRecord(body);
   const windows: QuotaWindow[] = [];
+  rawPercents?.clear();
   const add = (label: string, key: string): void => {
     const window = data[key];
     if (isRecord(window)) {
@@ -257,6 +259,15 @@ function parseClaude(
   add("7d opus", "seven_day_opus");
   add("7d sonnet", "seven_day_sonnet");
   if (windows.length === 0) {
+    throw new QuotaParseError(UNEXPECTED_SHAPE);
+  }
+  if (
+    ["five_hour", "seven_day"].some((key) => {
+      const window = data[key];
+      return window !== undefined && window !== null &&
+        (!isRecord(window) || rawPercents?.get(key) === null || rawPercents?.get(key) === undefined);
+    })
+  ) {
     throw new QuotaParseError(UNEXPECTED_SHAPE);
   }
   return { windows };
@@ -509,7 +520,7 @@ function toAccountQuota(
     };
   }
   const rawPercents = new Map<string, number | null>();
-  const parsed = parse(parseBody(response.body), now, rawPercents);
+  const parsed = parse(parseBody(response.body), now, spec.provider === "claude" ? rawPercents : undefined);
   const limited =
     parsed.limited === true ||
     parsed.windows.some((window) => (window.usedPercent ?? 0) >= 100);
@@ -520,7 +531,7 @@ function toAccountQuota(
     ...(parsed.message ? { message: parsed.message } : {}),
     windows: parsed.windows,
   };
-  accountFetchTimes.set(quota, Date.now());
+  accountFetchTimes.set(quota, now);
   if (rawPercents.size > 0) claudeRawPercentByWindow.set(quota, rawPercents);
   return quota;
 }
@@ -604,9 +615,7 @@ async function loadAccountSnapshot(
   const request = fetchAccountQuota(client, spec, account, authIndex, label, now)
     .then((quota) => ({ fetchedAt: accountFetchTimes.get(quota) ?? Date.now(), quota }))
     .then((result) => {
-      if (result.quota.status === "ok" || result.quota.status === "limited") {
-        cache.set(key, result);
-      }
+      cache.set(key, result);
       return result;
     })
     .finally(() => {
@@ -643,7 +652,7 @@ export async function loadClaudeAdmissionSnapshot(
       if (quota.status !== "ok") {
         return { kind: "unknown", reason: "invalid_quota" };
       }
-      for (const label of ["5h", "7d"]) {
+      for (const label of CLAUDE_REQUIRED_WINDOWS) {
         const window = quota.windows.find((entry) => entry.label === label);
         if (
           !window ||
@@ -653,8 +662,15 @@ export async function loadClaudeAdmissionSnapshot(
         ) {
           return { kind: "unknown", reason: "invalid_quota" };
         }
-        const used = claudeRawPercentByWindow.get(quota)?.get(label);
-        if (used === undefined || used === null || used < 0 || used > 100) {
+        const key = CLAUDE_WINDOW_KEYS[label];
+        const used = claudeRawPercentByWindow.get(quota)?.get(key);
+        if (
+          used === undefined ||
+          used === null ||
+          used < 0 ||
+          used > 100 ||
+          window.usedPercent !== clampPercent(used)
+        ) {
           return { kind: "unknown", reason: "invalid_quota" };
         }
         rawRemaining.push(100 - used);
@@ -664,7 +680,7 @@ export async function loadClaudeAdmissionSnapshot(
       kind: "known",
       fetchedAt,
       remainingPercent: Math.min(...rawRemaining),
-      windows: ["5h", "7d"],
+      windows: CLAUDE_REQUIRED_WINDOWS,
     };
   } catch {
     return { kind: "unknown", reason: "invalid_quota" };

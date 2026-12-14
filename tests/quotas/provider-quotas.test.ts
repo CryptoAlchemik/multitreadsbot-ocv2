@@ -183,6 +183,19 @@ describe("loadProviderQuotas", () => {
     });
   });
 
+  it("uses raw utilization rather than rounded display percentage", async () => {
+    const { client } = mockCliproxy([claudeAccount], () =>
+      envelope(200, {
+        five_hour: { utilization: 69.6, resets_at: "2099-01-01T00:00:00Z" },
+        seven_day: { utilization: 70.4, resets_at: "2099-01-02T00:00:00Z" },
+      }),
+    );
+
+    const snapshot = await loadClaudeAdmissionSnapshot(client, NOW);
+
+    expect(snapshot.kind === "known" && snapshot.remainingPercent).toBeCloseTo(29.6);
+  });
+
   it("coalesces overlapping snapshots for the same Claude account", async () => {
     let releaseResponse: (() => void) | undefined;
     const responseGate = new Promise<void>((resolve) => {
@@ -198,6 +211,7 @@ describe("loadProviderQuotas", () => {
 
     const first = loadClaudeAdmissionSnapshot(client, NOW);
     const second = loadClaudeAdmissionSnapshot(client, NOW + 1);
+    await Promise.resolve();
     releaseResponse?.();
     const snapshots = await Promise.all([first, second]);
 
