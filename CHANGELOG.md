@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.72.0] - 2026-12-14
 
+Commits: `55ce069`, `4203e4e`, `596b517`, `216eeb9`, `6e0a85b`
+
 ### Added
 
 - New books translate through experimental generate.text with an explicit translator model, and /whisper_book creates no persistent OpenCode session for them
