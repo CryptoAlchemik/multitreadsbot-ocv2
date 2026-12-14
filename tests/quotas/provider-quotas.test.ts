@@ -153,6 +153,7 @@ describe("loadProviderQuotas", () => {
   });
 
   it("fails closed when a reported optional Claude window is malformed", async () => {
+    const now = Date.parse("2026-12-14T00:00:00Z");
     const { client } = mockCliproxy([claudeAccount], () =>
       envelope(200, {
         five_hour: { utilization: 10, resets_at: "2099-01-01T00:00:00Z" },
@@ -161,7 +162,7 @@ describe("loadProviderQuotas", () => {
       }),
     );
 
-    await expect(loadClaudeAdmissionSnapshot(client, NOW)).resolves.toEqual({
+    await expect(loadClaudeAdmissionSnapshot(client, now)).resolves.toEqual({
       kind: "unknown",
       reason: "invalid_quota",
     });
