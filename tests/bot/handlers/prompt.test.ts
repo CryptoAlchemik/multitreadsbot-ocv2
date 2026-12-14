@@ -51,6 +51,10 @@ const mocked = vi.hoisted(() => ({
   setSessionMock: vi.fn(),
   getScopeFromContextMock: vi.fn(),
   loggerErrorMock: vi.fn(),
+  codexOnlyMode: false,
+  codexModel: null as { providerID: string; modelID: string } | null,
+  codexCatalogModels: [] as Array<{ providerID: string; modelID: string }>,
+  codexCatalogFailure: false,
 }));
 
 vi.mock("../../../src/opencode/client.js", () => ({
@@ -188,6 +192,29 @@ vi.mock("../../../src/server/registry.js", () => ({
   loadServerRegistry: vi.fn(async () => ({ getServer: mocked.getServerMock })),
 }));
 
+vi.mock("../../../src/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/config.js")>();
+  return {
+    ...actual,
+    config: {
+      ...actual.config,
+      quotaRouting: {
+        get codexOnly() { return mocked.codexOnlyMode; },
+        get codexModel() { return mocked.codexModel; },
+      },
+    },
+  };
+});
+
+vi.mock("../../../src/opencode/models.js", () => ({
+  findModel: vi.fn(async (_client, providerID: string, modelID: string) => {
+    if (mocked.codexCatalogFailure) throw new Error("catalog unavailable");
+    return mocked.codexCatalogModels.find((model) =>
+      model.providerID === providerID && model.modelID === modelID,
+    ) ?? null;
+  }),
+}));
+
 const pendingBackgroundTasks: Promise<void>[] = [];
 
 async function flushBackgroundTasks(): Promise<void> {
@@ -304,6 +331,10 @@ describe("bot/handlers/prompt", () => {
     mocked.setSessionMock.mockReset();
     mocked.getScopeFromContextMock.mockReset();
     mocked.loggerErrorMock.mockReset();
+    mocked.codexOnlyMode = false;
+    mocked.codexModel = null;
+    mocked.codexCatalogModels = [];
+    mocked.codexCatalogFailure = false;
     mocked.setCurrentProjectMock.mockReset();
     mocked.getProjectByWorktreeMock.mockReset();
     mocked.updateTopicBindingProjectMock.mockReset();
@@ -870,6 +901,9 @@ describe("bot/handlers/prompt", () => {
   it("rejects explicit non-Codex selection in Codex-only admission before prompt dispatch", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.codexOnlyMode = true;
+    mocked.codexModel = { providerID: "openai", modelID: "gpt-codex-configured" };
+    mocked.codexCatalogModels = [{ providerID: "openai", modelID: "gpt-codex-configured" }];
     mocked.getStoredModelMock.mockReturnValue({ providerID: "anthropic", modelID: "claude-explicit" });
     mocked.sessionGetMock.mockResolvedValue({
       id: "session-1",
@@ -892,6 +926,7 @@ describe("bot/handlers/prompt", () => {
   it("refuses Codex-only dispatch when no configured Codex model is available", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.codexOnlyMode = true;
     mocked.sessionGetMock.mockResolvedValue({
       id: "session-1",
       directory: "/project",
@@ -909,6 +944,71 @@ describe("bot/handlers/prompt", () => {
     expect(mocked.switchModelMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ model: expect.objectContaining({ providerID: "openai" }) }),
     );
+  });
+
+  it("refuses Codex-only dispatch when the configured model is absent from the catalog", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.codexOnlyMode = true;
+    mocked.codexModel = { providerID: "openai", modelID: "gpt-codex-configured" };
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "openai", modelID: "gpt-codex-configured" });
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+    expect(mocked.switchModelMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses Codex-only dispatch when the model catalog is unavailable", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.codexOnlyMode = true;
+    mocked.codexModel = { providerID: "openai", modelID: "gpt-codex-configured" };
+    mocked.codexCatalogFailure = true;
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+    expect(mocked.switchModelMock).not.toHaveBeenCalled();
+  });
+
+  it("dispatches with the configured Codex model in Codex-only mode", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.codexOnlyMode = true;
+    mocked.codexModel = { providerID: "openai", modelID: "gpt-codex-configured" };
+    mocked.codexCatalogModels = [{ providerID: "openai", modelID: "gpt-codex-configured" }];
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "anthropic", modelID: "claude-current" });
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(mocked.switchModelMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      model: { id: "gpt-codex-configured", providerID: "openai" },
+    });
+    expect(mocked.sessionPromptMock).toHaveBeenCalledWith({ sessionID: "session-1", text: "Test" });
+  });
+
+  it("keeps existing dispatch behavior when Codex-only mode is off", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "anthropic", modelID: "claude-current" });
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(mocked.sessionPromptMock).toHaveBeenCalledWith({ sessionID: "session-1", text: "Test" });
   });
 
   it("drops queued prompts for a specific session route", async () => {

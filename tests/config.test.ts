@@ -444,6 +444,27 @@ describe("config boolean env parsing", () => {
     });
   });
 
+  it("keeps Codex-only mode disabled and its model unset by default", async () => {
+    vi.stubEnv("CODEX_ONLY_MODE", "");
+    vi.stubEnv("CODEX_ONLY_MODEL", "");
+
+    const config = await loadConfig();
+
+    expect(config.quotaRouting).toEqual({ codexOnly: false, codexModel: null });
+  });
+
+  it("parses the operator-selected Codex-only model reference", async () => {
+    vi.stubEnv("CODEX_ONLY_MODE", "true");
+    vi.stubEnv("CODEX_ONLY_MODEL", "openai/gpt-codex-configured");
+
+    const config = await loadConfig();
+
+    expect(config.quotaRouting).toEqual({
+      codexOnly: true,
+      codexModel: { providerID: "openai", modelID: "gpt-codex-configured" },
+    });
+  });
+
   it("disables the PDF fallback when PDF_MODEL is empty", async () => {
     vi.stubEnv("PDF_MODEL", "");
 
