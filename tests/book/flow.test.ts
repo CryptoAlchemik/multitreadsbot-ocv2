@@ -27,13 +27,15 @@ vi.mock("../../src/book/synthesize.js", () => {
 import { synthesizeSubChunk, BookSynthesisError } from "../../src/book/synthesize.js";
 import { BookSynthesisError as ValidatedBookSynthesisError } from "../../src/book/synth-validate.js";
 import { encodePcmToOgg } from "../../src/book/audio-join.js";
-import { runOneShotPrompt } from "../../src/opencode/one-shot.js";
 import { deliverTranslatedBookAlbum, deliverTranslatedChapterAudio } from "../../src/book/chapter-delivery.js";
 import { translatedChapterCacheIdentity, translationSourceHash } from "../../src/book/translation.js";
 import { convertAudio } from "../../src/tts/audio-converter.js";
 import { InputFile } from "grammy";
 
-vi.mock("../../src/opencode/one-shot.js", () => ({ runOneShotPrompt: vi.fn() }));
+const generateText = vi.hoisted(() => vi.fn());
+vi.mock("../../src/server/client-scope.js", () => ({
+  getClientForScope: vi.fn(async () => ({ serverId: "default", client: { generate: { text: generateText } } })),
+}));
 vi.mock("../../src/tts/audio-converter.js", () => ({
   convertAudio: vi.fn(async () => ({ buffer: Buffer.from("m4a"), filename: "assistant-reply.m4a", mimeType: "audio/mp4" })),
 }));
@@ -137,7 +139,7 @@ describe("book flow", () => {
     expect(api.sendAudio.mock.calls[0]?.[2].caption).toContain("Opening");
   });
   it("synthesizes and sends translated narration when translation is enabled", async () => {
-    vi.mocked(runOneShotPrompt).mockResolvedValue("Русский перевод главы");
+    generateText.mockResolvedValue({ text: "Русский перевод главы" });
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Source chapter text", "utf8");
     saveSingleChapterBook({ translationEnabled: true, translatorModel: { providerID: "translator", modelID: "selected" } });
 
@@ -157,13 +159,13 @@ describe("book flow", () => {
 
     await runBookFlow(makeApi(), bookId);
 
-    expect(runOneShotPrompt).not.toHaveBeenCalled();
+    expect(generateText).not.toHaveBeenCalled();
     expect(synthesizeSubChunk).toHaveBeenCalledWith("Short chapter text", expect.anything());
     expect(getBook(bookId)?.translationEnabled).toBeUndefined();
   });
 
   it("after a switch to translate-first translates the next chapter before narrating it and keeps delivered chapters", async () => {
-    vi.mocked(runOneShotPrompt).mockResolvedValue("Перевод второй главы");
+    generateText.mockResolvedValue({ text: "Перевод второй главы" });
     saveSingleChapterBook({
       translationEnabled: true,
       translatorModel: { providerID: "translator", modelID: "selected" },
@@ -180,7 +182,7 @@ describe("book flow", () => {
 
     const narrated = vi.mocked(synthesizeSubChunk).mock.calls.map(([text]) => text);
     expect(narrated).toEqual(["Перевод второй главы"]);
-    expect(vi.mocked(runOneShotPrompt).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(synthesizeSubChunk).mock.invocationCallOrder[0]!);
+    expect(generateText.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(synthesizeSubChunk).mock.invocationCallOrder[0]!);
     expect(getBook(bookId)?.chapters.map((chapter) => chapter.status)).toEqual(["done", "done"]);
     expect(getBook(bookId)?.translatedChapters?.[0]).toBeUndefined();
   });
@@ -283,7 +285,7 @@ describe("book flow", () => {
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Original chapter text", "utf8");
     await fs.mkdir(path.join(bookDir, "audio"), { recursive: true });
     await fs.writeFile(path.join(bookDir, "audio", "ch0-full.ogg"), validTestOgg);
-    vi.mocked(runOneShotPrompt).mockResolvedValue("Русский текст главы");
+    generateText.mockResolvedValue({ text: "Русский текст главы" });
     await runBookFlow(makeApi(), bookId);
 
     await expect(fs.readFile(path.join(bookDir, "chapters", "chapter-0.txt"), "utf8")).resolves.toBe("Original chapter text");
@@ -348,7 +350,7 @@ describe("book flow", () => {
   });
 
   it("delivers translated album without original audio files in full translation mode without ENOENT", async () => {
-    vi.mocked(runOneShotPrompt).mockResolvedValue("Русский перевод главы");
+    generateText.mockResolvedValue({ text: "Русский перевод главы" });
     await fs.writeFile(path.join(bookDir, "chapters", "chapter-0.txt"), "Source chapter text", "utf8");
     // NOTE: do NOT create bookDir/audio/ch0-full.ogg! Only translated audio is synthesized!
     saveSingleChapterBook({
