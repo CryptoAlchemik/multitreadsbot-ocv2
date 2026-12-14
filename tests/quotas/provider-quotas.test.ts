@@ -137,6 +137,21 @@ describe("loadProviderQuotas", () => {
     });
   });
 
+  it("includes optional reported Claude windows in conservative admission", async () => {
+    const { client } = mockCliproxy([claudeAccount], () =>
+      envelope(200, {
+        five_hour: { utilization: 10, resets_at: "2099-01-01T00:00:00Z" },
+        seven_day: { utilization: 20, resets_at: "2099-01-02T00:00:00Z" },
+        seven_day_opus: { utilization: 91, resets_at: "2099-01-03T00:00:00Z" },
+      }),
+    );
+
+    await expect(loadClaudeAdmissionSnapshot(client, NOW)).resolves.toMatchObject({
+      kind: "known",
+      remainingPercent: 9,
+    });
+  });
+
   it("fails closed when a reset has already elapsed", async () => {
     const { client } = mockCliproxy([claudeAccount], () =>
       envelope(200, {

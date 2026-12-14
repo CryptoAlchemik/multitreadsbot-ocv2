@@ -503,6 +503,7 @@ function isDisabled(account: CliproxyAccount): boolean {
 }
 
 function toAccountQuota(
+  provider: string,
   parse: QuotaParser,
   label: string,
   response: CliproxyApiCallResponse,
@@ -520,7 +521,7 @@ function toAccountQuota(
     };
   }
   const rawPercents = new Map<string, number | null>();
-  const parsed = parse(parseBody(response.body), now, spec.provider === "claude" ? rawPercents : undefined);
+  const parsed = parse(parseBody(response.body), now, provider === "claude" ? rawPercents : undefined);
   const limited =
     parsed.limited === true ||
     parsed.windows.some((window) => (window.usedPercent ?? 0) >= 100);
@@ -547,11 +548,11 @@ async function fetchAccountQuota(
   try {
     const response = await client.apiCall(authIndex, spec.request(account));
     if (!spec.fallback) {
-      return toAccountQuota(spec.parse, label, response, now);
+      return toAccountQuota(spec.provider, spec.parse, label, response, now);
     }
     let primary: AccountQuota | null = null;
     try {
-      primary = toAccountQuota(spec.parse, label, response, now);
+      primary = toAccountQuota(spec.provider, spec.parse, label, response, now);
     } catch (err) {
       if (!(err instanceof QuotaParseError)) {
         throw err;
@@ -562,7 +563,7 @@ async function fetchAccountQuota(
     }
     logger.debug(`[Quotas] ${spec.provider} primary endpoint unusable, trying fallback`);
     const fallbackResponse = await client.apiCall(authIndex, spec.fallback.request(account));
-    return toAccountQuota(spec.fallback.parse, label, fallbackResponse, now);
+    return toAccountQuota(spec.provider, spec.fallback.parse, label, fallbackResponse, now);
   } catch (err) {
     if (err instanceof CliproxyAuthError) {
       throw err;
@@ -674,6 +675,20 @@ export async function loadClaudeAdmissionSnapshot(
           return { kind: "unknown", reason: "invalid_quota" };
         }
         rawRemaining.push(100 - used);
+      }
+      for (const key of ["seven_day_opus", "seven_day_sonnet"]) {
+        if (quota.windows.some((window) => window.label === (key === "seven_day_opus" ? "7d opus" : "7d sonnet"))) {
+          const window = quota.windows.find((entry) => entry.label === (key === "seven_day_opus" ? "7d opus" : "7d sonnet"));
+          const used = claudeRawPercentByWindow.get(quota)?.get(key);
+          if (
+            !window || window.resetsAt === null || window.resetsAt <= now ||
+            used === undefined || used === null || used < 0 || used > 100 ||
+            window.usedPercent !== clampPercent(used)
+          ) {
+            return { kind: "unknown", reason: "invalid_quota" };
+          }
+          rawRemaining.push(100 - used);
+        }
       }
     }
     return {
