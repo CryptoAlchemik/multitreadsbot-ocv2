@@ -6,6 +6,20 @@ export interface BookChapter {
   text: string;
 }
 
+/** A table or chart cut out of the PDF narration, kept so a later step can ask a model to describe it. */
+export interface FigureBlock {
+  /** Short and stable ("f<page>-<index on page>"): fits a Telegram callback_data of 64 bytes. */
+  id: string;
+  /** 1-based PDF page. */
+  page: number;
+  kind: "figure" | "table";
+  /** The caption line, or an empty string when the block has none. */
+  caption: string;
+  text: string;
+  /** The text just before and just after the block on the same page, joined by a blank line. */
+  nearbyText: string;
+}
+
 /**
  * When `hasToc` is false, `chapters` hold logical 20-30k-char chunks titled "Part N".
  */
@@ -15,6 +29,8 @@ export interface ParsedBook {
   author?: string;
   chapters: BookChapter[];
   hasToc: boolean;
+  /** PDF only; unset when no figure or table was cut out. */
+  figureBlocks?: FigureBlock[];
 }
 
 export interface VoiceChoice {

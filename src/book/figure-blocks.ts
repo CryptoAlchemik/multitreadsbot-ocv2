@@ -1,9 +1,11 @@
 /**
  * Figure and table removal for PDF books (never applied to EPUB, FB2, TXT or Markdown).
- * The two numbers below are new. They were chosen from measurements on three real PDFs
+ * The numbers below are new. They were chosen from measurements on three real PDFs
  * (wiki/modules/audiobook.md, section "Таблицы и графики в PDF") and are registered as pending-user in
- * wiki/modules/numeric-limits.md (T7, T8).
+ * wiki/modules/numeric-limits.md (T7-T10).
  */
+
+import type { FigureBlock } from "./types.js";
 
 /** A run of numeric lines is a table or chart block only when it has at least this many consecutive lines. */
 export const TABLE_BLOCK_MIN_LINES = 4;
@@ -24,10 +26,20 @@ function isNumericLine(line: string): boolean {
   return tokens.filter((token) => NUMERIC_TOKEN.test(token)).length / tokens.length >= TABLE_LINE_NUMERIC_SHARE;
 }
 
+/** A record keeps at most this many characters of the block text. */
+export const FIGURE_BLOCK_TEXT_MAX_CHARS = 2000;
+
+/** A record keeps at most this many characters of the text before and of the text after the block. */
+export const FIGURE_BLOCK_NEARBY_MAX_CHARS = 2000;
+
+const TABLE_CAPTION = /^\s*(?:таблица|table)\s*\d+/iu;
+
 export interface FigureBlocksResult {
   readonly pages: string[][];
   /** Every removed line, in page order. */
   readonly removed: string[];
+  /** One record per removed caption or block, in page order. */
+  readonly records: FigureBlock[];
 }
 
 /** Marks the lines of numeric runs that reach TABLE_BLOCK_MIN_LINES; shorter runs stay body text. */
@@ -47,19 +59,63 @@ function tableLineFlags(page: readonly string[]): boolean[] {
   return flags;
 }
 
+/** Joins the kept lines of one page segment between two removed spots. */
+function segmentText(lines: readonly string[], dropped: readonly boolean[], from: number, step: 1 | -1): string {
+  const parts: string[] = [];
+  for (let index = from; index >= 0 && index < lines.length && !dropped[index]; index += step) {
+    parts.push(lines[index] ?? "");
+  }
+  return (step === 1 ? parts : parts.reverse()).join(" ").trim();
+}
+
+function pageRecords(page: readonly string[], dropped: readonly boolean[], table: readonly boolean[], pageNumber: number): FigureBlock[] {
+  const records: FigureBlock[] = [];
+  let index = 0;
+  while (index < page.length) {
+    if (!dropped[index]) {
+      index++;
+      continue;
+    }
+    const start = index;
+    const caption = isCaptionLine(page[index] ?? "") ? (page[index] ?? "") : "";
+    if (caption) index++;
+    const blockStart = index;
+    while (index < page.length && table[index]) index++;
+    if (!caption && index === blockStart) {
+      index++;
+      continue;
+    }
+    records.push({
+      id: `f${pageNumber}-${records.length + 1}`,
+      page: pageNumber,
+      kind: TABLE_CAPTION.test(caption) ? "table" : "figure",
+      caption,
+      text: page.slice(blockStart, index).join("\n").slice(0, FIGURE_BLOCK_TEXT_MAX_CHARS),
+      nearbyText: [
+        segmentText(page, dropped, start - 1, -1).slice(-FIGURE_BLOCK_NEARBY_MAX_CHARS),
+        segmentText(page, dropped, index, 1).slice(0, FIGURE_BLOCK_NEARBY_MAX_CHARS),
+      ].join("\n\n"),
+    });
+  }
+  return records;
+}
+
 /**
  * Drops a line that starts with a caption marker («Таблица N», «Рис. N», «Рисунок N», «Figure N», «Table N»,
  * «Fig. N») and every run of at least TABLE_BLOCK_MIN_LINES consecutive numeric lines on one page.
+ * Each caption, with the numeric block right after it, and each caption-less block also becomes a record.
  */
 export function removeFigureBlocks(pages: readonly (readonly string[])[]): FigureBlocksResult {
   const removed: string[] = [];
-  const kept = pages.map((page) => {
+  const records: FigureBlock[] = [];
+  const kept = pages.map((page, pageIndex) => {
     const table = tableLineFlags(page);
+    const dropped = page.map((line, index) => table[index] === true || isCaptionLine(line));
+    records.push(...pageRecords(page, dropped, table, pageIndex + 1));
     return page.filter((line, index) => {
-      const drop = table[index] || isCaptionLine(line);
-      if (drop) removed.push(line);
-      return !drop;
+      if (dropped[index]) removed.push(line);
+      return !dropped[index];
     });
   });
-  return { pages: kept, removed };
+  return { pages: kept, removed, records };
 }
