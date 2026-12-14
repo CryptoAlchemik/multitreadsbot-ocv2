@@ -2,8 +2,8 @@
 title: Инвентаризация числовых ограничений в src/
 type: module
 tags: [limits, inventory, proof, telegram, timeouts, audio, numeric]
-updated: 2026-12-04
-sources: [AGENTS.md, src/telegram/render/chunker.ts, src/book/topic-name.ts, src/bot/telegram-rate-limiter.ts, src/transcribe/audio-chunking.ts, src/stt/google-client.ts, src/transcribe/mcp-media.ts]
+updated: 2026-12-14
+sources: [AGENTS.md, src/book/artifact-render.ts, src/book/artifact-explain.ts, src/telegram/render/chunker.ts, src/book/topic-name.ts, src/bot/telegram-rate-limiter.ts, src/transcribe/audio-chunking.ts, src/stt/google-client.ts, src/transcribe/mcp-media.ts]
 ---
 
 # Инвентаризация числовых ограничений в src/
@@ -42,6 +42,12 @@ sources: [AGENTS.md, src/telegram/render/chunker.ts, src/book/topic-name.ts, src
 | T8 | src/book/figure-blocks.ts (`TABLE_LINE_NUMERIC_SHARE`) | 0.7 | доля числовых токенов в строке, начиная с которой строка считается числовой | измерение: при 0.5 в 063cbff0 и d02865cc находится по одному блоку из 3 строк нумерованного списка («32. Faster.»); при 0.7 таких блоков 0, в BCG остаётся 33 блока из 3+ строк против 34; официального источника нет | значение выше 0.5 исключает нумерованные списки, где половина токенов — слова; ложное удаление дороже пропуска | pending-user |
 | T9 | src/book/figure-blocks.ts (`FIGURE_BLOCK_TEXT_MAX_CHARS`) | 2000 символов | максимум текста блока в записи таблицы или графика (то, что позже уйдёт в модель) | измерение 2026-12-14 на 3 реальных PDF: записей 25 (все в BCG), длина текста среднее 36, максимум 98, p90 52; официального источника нет | потолок в ~20 раз выше измеренного максимума защищает от огромной таблицы в ещё не измеренной книге и не режет ни одну измеренную запись | pending-user |
 | T10 | src/book/figure-blocks.ts (`FIGURE_BLOCK_NEARBY_MAX_CHARS`) | 2000 символов | максимум текста до блока и максимум текста после блока (каждая сторона отдельно) в записи | измерение 2026-12-14 на тех же PDF: 50 сторон, среднее 498, p50 267, p90 1912, максимум 2103; официального источника нет | 2000 покрывает 90% измеренных сторон целиком; самые длинные абзацы обрезаются с дальнего от блока края | pending-user |
+
+| T11 | src/book/artifact-render.ts (`ARTIFACT_IMAGE_MAX_EDGE_PX`) | 1568 px | длинная сторона картинки страницы PDF для объяснения графика | PROOF-SOURCED: https://platform.claude.com/docs/en/build-with-claude/vision (standard tier: длинная сторона до 1568 px; больше — API сам уменьшает); открыт в этой задаче | больше пикселей модель не видит; A4 → примерно 1109×1568; страница 6 BCG — 150 760 байт (измерено 2026-12-14) | pending-user |
+| T12 | src/book/artifact-render.ts (`ARTIFACT_JPEG_QUALITY`) | 80 | качество JPEG картинки страницы | измерение 2026-12-14 (спека book-figure-describe): страница 6 BCG при q80 — 56 993 / 107 451 / 174 293 / 295 820 байт для масштаба 1 / 1.5 / 2 / 3; другие значения не измерялись; официального источника нет | единственное измеренное значение; на нём живой прогон прочитал все числа графика | pending-user |
+| T13 | src/book/artifact-render.ts (`ARTIFACT_IMAGE_MAX_BYTES`) | 3 750 000 байт | максимум JPEG страницы; больше — объяснение идёт по тексту | PROOF-SOURCED: та же страница Claude vision: 5 MB base64 на картинку (Amazon Bedrock, самый строгий; API — 10 MB); base64 ×4/3, поэтому 5 000 000 × 3/4; измеренный кандидат 295 820 байт (масштаб 3) и 150 760 (1568 px) | самый строгий документированный предел провайдера, далеко выше измеренного | pending-user |
+| T14 | src/book/artifact-explain.ts (`ARTIFACT_EXPLAIN_TIMEOUT_MS`) | 300 000 мс | ожидание ответа модели на одно объяснение (вместо общего таймаута задач 120 мин) | NO PROOF: значение взято у существующего `CHAPTER_REQUEST_TIMEOUT_MS` (src/book/synthesize.ts); живой прогон 2026-12-14 занял 7 831 мс; официального источника нет | зависший вызов не держит книгу 2 часа; запас ~38× к измеренному | pending-user |
+| T15 | src/book/artifact-explain.ts (`ARTIFACT_EXPLAIN_MAX_SENTENCES`) | 5 предложений | длина объяснения, которую просит промпт | PROOF-SOURCED (часть): подпись аудио в Telegram до 1024 символов (https://core.telegram.org/bots/api#sendaudio); измерение 2026-12-14 на BCG: 702 предложения, среднее 160 символов → 5 ≈ 800; живой ответ — 836 символов | объяснение целиком помещается в подпись; длиннее обрезается с «…» | pending-user |
 
 Квот Telegram или Google для этой функции в коде нет и не вводилось.
 
