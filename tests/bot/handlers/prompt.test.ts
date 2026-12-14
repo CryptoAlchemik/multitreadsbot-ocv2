@@ -208,7 +208,11 @@ vi.mock("../../../src/config.js", async (importOriginal) => {
 
 vi.mock("../../../src/i18n/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/i18n/index.js")>();
-  return { ...actual };
+  return {
+    ...actual,
+    normalizeLocale: (value: unknown, fallback: string) =>
+      typeof value === "string" && value ? value : fallback,
+  };
 });
 
 vi.mock("../../../src/opencode/models.js", () => ({
