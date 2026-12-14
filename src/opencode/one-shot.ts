@@ -10,6 +10,10 @@ export interface OneShotPromptOptions {
   title: string;
   prompt: string;
   selection: SessionSelection;
+  /** Attachments such as a `data:image/jpeg;base64,…` page image; omitted from the prompt when unset. */
+  files?: ReadonlyArray<{ uri: string; name?: string }>;
+  /** Overrides the general scheduled-task execution timeout for this call. */
+  timeoutMs?: number;
 }
 
 /**
@@ -28,8 +32,12 @@ export async function runOneShotPrompt(options: OneShotPromptOptions): Promise<s
 
   try {
     await applySessionSelection(client, session.id, options.selection);
-    await client.session.prompt({ sessionID: session.id, text: options.prompt });
-    return await waitForScheduledTaskResult(client, options.title, session.id, options.directory);
+    await client.session.prompt({
+      sessionID: session.id,
+      text: options.prompt,
+      ...(options.files?.length ? { files: options.files } : {}),
+    });
+    return await waitForScheduledTaskResult(client, options.title, session.id, options.directory, options.timeoutMs);
   } finally {
     try {
       await client.session.remove({ sessionID: session.id });
