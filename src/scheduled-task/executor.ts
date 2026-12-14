@@ -132,7 +132,8 @@ function isBotExecutionTimeoutMessage(message: string): boolean {
   return message.startsWith(EXECUTION_TIMEOUT_ERROR_PREFIX);
 }
 
-function createExecutionTimeoutMessage(): string {
+function createExecutionTimeoutMessage(timeoutMs: number = getExecutionTimeoutMs()): string {
+  if (timeoutMs !== getExecutionTimeoutMs()) return `${EXECUTION_TIMEOUT_ERROR_PREFIX} after ${timeoutMs} ms.`;
   return `${EXECUTION_TIMEOUT_ERROR_PREFIX} after ${config.bot.scheduledTaskExecutionTimeoutMinutes} minutes.`;
 }
 
@@ -428,15 +429,15 @@ export async function waitForScheduledTaskResult(
   taskId: string,
   sessionId: string,
   directory: string,
+  executionTimeoutMs: number = getExecutionTimeoutMs(),
 ): Promise<string> {
   const startedAtMs = Date.now();
-  const executionTimeoutMs = getExecutionTimeoutMs();
   let idlePollsWithoutResult = 0;
   let completedEmptyResultReadCount = 0;
 
   while (true) {
     if (Date.now() - startedAtMs >= executionTimeoutMs) {
-      throw new Error(createExecutionTimeoutMessage());
+      throw new Error(createExecutionTimeoutMessage(executionTimeoutMs));
     }
 
     await failIfInteractiveRequest(client, taskId, sessionId, directory);

@@ -344,6 +344,8 @@ export const config = {
       "PDF_MODEL",
       "opencode/muse-spark-1.3-contributor-free",
     ),
+    /** Vision model for book chart explanations when the translator model takes no images; empty turns page images off. */
+    figureModel: getOptionalModelRefEnvVar("BOOK_FIGURE_MODEL", ""),
   },
   quotas: {
     opencodeDbPath:

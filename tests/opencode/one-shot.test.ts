@@ -80,6 +80,16 @@ describe("runOneShotPrompt", () => {
     expect(result).toBe("Cleaned text");
   });
 
+  it("passes attached files to the prompt and its own timeout to the wait", async () => {
+    mocked.waitMock.mockResolvedValue("Seen");
+    const files = [{ uri: "data:image/jpeg;base64,AAAA", name: "page.jpg" }];
+
+    await runOneShotPrompt({ ...OPTIONS, files, timeoutMs: 1234 });
+
+    expect(mocked.promptMock).toHaveBeenCalledWith({ sessionID: "ses_tmp", text: "Clean this up", files });
+    expect(mocked.waitMock).toHaveBeenCalledWith(expect.anything(), "Transcription", "ses_tmp", OPTIONS.directory, 1234);
+  });
+
   it("removes the temp session after success", async () => {
     mocked.waitMock.mockResolvedValue("ok");
 
