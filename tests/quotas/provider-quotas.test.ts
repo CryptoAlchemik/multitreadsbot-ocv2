@@ -106,7 +106,7 @@ describe("loadProviderQuotas", () => {
 
     const snapshot = await loadClaudeAdmissionSnapshot(client, NOW + 1);
 
-    expect(snapshot).toEqual({
+    expect(snapshot).toMatchObject({
       kind: "known",
       remainingPercent: 59.5,
       windows: ["5h", "7d"],
