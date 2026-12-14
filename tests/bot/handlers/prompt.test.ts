@@ -867,6 +867,22 @@ describe("bot/handlers/prompt", () => {
     expect(sentTexts).not.toContain("secret internal detail");
   });
 
+  it("rejects explicit non-Codex selection in Codex-only admission before prompt dispatch", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    const beforeDispatch = vi.fn(async () => {
+      throw new Error("Codex-only mode requires a Codex selection");
+    });
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() }, [], { beforeDispatch });
+    await flushBackgroundTasks();
+
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+    expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
+  });
+
   it("drops queued prompts for a specific session route", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.sessionActiveMock.mockResolvedValueOnce({ "session-1": {} });
