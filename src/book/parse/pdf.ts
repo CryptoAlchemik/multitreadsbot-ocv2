@@ -96,7 +96,8 @@ export async function parsePdf(buffer: Buffer, fileName: string): Promise<Parsed
   }
   // PDF only: running headers, footers and page numbers must reach neither the narration nor the translation.
   // Tables, charts and their captions are not narrated either.
-  const pageTexts = removeFigureBlocks(removeRunningLines(pageLines).pages).pages.map((lines) => lines.join(" "));
+  const figures = removeFigureBlocks(removeRunningLines(pageLines).pages);
+  const pageTexts = figures.pages.map((lines) => lines.join(" "));
 
   const outlineNodes = (await doc.getOutline().catch(() => null)) as OutlineNode[] | null;
   let resolvedOutline: { title: string; pageIndex: number }[] = [];
@@ -144,5 +145,12 @@ export async function parsePdf(buffer: Buffer, fileName: string): Promise<Parsed
     throw new BookParseError("EMPTY_BOOK", "PDF contains no readable text");
   }
 
-  return { format: "pdf", title, author, chapters, hasToc };
+  return {
+    format: "pdf",
+    title,
+    author,
+    chapters,
+    hasToc,
+    ...(figures.records.length > 0 ? { figureBlocks: figures.records } : {}),
+  };
 }
