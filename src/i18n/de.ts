@@ -864,6 +864,13 @@ export const de: I18nDictionary = {
   "book.status.completion_checkpoint_unpersisted": "🚨 Album und/oder Abschlussmeldung könnten bereits gesendet worden sein, aber der Abschlussstatus konnte nicht gespeichert werden. Noch kein sicherer erneuter Versuch möglich. Speicher reparieren, bevor das Buch neu gestartet wird; Audiodateien bleiben erhalten.",
   "book.status.skip_unavailable": "Während der Veröffentlichung des vollständigen Hörbuchalbums können keine Kapitel übersprungen werden.",
   "book.album_caption": "📚 {title} — Hörbuchalbum {part}",
+  "book.artifact.group_title": "📊 {title}: Diagramme und Tabellen erklärt ({count})",
+  "book.artifact.label": "Kapitel {chapter}, S. {page} — {kind}",
+  "book.artifact.label_page": "S. {page} — {kind}",
+  "book.artifact.kind.figure": "Abbildung",
+  "book.artifact.kind.chart": "Diagramm",
+  "book.artifact.kind.table": "Tabelle",
+  "book.artifact.text_only": "(aus dem Text erklärt, ohne Bild)",
   "book.status.stopped": "⏹ Hörbuch-Synthese angehalten.",
   "book.status.failed": "🔴 Fehler bei Synthese von Kapitel {current} «{title}»: {error}",
   "book.status.restarted":

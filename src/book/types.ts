@@ -12,12 +12,14 @@ export interface FigureBlock {
   id: string;
   /** 1-based PDF page. */
   page: number;
-  kind: "figure" | "table";
+  kind: "figure" | "table" | "chart";
   /** The caption line, or an empty string when the block has none. */
   caption: string;
   text: string;
   /** The text just before and just after the block on the same page, joined by a blank line. */
   nearbyText: string;
+  /** The book chapter that holds the page; null when no chapter text matches it. Set by the PDF parser. */
+  chapterIndex?: number | null;
 }
 
 /**

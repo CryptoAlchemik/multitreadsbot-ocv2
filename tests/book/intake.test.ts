@@ -231,6 +231,41 @@ describe("book intake", () => {
     );
   });
 
+  it("writes the artifacts file with chapter and page for a PDF with figure records", async () => {
+    saveBook({
+      id: bookId, chatId: -1001, threadId: 10, userId: 42, title: "", format: "txt", sourcePath: "", voice: null,
+      chapters: [], nextChapterIndex: 0, awaitingContinue: false, status: "awaiting_file", updatedAt: Date.now(),
+    });
+    vi.mocked(detectBookFormat).mockReturnValue("pdf");
+    vi.mocked(parseBook).mockResolvedValue({
+      format: "pdf",
+      title: "Report",
+      chapters: [{ index: 0, title: "Part 1", text: "Body." }],
+      hasToc: false,
+      figureBlocks: [{ id: "f6-1", page: 6, kind: "chart", caption: "EXHIBIT 1", text: "1 2", nearbyText: "Body.", chapterIndex: 0 }],
+    });
+
+    await handleBookTopicMessage(makeContext({ document: { file_id: "doc_pdf", file_name: "report.pdf", file_size: 1024 } }));
+
+    const artifacts = JSON.parse(await fs.readFile(`${getBookDataDir(bookId)}/artifacts.json`, "utf8"));
+    expect(artifacts).toEqual([
+      expect.objectContaining({ id: "f6-1", chapterIndex: 0, chapterTitle: "Part 1", page: 6, kind: "chart", status: "pending" }),
+    ]);
+  });
+
+  it("writes no artifacts file for a book without figure records", async () => {
+    saveBook({
+      id: bookId, chatId: -1001, threadId: 10, userId: 42, title: "", format: "txt", sourcePath: "", voice: null,
+      chapters: [], nextChapterIndex: 0, awaitingContinue: false, status: "awaiting_file", updatedAt: Date.now(),
+    });
+    vi.mocked(detectBookFormat).mockReturnValue("epub");
+    vi.mocked(parseBook).mockResolvedValue({ format: "epub", title: "Plain", chapters: [{ index: 0, title: "One", text: "Body." }], hasToc: true });
+
+    await handleBookTopicMessage(makeContext({ document: { file_id: "doc_plain", file_name: "plain.epub", file_size: 1024 } }));
+
+    await expect(fs.access(`${getBookDataDir(bookId)}/artifacts.json`)).rejects.toThrow();
+  });
+
   it("updates in-memory session title in session manager on rename", async () => {
     const topicScopeKey = createScopeKeyFromParams({
       chatId: -1001,

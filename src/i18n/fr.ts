@@ -178,6 +178,13 @@ export const fr: I18nDictionary = {
   "book.status.completion_checkpoint_unpersisted": "🚨 L’album et/ou la notification ont peut-être déjà été envoyés, mais l’état final n’a pas pu être enregistré. Aucune nouvelle tentative sûre pour l’instant. Réparez le stockage avant toute reprise ; les fichiers audio sont conservés.",
   "book.status.skip_unavailable": "Impossible d’ignorer des chapitres pendant la publication de l’album complet.",
   "book.album_caption": "📚 {title} — album audio {part}",
+  "book.artifact.group_title": "📊 {title} : graphiques et tableaux expliqués ({count})",
+  "book.artifact.label": "Chapitre {chapter}, p. {page} — {kind}",
+  "book.artifact.label_page": "P. {page} — {kind}",
+  "book.artifact.kind.figure": "figure",
+  "book.artifact.kind.chart": "graphique",
+  "book.artifact.kind.table": "tableau",
+  "book.artifact.text_only": "(expliqué à partir du texte, sans l’image)",
   "book.status.stopped": "⏹ Synthèse du livre audio arrêtée.",
   "book.status.failed": "🔴 Erreur lors de la synthèse du chapitre {current} «{title}»: {error}",
   "book.status.restarted":

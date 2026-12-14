@@ -861,6 +861,13 @@ export const es: I18nDictionary = {
   "book.status.completion_checkpoint_unpersisted": "🚨 Es posible que el álbum o el aviso ya se hayan enviado, pero no se pudo guardar el estado final. Aún no hay un reintento seguro. Repara el almacenamiento antes de reiniciar o reintentar; se conservaron los archivos de audio.",
   "book.status.skip_unavailable": "No se pueden omitir capítulos mientras se publica el álbum completo del audiolibro.",
   "book.album_caption": "📚 {title} — álbum de audiolibro {part}",
+  "book.artifact.group_title": "📊 {title}: gráficos y tablas explicados ({count})",
+  "book.artifact.label": "Capítulo {chapter}, pág. {page} — {kind}",
+  "book.artifact.label_page": "Pág. {page} — {kind}",
+  "book.artifact.kind.figure": "figura",
+  "book.artifact.kind.chart": "gráfico",
+  "book.artifact.kind.table": "tabla",
+  "book.artifact.text_only": "(explicado a partir del texto, sin la imagen)",
   "book.status.stopped": "⏹ Síntesis de audiolibro detenida.",
   "book.status.failed": "🔴 Error al sintetizar capítulo {current} «{title}»: {error}",
   "book.status.restarted":
