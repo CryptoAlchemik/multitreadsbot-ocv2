@@ -262,7 +262,7 @@ function parseClaude(
     throw new QuotaParseError(UNEXPECTED_SHAPE);
   }
   if (
-    ["five_hour", "seven_day"].some((key) => {
+    ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"].some((key) => {
       const window = data[key];
       return window !== undefined && window !== null &&
         (!isRecord(window) || rawPercents?.get(key) === null || rawPercents?.get(key) === undefined);

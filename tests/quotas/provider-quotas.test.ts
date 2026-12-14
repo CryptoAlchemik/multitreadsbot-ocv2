@@ -152,6 +152,21 @@ describe("loadProviderQuotas", () => {
     });
   });
 
+  it("fails closed when a reported optional Claude window is malformed", async () => {
+    const { client } = mockCliproxy([claudeAccount], () =>
+      envelope(200, {
+        five_hour: { utilization: 10, resets_at: "2099-01-01T00:00:00Z" },
+        seven_day: { utilization: 20, resets_at: "2099-01-02T00:00:00Z" },
+        seven_day_sonnet: { utilization: "unknown", resets_at: "2099-01-03T00:00:00Z" },
+      }),
+    );
+
+    await expect(loadClaudeAdmissionSnapshot(client, NOW)).resolves.toEqual({
+      kind: "unknown",
+      reason: "invalid_quota",
+    });
+  });
+
   it("fails closed when a reset has already elapsed", async () => {
     const { client } = mockCliproxy([claudeAccount], () =>
       envelope(200, {
