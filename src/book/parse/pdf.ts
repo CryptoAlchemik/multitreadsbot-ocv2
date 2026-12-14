@@ -4,6 +4,7 @@ import { cleanBookText, splitIntoLogicalChunks } from "../chunk.js";
 import { BookParseError } from "./txt.js";
 import { removeRunningLines } from "../running-lines.js";
 import { removeFigureBlocks } from "../figure-blocks.js";
+import { pageLinesFromItems, type PdfTextItem } from "./pdf-lines.js";
 
 interface OutlineNode {
   title: string;
@@ -15,7 +16,7 @@ interface PdfDocument {
   numPages: number;
   getMetadata(): Promise<{ info?: Record<string, unknown> } | null>;
   getPage(pageNumber: number): Promise<{
-    getTextContent(): Promise<{ items: Array<{ str?: string; hasEOL?: boolean }> }>;
+    getTextContent(params?: { includeMarkedContent?: boolean }): Promise<{ items: PdfTextItem[] }>;
   }>;
   getOutline(): Promise<OutlineNode[] | null>;
   getDestination(dest: string): Promise<unknown[] | null>;
@@ -78,18 +79,9 @@ export async function parsePdf(buffer: Buffer, fileName: string): Promise<Parsed
   for (let i = 1; i <= doc.numPages; i++) {
     try {
       const page = await doc.getPage(i);
-      const content = await page.getTextContent();
-      const lines: string[] = [];
-      let current = "";
-      for (const item of content.items) {
-        if (typeof item.str === "string") current += current ? ` ${item.str}` : item.str;
-        if (item.hasEOL) {
-          lines.push(current);
-          current = "";
-        }
-      }
-      lines.push(current);
-      pageLines.push(lines.map((line) => cleanBookText(line)).filter(Boolean));
+      const content = await page.getTextContent({ includeMarkedContent: true });
+      // A tagged PDF marks page furniture as Artifact: those items are dropped here, the heuristic below covers the rest.
+      pageLines.push(pageLinesFromItems(content.items).lines.map((line) => cleanBookText(line)).filter(Boolean));
     } catch {
       pageLines.push([]);
     }
