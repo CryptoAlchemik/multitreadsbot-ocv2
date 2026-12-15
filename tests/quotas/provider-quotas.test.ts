@@ -153,7 +153,7 @@ describe("loadProviderQuotas", () => {
   });
 
   it("fails closed when a reported optional Claude window is malformed", async () => {
-    const now = Date.now();
+    const now = NOW + 2;
     const { client } = mockCliproxy([claudeAccount], () =>
       envelope(200, {
         five_hour: { utilization: 10, resets_at: "2099-01-01T00:00:00Z" },
@@ -183,6 +183,7 @@ describe("loadProviderQuotas", () => {
   });
 
   it("refetches expired account quota before returning Claude evidence", async () => {
+    const now = Date.now();
     let responses = 0;
     const { client, fetchImpl } = mockCliproxy([claudeAccount], () => {
       responses += 1;
@@ -192,12 +193,26 @@ describe("loadProviderQuotas", () => {
       });
     });
 
-    const first = await loadClaudeAdmissionSnapshot(client, NOW);
-    const expired = await loadClaudeAdmissionSnapshot(client, NOW + 120_000);
+    const first = await loadClaudeAdmissionSnapshot(client, now);
+    const expired = await loadClaudeAdmissionSnapshot(client, now + 120_000);
 
     expect(first.kind === "known" && first.remainingPercent).toBe(80);
     expect(expired.kind === "known" && expired.remainingPercent).toBe(70);
     expect(apiCallCount(fetchImpl)).toBe(2);
+  });
+
+  it("returns the live reset timestamps as recovery evidence", async () => {
+    const { client } = mockCliproxy([claudeAccount], () =>
+      envelope(200, {
+        five_hour: { utilization: 10, resets_at: "2099-01-01T00:00:00Z" },
+        seven_day: { utilization: 20, resets_at: "2099-01-02T00:00:00Z" },
+      }),
+    );
+    const snapshot = await loadClaudeAdmissionSnapshot(client, NOW);
+    expect(snapshot.kind === "known" && snapshot.resetAt).toEqual({
+      "5h": Date.parse("2099-01-01T00:00:00Z"),
+      "7d": Date.parse("2099-01-02T00:00:00Z"),
+    });
   });
 
   it("fails closed when a required utilization is outside the percentage domain", async () => {

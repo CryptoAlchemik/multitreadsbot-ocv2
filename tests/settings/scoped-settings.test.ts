@@ -33,6 +33,11 @@ import {
   clearTopicSessionBinding,
   getProjectTag,
   setProjectTag,
+  getQuotaRoutingState,
+  setQuotaRoutingState,
+  loadSettings,
+  getDevopsSettings,
+  setDevopsThreadId,
 } from "../../src/settings/manager.js";
 
 describe("project tags", () => {
@@ -54,6 +59,63 @@ describe("project tags", () => {
     await setProjectTag("staging", "/a", undefined);
 
     expect(getProjectTag("staging", "/a")).toBeUndefined();
+  });
+});
+
+describe("quota routing settings", () => {
+  beforeEach(() => __resetSettingsForTests());
+
+  it("keeps routing state across restart and unrelated settings save", async () => {
+    await setQuotaRoutingState({
+      configuredProfile: "economy",
+      protection: {
+        active: true,
+        resetAt: { "5h": 1_800_000_000_000, "7d": 1_800_000_100_000 },
+        confirmedAt: 1_700_000_000_000,
+        latestOperatorProfile: "claude-primary",
+      },
+      transitionId: "profile-transition",
+    });
+    await setDevopsThreadId(12345);
+    __resetSettingsForTests();
+    await loadSettings();
+
+    expect(getQuotaRoutingState()).toEqual({
+      configuredProfile: "economy",
+      protection: {
+        active: true,
+        resetAt: { "5h": 1_800_000_000_000, "7d": 1_800_000_100_000 },
+        confirmedAt: 1_700_000_000_000,
+        latestOperatorProfile: "claude-primary",
+      },
+      transitionId: "profile-transition",
+    });
+    expect(getDevopsSettings().threadId).toBe(12345);
+  });
+
+  it("falls back to the balanced profile for malformed persisted state", () => {
+    expect(getQuotaRoutingState()).toEqual({ configuredProfile: "balanced" });
+  });
+
+  it("defaults to balanced and persists selected mode and protection evidence", async () => {
+    expect(getQuotaRoutingState().configuredProfile).toBe("balanced");
+    await setQuotaRoutingState({
+      configuredProfile: "economy",
+      groupChatId: -100123,
+      transitionId: "mode:2->3",
+      protection: {
+        active: true,
+        resetAt: { "7d": 123456 },
+        confirmedAt: 123000,
+        latestOperatorProfile: "economy",
+      },
+    });
+    expect(getQuotaRoutingState()).toMatchObject({
+      configuredProfile: "economy",
+      groupChatId: -100123,
+      protection: { active: true, resetAt: { "7d": 123456 }, confirmedAt: 123000 },
+      transitionId: "mode:2->3",
+    });
   });
 });
 

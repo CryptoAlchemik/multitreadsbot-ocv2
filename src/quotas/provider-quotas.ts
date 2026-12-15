@@ -62,6 +62,7 @@ export type ClaudeAdmissionSnapshot =
       readonly fetchedAt: number;
       readonly remainingPercent: number;
       readonly windows: readonly string[];
+      readonly resetAt: Readonly<Record<string, number>>;
     }
   | {
       readonly kind: "unknown";
@@ -609,12 +610,13 @@ async function loadAccountSnapshot(
   if (cached && now - cached.fetchedAt < ACCOUNT_CACHE_TTL_MS) {
     return cached;
   }
+  if (cached) cache.delete(key);
   const inFlight = accountLoads.get(client) ?? new Map<string, Promise<CachedAccountQuota>>();
   accountLoads.set(client, inFlight);
   const loading = inFlight.get(key);
   if (loading) return loading;
   const request = fetchAccountQuota(client, spec, account, authIndex, label, now)
-    .then((quota) => ({ fetchedAt: accountFetchTimes.get(quota) ?? Date.now(), quota }))
+    .then((quota) => ({ fetchedAt: accountFetchTimes.get(quota) ?? now, quota }))
     .then((result) => {
       cache.set(key, result);
       return result;
@@ -644,6 +646,7 @@ export async function loadClaudeAdmissionSnapshot(
       enabled.map((account) => loadAccountSnapshot(client, spec, account, now)),
     );
     const rawRemaining: number[] = [];
+    const resetAt: Record<string, number> = {};
     let fetchedAt = 0;
     for (const { quota, fetchedAt: accountFetchedAt } of accounts) {
       fetchedAt = Math.max(fetchedAt, accountFetchedAt);
@@ -675,6 +678,7 @@ export async function loadClaudeAdmissionSnapshot(
           return { kind: "unknown", reason: "invalid_quota" };
         }
         rawRemaining.push(100 - used);
+        resetAt[label] = window.resetsAt;
       }
       for (const key of ["seven_day_opus", "seven_day_sonnet"]) {
         if (quota.windows.some((window) => window.label === (key === "seven_day_opus" ? "7d opus" : "7d sonnet"))) {
@@ -688,6 +692,7 @@ export async function loadClaudeAdmissionSnapshot(
             return { kind: "unknown", reason: "invalid_quota" };
           }
           rawRemaining.push(100 - used);
+          resetAt[key] = window.resetsAt;
         }
       }
     }
@@ -696,6 +701,7 @@ export async function loadClaudeAdmissionSnapshot(
       fetchedAt,
       remainingPercent: Math.min(...rawRemaining),
       windows: CLAUDE_REQUIRED_WINDOWS,
+      resetAt,
     };
   } catch {
     return { kind: "unknown", reason: "invalid_quota" };

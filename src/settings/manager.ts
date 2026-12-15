@@ -29,6 +29,7 @@ import {
 import { getRuntimePaths } from "../runtime/paths.js";
 import { logger } from "../utils/logger.js";
 import { writeFileAtomically } from "./atomic-write.js";
+import { isQuotaProfileName, type QuotaProfileName } from "../quotas/model-profiles.js";
 import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT, type TopicLedgerEvent } from "./topic-ledger.js";
 
 export interface ProjectInfo {
@@ -231,6 +232,25 @@ export interface Settings {
   globalTtsGeminiKeyId?: string;
   deliveryOrigins?: DeliveryOrigin[];
   assistantDeliveries?: AssistantDelivery[];
+}
+
+export interface QuotaRoutingState {
+  readonly configuredProfile: QuotaProfileName;
+  readonly groupChatId?: number;
+  readonly protection?: {
+    readonly active: boolean;
+    readonly resetAt: Readonly<Record<string, number>>;
+    readonly lastGoodPercent?: number;
+    readonly confirmedAt?: number;
+    readonly latestOperatorProfile: QuotaProfileName;
+  };
+  readonly lastNoticeId?: string;
+  readonly transitionId?: string;
+  readonly pendingNotification?: { readonly id: string; readonly from: string; readonly to: string };
+}
+
+export function resolveEffectiveQuotaProfile(state: QuotaRoutingState): QuotaProfileName {
+  return state.protection?.active ? state.protection.latestOperatorProfile : state.configuredProfile;
 }
 
 interface LegacySettings {
@@ -1375,6 +1395,37 @@ function sanitizeSettingsV2(value: unknown): Settings {
   };
 }
 
+function sanitizeQuotaRoutingState(rawValue: unknown): QuotaRoutingState {
+  if (!isObject(rawValue)) return { configuredProfile: "balanced" };
+  const value = rawValue;
+  const rawProtection = isObject(value.protection) ? value.protection : undefined;
+  const resetAt = rawProtection && isObject(rawProtection.resetAt)
+    ? Object.fromEntries(Object.entries(rawProtection.resetAt).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])))
+    : undefined;
+  const latestOperatorProfile = rawProtection && isQuotaProfileName(rawProtection.latestOperatorProfile)
+    ? rawProtection.latestOperatorProfile
+    : isQuotaProfileName(value.configuredProfile) ? value.configuredProfile : "balanced";
+  const protection = rawProtection && typeof rawProtection.active === "boolean" && resetAt
+    ? {
+        active: rawProtection.active,
+        resetAt,
+        latestOperatorProfile,
+        ...(typeof rawProtection.confirmedAt === "number" ? { confirmedAt: rawProtection.confirmedAt } : {}),
+        ...(typeof rawProtection.lastGoodPercent === "number" ? { lastGoodPercent: rawProtection.lastGoodPercent } : {}),
+      }
+    : undefined;
+  return {
+    configuredProfile: isQuotaProfileName(value.configuredProfile) ? value.configuredProfile : "balanced",
+    ...(typeof value.groupChatId === "number" && Number.isSafeInteger(value.groupChatId) ? { groupChatId: value.groupChatId } : {}),
+    ...(protection ? { protection } : {}),
+    ...(typeof value.lastNoticeId === "string" ? { lastNoticeId: value.lastNoticeId } : {}),
+    ...(typeof value.transitionId === "string" ? { transitionId: value.transitionId } : {}),
+    ...(isObject(value.pendingNotification) && typeof value.pendingNotification.id === "string" && typeof value.pendingNotification.from === "string" && typeof value.pendingNotification.to === "string"
+      ? { pendingNotification: { id: value.pendingNotification.id, from: value.pendingNotification.from, to: value.pendingNotification.to } }
+      : {}),
+  };
+}
+
 function getOrCreateGroup(settings: Settings, chatId: number): GroupSettings {
   settings.groups ??= {};
   settings.groups[String(chatId)] ??= {};
@@ -1718,6 +1769,7 @@ async function readSettingsFile(): Promise<unknown> {
 
 let settingsWriteQueue: Promise<void> = Promise.resolve();
 let settingsWriteBlockedReason: string | null = null;
+let quotaRoutingState: QuotaRoutingState = { configuredProfile: "balanced" };
 
 type SettingsWriteFailureMode = "best_effort" | "delivery";
 
@@ -2757,6 +2809,42 @@ export function __resetSettingsForTests(): void {
   settingsWriteQueue = Promise.resolve();
   settingsMutationQueue = Promise.resolve();
   settingsWriteBlockedReason = null;
+  quotaRoutingState = { configuredProfile: "balanced" };
+}
+
+const QUOTA_ROUTING_FILE_NAME = "quota-routing.json";
+
+function getQuotaRoutingFilePath(): string {
+  return path.join(path.dirname(getSettingsFilePath()), QUOTA_ROUTING_FILE_NAME);
+}
+
+async function readQuotaRoutingState(): Promise<QuotaRoutingState> {
+  try {
+    const fs = await import("fs/promises");
+    const value: unknown = JSON.parse(await fs.readFile(getQuotaRoutingFilePath(), "utf8"));
+    if (!isObject(value) || value.schemaVersion !== 1) return { configuredProfile: "balanced" };
+    return sanitizeQuotaRoutingState(value.state);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      logger.error("[SettingsManager] Error reading quota routing state:", error);
+    }
+    return { configuredProfile: "balanced" };
+  }
+}
+
+export function getQuotaRoutingState(): QuotaRoutingState {
+  return structuredClone(quotaRoutingState);
+}
+
+export async function setQuotaRoutingState(state: QuotaRoutingState): Promise<void> {
+  if (!guardWritableSettings("quota routing update")) return;
+  if (!isQuotaProfileName(state.configuredProfile)) throw new Error("Invalid quota profile");
+  const parsedState = sanitizeQuotaRoutingState(state);
+  const fs = await import("fs/promises");
+  const filePath = getQuotaRoutingFilePath();
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await writeFileAtomically(filePath, JSON.stringify({ schemaVersion: 1, state: parsedState }, null, 2));
+  quotaRoutingState = structuredClone(parsedState);
 }
 
 export function __waitForSettingsWritesForTests(): Promise<void> {
@@ -3008,6 +3096,7 @@ export const orchestratorSettingsManager = {
 
 export async function loadSettings(): Promise<void> {
   const loadedSettings = await readSettingsFile();
+  quotaRoutingState = await readQuotaRoutingState();
   settingsWriteBlockedReason = null;
 
   if (!isObject(loadedSettings)) {
