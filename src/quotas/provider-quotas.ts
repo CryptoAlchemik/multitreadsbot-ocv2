@@ -33,7 +33,11 @@ interface ParsedQuota {
   limited?: boolean;
 }
 
-type QuotaParser = (body: unknown, now: number) => ParsedQuota;
+type QuotaParser = (
+  body: unknown,
+  now: number,
+  rawPercents?: Map<string, number | null>,
+) => ParsedQuota;
 
 interface ProviderSpec {
   provider: string;
@@ -48,13 +52,33 @@ interface ProviderSpec {
 }
 
 interface CachedAccountQuota {
-  fetchedAt: number;
+  readonly fetchedAt: number;
   quota: AccountQuota;
 }
+
+export type ClaudeAdmissionSnapshot =
+  | {
+      readonly kind: "known";
+      readonly fetchedAt: number;
+      readonly remainingPercent: number;
+      readonly windows: readonly string[];
+    }
+  | {
+      readonly kind: "unknown";
+      readonly reason: "missing_account" | "stale" | "invalid_quota";
+    };
+
+const CLAUDE_REQUIRED_WINDOWS = ["5h", "7d"] as const;
+type ClaudeRequiredWindow = (typeof CLAUDE_REQUIRED_WINDOWS)[number];
+const CLAUDE_WINDOW_KEYS: Readonly<Record<ClaudeRequiredWindow, string>> = {
+  "5h": "five_hour",
+  "7d": "seven_day",
+};
 
 class QuotaParseError extends Error {}
 
 const accountCaches = new WeakMap<CliproxyManagementClient, Map<string, CachedAccountQuota>>();
+const accountLoads = new WeakMap<CliproxyManagementClient, Map<string, Promise<CachedAccountQuota>>>();
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   return { Authorization: "Bearer $TOKEN$", "Content-Type": "application/json", ...extra };
@@ -188,6 +212,9 @@ function percentWindow(label: string, used: unknown, resetAt: unknown): QuotaWin
   };
 }
 
+const claudeRawPercentByWindow = new WeakMap<AccountQuota, ReadonlyMap<string, number | null>>();
+const accountFetchTimes = new WeakMap<AccountQuota, number>();
+
 function windowLabel(seconds: number | null, fallback: string): string {
   if (seconds === null || seconds <= 0) {
     return fallback;
@@ -212,13 +239,19 @@ function parseBody(raw: unknown): unknown {
   }
 }
 
-function parseClaude(body: unknown): ParsedQuota {
+function parseClaude(
+  body: unknown,
+  _now: number,
+  rawPercents?: Map<string, number | null>,
+): ParsedQuota {
   const data = expectRecord(body);
   const windows: QuotaWindow[] = [];
+  rawPercents?.clear();
   const add = (label: string, key: string): void => {
     const window = data[key];
     if (isRecord(window)) {
       windows.push(percentWindow(label, window.utilization, window.resets_at));
+      rawPercents?.set(key, toNumber(window.utilization));
     }
   };
   add("5h", "five_hour");
@@ -226,6 +259,15 @@ function parseClaude(body: unknown): ParsedQuota {
   add("7d opus", "seven_day_opus");
   add("7d sonnet", "seven_day_sonnet");
   if (windows.length === 0) {
+    throw new QuotaParseError(UNEXPECTED_SHAPE);
+  }
+  if (
+    ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"].some((key) => {
+      const window = data[key];
+      return window !== undefined && window !== null &&
+        (!isRecord(window) || rawPercents?.get(key) === null || rawPercents?.get(key) === undefined);
+    })
+  ) {
     throw new QuotaParseError(UNEXPECTED_SHAPE);
   }
   return { windows };
@@ -461,6 +503,7 @@ function isDisabled(account: CliproxyAccount): boolean {
 }
 
 function toAccountQuota(
+  provider: string,
   parse: QuotaParser,
   label: string,
   response: CliproxyApiCallResponse,
@@ -477,16 +520,21 @@ function toAccountQuota(
       windows: [],
     };
   }
-  const parsed = parse(parseBody(response.body), now);
+  const rawPercents = new Map<string, number | null>();
+  const parsed = parse(parseBody(response.body), now, provider === "claude" ? rawPercents : undefined);
   const limited =
-    parsed.limited === true || parsed.windows.some((window) => (window.usedPercent ?? 0) >= 100);
-  return {
+    parsed.limited === true ||
+    parsed.windows.some((window) => (window.usedPercent ?? 0) >= 100);
+  const quota: AccountQuota = {
     accountLabel: label,
     ...(parsed.plan ? { plan: parsed.plan } : {}),
     status: limited ? "limited" : "ok",
     ...(parsed.message ? { message: parsed.message } : {}),
     windows: parsed.windows,
   };
+  accountFetchTimes.set(quota, now);
+  if (rawPercents.size > 0) claudeRawPercentByWindow.set(quota, rawPercents);
+  return quota;
 }
 
 async function fetchAccountQuota(
@@ -500,11 +548,11 @@ async function fetchAccountQuota(
   try {
     const response = await client.apiCall(authIndex, spec.request(account));
     if (!spec.fallback) {
-      return toAccountQuota(spec.parse, label, response, now);
+      return toAccountQuota(spec.provider, spec.parse, label, response, now);
     }
     let primary: AccountQuota | null = null;
     try {
-      primary = toAccountQuota(spec.parse, label, response, now);
+      primary = toAccountQuota(spec.provider, spec.parse, label, response, now);
     } catch (err) {
       if (!(err instanceof QuotaParseError)) {
         throw err;
@@ -515,7 +563,7 @@ async function fetchAccountQuota(
     }
     logger.debug(`[Quotas] ${spec.provider} primary endpoint unusable, trying fallback`);
     const fallbackResponse = await client.apiCall(authIndex, spec.fallback.request(account));
-    return toAccountQuota(spec.fallback.parse, label, fallbackResponse, now);
+    return toAccountQuota(spec.provider, spec.fallback.parse, label, fallbackResponse, now);
   } catch (err) {
     if (err instanceof CliproxyAuthError) {
       throw err;
@@ -532,9 +580,26 @@ async function loadAccount(
   account: CliproxyAccount,
   now: number,
 ): Promise<AccountQuota> {
+  return (await loadAccountSnapshot(client, spec, account, now)).quota;
+}
+
+async function loadAccountSnapshot(
+  client: CliproxyManagementClient,
+  spec: ProviderSpec,
+  account: CliproxyAccount,
+  now: number,
+): Promise<CachedAccountQuota> {
   const label = maskAccountLabel(account);
   if (!account.auth_index) {
-    return { accountLabel: label, status: "error", message: "missing auth_index", windows: [] };
+    return {
+      fetchedAt: now,
+      quota: {
+        accountLabel: label,
+        status: "error",
+        message: "missing auth_index",
+        windows: [],
+      },
+    };
   }
   const authIndex = account.auth_index;
   const cache = accountCaches.get(client) ?? new Map<string, CachedAccountQuota>();
@@ -542,11 +607,99 @@ async function loadAccount(
   const key = `${spec.provider}:${authIndex}`;
   const cached = cache.get(key);
   if (cached && now - cached.fetchedAt < ACCOUNT_CACHE_TTL_MS) {
-    return cached.quota;
+    return cached;
   }
-  const quota = await fetchAccountQuota(client, spec, account, authIndex, label, now);
-  cache.set(key, { fetchedAt: now, quota });
-  return quota;
+  const inFlight = accountLoads.get(client) ?? new Map<string, Promise<CachedAccountQuota>>();
+  accountLoads.set(client, inFlight);
+  const loading = inFlight.get(key);
+  if (loading) return loading;
+  const request = fetchAccountQuota(client, spec, account, authIndex, label, now)
+    .then((quota) => ({ fetchedAt: accountFetchTimes.get(quota) ?? Date.now(), quota }))
+    .then((result) => {
+      cache.set(key, result);
+      return result;
+    })
+    .finally(() => {
+      inFlight.delete(key);
+    });
+  inFlight.set(key, request);
+  return request;
+}
+
+/** Conservative all-account Claude admission evidence, independent of display rounding. */
+export async function loadClaudeAdmissionSnapshot(
+  client: CliproxyManagementClient | null,
+  now: number = Date.now(),
+): Promise<ClaudeAdmissionSnapshot> {
+  if (!client) return { kind: "unknown", reason: "missing_account" };
+  try {
+    const files = await client.listAccounts(now);
+    const enabled = files.filter(
+      (file) => (file.provider ?? "").toLowerCase() === "claude" && !isDisabled(file),
+    );
+  if (enabled.length === 0) return { kind: "unknown", reason: "missing_account" };
+    const spec = PROVIDER_SPECS.find((entry) => entry.provider === "claude");
+    if (!spec) return { kind: "unknown", reason: "invalid_quota" };
+    const accounts = await Promise.all(
+      enabled.map((account) => loadAccountSnapshot(client, spec, account, now)),
+    );
+    const rawRemaining: number[] = [];
+    let fetchedAt = 0;
+    for (const { quota, fetchedAt: accountFetchedAt } of accounts) {
+      fetchedAt = Math.max(fetchedAt, accountFetchedAt);
+      if (now - accountFetchedAt < 0 || now - accountFetchedAt >= ACCOUNT_CACHE_TTL_MS) {
+        return { kind: "unknown", reason: "stale" };
+      }
+      if (quota.status !== "ok") {
+        return { kind: "unknown", reason: "invalid_quota" };
+      }
+      for (const label of CLAUDE_REQUIRED_WINDOWS) {
+        const window = quota.windows.find((entry) => entry.label === label);
+        if (
+          !window ||
+          window.remainingPercent === null ||
+          window.resetsAt === null ||
+          window.resetsAt <= now
+        ) {
+          return { kind: "unknown", reason: "invalid_quota" };
+        }
+        const key = CLAUDE_WINDOW_KEYS[label];
+        const used = claudeRawPercentByWindow.get(quota)?.get(key);
+        if (
+          used === undefined ||
+          used === null ||
+          used < 0 ||
+          used > 100 ||
+          window.usedPercent !== clampPercent(used)
+        ) {
+          return { kind: "unknown", reason: "invalid_quota" };
+        }
+        rawRemaining.push(100 - used);
+      }
+      for (const key of ["seven_day_opus", "seven_day_sonnet"]) {
+        if (quota.windows.some((window) => window.label === (key === "seven_day_opus" ? "7d opus" : "7d sonnet"))) {
+          const window = quota.windows.find((entry) => entry.label === (key === "seven_day_opus" ? "7d opus" : "7d sonnet"));
+          const used = claudeRawPercentByWindow.get(quota)?.get(key);
+          if (
+            !window || window.resetsAt === null || window.resetsAt <= now ||
+            used === undefined || used === null || used < 0 || used > 100 ||
+            window.usedPercent !== clampPercent(used)
+          ) {
+            return { kind: "unknown", reason: "invalid_quota" };
+          }
+          rawRemaining.push(100 - used);
+        }
+      }
+    }
+    return {
+      kind: "known",
+      fetchedAt,
+      remainingPercent: Math.min(...rawRemaining),
+      windows: CLAUDE_REQUIRED_WINDOWS,
+    };
+  } catch {
+    return { kind: "unknown", reason: "invalid_quota" };
+  }
 }
 
 function providerStatus(accounts: AccountQuota[]): ProviderQuotaStatus {
