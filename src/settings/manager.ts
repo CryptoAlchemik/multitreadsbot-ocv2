@@ -29,7 +29,7 @@ import {
 import { getRuntimePaths } from "../runtime/paths.js";
 import { logger } from "../utils/logger.js";
 import { writeFileAtomically } from "./atomic-write.js";
-import { isQuotaProfileName, type QuotaProfileName } from "../quotas/model-profiles.js";
+import { getQuotaProfile, isQuotaProfileName, resolveQuotaProfileModel, type QuotaProfileName } from "../quotas/model-profiles.js";
 import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT, type TopicLedgerEvent } from "./topic-ledger.js";
 
 export interface ProjectInfo {
@@ -240,6 +240,8 @@ export interface QuotaRoutingState {
   readonly protection?: {
     readonly active: boolean;
     readonly resetAt: Readonly<Record<string, number>>;
+    readonly observedResetAt?: number;
+    readonly reason?: "threshold" | "unknown";
     readonly lastGoodPercent?: number;
     readonly confirmedAt?: number;
     readonly latestOperatorProfile: QuotaProfileName;
@@ -249,8 +251,42 @@ export interface QuotaRoutingState {
   readonly pendingNotification?: { readonly id: string; readonly from: string; readonly to: string };
 }
 
+export type OperatorQuotaProfileSelection = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;
+
+export async function selectQuotaProfile(profile: OperatorQuotaProfileSelection): Promise<void> {
+  return enqueueQuotaRoutingMutation(() => {
+    const state = quotaRoutingState;
+    const protection = state.protection?.active
+      ? { ...state.protection, latestOperatorProfile: profile }
+      : state.protection;
+    const transitionId = state.protection?.active && state.protection.latestOperatorProfile !== profile
+      ? `${Date.now()}:protected-profile:${profile}`
+      : state.transitionId;
+    return persistQuotaRoutingState({
+      ...state,
+      configuredProfile: profile,
+      ...(protection ? { protection } : {}),
+      ...(transitionId ? { transitionId } : {}),
+    });
+  });
+}
+
+export type ClaudeQuotaEvidence =
+  | { readonly kind: "known"; readonly fetchedAt: number; readonly remainingPercent: number; readonly windows: readonly string[]; readonly resetAt: Readonly<Record<string, number>> }
+  | { readonly kind: "unknown"; readonly reason: "missing_account" | "stale" | "invalid_quota" };
+
+export interface EffectiveQuotaRoutingStatus {
+  readonly configuredProfile: QuotaProfileName;
+  readonly effectiveProfile: QuotaProfileName;
+  readonly protectedProfile: QuotaProfileName;
+  readonly protected: boolean;
+  readonly resetAt: Readonly<Record<string, number>>;
+  readonly transitionId: string;
+  readonly modelByTier: Readonly<Record<"S" | "M" | "L", { readonly providerID: string; readonly modelID: string }>>;
+}
+
 export function resolveEffectiveQuotaProfile(state: QuotaRoutingState): QuotaProfileName {
-  return state.protection?.active ? state.protection.latestOperatorProfile : state.configuredProfile;
+  return state.protection?.active ? "balanced" : state.configuredProfile;
 }
 
 interface LegacySettings {
@@ -1405,11 +1441,14 @@ function sanitizeQuotaRoutingState(rawValue: unknown): QuotaRoutingState {
   const latestOperatorProfile = rawProtection && isQuotaProfileName(rawProtection.latestOperatorProfile)
     ? rawProtection.latestOperatorProfile
     : isQuotaProfileName(value.configuredProfile) ? value.configuredProfile : "balanced";
+  const reason: "unknown" | "threshold" | undefined = rawProtection?.reason === "unknown" || rawProtection?.reason === "threshold" ? rawProtection.reason : undefined;
   const protection = rawProtection && typeof rawProtection.active === "boolean" && resetAt
     ? {
         active: rawProtection.active,
         resetAt,
         latestOperatorProfile,
+        ...(typeof rawProtection.observedResetAt === "number" ? { observedResetAt: rawProtection.observedResetAt } : {}),
+        ...(reason ? { reason } : {}),
         ...(typeof rawProtection.confirmedAt === "number" ? { confirmedAt: rawProtection.confirmedAt } : {}),
         ...(typeof rawProtection.lastGoodPercent === "number" ? { lastGoodPercent: rawProtection.lastGoodPercent } : {}),
       }
@@ -2808,6 +2847,7 @@ export function __resetSettingsForTests(): void {
   currentIndexes = createEmptyIndexes();
   settingsWriteQueue = Promise.resolve();
   settingsMutationQueue = Promise.resolve();
+  quotaRoutingMutationQueue = Promise.resolve();
   settingsWriteBlockedReason = null;
   quotaRoutingState = { configuredProfile: "balanced" };
 }
@@ -2836,7 +2876,15 @@ export function getQuotaRoutingState(): QuotaRoutingState {
   return structuredClone(quotaRoutingState);
 }
 
-export async function setQuotaRoutingState(state: QuotaRoutingState): Promise<void> {
+let quotaRoutingMutationQueue: Promise<void> = Promise.resolve();
+
+function enqueueQuotaRoutingMutation<T>(mutation: () => T | Promise<T>): Promise<T> {
+  const operation = quotaRoutingMutationQueue.then(mutation);
+  quotaRoutingMutationQueue = operation.then(() => undefined, () => undefined);
+  return operation;
+}
+
+async function persistQuotaRoutingState(state: QuotaRoutingState): Promise<void> {
   if (!guardWritableSettings("quota routing update")) return;
   if (!isQuotaProfileName(state.configuredProfile)) throw new Error("Invalid quota profile");
   const parsedState = sanitizeQuotaRoutingState(state);
@@ -2845,6 +2893,112 @@ export async function setQuotaRoutingState(state: QuotaRoutingState): Promise<vo
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await writeFileAtomically(filePath, JSON.stringify({ schemaVersion: 1, state: parsedState }, null, 2));
   quotaRoutingState = structuredClone(parsedState);
+}
+
+export async function setQuotaRoutingState(state: QuotaRoutingState): Promise<void> {
+  return enqueueQuotaRoutingMutation(() => persistQuotaRoutingState(state));
+}
+
+export function getEffectiveQuotaRoutingStatus(): EffectiveQuotaRoutingStatus {
+  const state = quotaRoutingState;
+  const effectiveProfile = resolveEffectiveQuotaProfile(state);
+  const protection = state.protection?.active === true;
+  const protectedProfile = state.protection?.latestOperatorProfile ?? state.configuredProfile;
+  const profile = getQuotaProfile(protection ? protectedProfile : effectiveProfile);
+  const modelByTier = Object.fromEntries((Object.keys(profile.tiers) as Array<"S" | "M" | "L">).map((tier) => [
+    tier,
+    resolveQuotaProfileModel(protection ? protectedProfile : effectiveProfile, tier, protection),
+  ])) as Record<"S" | "M" | "L", { readonly providerID: string; readonly modelID: string }>;
+  return {
+    configuredProfile: state.configuredProfile,
+    effectiveProfile,
+    protectedProfile: protection ? protectedProfile : effectiveProfile,
+    protected: protection,
+    resetAt: protection ? state.protection?.resetAt ?? {} : {},
+    transitionId: state.transitionId ?? "initial",
+    modelByTier,
+  };
+}
+
+export async function applyClaudeQuotaEvidence(evidence: ClaudeQuotaEvidence, now: number): Promise<void> {
+  return enqueueQuotaRoutingMutation(async () => {
+    const state = quotaRoutingState;
+    const previouslyProtected = state.protection?.active === true;
+    const wasUnknownProtection = state.protection?.reason === "unknown";
+    let active = previouslyProtected;
+    let reason = state.protection?.reason;
+    let resetAt = state.protection?.resetAt ?? {};
+    if (evidence.kind === "unknown") {
+      active = true;
+      reason = "unknown";
+      if (state.protection?.active) resetAt = {};
+    } else if (evidence.fetchedAt <= now && Number.isFinite(evidence.remainingPercent) && evidence.remainingPercent >= 0 && evidence.remainingPercent <= 100) {
+      resetAt = evidence.resetAt;
+      if (evidence.remainingPercent <= 30 || wasUnknownProtection) {
+        active = true;
+        reason = evidence.remainingPercent <= 30 ? "threshold" : "unknown";
+      }
+    } else {
+      active = true;
+      reason = "unknown";
+    }
+    if (active === previouslyProtected) {
+      if (state.protection && active && (reason !== state.protection.reason || JSON.stringify(resetAt) !== JSON.stringify(state.protection.resetAt))) {
+        const transitionId = reason === "unknown" && state.protection.reason !== "unknown"
+          ? `${now}:protected:unknown`
+          : state.transitionId;
+        await persistQuotaRoutingState({
+          ...state,
+          protection: { ...state.protection, reason, resetAt },
+          ...(transitionId ? { transitionId } : {}),
+        });
+      }
+      return;
+    }
+    const transitionId = `${now}:${active ? "protected" : "recovered"}`;
+    const protection = active ? { active: true, resetAt, latestOperatorProfile: state.configuredProfile, ...(reason ? { reason } : {}) } : undefined;
+    await persistQuotaRoutingState({
+      ...state,
+      ...(protection ? { protection } : { protection: undefined }),
+      transitionId,
+    });
+  });
+}
+
+export async function reconcileClaudeQuotaProtection(
+  fetchFresh: () => Promise<ClaudeQuotaEvidence>,
+  now: number = Date.now(),
+): Promise<void> {
+  const protection = quotaRoutingState.protection;
+  if (!protection?.active || !Object.values(protection.resetAt).some((resetAt) => resetAt <= now)) return;
+  const evidence = await fetchFresh();
+  if (evidence.kind !== "known" || evidence.fetchedAt > now || evidence.remainingPercent <= 30) return;
+  const refreshedResetAt = Object.values(evidence.resetAt);
+  if (refreshedResetAt.length === 0 || !refreshedResetAt.some((resetAt) => resetAt > now)) return;
+  return enqueueQuotaRoutingMutation(async () => {
+    const currentProtection = quotaRoutingState.protection;
+    if (!currentProtection?.active || !Object.values(currentProtection.resetAt).some((resetAt) => resetAt <= now)) return;
+    await persistQuotaRoutingState({
+      ...quotaRoutingState,
+      protection: { ...currentProtection, active: false, observedResetAt: now, lastGoodPercent: evidence.remainingPercent },
+      transitionId: `${evidence.fetchedAt}:recovered`,
+    });
+  });
+}
+
+export async function loadClaudeQuotaEvidence(): Promise<ClaudeQuotaEvidence> {
+  const { getCliproxyClient } = await import("../bot/commands/quotas.js");
+  const { loadClaudeAdmissionSnapshot } = await import("../quotas/provider-quotas.js");
+  const snapshot = await loadClaudeAdmissionSnapshot(getCliproxyClient(), Date.now());
+  return snapshot;
+}
+
+export async function reconcileClaudeQuotaProtectionFromAdapter(): Promise<void> {
+  return reconcileClaudeQuotaProtection(loadClaudeQuotaEvidence, Date.now());
+}
+
+export async function reconcileClaudeQuotaProtectionAtStartup(): Promise<void> {
+  return reconcileClaudeQuotaProtectionFromAdapter();
 }
 
 export function __waitForSettingsWritesForTests(): Promise<void> {

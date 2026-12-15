@@ -35,6 +35,10 @@ import {
   setProjectTag,
   getQuotaRoutingState,
   setQuotaRoutingState,
+  applyClaudeQuotaEvidence,
+  reconcileClaudeQuotaProtection,
+  getEffectiveQuotaRoutingStatus,
+  selectQuotaProfile,
   loadSettings,
   getDevopsSettings,
   setDevopsThreadId,
@@ -72,7 +76,7 @@ describe("quota routing settings", () => {
         active: true,
         resetAt: { "5h": 1_800_000_000_000, "7d": 1_800_000_100_000 },
         confirmedAt: 1_700_000_000_000,
-        latestOperatorProfile: "claude-primary",
+        latestOperatorProfile: "economy",
       },
       transitionId: "profile-transition",
     });
@@ -86,7 +90,7 @@ describe("quota routing settings", () => {
         active: true,
         resetAt: { "5h": 1_800_000_000_000, "7d": 1_800_000_100_000 },
         confirmedAt: 1_700_000_000_000,
-        latestOperatorProfile: "claude-primary",
+        latestOperatorProfile: "economy",
       },
       transitionId: "profile-transition",
     });
@@ -116,6 +120,52 @@ describe("quota routing settings", () => {
       protection: { active: true, resetAt: { "7d": 123456 }, confirmedAt: 123000 },
       transitionId: "mode:2->3",
     });
+  });
+
+  it("protects unknown quota and reconciles only after fresh recovery evidence", async () => {
+    await applyClaudeQuotaEvidence({ kind: "unknown", reason: "stale" }, 1000);
+    expect(getEffectiveQuotaRoutingStatus()).toMatchObject({ configuredProfile: "balanced", effectiveProfile: "balanced", protected: true });
+    expect(getEffectiveQuotaRoutingStatus().modelByTier).toEqual({
+      S: { providerID: "cliproxy", modelID: "gpt-6-luna" },
+      M: { providerID: "cliproxy", modelID: "gpt-6-luna" },
+      L: { providerID: "cliproxy", modelID: "gpt-6.3-astra" },
+    });
+
+    await applyClaudeQuotaEvidence({ kind: "known", fetchedAt: 900, remainingPercent: 70, windows: ["5h", "7d"], resetAt: { "5h": 1100, "7d": 2000 } }, 1000);
+    expect(getQuotaRoutingState().protection?.active).toBe(true);
+
+    await reconcileClaudeQuotaProtection(async () => ({ kind: "known", fetchedAt: 1200, remainingPercent: 31, windows: ["5h", "7d"], resetAt: { "5h": 4000, "7d": 5000 } }), 1200);
+    expect(getQuotaRoutingState().protection?.active).toBe(false);
+  });
+
+  it("keeps unknown-quota protection until reset-time fresh evidence is confirmed", async () => {
+    await applyClaudeQuotaEvidence({ kind: "unknown", reason: "stale" }, 1000);
+    await applyClaudeQuotaEvidence({ kind: "known", fetchedAt: 1500, remainingPercent: 70, windows: ["5h", "7d"], resetAt: { "5h": 3000, "7d": 4000 } }, 1500);
+    await reconcileClaudeQuotaProtection(async () => ({ kind: "known", fetchedAt: 2000, remainingPercent: 71, windows: ["5h", "7d"], resetAt: { "5h": 3000, "7d": 4000 } }), 2000);
+    expect(getQuotaRoutingState().protection?.active).toBe(true);
+    await applyClaudeQuotaEvidence({ kind: "unknown", reason: "stale" }, 3001);
+    expect(getQuotaRoutingState().protection?.active).toBe(true);
+  });
+
+  it("retains latest operator profile while protected and exposes transition identity", async () => {
+    await applyClaudeQuotaEvidence({ kind: "known", fetchedAt: 1000, remainingPercent: 30, windows: ["5h", "7d"], resetAt: { "5h": 1500, "7d": 3000 } }, 1000);
+    const firstTransition = getEffectiveQuotaRoutingStatus().transitionId;
+    await selectQuotaProfile("economy");
+    expect(getEffectiveQuotaRoutingStatus()).toMatchObject({ configuredProfile: "economy", effectiveProfile: "balanced", protectedProfile: "economy", protected: true });
+    expect(getEffectiveQuotaRoutingStatus().transitionId).not.toBe(firstTransition);
+    await applyClaudeQuotaEvidence({ kind: "known", fetchedAt: 1001, remainingPercent: 80, windows: ["5h", "7d"], resetAt: { "5h": 2000, "7d": 3000 } }, 1001);
+    await reconcileClaudeQuotaProtection(async () => ({ kind: "known", fetchedAt: 2001, remainingPercent: 40, windows: ["5h", "7d"], resetAt: { "5h": 4000, "7d": 5000 } }), 2001);
+    expect(getEffectiveQuotaRoutingStatus()).toMatchObject({ configuredProfile: "economy", effectiveProfile: "economy", protected: false });
+  });
+
+  it("does not apply recovery evidence fetched before a newer protection transition", async () => {
+    await applyClaudeQuotaEvidence({ kind: "known", fetchedAt: 1000, remainingPercent: 20, windows: ["5h", "7d"], resetAt: { "5h": 1500, "7d": 3000 } }, 1000);
+    let resolveFresh: ((evidence: { kind: "known"; fetchedAt: number; remainingPercent: number; windows: readonly string[]; resetAt: Readonly<Record<string, number>> }) => void) | undefined;
+    const pendingRecovery = reconcileClaudeQuotaProtection(() => new Promise((resolve) => { resolveFresh = resolve; }), 1600);
+    await applyClaudeQuotaEvidence({ kind: "unknown", reason: "stale" }, 1600);
+    resolveFresh?.({ kind: "known", fetchedAt: 1550, remainingPercent: 90, windows: ["5h", "7d"], resetAt: { "5h": 4000, "7d": 5000 } });
+    await pendingRecovery;
+    expect(getQuotaRoutingState().protection?.active).toBe(true);
   });
 });
 
