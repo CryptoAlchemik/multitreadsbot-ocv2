@@ -16,7 +16,7 @@ const MODEL = {
 export const QUOTA_PROFILES: Readonly<Record<QuotaProfileName, QuotaProfile>> = {
   "claude-primary": { name: "claude-primary", tiers: { S: MODEL.haiku, M: MODEL.sonnet, L: MODEL.opus } },
   balanced: { name: "balanced", tiers: { S: MODEL.luna, M: MODEL.haiku, L: MODEL.astra } },
-  economy: { name: "economy", tiers: { S: MODEL.haiku, M: MODEL.luna, L: MODEL.luna } },
+  economy: { name: "economy", tiers: { S: MODEL.luna, M: MODEL.luna, L: MODEL.haiku } },
 };
 
 export function getQuotaProfile(name: QuotaProfileName | undefined): QuotaProfile {

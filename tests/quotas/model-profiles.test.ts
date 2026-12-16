@@ -21,7 +21,7 @@ describe("resolveQuotaProfileModel", () => {
     expect(["S", "M", "L"].map((tier) => resolveQuotaProfileModel("claude-primary", tier as "S" | "M" | "L").modelID))
       .toEqual(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]);
     expect(["S", "M", "L"].map((tier) => resolveQuotaProfileModel("economy", tier as "S" | "M" | "L").modelID))
-      .toEqual(["claude-haiku-5-5", "gpt-6-luna", "gpt-6-luna"]);
+      .toEqual(["gpt-6-luna", "gpt-6-luna", "claude-haiku-5-5"]);
   });
 
   it("uses Astra for Claude L protection while retaining Codex choices", () => {
@@ -39,5 +39,10 @@ describe("resolveQuotaProfileModel", () => {
     expect(getQuotaProfile(undefined).name).toBe("balanced");
     expect(resolveQuotaProfileModel("claude-primary", "M", true).modelID).toBe("gpt-6-luna");
     expect(resolveQuotaProfileModel("claude-primary", "M", true, true).modelID).toBe("claude-sonnet-5-5");
+  });
+
+  it("uses Luna for economy S and M, and Haiku for economy L", () => {
+    expect(["S", "M", "L"].map((tier) => resolveQuotaProfileModel("economy", tier as "S" | "M" | "L").modelID))
+      .toEqual(["gpt-6-luna", "gpt-6-luna", "claude-haiku-5-5"]);
   });
 });
