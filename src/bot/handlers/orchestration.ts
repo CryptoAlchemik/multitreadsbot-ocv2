@@ -5,6 +5,8 @@ import { buildModelSelectionMenu } from "./model.js";
 import {
   ORCHESTRATION_PERMISSION_CATEGORIES,
   getOrchestrationSettings,
+  getSessionModelProfileOverride,
+  setSessionModelProfileOverride,
   setOrchestrationSettings,
   type OrchestrationPermissionCategory,
   type OrchestrationPermissionEffect,
@@ -280,6 +282,8 @@ function dedupeModels(models: FavoriteModel[]): FavoriteModel[] {
 export async function showOrchestrationMenu(ctx: Context): Promise<void> {
   const scopeKey = getScopeKeyFromContext(ctx);
   const { text, keyboard } = buildStatusMenu(getOrchestrationSettings(scopeKey));
+  const session = getCurrentSession(scopeKey);
+  if (session) keyboard.row().text(t("orchestration.button.profile"), `${CALLBACK_PREFIX}profile:open:${session.serverId ?? "default"}:${session.id}`);
   await replyWithInlineMenu(ctx, { menuKind: "orchestration", text, keyboard });
 }
 
@@ -382,6 +386,36 @@ export async function handleOrchestrationCallback(ctx: Context): Promise<boolean
   const existing = getOrchestrationSettings(scopeKey);
 
   try {
+    const profileAction = /^orch:profile:(open|set|reset):([^:]+)(?::([^:]+))?(?::([^:]+))?$/.exec(data);
+    if (profileAction) {
+      const [, action, first, second, third] = profileAction;
+      const serverId = action === "set" ? second : first;
+      const sessionId = action === "set" ? third : second;
+      const session = getCurrentSession(scopeKey);
+      if (!session || session.serverId !== serverId && (session.serverId ?? "default") !== serverId || session.id !== sessionId) {
+        await ctx.answerCallbackQuery({ text: t("orchestration.profile.stale") });
+        return true;
+      }
+      if (action === "open") {
+        const selected = await getSessionModelProfileOverride(serverId, sessionId);
+        const keyboard = new InlineKeyboard()
+          .text(`${selected === "claude-primary" ? "✅ " : ""}1 claude-primary`, `orch:profile:set:claude-primary:${serverId}:${sessionId}`)
+          .row().text(`${selected === "balanced" ? "✅ " : ""}2 balanced`, `orch:profile:set:balanced:${serverId}:${sessionId}`)
+          .row().text(`${selected === "economy" ? "✅ " : ""}3 economy`, `orch:profile:set:economy:${serverId}:${sessionId}`)
+          .row().text(t("orchestration.profile.inherit"), `orch:profile:reset:${serverId}:${sessionId}`);
+        await ctx.answerCallbackQuery();
+        await editMenu(ctx, t("orchestration.profile.current", { profile: selected ?? t("orchestration.profile.inherit") }), keyboard);
+        return true;
+      }
+      const profile = action === "reset" ? undefined : first;
+      if (profile !== undefined && profile !== "claude-primary" && profile !== "balanced" && profile !== "economy") {
+        await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
+        return true;
+      }
+      await setSessionModelProfileOverride(serverId, sessionId, profile);
+      await ctx.answerCallbackQuery({ text: t("orchestration.profile.saved", { profile: profile ?? t("orchestration.profile.inherit") }) });
+      return true;
+    }
     if (data === CALLBACK.DISABLE) {
       await finalize(ctx, scopeKey, {
         ...(existing ?? { permissionMode: "ask" }),

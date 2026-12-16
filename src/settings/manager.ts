@@ -29,7 +29,12 @@ import {
 import { getRuntimePaths } from "../runtime/paths.js";
 import { logger } from "../utils/logger.js";
 import { writeFileAtomically } from "./atomic-write.js";
-import { getQuotaProfile, isQuotaProfileName, resolveQuotaProfileModel, type QuotaProfileName } from "../quotas/model-profiles.js";
+import {
+  getQuotaProfile,
+  isQuotaProfileName,
+  resolveQuotaProfileModel,
+  type QuotaProfileName,
+} from "../quotas/model-profiles.js";
 import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT, type TopicLedgerEvent } from "./topic-ledger.js";
 
 export interface ProjectInfo {
@@ -249,6 +254,52 @@ export interface QuotaRoutingState {
   readonly lastNoticeId?: string;
   readonly transitionId?: string;
   readonly pendingNotification?: { readonly id: string; readonly from: string; readonly to: string };
+}
+
+export type SessionModelProfileOverride = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;
+
+const SESSION_MODEL_PROFILES_FILE_NAME = "session-model-profiles.json";
+let sessionModelProfileOverrides: Record<string, SessionModelProfileOverride> = {};
+
+function sessionModelProfileKey(serverId: string, sessionId: string): string {
+  return JSON.stringify([normalizeServerId(serverId), sessionId]);
+}
+
+export function getSessionModelProfileOverride(
+  serverId: string,
+  sessionId: string,
+): SessionModelProfileOverride | undefined {
+  return sessionModelProfileOverrides[sessionModelProfileKey(serverId, sessionId)];
+}
+
+export async function setSessionModelProfileOverride(
+  serverId: string,
+  sessionId: string,
+  profile: SessionModelProfileOverride | undefined,
+): Promise<void> {
+  if (!sessionId.trim() || (profile !== undefined && !isQuotaProfileName(profile))) return;
+  return enqueueSessionProfileMutation(async () => {
+    const overrides = { ...sessionModelProfileOverrides };
+    const key = sessionModelProfileKey(serverId, sessionId);
+    if (profile === undefined) delete overrides[key];
+    else overrides[key] = profile;
+    const fs = await import("fs/promises");
+    const filePath = path.join(path.dirname(getSettingsFilePath()), SESSION_MODEL_PROFILES_FILE_NAME);
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await writeFileAtomically(filePath, JSON.stringify({ schemaVersion: 1, overrides }, null, 2));
+    sessionModelProfileOverrides = overrides;
+  });
+}
+
+let sessionProfileMutationQueue: Promise<void> = Promise.resolve();
+function enqueueSessionProfileMutation(mutation: () => Promise<void>): Promise<void> {
+  const operation = sessionProfileMutationQueue.then(mutation);
+  sessionProfileMutationQueue = operation.then(() => undefined, () => undefined);
+  return operation;
+}
+
+export function resolveSessionModelProfile(serverId: string, sessionId: string): QuotaProfileName {
+  return getSessionModelProfileOverride(serverId, sessionId) ?? getQuotaRoutingState().configuredProfile;
 }
 
 export type OperatorQuotaProfileSelection = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;
@@ -2848,6 +2899,8 @@ export function __resetSettingsForTests(): void {
   settingsWriteQueue = Promise.resolve();
   settingsMutationQueue = Promise.resolve();
   quotaRoutingMutationQueue = Promise.resolve();
+  sessionProfileMutationQueue = Promise.resolve();
+  sessionModelProfileOverrides = {};
   settingsWriteBlockedReason = null;
   quotaRoutingState = { configuredProfile: "balanced" };
 }
@@ -3251,6 +3304,7 @@ export const orchestratorSettingsManager = {
 export async function loadSettings(): Promise<void> {
   const loadedSettings = await readSettingsFile();
   quotaRoutingState = await readQuotaRoutingState();
+  await loadSessionModelProfileOverrides();
   settingsWriteBlockedReason = null;
 
   if (!isObject(loadedSettings)) {
@@ -3295,6 +3349,25 @@ export async function loadSettings(): Promise<void> {
   );
   pruneEmptySettings(currentSettings);
   syncIndexes();
+}
+
+async function loadSessionModelProfileOverrides(): Promise<void> {
+  try {
+    const fs = await import("fs/promises");
+    const raw: unknown = JSON.parse(await fs.readFile(path.join(path.dirname(getSettingsFilePath()), SESSION_MODEL_PROFILES_FILE_NAME), "utf8"));
+    sessionModelProfileOverrides = isObject(raw) && raw.schemaVersion === 1 && isObject(raw.overrides)
+      ? Object.fromEntries(
+          Object.entries(raw.overrides).filter(
+            (entry): entry is [string, SessionModelProfileOverride] => isQuotaProfileName(entry[1]),
+          ),
+        )
+      : {};
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      logger.error("[SettingsManager] Error reading session model profile overrides:", error);
+    }
+    sessionModelProfileOverrides = {};
+  }
 }
 
 /**

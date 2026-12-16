@@ -5,6 +5,9 @@ const mocks = vi.hoisted(() => ({
   getModelSelectionLists: vi.fn(),
   getOrchestrationSettings: vi.fn(),
   setOrchestrationSettings: vi.fn(),
+  getCurrentSession: vi.fn(),
+  getSessionModelProfileOverride: vi.fn(),
+  setSessionModelProfileOverride: vi.fn(),
 }));
 
 vi.mock("../../../src/model/manager.js", () => ({
@@ -15,8 +18,10 @@ vi.mock("../../../src/settings/manager.js", () => ({
   ORCHESTRATION_PERMISSION_CATEGORIES: ["edit", "shell", "web", "external_directory"],
   getOrchestrationSettings: mocks.getOrchestrationSettings,
   setOrchestrationSettings: mocks.setOrchestrationSettings,
+  getSessionModelProfileOverride: mocks.getSessionModelProfileOverride,
+  setSessionModelProfileOverride: mocks.setSessionModelProfileOverride,
 }));
-vi.mock("../../../src/session/manager.js", () => ({ getCurrentSession: vi.fn(() => null) }));
+vi.mock("../../../src/session/manager.js", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("../../../src/server/client-scope.js", () => ({ getClientForServer: vi.fn() }));
 vi.mock("../../../src/orchestration/manager.js", () => ({
   formatSubagentModelReference: vi.fn(
@@ -79,11 +84,35 @@ describe("orchestration model picker", () => {
   beforeEach(() => {
     __resetOrchestrationDraftsForTests();
     mocks.getOrchestrationSettings.mockReturnValue(undefined);
+    mocks.getCurrentSession.mockReturnValue({ serverId: "tenant-a", id: "session-a" });
+    mocks.getSessionModelProfileOverride.mockResolvedValue(undefined);
+    mocks.setSessionModelProfileOverride.mockResolvedValue(undefined);
     mocks.getModelSelectionLists.mockResolvedValue({
       favorites: [{ providerID: "anthropic", modelID: "claude" }],
       recent: [{ providerID: "google", modelID: "gemini" }],
       available: manyOpenai,
     });
+  });
+
+  it("sets profile only for callback session and rejects stale session callbacks", async () => {
+    const ctx = createCtx("orch:profile:set:economy:tenant-a:session-a");
+    await handleOrchestrationCallback(ctx.ctx);
+    expect(mocks.setSessionModelProfileOverride).toHaveBeenCalledWith("tenant-a", "session-a", "economy");
+
+    mocks.getCurrentSession.mockReturnValue({ serverId: "tenant-a", id: "session-b" });
+    const stale = createCtx("orch:profile:set:claude-primary:tenant-a:session-a");
+    await handleOrchestrationCallback(stale.ctx);
+    expect(mocks.setSessionModelProfileOverride).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a current session and resets its profile to inherit", async () => {
+    mocks.getCurrentSession.mockReturnValue(null);
+    await handleOrchestrationCallback(createCtx("orch:profile:set:economy:tenant-a:session-a").ctx);
+    expect(mocks.setSessionModelProfileOverride).not.toHaveBeenCalled();
+
+    mocks.getCurrentSession.mockReturnValue({ serverId: "tenant-a", id: "session-a" });
+    await handleOrchestrationCallback(createCtx("orch:profile:reset:tenant-a:session-a").ctx);
+    expect(mocks.setSessionModelProfileOverride).toHaveBeenLastCalledWith("tenant-a", "session-a", undefined);
   });
 
   it("first step lists sections and providers instead of every model", async () => {

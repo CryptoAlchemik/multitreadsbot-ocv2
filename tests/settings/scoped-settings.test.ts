@@ -34,6 +34,9 @@ import {
   getProjectTag,
   setProjectTag,
   getQuotaRoutingState,
+  getSessionModelProfileOverride,
+  resolveSessionModelProfile,
+  setSessionModelProfileOverride,
   setQuotaRoutingState,
   applyClaudeQuotaEvidence,
   reconcileClaudeQuotaProtection,
@@ -120,6 +123,26 @@ describe("quota routing settings", () => {
       protection: { active: true, resetAt: { "7d": 123456 }, confirmedAt: 123000 },
       transitionId: "mode:2->3",
     });
+  });
+
+  it("keeps session overrides isolated by server and session and resets to global profile", async () => {
+    await setQuotaRoutingState({ configuredProfile: "balanced" });
+    await setSessionModelProfileOverride("tenant-a", "session-a", "economy");
+    expect(resolveSessionModelProfile("tenant-a", "session-a")).toBe("economy");
+    expect(resolveSessionModelProfile("tenant-a", "session-b")).toBe("balanced");
+    expect(resolveSessionModelProfile("tenant-b", "session-a")).toBe("balanced");
+    await setQuotaRoutingState({ configuredProfile: "claude-primary" });
+    expect(resolveSessionModelProfile("tenant-a", "session-a")).toBe("economy");
+    await setSessionModelProfileOverride("tenant-a", "session-a", undefined);
+    expect(getSessionModelProfileOverride("tenant-a", "session-a")).toBeUndefined();
+    expect(resolveSessionModelProfile("tenant-a", "session-a")).toBe("claude-primary");
+  });
+
+  it("loads private session-profile sidecar overrides after settings reload", async () => {
+    await setSessionModelProfileOverride("tenant-a", "session-a", "economy");
+    __resetSettingsForTests();
+    await loadSettings();
+    expect(getSessionModelProfileOverride("tenant-a", "session-a")).toBe("economy");
   });
 
   it("protects unknown quota and reconciles only after fresh recovery evidence", async () => {
