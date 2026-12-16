@@ -16,6 +16,8 @@ import type {
   ProviderQuotasSection,
   UsageReport,
 } from "../../quotas/types.js";
+import { getQuotaProfile, type QuotaProfileName } from "../../quotas/model-profiles.js";
+import { getEffectiveQuotaRoutingStatus, getQuotaRoutingState, selectQuotaProfile } from "../../settings/manager.js";
 
 const DEFAULT_WINDOW_LABEL = "today";
 
@@ -74,8 +76,51 @@ function normalizeWindowArg(arg: string | undefined): string {
   return trimmed;
 }
 
+const PROFILE_CHOICES = ["claude-primary", "balanced", "economy"] as const satisfies readonly QuotaProfileName[];
+
+function parseProfileChoice(value: string): QuotaProfileName | undefined {
+  switch (value) {
+    case "1": return PROFILE_CHOICES[0];
+    case "2": return PROFILE_CHOICES[1];
+    case "3": return PROFILE_CHOICES[2];
+    default: return undefined;
+  }
+}
+
+function renderRoutingStatus(): string {
+  const status = getEffectiveQuotaRoutingStatus();
+  const state = getQuotaRoutingState();
+  const selected = getQuotaProfile(status.configuredProfile);
+  const model = (tier: "S" | "M" | "L"): string => {
+    const ref = status.modelByTier[tier];
+    return `${ref.providerID}/${ref.modelID}`;
+  };
+  const resets = Object.entries(status.resetAt).map(([window, at]) => `${window}: ${new Date(at).toISOString()}`).join(", ") || "none";
+  const confirmed = state.protection?.confirmedAt
+    ? new Date(state.protection.confirmedAt).toISOString()
+    : "not confirmed";
+  return `\n\nProfile: configured ${status.configuredProfile}; effective ${status.effectiveProfile}${status.protected ? " (quota protection active)" : ""}\nS: ${model("S")} · M: ${model("M")} · L: ${model("L")}\nSelected: ${selected.name} (${selected.tiers.S.modelID}, ${selected.tiers.M.modelID}, ${selected.tiers.L.modelID})\nReset: ${resets}; recovery confirmed: ${confirmed}`;
+}
+
 export async function handleQuotasCommand(ctx: CommandContext<Context>): Promise<void> {
-  const windowLabel = normalizeWindowArg(typeof ctx.match === "string" ? ctx.match : "");
+  const argument = (typeof ctx.match === "string" ? ctx.match : "").trim().toLowerCase();
+  const selection = parseProfileChoice(argument);
+  let windowArg = argument;
+  if (selection) {
+    if (!ctx.from || !config.telegram.allowedUserIds.includes(ctx.from.id)) {
+      await ctx.reply("Only an authorized operator can change the global model profile.");
+      return;
+    }
+    try {
+      await selectQuotaProfile(selection);
+    } catch (err) {
+      logger.error("[QuotasCommand] Error selecting model profile:", err);
+      await ctx.reply(t("quotas.failed"));
+      return;
+    }
+    windowArg = "";
+  }
+  const windowLabel = normalizeWindowArg(windowArg);
   try {
     if (windowLabel !== "today") parseWindow(windowLabel);
   } catch {
@@ -84,7 +129,7 @@ export async function handleQuotasCommand(ctx: CommandContext<Context>): Promise
   }
   try {
     const { html, keyboardWindow } = await buildReport(windowLabel);
-    await ctx.reply(html, {
+    await ctx.reply(`${html}${renderRoutingStatus()}`, {
       parse_mode: "HTML",
       reply_markup: buildQuotasKeyboard(keyboardWindow),
     });

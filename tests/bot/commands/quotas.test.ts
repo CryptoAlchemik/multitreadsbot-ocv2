@@ -16,6 +16,7 @@ const mocked = vi.hoisted(() => ({
     cliproxyManagementUrl: "http://cliproxy.test:8317",
     cliproxyManagementKey: "",
   },
+  allowedUserIds: [7],
 }));
 
 vi.mock("../../../src/quotas/usage.js", async (importOriginal) => {
@@ -42,6 +43,7 @@ vi.mock("../../../src/config.js", async (importOriginal) => {
         return mocked.timezone;
       },
       quotas: mocked.quotasConfig,
+      telegram: { ...actual.config.telegram, allowedUserIds: mocked.allowedUserIds },
     },
   };
 });
@@ -124,6 +126,30 @@ describe("quotas command", () => {
     await handleQuotasCommand(makeCommandCtx("24h"));
 
     expect(mocked.loadProviderQuotasMock).toHaveBeenCalledWith(null);
+  });
+
+  it("accepts a profile switch argument without treating it as a usage window", async () => {
+    const ctx = makeCommandCtx("2");
+    (ctx as unknown as { from: { id: number } }).from = { id: 7 };
+    await handleQuotasCommand(ctx);
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("balanced"), expect.anything());
+  });
+
+  it("rejects profile changes from non-operators", async () => {
+    const ctx = makeCommandCtx("1");
+    (ctx as unknown as { from: { id: number } }).from = { id: 99 };
+    await handleQuotasCommand(ctx);
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("Only an authorized operator"));
+  });
+
+  it("shows tier legend and reset/recovery state while retaining report windows", async () => {
+    const ctx = makeCommandCtx("24h");
+    await handleQuotasCommand(ctx);
+    const [html] = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
+    expect(html).toContain("configured balanced; effective balanced");
+    expect(html).toContain("S: cliproxy/gpt-6-luna");
+    expect(html).toContain("recovery confirmed: not confirmed");
+    expect(html).toContain("24h");
   });
 
   it("starts the default report at local midnight and offers calendar today", async () => {
