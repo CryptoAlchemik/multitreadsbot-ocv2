@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.73.1] - 2026-12-18
+
+### Fixed
+
+- STT: long local transcriptions no longer fail with 'fetch failed' after 300s; undici headersTimeout/bodyTimeout now follow the computed STT timeout
+
 ## [0.73.0] - 2026-12-14
 
 Commits: `9804cd5`, `2314c5f`, `3c0a50c`, `f5362e6`, `3a5d9b4`, `863bd85`, `0d38292`, `d174320`, `319c6f6`, `b1624f0`, `b6fb956`, `599fd4c`, `b9febb8`, `c3cfc54`, `59383ca`, `fb94e2e`, `ccd0724`, `f3591df`
@@ -1055,7 +1061,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.1...HEAD
+[0.73.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.2...v0.72.0
 [0.71.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.1...v0.71.2
