@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.73.1] - 2026-12-18
 
+Commits: `1aa2e24`, `a07db34`
+
 ### Fixed
 
 - STT: long local transcriptions no longer fail with 'fetch failed' after 300s; undici headersTimeout/bodyTimeout now follow the computed STT timeout
