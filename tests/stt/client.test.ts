@@ -187,6 +187,27 @@ describe("transcribeAudio", () => {
     expect(options?.body).toBeInstanceOf(FormData);
   });
 
+  it("passes a dispatcher so undici's default 300s headers timeout does not cut long transcriptions", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ text: "Hello" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga", { timeoutMs: 900_000 });
+
+    const init = fetchSpy.mock.calls[0][1] as RequestInit & { dispatcher?: unknown };
+    expect(init.dispatcher).toBeDefined();
+    const symbols = Object.getOwnPropertySymbols(init.dispatcher as object);
+    const optionsSymbol = symbols.find((symbol) => symbol.description === "options");
+    const agentOptions = optionsSymbol
+      ? ((init.dispatcher as Record<symbol, { headersTimeout?: number; bodyTimeout?: number }>)[optionsSymbol])
+      : undefined;
+    expect(agentOptions?.headersTimeout).toBe(900_000);
+    expect(agentOptions?.bodyTimeout).toBe(900_000);
+  });
+
   it("includes language in form data when configured", async () => {
     mockStt.language = "en";
 
