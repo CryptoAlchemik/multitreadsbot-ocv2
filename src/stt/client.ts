@@ -1,3 +1,4 @@
+import { Agent } from "undici";
 import { config } from "../config.js";
 import { getSttSettings } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
@@ -100,16 +101,23 @@ async function postTranscription(
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  // undici's default headersTimeout/bodyTimeout (300s) would cut long transcriptions
+  // before our own timeoutMs; align them with it.
+  const dispatcher = new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
+
+  // The undici package and Node's bundled undici-types declare different Dispatcher types.
+  const init: RequestInit = {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.stt.apiKey}`,
+    },
+    body: formData,
+    signal: controller.signal,
+    dispatcher: dispatcher as unknown as RequestInit["dispatcher"],
+  };
 
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${config.stt.apiKey}`,
-      },
-      body: formData,
-      signal: controller.signal,
-    });
+    const response = await fetch(url, init);
 
     if (!response.ok) {
       const errorBody = await response.text().catch(() => "");
@@ -142,6 +150,7 @@ async function postTranscription(
     throw err;
   } finally {
     clearTimeout(timeout);
+    void dispatcher.close().catch(() => {});
   }
 }
 
