@@ -34,6 +34,8 @@ import {
   isQuotaProfileName,
   resolveQuotaProfileModel,
   type QuotaProfileName,
+  type QuotaTier,
+  QUOTA_TIERS,
 } from "../quotas/model-profiles.js";
 import { recordTopicLedgerEvent, TOPIC_LEDGER_EVENT, type TopicLedgerEvent } from "./topic-ledger.js";
 
@@ -242,6 +244,10 @@ export interface Settings {
 export interface QuotaRoutingState {
   readonly configuredProfile: QuotaProfileName;
   readonly groupChatId?: number;
+  readonly defaultAutoTier?: QuotaTier;
+  readonly pendingNotificationOriginScopeKey?: string;
+  readonly notificationOrigins?: Readonly<Record<string, number>>;
+  readonly deliveredTransitionIds?: readonly string[];
   readonly protection?: {
     readonly active: boolean;
     readonly resetAt: Readonly<Record<string, number>>;
@@ -254,6 +260,60 @@ export interface QuotaRoutingState {
   readonly lastNoticeId?: string;
   readonly transitionId?: string;
   readonly pendingNotification?: { readonly id: string; readonly from: string; readonly to: string };
+}
+
+export const DEFAULT_AUTO_TIER: QuotaTier = "M";
+export type DialogAutoTier = QuotaTier;
+const DIALOG_AUTO_TIERS_FILE_NAME = "dialog-auto-tiers.json";
+let dialogAutoTiers: Record<string, DialogAutoTier> = {};
+
+function dialogAutoTierKey(scopeKey: string): string {
+  return normalizeScopeKey(scopeKey);
+}
+
+export function getDialogAutoTier(scopeKey: string): DialogAutoTier {
+  return dialogAutoTiers[dialogAutoTierKey(scopeKey)] ?? DEFAULT_AUTO_TIER;
+}
+
+export function getConfiguredAutoTier(): QuotaTier {
+  return quotaRoutingState.defaultAutoTier ?? DEFAULT_AUTO_TIER;
+}
+
+export async function setDialogAutoTier(scopeKey: string, tier: DialogAutoTier): Promise<void> {
+  if (!parseScopeKey(scopeKey)) return;
+  return enqueueDialogAutoTierMutation(async () => {
+    const next = { ...dialogAutoTiers, [dialogAutoTierKey(scopeKey)]: tier };
+    const fs = await import("fs/promises");
+    const filePath = path.join(path.dirname(getSettingsFilePath()), DIALOG_AUTO_TIERS_FILE_NAME);
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await writeFileAtomically(filePath, JSON.stringify({ schemaVersion: 1, tiers: next }, null, 2));
+    dialogAutoTiers = next;
+  });
+}
+
+let dialogAutoTierMutationQueue: Promise<void> = Promise.resolve();
+function enqueueDialogAutoTierMutation(mutation: () => Promise<void>): Promise<void> {
+  const operation = dialogAutoTierMutationQueue.then(mutation);
+  dialogAutoTierMutationQueue = operation.then(() => undefined, () => undefined);
+  return operation;
+}
+
+export async function resolveAutomaticSessionModel(serverId: string, sessionId: string, tier: QuotaTier) {
+  const profile = resolveSessionModelProfile(serverId, sessionId);
+  const state = getQuotaRoutingState();
+  const protectedMode = state.protection?.active === true;
+  return resolveQuotaProfileModel(profile, tier, protectedMode);
+}
+
+export function resolveAutomaticDialogModel(scopeKey: string, tier: QuotaTier) {
+  const state = getQuotaRoutingState();
+  const protection = state.protection?.active === true;
+  return resolveQuotaProfileModel(
+    state.configuredProfile,
+    tier,
+    protection,
+    getCurrentModel(scopeKey) !== undefined,
+  );
 }
 
 export type SessionModelProfileOverride = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;
@@ -304,20 +364,21 @@ export function resolveSessionModelProfile(serverId: string, sessionId: string):
 
 export type OperatorQuotaProfileSelection = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;
 
-export async function selectQuotaProfile(profile: OperatorQuotaProfileSelection): Promise<void> {
-  return enqueueQuotaRoutingMutation(() => {
+export async function selectQuotaProfile(profile: OperatorQuotaProfileSelection, originScopeKey?: string): Promise<void> {
+  return enqueueQuotaRoutingMutation(async () => {
     const state = quotaRoutingState;
+    if (state.configuredProfile === profile) return;
     const protection = state.protection?.active
       ? { ...state.protection, latestOperatorProfile: profile }
       : state.protection;
-    const transitionId = state.protection?.active && state.protection.latestOperatorProfile !== profile
-      ? `${Date.now()}:protected-profile:${profile}`
-      : state.transitionId;
-    return persistQuotaRoutingState({
+    const transitionId = `${Date.now()}:${state.configuredProfile}->${profile}`;
+    await persistQuotaRoutingState({
       ...state,
       configuredProfile: profile,
       ...(protection ? { protection } : {}),
-      ...(transitionId ? { transitionId } : {}),
+      transitionId,
+      pendingNotification: { id: transitionId, from: state.configuredProfile, to: profile },
+      ...(originScopeKey ? { pendingNotificationOriginScopeKey: originScopeKey } : {}),
     });
   });
 }
@@ -334,6 +395,56 @@ export interface EffectiveQuotaRoutingStatus {
   readonly resetAt: Readonly<Record<string, number>>;
   readonly transitionId: string;
   readonly modelByTier: Readonly<Record<"S" | "M" | "L", { readonly providerID: string; readonly modelID: string }>>;
+}
+
+export type QuotaRoutingNotificationResult = "recorded" | "duplicate";
+
+export async function updateQuotaRoutingNotification(input: {
+  readonly transitionId: string;
+  readonly from: string;
+  readonly to: string;
+  readonly groupChatId: number;
+  readonly delivered?: boolean;
+}): Promise<QuotaRoutingNotificationResult> {
+  return enqueueQuotaRoutingMutation(async () => {
+    const state = quotaRoutingState;
+    const origins = state.notificationOrigins ?? {};
+    const boundChatId = origins[input.transitionId] ?? input.groupChatId;
+    if (state.deliveredTransitionIds?.includes(input.transitionId)) return "duplicate";
+    await persistQuotaRoutingState({
+      ...state,
+    notificationOrigins: { ...origins, [input.transitionId]: boundChatId },
+      ...(input.delivered
+        ? {
+            lastNoticeId: input.transitionId,
+            deliveredTransitionIds: [...(state.deliveredTransitionIds ?? []), input.transitionId],
+            pendingNotification: undefined,
+            pendingNotificationOriginScopeKey: undefined,
+          }
+        : { pendingNotification: { id: input.transitionId, from: input.from, to: input.to } }),
+    });
+    return "recorded";
+  });
+}
+
+export function getPendingQuotaRoutingNotification(): QuotaRoutingState["pendingNotification"] {
+  return quotaRoutingState.pendingNotification;
+}
+
+export function getPendingQuotaRoutingNotificationOrigin(): string | undefined {
+  const pending = quotaRoutingState.pendingNotification;
+  if (!pending) return undefined;
+  return quotaRoutingState.notificationOrigins?.[pending.id] === undefined
+    ? quotaRoutingState.pendingNotificationOriginScopeKey
+    : undefined;
+}
+
+export async function persistQuotaRoutingNotificationOrigin(scopeKey: string): Promise<void> {
+  return enqueueQuotaRoutingMutation(async () => {
+    const pending = quotaRoutingState.pendingNotification;
+    if (!pending || quotaRoutingState.notificationOrigins?.[pending.id] !== undefined) return;
+    await persistQuotaRoutingState({ ...quotaRoutingState, pendingNotificationOriginScopeKey: scopeKey });
+  });
 }
 
 export function resolveEffectiveQuotaProfile(state: QuotaRoutingState): QuotaProfileName {
@@ -1507,6 +1618,16 @@ function sanitizeQuotaRoutingState(rawValue: unknown): QuotaRoutingState {
   return {
     configuredProfile: isQuotaProfileName(value.configuredProfile) ? value.configuredProfile : "balanced",
     ...(typeof value.groupChatId === "number" && Number.isSafeInteger(value.groupChatId) ? { groupChatId: value.groupChatId } : {}),
+    ...(QUOTA_TIERS.includes(value.defaultAutoTier as QuotaTier) ? { defaultAutoTier: value.defaultAutoTier as QuotaTier } : {}),
+    ...(isObject(value.notificationOrigins)
+      ? { notificationOrigins: Object.fromEntries(Object.entries(value.notificationOrigins).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isSafeInteger(entry[1]))) }
+      : {}),
+    ...(typeof value.pendingNotificationOriginScopeKey === "string"
+      ? { pendingNotificationOriginScopeKey: value.pendingNotificationOriginScopeKey }
+      : {}),
+    ...(Array.isArray(value.deliveredTransitionIds)
+      ? { deliveredTransitionIds: value.deliveredTransitionIds.filter((entry): entry is string => typeof entry === "string") }
+      : {}),
     ...(protection ? { protection } : {}),
     ...(typeof value.lastNoticeId === "string" ? { lastNoticeId: value.lastNoticeId } : {}),
     ...(typeof value.transitionId === "string" ? { transitionId: value.transitionId } : {}),
@@ -2900,7 +3021,9 @@ export function __resetSettingsForTests(): void {
   settingsMutationQueue = Promise.resolve();
   quotaRoutingMutationQueue = Promise.resolve();
   sessionProfileMutationQueue = Promise.resolve();
+  dialogAutoTierMutationQueue = Promise.resolve();
   sessionModelProfileOverrides = {};
+  dialogAutoTiers = {};
   settingsWriteBlockedReason = null;
   quotaRoutingState = { configuredProfile: "balanced" };
 }
@@ -3305,6 +3428,7 @@ export async function loadSettings(): Promise<void> {
   const loadedSettings = await readSettingsFile();
   quotaRoutingState = await readQuotaRoutingState();
   await loadSessionModelProfileOverrides();
+  await loadDialogAutoTiers();
   settingsWriteBlockedReason = null;
 
   if (!isObject(loadedSettings)) {
@@ -3367,6 +3491,19 @@ async function loadSessionModelProfileOverrides(): Promise<void> {
       logger.error("[SettingsManager] Error reading session model profile overrides:", error);
     }
     sessionModelProfileOverrides = {};
+  }
+}
+
+async function loadDialogAutoTiers(): Promise<void> {
+  try {
+    const fs = await import("fs/promises");
+    const raw: unknown = JSON.parse(await fs.readFile(path.join(path.dirname(getSettingsFilePath()), DIALOG_AUTO_TIERS_FILE_NAME), "utf8"));
+    dialogAutoTiers = isObject(raw) && raw.schemaVersion === 1 && isObject(raw.tiers)
+      ? Object.fromEntries(Object.entries(raw.tiers).filter((entry): entry is [string, QuotaTier] => QUOTA_TIERS.includes(entry[1] as QuotaTier)))
+      : {};
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") logger.error("[SettingsManager] Error reading dialog Auto tiers:", error);
+    dialogAutoTiers = {};
   }
 }
 

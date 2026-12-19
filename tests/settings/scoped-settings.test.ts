@@ -37,6 +37,10 @@ import {
   getSessionModelProfileOverride,
   resolveSessionModelProfile,
   setSessionModelProfileOverride,
+  getDialogAutoTier,
+  setDialogAutoTier,
+  resolveAutomaticSessionModel,
+  resolveAutomaticDialogModel,
   setQuotaRoutingState,
   applyClaudeQuotaEvidence,
   reconcileClaudeQuotaProtection,
@@ -75,6 +79,7 @@ describe("quota routing settings", () => {
   it("keeps routing state across restart and unrelated settings save", async () => {
     await setQuotaRoutingState({
       configuredProfile: "economy",
+      groupChatId: -100123,
       protection: {
         active: true,
         resetAt: { "5h": 1_800_000_000_000, "7d": 1_800_000_100_000 },
@@ -89,6 +94,7 @@ describe("quota routing settings", () => {
 
     expect(getQuotaRoutingState()).toEqual({
       configuredProfile: "economy",
+      groupChatId: -100123,
       protection: {
         active: true,
         resetAt: { "5h": 1_800_000_000_000, "7d": 1_800_000_100_000 },
@@ -143,6 +149,28 @@ describe("quota routing settings", () => {
     __resetSettingsForTests();
     await loadSettings();
     expect(getSessionModelProfileOverride("tenant-a", "session-a")).toBe("economy");
+  });
+
+  it("resolves automatic tier through session profile and guard while preserving manual-path separation", async () => {
+    await setSessionModelProfileOverride("tenant-a", "session-a", "claude-primary");
+    expect(await resolveAutomaticSessionModel("tenant-a", "session-a", "S")).toEqual({ providerID: "cliproxy", modelID: "claude-haiku-5-5" });
+    await applyClaudeQuotaEvidence({ kind: "unknown", reason: "stale" }, 1000);
+    expect(await resolveAutomaticSessionModel("tenant-a", "session-a", "S")).toEqual({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+    expect(await resolveAutomaticSessionModel("tenant-a", "session-a", "L")).toEqual({ providerID: "cliproxy", modelID: "gpt-6.3-astra" });
+  });
+
+  it("persists dialog Auto tier and defaults a new dialog to M", async () => {
+    const dialog = "dm:123";
+    expect(getDialogAutoTier(dialog)).toBe("M");
+    await setDialogAutoTier(dialog, "L");
+    __resetSettingsForTests();
+    await loadSettings();
+    expect(getDialogAutoTier(dialog)).toBe("L");
+  });
+
+  it("routes explicit Auto submissions using the selected dialog tier", async () => {
+    await setDialogAutoTier("dm:123", "L");
+    expect(resolveAutomaticDialogModel("dm:123", getDialogAutoTier("dm:123"))).toEqual({ providerID: "cliproxy", modelID: "gpt-6.3-astra" });
   });
 
   it("protects unknown quota and reconciles only after fresh recovery evidence", async () => {

@@ -16,7 +16,8 @@ import type {
   ProviderQuotasSection,
   UsageReport,
 } from "../../quotas/types.js";
-import { getQuotaProfile, type QuotaProfileName } from "../../quotas/model-profiles.js";
+import type { QuotaProfileName } from "../../quotas/model-profiles.js";
+import { formatQuotaRoutingStatus } from "../../quotas/routing-status-format.js";
 import { getEffectiveQuotaRoutingStatus, getQuotaRoutingState, selectQuotaProfile } from "../../settings/manager.js";
 
 const DEFAULT_WINDOW_LABEL = "today";
@@ -87,21 +88,6 @@ function parseProfileChoice(value: string): QuotaProfileName | undefined {
   }
 }
 
-function renderRoutingStatus(): string {
-  const status = getEffectiveQuotaRoutingStatus();
-  const state = getQuotaRoutingState();
-  const selected = getQuotaProfile(status.configuredProfile);
-  const model = (tier: "S" | "M" | "L"): string => {
-    const ref = status.modelByTier[tier];
-    return `${ref.providerID}/${ref.modelID}`;
-  };
-  const resets = Object.entries(status.resetAt).map(([window, at]) => `${window}: ${new Date(at).toISOString()}`).join(", ") || "none";
-  const confirmed = state.protection?.confirmedAt
-    ? new Date(state.protection.confirmedAt).toISOString()
-    : "not confirmed";
-  return `\n\nProfile: configured ${status.configuredProfile}; effective ${status.effectiveProfile}${status.protected ? " (quota protection active)" : ""}\nS: ${model("S")} · M: ${model("M")} · L: ${model("L")}\nSelected: ${selected.name} (${selected.tiers.S.modelID}, ${selected.tiers.M.modelID}, ${selected.tiers.L.modelID})\nReset: ${resets}; recovery confirmed: ${confirmed}`;
-}
-
 export async function handleQuotasCommand(ctx: CommandContext<Context>): Promise<void> {
   const argument = (typeof ctx.match === "string" ? ctx.match : "").trim().toLowerCase();
   const selection = parseProfileChoice(argument);
@@ -129,7 +115,7 @@ export async function handleQuotasCommand(ctx: CommandContext<Context>): Promise
   }
   try {
     const { html, keyboardWindow } = await buildReport(windowLabel);
-    await ctx.reply(`${html}${renderRoutingStatus()}`, {
+    await ctx.reply(`${html}${formatQuotaRoutingStatus(getEffectiveQuotaRoutingStatus(), getQuotaRoutingState())}`, {
       parse_mode: "HTML",
       reply_markup: buildQuotasKeyboard(keyboardWindow),
     });
