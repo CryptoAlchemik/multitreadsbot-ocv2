@@ -159,6 +159,32 @@ describe("quota routing settings", () => {
     expect(await resolveAutomaticSessionModel("tenant-a", "session-a", "L")).toEqual({ providerID: "cliproxy", modelID: "gpt-6.3-astra" });
   });
 
+  it("fails closed for unknown or stale quota even without an active protection record", async () => {
+    // No applyClaudeQuotaEvidence and no persisted protection: the caller reports the quota as unknown/stale.
+    await setSessionModelProfileOverride("tenant-a", "session-a", "claude-primary");
+    expect(getQuotaRoutingState().protection).toBeUndefined();
+
+    const unknown = { kind: "unknown", reason: "stale" } as const;
+    expect(await resolveAutomaticSessionModel("tenant-a", "session-a", "S", unknown)).toEqual({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+    expect(await resolveAutomaticSessionModel("tenant-a", "session-a", "M", unknown)).toEqual({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+    expect(await resolveAutomaticSessionModel("tenant-a", "session-a", "L", unknown)).toEqual({ providerID: "cliproxy", modelID: "gpt-6.3-astra" });
+
+    // Known healthy quota keeps the profile mapping.
+    const healthy = { kind: "known", fetchedAt: 1, remainingPercent: 90, windows: ["7d"], resetAt: { "7d": 9 } } as const;
+    expect(await resolveAutomaticSessionModel("tenant-a", "session-a", "S", healthy)).toEqual({ providerID: "cliproxy", modelID: "claude-haiku-5-5" });
+    expect(getQuotaRoutingState().protection).toBeUndefined();
+  });
+
+  it("never rewrites explicit pins under unknown quota", async () => {
+    await setQuotaRoutingState({ configuredProfile: "claude-primary" });
+    setCurrentModel({ providerID: "openai", modelID: "gpt-pinned", variant: "default" }, "dm:900");
+    const unknown = { kind: "unknown", reason: "stale" } as const;
+    // A pinned dialog is not an automatic selection: the resolver returns no automatic route.
+    expect(resolveAutomaticDialogModel("dm:900", "S", unknown)).toBeUndefined();
+    // An unpinned dialog under the same unknown quota is rerouted.
+    expect(resolveAutomaticDialogModel("dm:901", "S", unknown)).toEqual({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+  });
+
   it("persists dialog Auto tier and defaults a new dialog to M", async () => {
     const dialog = "dm:123";
     expect(getDialogAutoTier(dialog)).toBe("M");

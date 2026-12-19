@@ -298,22 +298,40 @@ function enqueueDialogAutoTierMutation(mutation: () => Promise<void>): Promise<v
   return operation;
 }
 
-export async function resolveAutomaticSessionModel(serverId: string, sessionId: string, tier: QuotaTier) {
+/** Unknown, stale or unparseable quota is protected, never treated as healthy (AC-6). */
+export function isClaudeQuotaProtected(
+  state: QuotaRoutingState,
+  evidence?: ClaudeQuotaEvidence,
+): boolean {
+  if (state.protection?.active === true) return true;
+  if (evidence === undefined) return false;
+  if (evidence.kind === "unknown") return true;
+  return evidence.remainingPercent <= 30;
+}
+
+export async function resolveAutomaticSessionModel(
+  serverId: string,
+  sessionId: string,
+  tier: QuotaTier,
+  evidence?: ClaudeQuotaEvidence,
+) {
   const profile = resolveSessionModelProfile(serverId, sessionId);
-  const state = getQuotaRoutingState();
-  const protectedMode = state.protection?.active === true;
+  const protectedMode = isClaudeQuotaProtected(getQuotaRoutingState(), evidence);
   return resolveQuotaProfileModel(profile, tier, protectedMode);
 }
 
-export function resolveAutomaticDialogModel(scopeKey: string, tier: QuotaTier) {
+/**
+ * Returns undefined for a pinned dialog: a pin is a manual choice and is never
+ * rerouted by quota protection or any other automatic rule.
+ */
+export function resolveAutomaticDialogModel(
+  scopeKey: string,
+  tier: QuotaTier,
+  evidence?: ClaudeQuotaEvidence,
+) {
+  if (getCurrentModel(scopeKey) !== undefined) return undefined;
   const state = getQuotaRoutingState();
-  const protection = state.protection?.active === true;
-  return resolveQuotaProfileModel(
-    state.configuredProfile,
-    tier,
-    protection,
-    getCurrentModel(scopeKey) !== undefined,
-  );
+  return resolveQuotaProfileModel(state.configuredProfile, tier, isClaudeQuotaProtected(state, evidence));
 }
 
 export type SessionModelProfileOverride = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;
