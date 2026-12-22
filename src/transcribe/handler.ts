@@ -17,7 +17,7 @@ import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { sttUserMessage } from "../stt/service-user-message.js";
 import { saveTranscript } from "./token-store.js";
-import { ConfirmedLargeMediaUnsupportedError, downloadLargeMediaWithMcp, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES, type MediaDownloadAdapter } from "./mcp-media.js";
+import { ConfirmedLargeMediaUnsupportedError, downloadLargeMediaWithMcp, McpDownloadTimeoutError, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES, type MediaDownloadAdapter } from "./mcp-media.js";
 import { callMcpTelegramMediaTool, discoverMediaDownloadAdapterFromEndpoint, supportsConfirmedLargeMedia } from "./mcp-client.js";
 import { transcribeDownloadedMedia } from "./audio-transcription.js";
 import { getTranscribeMediaInput } from "./media-input.js";
@@ -271,6 +271,7 @@ export async function handleTranscribeMedia(
         {
           downloadRoot: deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot,
           maxMediaBytes: TRANSCRIBE_MEDIA_LIMITS.BASELINE,
+          expectedBytes: input.fileSizeBytes,
         },
         selectedAdapter,
       );
@@ -323,7 +324,9 @@ export async function handleTranscribeMedia(
     }
     logger.error("[Transcribe] Failed to transcribe media:", err);
     const typedMediaError = err instanceof McpMediaServerError || err instanceof MediaTooLargeError;
-    const safeError = sttUserMessage(err) ?? (typedMediaError ? err.message : null);
+    const safeError = sttUserMessage(err)
+      ?? (err instanceof McpDownloadTimeoutError ? t("transcribe.download_timeout") : null)
+      ?? (typedMediaError ? err.message : null);
     const userMessage = safeError
       ? `${safeError.startsWith("🔴") ? safeError : t("transcribe.error", { error: `${input.filename} — ${safeError}` })}`
       : t("transcribe.error", {
@@ -494,7 +497,9 @@ async function runConfirmedLargeTranscription(
     const sttMessage = sttUserMessage(error);
     const userMessage = error instanceof ConfirmedLargeMediaUnsupportedError
       ? t("transcribe.large_unsupported")
-      : sttMessage ?? t("transcribe.error", { error: `${safeFilename(input.filename)} — Transcription failed.` });
+      : error instanceof McpDownloadTimeoutError
+        ? t("transcribe.error", { error: `${safeFilename(input.filename)} — ${t("transcribe.download_timeout")}` })
+        : sttMessage ?? t("transcribe.error", { error: `${safeFilename(input.filename)} — Transcription failed.` });
     try {
       await ctx.api.editMessageText(record.chatId, reply.message_id, userMessage);
     } catch (replyError) {

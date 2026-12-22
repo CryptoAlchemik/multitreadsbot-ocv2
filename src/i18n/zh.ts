@@ -635,6 +635,7 @@ export const zh: I18nDictionary = {
   "transcribe.too_large": "📝 文件过大（{size} MB），上限为 20 MB。",
   "transcribe.processing": "📝 正在转录...",
   "transcribe.error": "🔴 文件转录失败：{error}",
+  "transcribe.download_timeout": "从 Telegram 下载文件耗时过长，已被停止。请重试，或发送更小的文件。",
   "transcribe.empty_result": "📝 文件中未检测到语音。",
   "transcribe.expired": "此转录已过期，请重新发送文件。",
   "transcribe.button.fix": "✏️ 清理",

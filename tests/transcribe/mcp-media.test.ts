@@ -13,7 +13,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { downloadLargeMediaWithMcp, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { downloadLargeMediaWithMcp, McpDownloadTimeoutError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
 
 const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ path }) }) }] });
 const hasMkfifo = spawnSync("sh", ["-c", "command -v mkfifo"]).status === 0;
@@ -231,6 +232,45 @@ describe("downloadLargeMediaWithMcp", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  describe("synchronous download timeout", () => {
+    const failingCall = (error: unknown) => vi.fn(async () => { throw error; });
+
+    it("scales the per-call timeout with the expected file size (L-49)", async () => {
+      const call = vi.fn(async () => ({ isError: true, content: [{ type: "text" as const, text: "nope" }] }));
+      await expect(downloadLargeMediaWithMcp(call, "-1", 42, vi.fn(), { downloadRoot: "/tmp", expectedBytes: 77_000_000 }, { kind: "sync" })).rejects.toThrow();
+      const options = (call.mock.calls[0] as unknown as [unknown, { timeoutMs: number }])[1];
+      expect(options.timeoutMs).toBeGreaterThan(90_000);
+      expect(options.timeoutMs).toBeLessThanOrEqual(600_000);
+    });
+
+    it("keeps the 30 s base timeout when the size is unknown", async () => {
+      const call = vi.fn(async () => ({ isError: true, content: [] }));
+      await expect(downloadLargeMediaWithMcp(call, "-1", 42, vi.fn(), { downloadRoot: "/tmp" }, { kind: "sync" })).rejects.toThrow();
+      expect((call.mock.calls[0] as unknown as [unknown, { timeoutMs: number }])[1].timeoutMs).toBe(30_000);
+    });
+
+    it("never exceeds the overall download deadline", async () => {
+      const call = vi.fn(async () => ({ isError: true, content: [] }));
+      await expect(downloadLargeMediaWithMcp(call, "-1", 42, vi.fn(), { downloadRoot: "/tmp", expectedBytes: 900 * 1024 * 1024, deadlineMs: 60_000 }, { kind: "sync" })).rejects.toThrow();
+      expect((call.mock.calls[0] as unknown as [unknown, { timeoutMs: number }])[1].timeoutMs).toBeLessThanOrEqual(60_000);
+    });
+
+    it("turns an MCP request timeout into a typed timeout error", async () => {
+      const call = failingCall(new McpError(ErrorCode.RequestTimeout, "Request timed out"));
+      await expect(downloadLargeMediaWithMcp(call, "-1", 42, vi.fn(), { downloadRoot: "/tmp" }, { kind: "sync" }))
+        .rejects.toBeInstanceOf(McpDownloadTimeoutError);
+    });
+
+    it("turns the server GEN-TIMEOUT result into a typed timeout error", async () => {
+      const call = vi.fn(async () => ({
+        isError: true,
+        content: [{ type: "text" as const, text: "Telegram MCP tool timed out after 55s (code: GEN-TIMEOUT). Completion is unknown." }],
+      }));
+      await expect(downloadLargeMediaWithMcp(call, "-1", 42, vi.fn(), { downloadRoot: "/tmp" }, { kind: "sync" }))
+        .rejects.toBeInstanceOf(McpDownloadTimeoutError);
+    });
   });
 
   it.each([

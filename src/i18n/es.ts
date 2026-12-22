@@ -713,6 +713,7 @@ export const es: I18nDictionary = {
   "transcribe.google_too_large": "📝 Google STT acepta audio de hasta 14 MiB y 10 minutos. Cambia a STT local para archivos mayores.",
   "transcribe.processing": "📝 Transcribiendo...",
   "transcribe.error": "🔴 No se pudo transcribir el archivo: {error}",
+  "transcribe.download_timeout": "La descarga desde Telegram tardó demasiado y se detuvo. Inténtalo de nuevo o envía un archivo más pequeño.",
   "transcribe.empty_result": "📝 No se detectó voz en el archivo.",
   "transcribe.expired": "Esta transcripción ha caducado. Envía el archivo de nuevo.",
   "transcribe.button.fix": "✏️ Limpiar",

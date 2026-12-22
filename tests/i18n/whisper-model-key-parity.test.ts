@@ -47,6 +47,7 @@ const DOWNLOAD_KEYS: I18nKey[] = [
   "stt.local.bodyParse",
   "stt.local.serverError",
   "stt.local.failed",
+  "transcribe.download_timeout",
 ];
 
 function placeholders(text: string): string[] {
