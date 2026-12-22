@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Context, InlineKeyboard } from "grammy";
 import { getModelSelectionLists } from "../../model/manager.js";
 import type { FavoriteModel, ModelInfo, ModelSelectionLists } from "../../model/types.js";
@@ -7,6 +8,7 @@ import {
   getOrchestrationSettings,
   getSessionModelProfileOverride,
   setSessionModelProfileOverride,
+  type SessionModelProfileOverride,
   setOrchestrationSettings,
   type OrchestrationPermissionCategory,
   type OrchestrationPermissionEffect,
@@ -279,11 +281,20 @@ function dedupeModels(models: FavoriteModel[]): FavoriteModel[] {
   });
 }
 
+function isSessionProfileOverride(value: string): value is SessionModelProfileOverride {
+  return value === "claude-primary" || value === "balanced" || value === "economy";
+}
+
+// Stable 16-hex token for a (server, session) pair. Keeps profile callback_data within Telegram's 64-byte limit.
+export function profileSessionToken(session: { serverId?: string; id: string }): string {
+  return createHash("sha256").update(`${session.serverId ?? "default"}\0${session.id}`).digest("hex").slice(0, 16);
+}
+
 export async function showOrchestrationMenu(ctx: Context): Promise<void> {
   const scopeKey = getScopeKeyFromContext(ctx);
   const { text, keyboard } = buildStatusMenu(getOrchestrationSettings(scopeKey));
   const session = getCurrentSession(scopeKey);
-  if (session) keyboard.row().text(t("orchestration.button.profile"), `${CALLBACK_PREFIX}profile:open:${session.serverId ?? "default"}:${session.id}`);
+  if (session) keyboard.row().text(t("orchestration.button.profile"), `${CALLBACK_PREFIX}profile:open:${profileSessionToken(session)}`);
   await replyWithInlineMenu(ctx, { menuKind: "orchestration", text, keyboard });
 }
 
@@ -386,29 +397,29 @@ export async function handleOrchestrationCallback(ctx: Context): Promise<boolean
   const existing = getOrchestrationSettings(scopeKey);
 
   try {
-    const profileAction = /^orch:profile:(open|set|reset):([^:]+)(?::([^:]+))?(?::([^:]+))?$/.exec(data);
+    const profileAction = /^orch:profile:(open|set|reset):(?:([a-z-]+):)?([0-9a-f]{16})$/.exec(data);
     if (profileAction) {
-      const [, action, first, second, third] = profileAction;
-      const serverId = action === "set" ? second : first;
-      const sessionId = action === "set" ? third : second;
+      const [, action, profileArg, token] = profileAction;
       const session = getCurrentSession(scopeKey);
-      if (!session || session.serverId !== serverId && (session.serverId ?? "default") !== serverId || session.id !== sessionId) {
+      if (!session || profileSessionToken(session) !== token) {
         await ctx.answerCallbackQuery({ text: t("orchestration.profile.stale") });
         return true;
       }
+      const serverId = session.serverId ?? "default";
+      const sessionId = session.id;
       if (action === "open") {
         const selected = await getSessionModelProfileOverride(serverId, sessionId);
         const keyboard = new InlineKeyboard()
-          .text(`${selected === "claude-primary" ? "✅ " : ""}1 claude-primary`, `orch:profile:set:claude-primary:${serverId}:${sessionId}`)
-          .row().text(`${selected === "balanced" ? "✅ " : ""}2 balanced`, `orch:profile:set:balanced:${serverId}:${sessionId}`)
-          .row().text(`${selected === "economy" ? "✅ " : ""}3 economy`, `orch:profile:set:economy:${serverId}:${sessionId}`)
-          .row().text(t("orchestration.profile.inherit"), `orch:profile:reset:${serverId}:${sessionId}`);
+          .text(`${selected === "claude-primary" ? "✅ " : ""}1 claude-primary`, `orch:profile:set:claude-primary:${token}`)
+          .row().text(`${selected === "balanced" ? "✅ " : ""}2 balanced`, `orch:profile:set:balanced:${token}`)
+          .row().text(`${selected === "economy" ? "✅ " : ""}3 economy`, `orch:profile:set:economy:${token}`)
+          .row().text(t("orchestration.profile.inherit"), `orch:profile:reset:${token}`);
         await ctx.answerCallbackQuery();
         await editMenu(ctx, t("orchestration.profile.current", { profile: selected ?? t("orchestration.profile.inherit") }), keyboard);
         return true;
       }
-      const profile = action === "reset" ? undefined : first;
-      if (profile !== undefined && profile !== "claude-primary" && profile !== "balanced" && profile !== "economy") {
+      const profile = action === "reset" ? undefined : profileArg;
+      if (profile !== undefined && !isSessionProfileOverride(profile)) {
         await ctx.answerCallbackQuery({ text: t("callback.unknown_command") });
         return true;
       }

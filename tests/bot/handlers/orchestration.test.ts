@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context } from "grammy";
+import { profileSessionToken } from "../../../src/bot/handlers/orchestration.js";
 
 const mocks = vi.hoisted(() => ({
   getModelSelectionLists: vi.fn(),
@@ -95,23 +96,51 @@ describe("orchestration model picker", () => {
   });
 
   it("sets profile only for callback session and rejects stale session callbacks", async () => {
-    const ctx = createCtx("orch:profile:set:economy:tenant-a:session-a");
+    const ctx = createCtx(`orch:profile:set:economy:${profileSessionToken({ serverId: "tenant-a", id: "session-a" })}`);
     await handleOrchestrationCallback(ctx.ctx);
     expect(mocks.setSessionModelProfileOverride).toHaveBeenCalledWith("tenant-a", "session-a", "economy");
 
     mocks.getCurrentSession.mockReturnValue({ serverId: "tenant-a", id: "session-b" });
-    const stale = createCtx("orch:profile:set:claude-primary:tenant-a:session-a");
+    const stale = createCtx(`orch:profile:set:claude-primary:${profileSessionToken({ serverId: "tenant-a", id: "session-a" })}`);
     await handleOrchestrationCallback(stale.ctx);
     expect(mocks.setSessionModelProfileOverride).toHaveBeenCalledTimes(1);
   });
 
+  it("profile callbacks stay within Telegram's 1-64 byte callback_data limit for long ids (H1)", async () => {
+    const session = { serverId: `srv-${"s".repeat(200)}`, id: `ses_${"a".repeat(200)}` };
+    mocks.getCurrentSession.mockReturnValue(session);
+    const { ctx, editMessageText } = createCtx(`orch:profile:open:${profileSessionToken(session)}`);
+
+    await handleOrchestrationCallback(ctx);
+
+    const data = buttons(editMessageText)
+      .map((button) => (button as { callback_data?: string }).callback_data ?? "")
+      .filter((callbackData) => callbackData.startsWith("orch:profile:"));
+    expect(data.length).toBe(4);
+    for (const callbackData of data) {
+      expect(Buffer.byteLength(callbackData, "utf8")).toBeLessThanOrEqual(64);
+    }
+
+    const set = createCtx(data[1]!);
+    await handleOrchestrationCallback(set.ctx);
+    expect(mocks.setSessionModelProfileOverride).toHaveBeenCalledWith(session.serverId, session.id, "balanced");
+  });
+
+  it("rejects a profile token minted for a different session", async () => {
+    mocks.getCurrentSession.mockReturnValue({ serverId: "tenant-a", id: "session-a" });
+    const foreign = profileSessionToken({ serverId: "tenant-a", id: "session-z" });
+    await handleOrchestrationCallback(createCtx(`orch:profile:set:economy:${foreign}`).ctx);
+    expect(mocks.setSessionModelProfileOverride).not.toHaveBeenCalled();
+  });
+
   it("requires a current session and resets its profile to inherit", async () => {
+    const token = profileSessionToken({ serverId: "tenant-a", id: "session-a" });
     mocks.getCurrentSession.mockReturnValue(null);
-    await handleOrchestrationCallback(createCtx("orch:profile:set:economy:tenant-a:session-a").ctx);
+    await handleOrchestrationCallback(createCtx(`orch:profile:set:economy:${token}`).ctx);
     expect(mocks.setSessionModelProfileOverride).not.toHaveBeenCalled();
 
     mocks.getCurrentSession.mockReturnValue({ serverId: "tenant-a", id: "session-a" });
-    await handleOrchestrationCallback(createCtx("orch:profile:reset:tenant-a:session-a").ctx);
+    await handleOrchestrationCallback(createCtx(`orch:profile:reset:${token}`).ctx);
     expect(mocks.setSessionModelProfileOverride).toHaveBeenLastCalledWith("tenant-a", "session-a", undefined);
   });
 
