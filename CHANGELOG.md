@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.74.2] - 2026-12-22
+
+### Fixed
+
+- Large (>20 MB) media downloaded through the synchronous MCP adapter now accepts the plain metadata JSON and structuredContent result returned by chigwell telegram-mcp instead of failing with an invalid-response error.
+
 ## [0.74.1] - 2026-12-22
 
 Commits: `688ab3d`, `33b795e`
@@ -1079,7 +1085,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.2...HEAD
+[0.74.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.1...v0.74.2
 [0.74.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.0...v0.74.1
 [0.74.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.1...v0.74.0
 [0.73.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.0...v0.73.1
