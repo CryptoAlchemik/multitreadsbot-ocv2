@@ -940,6 +940,28 @@ describe("bot/handlers/prompt", () => {
     );
   });
 
+  it("L3: accepts the approved cliproxy Codex model in Codex-only admission (not hard-coded to openai)", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.codexOnlyMode = true;
+    mocked.codexModel = { providerID: "cliproxy", modelID: "gpt-6.3-astra" };
+    mocked.codexCatalogModels = [{ providerID: "cliproxy", modelID: "gpt-6.3-astra" }];
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() }, []);
+    await flushBackgroundTasks();
+
+    expect(bot.api.sendMessage).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining("requires an available configured Codex model"),
+      expect.anything(),
+    );
+    expect(mocked.switchModelMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: { providerID: "cliproxy", id: "gpt-6.3-astra" } }),
+    );
+  });
+
   it("refuses Codex-only dispatch when no configured Codex model is available", async () => {
     mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
     mocked.sessionActiveMock.mockResolvedValueOnce({});

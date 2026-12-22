@@ -426,10 +426,8 @@ function submitPromptRequest(bot: Bot<Context>, request: QueuedPromptRequest): v
         : { agent, providerID: model?.providerID, modelID: model?.modelID, variant };
       if (config.quotaRouting.codexOnly) {
         const codexModel = config.quotaRouting.codexModel;
-        if (
-          !codexModel ||
-          codexModel.providerID !== "openai"
-        ) {
+        // L3: the provider is operator-configured (approved models are cliproxy/...); availability is checked against the catalog below.
+        if (!codexModel) {
           throw new BeforeDispatchError("Codex-only mode requires an available configured Codex model");
         }
         if (
