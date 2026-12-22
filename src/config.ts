@@ -265,6 +265,10 @@ export const config = {
     // Operator-controlled fixed model; defaults off and does not change Telegram selection state.
     codexOnly: getOptionalBooleanEnvVar("CODEX_ONLY_MODE", false),
     codexModel: getOptionalModelRefEnvVar("CODEX_ONLY_MODEL", ""),
+    // Explicit General target for global quota notices. Unset means deliver nothing
+    // (status target-unconfigured). Never derived from devops.chatId or other groups.
+    generalChatId: getOptionalIntEnvVar("QUOTA_GENERAL_CHAT_ID"),
+    generalThreadId: getOptionalIntEnvVar("QUOTA_GENERAL_THREAD_ID"),
   },
   server: {
     logLevel: getEnvVar("LOG_LEVEL", false) || "info",

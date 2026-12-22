@@ -10,7 +10,11 @@ import {
 import { deliverPendingRestartNotice } from "../bot/commands/opencode-restart.js";
 import { config } from "../config.js";
 import { reconcileStoredModelSelection } from "../model/manager.js";
-import { loadSettings } from "../settings/manager.js";
+import {
+  loadSettings,
+  reconcileClaudeQuotaProtectionAtStartup,
+  scheduleClaudeQuotaRecovery,
+} from "../settings/manager.js";
 import { flushTopicLedgerWrites } from "../settings/topic-ledger.js";
 import { reconcileTopicBindingsOnStartup } from "../topic/reconcile-startup.js";
 import { processManager } from "../process/manager.js";
@@ -88,6 +92,9 @@ export async function startBotApp(): Promise<void> {
   initBookSamplesState(path.join(runtimePaths.appHome, "book-samples.json"));
   await processManager.initialize();
   await reconcileStoredModelSelection();
+  await reconcileClaudeQuotaProtectionAtStartup().catch((error: unknown) => {
+    logger.warn("[Quota] Startup protection reconcile failed; protection stays", error);
+  });
   await warmupSessionDirectoryCache();
 
   const bot = createBot();
@@ -101,6 +108,10 @@ export async function startBotApp(): Promise<void> {
     ? createAppServerMonitorRuntime(bot)
     : null;
   serverMonitorRuntime?.start();
+  // Timed fresh recheck at the recorded reset (AC-7). Armed once per boot; the startup reconcile
+  // above already covers any reset that passed while the bot was down.
+  const quotaRecoveryTimer = scheduleClaudeQuotaRecovery();
+  if (quotaRecoveryTimer) process.once("exit", () => clearTimeout(quotaRecoveryTimer));
 
   let shutdownStarted = false;
   let serviceStateCleared = false;

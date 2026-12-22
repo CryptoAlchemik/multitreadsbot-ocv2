@@ -258,6 +258,8 @@ export interface QuotaRoutingState {
     readonly latestOperatorProfile: QuotaProfileName;
   };
   readonly lastNoticeId?: string;
+  readonly lastNoticeStatus?: "sent" | "failed" | "target-unconfigured";
+  readonly notificationInFlightId?: string;
   readonly transitionId?: string;
   readonly pendingNotification?: { readonly id: string; readonly from: string; readonly to: string };
 }
@@ -496,6 +498,72 @@ export async function updateQuotaRoutingNotification(input: {
         : { pendingNotification: { id: input.transitionId, from: input.from, to: input.to } }),
     });
     return "recorded";
+  });
+}
+
+/**
+ * Serialized claim/outcome for the General notice. `claim` returns the pending transition only
+ * once (it is marked delivered-in-flight by moving it out of pending); a second caller sees
+ * duplicate. Delivery failure releases the claim so the transition is retried, never rerouted.
+ */
+export async function recordQuotaNoticeOutcome(input:
+  | { readonly claim: true }
+  | { readonly status: "sent" | "failed" | "target-unconfigured"; readonly deliveredId?: string; readonly releaseId?: string },
+): Promise<
+  | { readonly kind: "claimed"; readonly pending: { id: string; from: string; to: string } }
+  | { readonly kind: "duplicate" | "none" }
+> {
+  let result: Awaited<ReturnType<typeof recordQuotaNoticeOutcome>> = { kind: "none" };
+  await enqueueQuotaRoutingMutation(async () => {
+    const state = quotaRoutingState;
+    const pending = state.pendingNotification;
+    if ("claim" in input) {
+      if (!pending) {
+        result = { kind: "none" };
+        return;
+      }
+      if (state.deliveredTransitionIds?.includes(pending.id)) {
+        result = { kind: "duplicate" };
+        return;
+      }
+      // First caller claims the id; a concurrent second caller sees it in flight.
+      if (state.notificationInFlightId === pending.id) {
+        result = { kind: "duplicate" };
+        return;
+      }
+      await persistQuotaRoutingState({ ...state, notificationInFlightId: pending.id });
+      result = { kind: "claimed", pending: { ...pending } };
+      return;
+    }
+    if (input.status === "target-unconfigured") {
+      await persistQuotaRoutingState({ ...state, lastNoticeStatus: "target-unconfigured" });
+      return;
+    }
+    if (input.status === "failed") {
+      await persistQuotaRoutingState({ ...state, lastNoticeStatus: "failed", notificationInFlightId: undefined });
+      return;
+    }
+    if (input.status === "sent" && input.deliveredId) {
+      await persistQuotaRoutingState({
+        ...state,
+        lastNoticeId: input.deliveredId,
+        lastNoticeStatus: "sent",
+        deliveredTransitionIds: [...(state.deliveredTransitionIds ?? []), input.deliveredId],
+        pendingNotification: undefined,
+        pendingNotificationOriginScopeKey: undefined,
+        notificationInFlightId: undefined,
+      });
+    }
+  });
+  return result;
+}
+
+/** Startup: a claim left in flight by a crash mid-send is released so the transition retries. */
+export async function releaseStaleQuotaNoticeClaim(): Promise<void> {
+  return enqueueQuotaRoutingMutation(async () => {
+    const state = quotaRoutingState;
+    if (state.notificationInFlightId === undefined) return;
+    await persistQuotaRoutingState({ ...state, notificationInFlightId: undefined });
   });
 }
 
@@ -1702,6 +1770,10 @@ function sanitizeQuotaRoutingState(rawValue: unknown): QuotaRoutingState {
       : {}),
     ...(protection ? { protection } : {}),
     ...(typeof value.lastNoticeId === "string" ? { lastNoticeId: value.lastNoticeId } : {}),
+    ...(value.lastNoticeStatus === "sent" || value.lastNoticeStatus === "failed" || value.lastNoticeStatus === "target-unconfigured"
+      ? { lastNoticeStatus: value.lastNoticeStatus }
+      : {}),
+    ...(typeof value.notificationInFlightId === "string" ? { notificationInFlightId: value.notificationInFlightId } : {}),
     ...(typeof value.transitionId === "string" ? { transitionId: value.transitionId } : {}),
     ...(isObject(value.pendingNotification) && typeof value.pendingNotification.id === "string" && typeof value.pendingNotification.from === "string" && typeof value.pendingNotification.to === "string"
       ? { pendingNotification: { id: value.pendingNotification.id, from: value.pendingNotification.from, to: value.pendingNotification.to } }
@@ -3221,7 +3293,9 @@ export async function reconcileClaudeQuotaProtection(
   const protection = quotaRoutingState.protection;
   if (!protection?.active || !Object.values(protection.resetAt).some((resetAt) => resetAt <= now)) return;
   const evidence = await fetchFresh();
-  if (evidence.kind !== "known" || evidence.fetchedAt > now || evidence.remainingPercent <= 30) return;
+  // AC-7: restoration needs a reading taken after the recorded reset that is due, not an older one.
+  const dueResetAt = Math.min(...Object.values(protection.resetAt).filter((resetAt) => resetAt <= now));
+  if (evidence.kind !== "known" || evidence.fetchedAt > now || evidence.fetchedAt < dueResetAt || evidence.remainingPercent <= 30) return;
   const refreshedResetAt = Object.values(evidence.resetAt);
   if (refreshedResetAt.length === 0 || !refreshedResetAt.some((resetAt) => resetAt > now)) return;
   return enqueueQuotaRoutingMutation(async () => {
@@ -3247,7 +3321,26 @@ export async function reconcileClaudeQuotaProtectionFromAdapter(): Promise<void>
 }
 
 export async function reconcileClaudeQuotaProtectionAtStartup(): Promise<void> {
-  return reconcileClaudeQuotaProtectionFromAdapter();
+  await releaseStaleQuotaNoticeClaim();
+  await reconcileClaudeQuotaProtectionFromAdapter();
+}
+
+/**
+ * Arms one timer at the earliest recorded reset time of active protection. When it fires, a fresh
+ * reading is required: restoration happens only on a complete >30% result (AC-7). Returns the
+ * timer so callers can clear it; undefined when protection is not active.
+ */
+export function scheduleClaudeQuotaRecovery(now: number = Date.now()): ReturnType<typeof setTimeout> | undefined {
+  const protection = quotaRoutingState.protection;
+  if (!protection?.active) return undefined;
+  const resets = Object.values(protection.resetAt).filter((resetAt) => resetAt > now);
+  if (resets.length === 0) return undefined;
+  const delayMs = Math.max(0, Math.min(...resets) - now);
+  return setTimeout(() => {
+    void reconcileClaudeQuotaProtectionFromAdapter().catch((error: unknown) => {
+      logger.warn("[Quota] Timed recovery recheck failed; protection stays", error);
+    });
+  }, delayMs);
 }
 
 export function __waitForSettingsWritesForTests(): Promise<void> {
