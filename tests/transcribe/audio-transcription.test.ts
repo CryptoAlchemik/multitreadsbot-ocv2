@@ -126,6 +126,27 @@ describe("transcribeDownloadedMedia", () => {
     }
   });
 
+  it("runs ffprobe, not ffmpeg, when the configured ffmpeg path has no .exe suffix", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-ffprobe-binary-"));
+    const source = join(directory, "upload.bin");
+    await writeFile(source, "video");
+    const executables: string[] = [];
+    execFileMock.mockImplementation((file: string, args: readonly string[], _options: unknown, callback: (error: Error | null, result: { stdout: string; stderr: string }) => void) => {
+      executables.push(file);
+      callback(null, { stdout: args.includes("stream=codec_type") ? "video\n" : "300\n", stderr: "" });
+    });
+    try {
+      await transcribeDownloadedMedia(source, "upload.bin", {}, {
+        transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+        extractAudio: async (_input, output) => writeFile(output, "audio"),
+        probeDuration: async () => 30,
+      });
+      expect(executables).toEqual(["ffprobe"]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("chunks Google audio into requests within the provider duration limit", async () => {
     state.provider = "google";
     const transcribeAudio = vi.fn().mockResolvedValue({ text: "segment" });

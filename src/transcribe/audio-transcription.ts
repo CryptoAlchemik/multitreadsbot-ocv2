@@ -96,14 +96,18 @@ export async function transcribeDownloadedMedia(
   }
 }
 
+function ffprobeFor(ffmpegPath: string): string {
+  return ffmpegPath.replace(/ffmpeg(?=(\.exe)?$)/, "ffprobe");
+}
+
 async function hasVideoStream(path: string): Promise<boolean> {
-  const ffprobePath = config.tts.ffmpegPath.replace(/ffmpeg(?=\.exe?$)/, "ffprobe");
+  const ffprobePath = ffprobeFor(config.tts.ffmpegPath);
   const { stdout } = await execFileAsync(ffprobePath, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type", "-of", "default=noprint_wrappers=1:nokey=1", path], { timeout: 10_000 });
   return stdout.trim().length > 0;
 }
 
 async function probeAudioDuration(path: string, ffmpegPath = config.tts.ffmpegPath): Promise<number> {
-  const ffprobePath = ffmpegPath.replace(/ffmpeg(?=\.exe?$)/, "ffprobe");
+  const ffprobePath = ffprobeFor(ffmpegPath);
   const { stdout } = await execFileAsync(ffprobePath, ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path], { timeout: 10_000 });
   const duration = Number(stdout.trim());
   if (!Number.isFinite(duration) || duration <= 0) throw new Error("Unable to determine audio duration");
