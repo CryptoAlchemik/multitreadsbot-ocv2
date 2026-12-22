@@ -491,36 +491,6 @@ export interface EffectiveQuotaRoutingStatus {
   readonly modelByTier: Readonly<Record<"S" | "M" | "L", { readonly providerID: string; readonly modelID: string }>>;
 }
 
-export type QuotaRoutingNotificationResult = "recorded" | "duplicate";
-
-export async function updateQuotaRoutingNotification(input: {
-  readonly transitionId: string;
-  readonly from: string;
-  readonly to: string;
-  readonly groupChatId: number;
-  readonly delivered?: boolean;
-}): Promise<QuotaRoutingNotificationResult> {
-  return enqueueQuotaRoutingMutation(async () => {
-    const state = quotaRoutingState;
-    const origins = state.notificationOrigins ?? {};
-    const boundChatId = origins[input.transitionId] ?? input.groupChatId;
-    if (state.deliveredTransitionIds?.includes(input.transitionId)) return "duplicate";
-    await persistQuotaRoutingState({
-      ...state,
-    notificationOrigins: { ...origins, [input.transitionId]: boundChatId },
-      ...(input.delivered
-        ? {
-            lastNoticeId: input.transitionId,
-            deliveredTransitionIds: [...(state.deliveredTransitionIds ?? []), input.transitionId],
-            pendingNotification: undefined,
-            pendingNotificationOriginScopeKey: undefined,
-          }
-        : { pendingNotification: { id: input.transitionId, from: input.from, to: input.to } }),
-    });
-    return "recorded";
-  });
-}
-
 /**
  * Serialized claim/outcome for the General notice. `claim` returns the pending transition only
  * once (it is marked delivered-in-flight by moving it out of pending); a second caller sees
@@ -589,22 +559,6 @@ export async function releaseStaleQuotaNoticeClaim(): Promise<void> {
 
 export function getPendingQuotaRoutingNotification(): QuotaRoutingState["pendingNotification"] {
   return quotaRoutingState.pendingNotification;
-}
-
-export function getPendingQuotaRoutingNotificationOrigin(): string | undefined {
-  const pending = quotaRoutingState.pendingNotification;
-  if (!pending) return undefined;
-  return quotaRoutingState.notificationOrigins?.[pending.id] === undefined
-    ? quotaRoutingState.pendingNotificationOriginScopeKey
-    : undefined;
-}
-
-export async function persistQuotaRoutingNotificationOrigin(scopeKey: string): Promise<void> {
-  return enqueueQuotaRoutingMutation(async () => {
-    const pending = quotaRoutingState.pendingNotification;
-    if (!pending || quotaRoutingState.notificationOrigins?.[pending.id] !== undefined) return;
-    await persistQuotaRoutingState({ ...quotaRoutingState, pendingNotificationOriginScopeKey: scopeKey });
-  });
 }
 
 export function resolveEffectiveQuotaProfile(state: QuotaRoutingState): QuotaProfileName {
@@ -3482,24 +3436,6 @@ async function restoreIfFreshReading(evidence: Extract<ClaudeQuotaEvidence, { ki
 export async function reconcileClaudeQuotaProtectionAtStartup(): Promise<void> {
   await releaseStaleQuotaNoticeClaim();
   await reconcileClaudeQuotaProtectionFromAdapter();
-}
-
-/**
- * Arms one timer at the earliest recorded reset time of active protection. When it fires, a fresh
- * reading is required: restoration happens only on a complete >30% result (AC-7). Returns the
- * timer so callers can clear it; undefined when protection is not active.
- */
-export function scheduleClaudeQuotaRecovery(now: number = Date.now()): ReturnType<typeof setTimeout> | undefined {
-  const protection = quotaRoutingState.protection;
-  if (!protection?.active) return undefined;
-  const resets = Object.values(protection.resetAt).filter((resetAt) => resetAt > now);
-  if (resets.length === 0) return undefined;
-  const delayMs = Math.max(0, Math.min(...resets) - now);
-  return setTimeout(() => {
-    void reconcileClaudeQuotaProtectionFromAdapter().catch((error: unknown) => {
-      logger.warn("[Quota] Timed recovery recheck failed; protection stays", error);
-    });
-  }, delayMs);
 }
 
 export function __waitForSettingsWritesForTests(): Promise<void> {

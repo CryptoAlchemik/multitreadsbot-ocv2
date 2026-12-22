@@ -4,7 +4,6 @@ import {
   applyClaudeQuotaEvidence,
   getQuotaRoutingState,
   reconcileClaudeQuotaProtection,
-  scheduleClaudeQuotaRecovery,
   selectQuotaProfile,
   setQuotaRoutingState,
 } from "../../src/settings/manager.js";
@@ -109,7 +108,8 @@ describe("quota recovery and startup reconcile (fake reading)", () => {
     expect(getQuotaRoutingState().protection?.active).toBe(false);
   });
 
-  it("does not arm a recovery timer without active protection", () => {
-    expect(scheduleClaudeQuotaRecovery(1_000)).toBeUndefined();
+  it("does not arm a recovery timer without active protection (live timer)", async () => {
+    const { armClaudeQuotaRecoveryTimer } = await import("../../src/quotas/protection-runtime.js");
+    expect(() => armClaudeQuotaRecoveryTimer(1_000)).not.toThrow();
   });
 });

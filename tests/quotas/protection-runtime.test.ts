@@ -151,6 +151,14 @@ describe("recovery timer is armed, replaced and fires a recheck (fake timers)", 
     expect(vi.getTimerCount()).toBe(1);
   });
 
+  it("M3: removed dead recovery and notification helpers are no longer exported from the manager", async () => {
+    const settings = await import("../../src/settings/manager.js");
+    expect("scheduleClaudeQuotaRecovery" in settings).toBe(false);
+    expect("updateQuotaRoutingNotification" in settings).toBe(false);
+    expect("persistQuotaRoutingNotificationOrigin" in settings).toBe(false);
+    expect("getPendingQuotaRoutingNotificationOrigin" in settings).toBe(false);
+  });
+
   it("fires at the recorded reset, rechecks through the loader, and stays at one timer", async () => {
     await refreshClaudeQuotaProtection(async () => known(Date.now(), 12, Date.now() + 5000), Date.now());
     mocked.load.mockClear();
