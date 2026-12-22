@@ -714,6 +714,7 @@ export const de: I18nDictionary = {
   "transcribe.too_large": "📝 Die Datei ist zu groß ({size} MB). Das Limit beträgt 20 MB.",
   "transcribe.processing": "📝 Wird transkribiert...",
   "transcribe.error": "🔴 Die Datei konnte nicht transkribiert werden: {error}",
+  "transcribe.download_timeout": "Der Download aus Telegram hat zu lange gedauert und wurde gestoppt. Versuche es erneut oder sende eine kleinere Datei.",
   "transcribe.empty_result": "📝 In der Datei wurde keine Sprache erkannt.",
   "transcribe.expired": "Dieses Transkript ist abgelaufen. Sende die Datei erneut.",
   "transcribe.button.fix": "✏️ Bereinigen",

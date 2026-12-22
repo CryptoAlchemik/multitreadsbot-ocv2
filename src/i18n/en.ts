@@ -971,6 +971,7 @@ export const en = {
   "transcribe.large_interrupted": "Processing was interrupted by a bot restart. Send the media again to retry.",
   "transcribe.large_too_large": "Files above 1 GiB cannot be transcribed.",
   "transcribe.error": "🔴 Failed to transcribe the file: {error}",
+  "transcribe.download_timeout": "The download from Telegram took too long and was stopped. Try again, or send a smaller file.",
   "transcribe.empty_result": "📝 No speech detected in the file.",
   "transcribe.expired": "This transcript has expired. Send the file again.",
   "transcribe.button.fix": "✏️ Clean up",

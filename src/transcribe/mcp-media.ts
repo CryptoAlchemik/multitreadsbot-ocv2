@@ -2,6 +2,8 @@ import { constants } from "node:fs";
 import { lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+
 export interface McpTextContent {
   readonly type: "text";
   readonly text: string;
@@ -34,9 +36,14 @@ const POLL_DELAY_MS = [250, 500, 1_000, 2_000, 4_000, 5_000] as const;
 // Bounds only the MCP download start/status polling phase, not media consumption or STT.
 const POLL_DEADLINE_MS = 10 * 60_000;
 const MCP_CALL_TIMEOUT_MS = 30_000;
+// L-49: assumed worst-case Telegram download speed (about half of the ~1.2 MB/s measured on 2026-12-22), used to
+// size the timeout of the single blocking download_media call.
+const MIN_DOWNLOAD_BYTES_PER_SECOND = 512 * 1024;
 
 export type McpDownloadOptions = {
   readonly downloadRoot: string;
+  /** Known media size; lets the blocking download call wait long enough for big files. */
+  readonly expectedBytes?: number;
   readonly confirmedLargeMedia?: boolean;
   readonly maxMediaBytes?: number;
   readonly signal?: AbortSignal;
@@ -121,6 +128,26 @@ export class McpMediaServerError extends Error {
   constructor(readonly code: ServerErrorCode) {
     super(SERVER_ERROR_MESSAGES[code]);
   }
+}
+
+export class McpDownloadTimeoutError extends Error {
+  readonly name = "McpDownloadTimeoutError";
+
+  constructor() {
+    super("MCP Telegram download timed out");
+  }
+}
+
+function syncCallTimeoutMs(expectedBytes: number | undefined): number {
+  if (expectedBytes === undefined || !Number.isFinite(expectedBytes) || expectedBytes <= 0) {
+    return MCP_CALL_TIMEOUT_MS;
+  }
+  return MCP_CALL_TIMEOUT_MS + Math.ceil(expectedBytes / MIN_DOWNLOAD_BYTES_PER_SECOND) * 1_000;
+}
+
+function isGenericTimeoutResult(result: McpToolResult): boolean {
+  if (!result.isError) return false;
+  return result.content?.some((item) => item.type === "text" && item.text.includes("GEN-TIMEOUT")) === true;
 }
 
 export class MediaTooLargeError extends Error {
@@ -386,15 +413,25 @@ export async function downloadLargeMediaWithMcp<T>(
   const acceptedMaximumBytes = options.confirmedLargeMedia === true && options.maxMediaBytes !== undefined && options.maxMediaBytes > MAX_MCP_MEDIA_BYTES
     ? Math.min(options.maxMediaBytes, MAX_CONFIRMED_MCP_MEDIA_BYTES)
     : Math.min(options.maxMediaBytes ?? MAX_MCP_MEDIA_BYTES, MAX_MCP_MEDIA_BYTES);
-  const callToolBounded = (request: Parameters<McpCallTool>[0]): ReturnType<McpCallTool> => {
+  const callToolBounded = (request: Parameters<McpCallTool>[0], callTimeoutMs = MCP_CALL_TIMEOUT_MS): ReturnType<McpCallTool> => {
     options.signal?.throwIfAborted();
-    const timeoutMs = Math.min(MCP_CALL_TIMEOUT_MS, deadline - Date.now());
-    if (timeoutMs <= 0) throw new Error("MCP Telegram download timed out");
+    const timeoutMs = Math.min(callTimeoutMs, deadline - Date.now());
+    if (timeoutMs <= 0) throw new McpDownloadTimeoutError();
     return awaitCallTool(callTool(request, { signal: options.signal, timeoutMs }), options.signal);
   };
   if (adapter.kind === "sync") {
     if (options.confirmedLargeMedia === true) throw new ConfirmedLargeMediaUnsupportedError();
-    const result = await callToolBounded({ name: "download_media", arguments: { chat_id: entity, message_id: messageId, include_metadata: true } });
+    let result: McpToolResult;
+    try {
+      result = await callToolBounded(
+        { name: "download_media", arguments: { chat_id: entity, message_id: messageId, include_metadata: true } },
+        syncCallTimeoutMs(options.expectedBytes),
+      );
+    } catch (error) {
+      if (error instanceof McpError && error.code === ErrorCode.RequestTimeout) throw new McpDownloadTimeoutError();
+      throw error;
+    }
+    if (isGenericTimeoutResult(result)) throw new McpDownloadTimeoutError();
     if (result.isError) throw new Error("download_media failed");
     const text = result.content?.find((item) => item.type === "text")?.text;
     if (!text) throw new Error("download_media returned no result");

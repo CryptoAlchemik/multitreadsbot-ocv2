@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config, DEFAULT_MCP_DOWNLOAD_ROOT } from "../../src/config.js";
 import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
 import { SttModelNotInstalledError } from "../../src/stt/client.js";
-import { McpMediaServerError } from "../../src/transcribe/mcp-media.js";
+import { McpDownloadTimeoutError, McpMediaServerError } from "../../src/transcribe/mcp-media.js";
 import {
   getTranscribeMediaInput,
   handleTranscribeCallback,
@@ -680,6 +680,38 @@ describe("handleTranscribeMedia", () => {
     );
     expect((ctx.api.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0]?.[2]).toContain("512 MiB");
     expect((ctx.api.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0]?.[2]).not.toContain("Error:");
+  });
+
+  it("tells the user a large download timed out instead of the generic failure text", async () => {
+    const ctx = createMediaContext({
+      audio: { file_id: "big", duration: 30, file_size: 75 * 1024 * 1024, file_name: "long.aac" },
+    });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadLargeMedia: vi.fn().mockRejectedValue(new McpDownloadTimeoutError()),
+      discoverMediaAdapter: async () => ({ kind: "sync" as const }),
+    });
+
+    const text = (ctx.api.editMessageText as ReturnType<typeof vi.fn>).mock.calls[0]?.[2] as string;
+    expect(text).toContain("long.aac");
+    expect(text).toContain("download");
+    expect(text).not.toContain("Check the bot logs");
+  });
+
+  it("passes the known file size to the MCP download for timeout scaling", async () => {
+    const ctx = createMediaContext({
+      audio: { file_id: "big", duration: 30, file_size: 75 * 1024 * 1024, file_name: "long.aac" },
+    });
+    const downloadLargeMedia = vi.fn().mockRejectedValue(new McpDownloadTimeoutError());
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "sync" as const }),
+    });
+
+    expect(downloadLargeMedia.mock.calls[0]?.[4]).toMatchObject({ expectedBytes: 75 * 1024 * 1024 });
   });
 
   it("uses the shared MCP artifact root by default for large media", async () => {
