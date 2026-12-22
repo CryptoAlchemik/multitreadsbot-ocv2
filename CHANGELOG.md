@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.74.2] - 2026-12-22
 
+Commits: `b5d6cf7`, `eb4b689`
+
 ### Fixed
 
 - Large (>20 MB) media downloaded through the synchronous MCP adapter now accepts the plain metadata JSON and structuredContent result returned by chigwell telegram-mcp instead of failing with an invalid-response error.
