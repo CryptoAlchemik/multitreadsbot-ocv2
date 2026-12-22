@@ -9,6 +9,13 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-22
+
+### Added
+
+- Shared transcription queue: large files wait in a FIFO, status message shows the queue position (also fed by the whisper service queue), transcription no longer blocks the update loop
+- Server-side MCP download is removed right after the transcript is delivered
+
 ## [0.74.3] - 2026-12-22
 
 Commits: `7980aec`, `7698b0d`
@@ -1095,7 +1102,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.3...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.75.0...HEAD
+[0.75.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.3...v0.75.0
 [0.74.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.2...v0.74.3
 [0.74.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.1...v0.74.2
 [0.74.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.0...v0.74.1
