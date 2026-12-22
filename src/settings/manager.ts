@@ -269,6 +269,8 @@ export interface QuotaRoutingState {
     readonly reason?: "threshold" | "unknown";
     readonly lastGoodPercent?: number;
     readonly confirmedAt?: number;
+    /** When the current protection state was last set. Recovery evidence must be fetched at or after it. */
+    readonly transitionAt?: number;
     readonly latestOperatorProfile: QuotaProfileName;
   };
   readonly lastNoticeId?: string;
@@ -1788,6 +1790,7 @@ export function sanitizeQuotaRoutingState(rawValue: unknown): QuotaRoutingState 
         ...(typeof rawProtection.observedResetAt === "number" ? { observedResetAt: rawProtection.observedResetAt } : {}),
         ...(reason ? { reason } : {}),
         ...(typeof rawProtection.confirmedAt === "number" ? { confirmedAt: rawProtection.confirmedAt } : {}),
+        ...(typeof rawProtection.transitionAt === "number" ? { transitionAt: rawProtection.transitionAt } : {}),
         ...(typeof rawProtection.lastGoodPercent === "number" ? { lastGoodPercent: rawProtection.lastGoodPercent } : {}),
       }
     : undefined;
@@ -3291,7 +3294,7 @@ export async function applyClaudeQuotaEvidence(evidence: ClaudeQuotaEvidence, no
     if (evidence.kind === "unknown") {
       active = true;
       reason = "unknown";
-      if (state.protection?.active) resetAt = {};
+      // M1: a transient unknown read keeps the recorded reset so the recovery timer stays armed.
     } else if (evidence.fetchedAt <= now && Number.isFinite(evidence.remainingPercent) && evidence.remainingPercent >= 0 && evidence.remainingPercent <= 100) {
       resetAt = evidence.resetAt;
       if (evidence.remainingPercent <= 30 || wasUnknownProtection) {
@@ -3309,14 +3312,14 @@ export async function applyClaudeQuotaEvidence(evidence: ClaudeQuotaEvidence, no
           : state.transitionId;
         await persistQuotaRoutingState({
           ...state,
-          protection: { ...state.protection, reason, resetAt },
+          protection: { ...state.protection, reason, resetAt, transitionAt: now },
           ...(transitionId ? { transitionId } : {}),
         });
       }
       return;
     }
     const transitionId = `${now}:${active ? "protected" : "recovered"}`;
-    const protection = active ? { active: true, resetAt, latestOperatorProfile: state.configuredProfile, ...(reason ? { reason } : {}) } : undefined;
+    const protection = active ? { active: true, resetAt, latestOperatorProfile: state.configuredProfile, transitionAt: now, ...(reason ? { reason } : {}) } : undefined;
     const percent = evidence.kind === "known" ? evidence.remainingPercent : undefined;
     const earliestReset = Object.values(resetAt);
     await persistQuotaRoutingState({
@@ -3344,13 +3347,13 @@ export async function reconcileClaudeQuotaProtection(
   if (!protection?.active || !Object.values(protection.resetAt).some((resetAt) => resetAt <= now)) return;
   const evidence = await fetchFresh();
   // AC-7: restoration needs a reading taken after the recorded reset that is due, not an older one.
-  const dueResetAt = Math.min(...Object.values(protection.resetAt).filter((resetAt) => resetAt <= now));
-  if (evidence.kind !== "known" || evidence.fetchedAt > now || evidence.fetchedAt < dueResetAt || evidence.remainingPercent <= 30) return;
+  if (evidence.kind !== "known" || !isFreshRecoveryReading(evidence, protection, now) || evidence.remainingPercent <= 30) return;
   const refreshedResetAt = Object.values(evidence.resetAt);
   if (refreshedResetAt.length === 0 || !refreshedResetAt.some((resetAt) => resetAt > now)) return;
   return enqueueQuotaRoutingMutation(async () => {
     const currentProtection = quotaRoutingState.protection;
-    if (!currentProtection?.active || !Object.values(currentProtection.resetAt).some((resetAt) => resetAt <= now)) return;
+    // Re-check freshness at commit time: a transition may have landed during the await above.
+    if (!currentProtection?.active || !isFreshRecoveryReading(evidence, currentProtection, now)) return;
     await persistQuotaRoutingState({
       ...quotaRoutingState,
       protection: { ...currentProtection, active: false, observedResetAt: now, lastGoodPercent: evidence.remainingPercent },
@@ -3437,16 +3440,30 @@ export async function refreshClaudeQuotaProtection(
   await applyClaudeQuotaEvidence(evidence, now);
 }
 
+/**
+ * AC-7 freshness, shared by reconcile and dispatch restore. The reading must be taken at or before now,
+ * at or after the due reset, and at or after the last protection transition (so a reading fetched before
+ * a newer transition cannot restore).
+ */
+function isFreshRecoveryReading(
+  evidence: { readonly fetchedAt: number },
+  protection: { readonly resetAt: Readonly<Record<string, number>>; readonly transitionAt?: number },
+  now: number,
+): boolean {
+  const dueResetAt = Math.min(...Object.values(protection.resetAt).filter((resetAt) => resetAt <= now));
+  if (!Number.isFinite(dueResetAt)) return false;
+  return evidence.fetchedAt <= now && evidence.fetchedAt >= dueResetAt && evidence.fetchedAt >= (protection.transitionAt ?? 0);
+}
+
 /** Restore only on a fresh (at/after the due reset) complete >30% reading (AC-7). Same rules as reconcile. */
 async function restoreIfFreshReading(evidence: Extract<ClaudeQuotaEvidence, { kind: "known" }>, now: number): Promise<void> {
   const protection = quotaRoutingState.protection;
   if (!protection?.active) return;
-  const dueResetAt = Math.min(...Object.values(protection.resetAt).filter((resetAt) => resetAt <= now));
-  if (evidence.fetchedAt > now || evidence.fetchedAt < dueResetAt || evidence.remainingPercent <= 30) return;
+  if (!isFreshRecoveryReading(evidence, protection, now) || evidence.remainingPercent <= 30) return;
   if (!Object.values(evidence.resetAt).some((resetAt) => resetAt > now)) return;
   await enqueueQuotaRoutingMutation(async () => {
     const current = quotaRoutingState.protection;
-    if (!current?.active) return;
+    if (!current?.active || !isFreshRecoveryReading(evidence, current, now)) return;
     await persistQuotaRoutingState({
       ...quotaRoutingState,
       protection: { ...current, active: false, observedResetAt: now, lastGoodPercent: evidence.remainingPercent },

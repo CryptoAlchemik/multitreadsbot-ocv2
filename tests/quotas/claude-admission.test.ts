@@ -67,6 +67,23 @@ describe("AC-6 unknown quota is protected, never healthy (unit)", () => {
   });
 });
 
+describe("M1 transient unknown keeps the recorded reset (unit)", () => {
+  it("an unknown read during threshold protection keeps resetAt so the recovery timer stays armed", async () => {
+    await applyClaudeQuotaEvidence(known(NOW, 10, RESET), NOW);
+    await applyClaudeQuotaEvidence(unknownEvidence, NOW + 1);
+    const protection = getQuotaRoutingState().protection;
+    expect(protection?.active).toBe(true);
+    expect(protection?.resetAt).toEqual({ "7d": RESET });
+  });
+
+  it("unknown-only protection does not clear on a healthy reading before a reset is due (AC-7 policy)", async () => {
+    await applyClaudeQuotaEvidence(unknownEvidence, NOW);
+    // Spec AC-7: recovery needs a known reset that has passed plus a fresh >30% reading. A reading alone is not enough.
+    await applyClaudeQuotaEvidence(known(NOW + 1, 80, RESET), NOW + 1);
+    expect(getQuotaRoutingState().protection?.active).toBe(true);
+  });
+});
+
 describe("AC-7 recovery needs fresh >30% evidence after the reset (unit)", () => {
   it("a reset time alone does not clear protection", async () => {
     await applyClaudeQuotaEvidence(known(NOW, 10, RESET), NOW);
