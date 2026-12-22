@@ -18,6 +18,8 @@ removeEmptyEnvVars([
   "TTS_GEMINI_API_KEY",
   "TTS_GCLOUD_API_KEY",
   "GOOGLE_TRANSLATE_API_KEY",
+  "ASK_API_KEY",
+  "CLIPROXY_API_KEY",
 ]);
 dotenv.config({ path: runtimePaths.envFilePath, quiet: true });
 
@@ -126,6 +128,24 @@ function getOptionalPositiveIntListEnvVar(key: string): number[] {
     .split(",")
     .map((item) => Number.parseInt(item.trim(), 10))
     .filter((item) => Number.isInteger(item) && item > 0);
+}
+
+function getOptionalIntListEnvVar(key: string): number[] {
+  const value = getEnvVar(key, false);
+  if (!value) {
+    return [];
+  }
+
+  return value
+    .split(",")
+    .map((item) => Number.parseInt(item.trim(), 10))
+    .filter((item) => Number.isInteger(item) && item !== 0);
+}
+
+function getAskAccessModeEnvVar(): "open" | "allowed" {
+  return getEnvVar("ASK_ACCESS_MODE", false).trim().toLowerCase() === "allowed"
+    ? "allowed"
+    : "open";
 }
 
 function getOptionalIntEnvVar(key: string): number | undefined {
@@ -353,6 +373,26 @@ export const config = {
     cliproxyManagementUrl:
       getEnvVar("CLIPROXY_MANAGEMENT_URL", false) || "http://164.215.97.195:8317",
     cliproxyManagementKey: getEnvVar("CLIPROXY_MANAGEMENT_KEY", false),
+  },
+  ask: {
+    enabled: getOptionalBooleanEnvVar("ASK_ENABLED", true),
+    /** "open": every chat member; "allowed": only ask admins and allowed users. Admins may override at runtime. */
+    accessMode: getAskAccessModeEnvVar(),
+    /** Empty list means every chat the bot is a member of. */
+    allowedChatIds: getOptionalIntListEnvVar("ASK_ALLOWED_CHAT_IDS"),
+    allowedUserIds: getOptionalPositiveIntListEnvVar("ASK_ALLOWED_USER_IDS"),
+    apiUrl: (getEnvVar("ASK_API_URL", false) || "http://127.0.0.1:8317/v1").replace(/\/+$/, ""),
+    apiKey: getEnvVar("ASK_API_KEY", false) || getEnvVar("CLIPROXY_API_KEY", false),
+    model: getEnvVar("ASK_MODEL", false) || getEnvVar("OPENCODE_MODEL_ID", true),
+    systemPromptPath:
+      getEnvVar("ASK_SYSTEM_PROMPT_PATH", false) || "/var/opt/Agents-kit/bot-prompts/ask-system.md",
+    maxContextNodes: getOptionalPositiveIntEnvVar("ASK_CONTEXT_MAX_NODES", 30),
+    maxContextChars: getOptionalPositiveIntEnvVar("ASK_CONTEXT_MAX_CHARS", 60000),
+    maxInputChars: getOptionalPositiveIntEnvVar("ASK_INPUT_MAX_CHARS", 12000),
+    maxOutputTokens: getOptionalPositiveIntEnvVar("ASK_MAX_OUTPUT_TOKENS", 4096),
+    timeoutMs: getOptionalPositiveIntEnvVar("ASK_TIMEOUT_MS", 120000),
+    maxConcurrent: getOptionalPositiveIntEnvVar("ASK_MAX_CONCURRENT", 4),
+    userRatePerHour: getOptionalPositiveIntEnvVar("ASK_USER_RATE_PER_HOUR", 30),
   },
   orchestrator: {
     directory: getEnvVar("ORCHESTRATOR_DIRECTORY", false) || "",

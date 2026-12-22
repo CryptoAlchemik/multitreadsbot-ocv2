@@ -3,6 +3,7 @@ import { SocksProxyAgent } from "socks-proxy-agent";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { config } from "../config.js";
 import { authMiddleware } from "./middleware/auth.js";
+import { askMiddleware } from "../ask/handler.js";
 import { interactionGuardMiddleware } from "./middleware/interaction-guard.js";
 import { scheduledOutputTopicMiddleware } from "./middleware/scheduled-output-topic.js";
 import { unknownCommandMiddleware } from "./middleware/unknown-command.js";
@@ -2314,6 +2315,7 @@ export function createBot(): Bot<Context> {
     return next();
   });
 
+  bot.use(askMiddleware);
   bot.use(authMiddleware);
   bot.use(async (ctx, next) => {
     if (ctx.message && ctx.chat?.type !== CHAT_TYPE.PRIVATE) {
