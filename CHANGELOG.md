@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.74.3] - 2026-12-22
+
+### Fixed
+
+- Video and long-audio transcription no longer fails because ffmpeg was invoked with ffprobe arguments when FFMPEG_PATH has no .exe suffix
+
 ## [0.74.2] - 2026-12-22
 
 Commits: `b5d6cf7`, `eb4b689`
@@ -1087,7 +1093,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.3...HEAD
+[0.74.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.2...v0.74.3
 [0.74.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.1...v0.74.2
 [0.74.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.0...v0.74.1
 [0.74.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.1...v0.74.0
