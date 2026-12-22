@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.74.1] - 2026-12-22
 
+Commits: `688ab3d`, `33b795e`
+
 ### Fixed
 
 - Large (e.g. 75 MB) audio files no longer fail with a generic error: the blocking MCP download timeout now scales with the file size (L-49), and download timeouts show a clear localized message
