@@ -5,6 +5,7 @@ import { logger } from "../utils/logger.js";
 import { transcribeWithGoogle } from "./google-transcribe.js";
 import type { SttModelId } from "./model.js";
 import { createSttServiceClient } from "./service-client.js";
+import { SttServiceError, classifyFetchFailure, kindForHttpStatus } from "./service-error.js";
 
 const STT_FALLBACK_TIMEOUT_MS = 120_000;
 
@@ -128,15 +129,17 @@ async function postTranscription(
           throw new SttModelNotInstalledError(missingModel);
         }
       }
-      throw new Error(
+      throw new SttServiceError(
+        kindForHttpStatus(response.status, errorBody),
         `STT API returned HTTP ${response.status}: ${errorBody || response.statusText}`,
+        response.status,
       );
     }
 
     const data = (await response.json()) as { text?: string };
 
     if (typeof data.text !== "string") {
-      throw new Error("STT API response does not contain a text field");
+      throw new SttServiceError("failed", "STT API response does not contain a text field");
     }
 
     logger.debug(`[STT] Transcription result: ${data.text.length} chars`);
@@ -144,10 +147,10 @@ async function postTranscription(
     return { text: data.text };
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
-      throw new Error(`STT request timed out after ${timeoutMs}ms`);
+      throw new SttServiceError("timeout", `STT request timed out after ${timeoutMs}ms`);
     }
 
-    throw err;
+    throw classifyFetchFailure(err) ?? err;
   } finally {
     clearTimeout(timeout);
     void dispatcher.close().catch(() => {});

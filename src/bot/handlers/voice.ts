@@ -8,7 +8,7 @@ import {
   type SttResult,
   type TranscribeAudioOptions,
 } from "../../stt/client.js";
-import { googleSttUserMessage } from "../../stt/google-user-message.js";
+import { sttUserMessage } from "../../stt/service-user-message.js";
 import { processUserPrompt, type ProcessPromptDeps } from "./prompt.js";
 import { logger } from "../../utils/logger.js";
 import { t } from "../../i18n/index.js";
@@ -173,7 +173,7 @@ export async function handleVoiceMessage(ctx: Context, deps: VoiceMessageDeps): 
           model: err.model,
           installed: err.installed?.join(", ") || t("stt.model.installed_unknown"),
         })
-      : googleSttUserMessage(err) ?? t("stt.error", { error: errorMessage });
+      : sttUserMessage(err) ?? t("stt.error", { error: errorMessage });
     logger.error("[Voice] Error processing voice message:", err);
 
     try {
