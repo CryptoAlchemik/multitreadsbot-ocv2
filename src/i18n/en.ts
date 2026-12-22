@@ -972,6 +972,7 @@ export const en = {
   "transcribe.large_too_large": "Files above 1 GiB cannot be transcribed.",
   "transcribe.error": "🔴 Failed to transcribe the file: {error}",
   "transcribe.download_timeout": "The download from Telegram took too long and was stopped. Try again, or send a smaller file.",
+  "transcribe.queued": "⏳ In queue {position}/{total}: {filename}",
   "transcribe.empty_result": "📝 No speech detected in the file.",
   "transcribe.expired": "This transcript has expired. Send the file again.",
   "transcribe.button.fix": "✏️ Clean up",

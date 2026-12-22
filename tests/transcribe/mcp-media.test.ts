@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
-import { downloadLargeMediaWithMcp, McpDownloadTimeoutError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
+import { downloadLargeMediaWithMcp, removeDeliveredOriginal, McpDownloadTimeoutError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES } from "../../src/transcribe/mcp-media.js";
 
 const syncPathCall = (path: string) => async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ result: JSON.stringify({ path }) }) }] });
 const hasMkfifo = spawnSync("sh", ["-c", "command -v mkfifo"]).status === 0;
@@ -1295,6 +1295,67 @@ describe("downloadLargeMediaWithMcp", () => {
       )).rejects.toThrow("512 MiB");
     } finally {
       await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("removeDeliveredOriginal", () => {
+  it("removes a regular file inside the trusted root", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-remove-root-"));
+    const file = join(root, "telegram_1_2_x");
+    await writeFile(file, "audio");
+    try {
+      await removeDeliveredOriginal(file, root);
+      await expect(stat(file)).rejects.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a path outside the root and the root itself", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-remove-root-"));
+    const outside = await mkdtemp(join(tmpdir(), "transcribe-remove-outside-"));
+    const file = join(outside, "keep.ogg");
+    await writeFile(file, "audio");
+    try {
+      await removeDeliveredOriginal(file, root);
+      await removeDeliveredOriginal(root, root);
+      await expect(stat(file)).resolves.toBeDefined();
+      await expect(stat(root)).resolves.toBeDefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("does not follow a symlink out of the root", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-remove-root-"));
+    const outside = await mkdtemp(join(tmpdir(), "transcribe-remove-outside-"));
+    const target = join(outside, "keep.ogg");
+    await writeFile(target, "audio");
+    const link = join(root, "link");
+    await symlink(target, link);
+    try {
+      await removeDeliveredOriginal(link, root);
+      await expect(stat(target)).resolves.toBeDefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("onOriginalPath", () => {
+  it("reports the canonical server-side original of a sync download", async () => {
+    const root = await mkdtemp(join(tmpdir(), "transcribe-original-root-"));
+    const file = join(root, "telegram_1_2_x");
+    await writeFile(file, "audio");
+    const seen: string[] = [];
+    try {
+      await downloadLargeMediaWithMcp(syncPathCall(file), "-1", 2, async () => "ok", { downloadRoot: root, onOriginalPath: (path) => seen.push(path) }, { kind: "sync" });
+      expect(seen).toEqual([await (await import("node:fs/promises")).realpath(file)]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

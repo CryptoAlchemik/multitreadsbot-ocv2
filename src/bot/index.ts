@@ -859,7 +859,11 @@ async function handleTranscribeTopicMessage(ctx: Context): Promise<boolean> {
   }
 
   if (getTranscribeMediaInput(ctx)) {
-    await handleTranscribeMedia(ctx);
+    // Not awaited: grammY handles updates one by one, so a long transcription would block the whole bot
+    // and later files could never join the queue.
+    void handleTranscribeMedia(ctx).catch((error: unknown) => {
+      logger.error("[Transcribe] Background transcription failed", error);
+    });
   } else {
     await ctx.reply(t("transcribe.only_files"));
   }
@@ -2478,7 +2482,7 @@ export function createBot(): Bot<Context> {
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledTts = (await handleTtsCallback(ctx)) || (await handleTtsConfigCallback(ctx));
       const handledTranscribe = await handleTranscribeCallback(ctx);
-      const handledLargeMediaConfirmation = await handleLargeMediaConfirmation(ctx);
+      const handledLargeMediaConfirmation = await handleLargeMediaConfirmation(ctx, { runInBackground: true });
       const handledWhisperModel = await handleWhisperModelCallback(ctx);
       const handledBook = await handleBookCallback(ctx);
       const handledToolview = await handleToolviewCallback(ctx);

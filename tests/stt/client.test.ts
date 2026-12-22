@@ -58,10 +58,12 @@ vi.mock("../../src/stt/google-transcribe.js", () => ({
 import {
   SttModelNotInstalledError,
   computeSttTimeoutMs,
+  QUEUE_POLL_INTERVAL_MS,
   isSttConfigured,
   transcribeAudio,
 } from "../../src/stt/client.js";
 import { SttServiceError } from "../../src/stt/service-error.js";
+import { withSttQueueObserver } from "../../src/stt/queue-observer.js";
 import { logger } from "../../src/utils/logger.js";
 
 describe("computeSttTimeoutMs", () => {
@@ -207,6 +209,47 @@ describe("transcribeAudio", () => {
       : undefined;
     expect(agentOptions?.headersTimeout).toBe(900_000);
     expect(agentOptions?.bodyTimeout).toBe(900_000);
+  });
+
+  it("sends X-Job-Id and reports the service queue position to the observer", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      let finish: (response: Response) => void = () => {};
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        if (String(input).includes("/queue/")) {
+          return new Response(JSON.stringify({ state: "queued", position: 2, total: 3 }), { status: 200 });
+        }
+        return new Promise<Response>((resolve) => { finish = resolve; });
+      });
+      const seen: unknown[] = [];
+
+      const pending = withSttQueueObserver((status) => seen.push(status), () =>
+        transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga"),
+      );
+      await vi.advanceTimersByTimeAsync(QUEUE_POLL_INTERVAL_MS);
+      finish(new Response(JSON.stringify({ text: "Hello" }), { status: 200 }));
+      await expect(pending).resolves.toEqual({ text: "Hello" });
+
+      const postInit = fetchSpy.mock.calls[0][1] as RequestInit;
+      const jobId = (postInit.headers as Record<string, string>)["X-Job-Id"];
+      expect(jobId).toMatch(/^bot-[0-9a-f]{12}$/);
+      expect(String(fetchSpy.mock.calls[1][0])).toBe(`https://api.groq.com/openai/v1/queue/${jobId}`);
+      expect(seen).toEqual([{ state: "queued", position: 2, total: 3 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not send X-Job-Id or poll without an observer", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ text: "Hello" }), { status: 200 }),
+    );
+
+    await transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga");
+
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)["X-Job-Id"]).toBeUndefined();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("includes language in form data when configured", async () => {

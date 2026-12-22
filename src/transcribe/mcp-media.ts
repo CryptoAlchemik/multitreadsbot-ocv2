@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 
@@ -50,6 +50,8 @@ export type McpDownloadOptions = {
   readonly deadlineMs?: number;
   readonly sleep?: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
   readonly afterSourceOpen?: (path: string) => Promise<void>;
+  /** Receives the canonical server-side original once it is verified, so the caller can delete it after delivery. */
+  readonly onOriginalPath?: (path: string) => void;
 };
 
 type StartResponse =
@@ -352,8 +354,9 @@ async function copyVerifiedMedia(
   maxBytes: number,
   afterSourceOpen?: (path: string) => Promise<void>,
   expectedBytes?: number,
+  onOriginalPath?: (path: string) => void,
 ): Promise<{ readonly path: string; readonly directory: string }> {
-  const { handle } = await trustedCompletePath(path, rootPath, maxBytes);
+  const { handle, path: canonicalPath } = await trustedCompletePath(path, rootPath, maxBytes);
   const directory = await mkdtemp(join(tmpdir(), "bot-transcribe-"));
   const destination = join(directory, "media");
   try {
@@ -361,6 +364,7 @@ async function copyVerifiedMedia(
       throw new Error("download_media returned an invalid response");
     }
     await afterSourceOpen?.(path);
+    onOriginalPath?.(canonicalPath);
     const output = await open(
       destination,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
@@ -390,6 +394,23 @@ async function copyVerifiedMedia(
     throw error;
   } finally {
     await handle.close();
+  }
+}
+
+/**
+ * Deletes a server-side original after its transcript was delivered. Only a regular file strictly inside the
+ * trusted download root is removed; symlinks, the root itself and anything outside are left alone.
+ */
+export async function removeDeliveredOriginal(path: string, rootPath: string): Promise<void> {
+  try {
+    const root = await realpath(rootPath);
+    const canonical = join(await realpath(dirname(path)), basename(path));
+    const pathRelative = relative(root, canonical);
+    if (pathRelative === "" || pathRelative === ".." || pathRelative.startsWith(`..${sep}`)) return;
+    if (!(await lstat(canonical)).isFile()) return;
+    await rm(canonical, { force: true });
+  } catch {
+    // Best effort: the age-based tmpfiles rule removes whatever is left.
   }
 }
 
@@ -477,6 +498,7 @@ export async function downloadLargeMediaWithMcp<T>(
       acceptedMaximumBytes,
       options.afterSourceOpen,
       "size_bytes" in metadata && typeof metadata.size_bytes === "number" ? metadata.size_bytes : undefined,
+      options.onOriginalPath,
     );
     try {
       return await consume(privateCopy.path);
@@ -557,6 +579,8 @@ export async function downloadLargeMediaWithMcp<T>(
     options.downloadRoot,
     acceptedMaximumBytes,
     options.afterSourceOpen,
+    undefined,
+    options.onOriginalPath,
   );
   try {
     return await consume(privateCopy.path);
