@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.75.0] - 2026-12-22
 
+Commits: `090fecd`, `4988eb3`
+
 ### Added
 
 - Shared transcription queue: large files wait in a FIFO, status message shows the queue position (also fed by the whisper service queue), transcription no longer blocks the update loop
