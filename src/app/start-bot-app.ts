@@ -118,7 +118,10 @@ export async function startBotApp(): Promise<void> {
   // Installs the General sender once the bot exists, then arms the single recovery timer.
   setGeneralQuotaSender(makeGeneralQuotaSender(bot.api));
   armClaudeQuotaRecoveryTimer();
-  await flushGeneralQuotaNotice();
+  // Fire-and-forget: a pending General notice must never delay bot start or shutdown.
+  void flushGeneralQuotaNotice().catch((error: unknown) => {
+    logger.warn("[Quota] Startup General notice flush failed; not rerouted", error);
+  });
 
   let shutdownStarted = false;
   let serviceStateCleared = false;

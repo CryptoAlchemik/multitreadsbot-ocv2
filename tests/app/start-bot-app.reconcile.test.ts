@@ -24,6 +24,13 @@ vi.mock("../../src/server-monitor/index.js", () => ({
   createAppServerMonitorRuntime: vi.fn(),
 }));
 
+// The General quota runtime is out of scope for topic-ledger shutdown; stub it so its
+// startup notice path does not hold startBotApp under fake timers.
+vi.mock("../../src/quotas/protection-runtime.js", () => ({
+  setGeneralQuotaSender: () => undefined,
+  armClaudeQuotaRecoveryTimer: () => undefined,
+  flushGeneralQuotaNotice: async () => undefined,
+}));
 vi.mock("../../src/settings/manager.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/settings/manager.js")>();
   return {
