@@ -150,6 +150,12 @@ function isGenericTimeoutResult(result: McpToolResult): boolean {
   return result.content?.some((item) => item.type === "text" && item.text.includes("GEN-TIMEOUT")) === true;
 }
 
+function syncStructuredResult(structuredContent: unknown): string | undefined {
+  if (typeof structuredContent !== "object" || structuredContent === null || Array.isArray(structuredContent)) return undefined;
+  const value = (structuredContent as Record<string, unknown>).result;
+  return typeof value === "string" ? value : undefined;
+}
+
 export class MediaTooLargeError extends Error {
   readonly name = "MediaTooLargeError";
 
@@ -434,18 +440,33 @@ export async function downloadLargeMediaWithMcp<T>(
     if (isGenericTimeoutResult(result)) throw new McpDownloadTimeoutError();
     if (result.isError) throw new Error("download_media failed");
     const text = result.content?.find((item) => item.type === "text")?.text;
-    if (!text) throw new Error("download_media returned no result");
-    let payload: unknown;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      if (/^[{[\"\d-]/.test(text.trim())) throw new Error("MCP Telegram returned an invalid response");
-      throw new McpMediaServerError("download_failed");
+    const structuredResult = syncStructuredResult(result.structuredContent);
+    if (!text && structuredResult === undefined) throw new Error("download_media returned no result");
+    let metadataSource: string;
+    if (text) {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        if (/^[{[\"\d-]/.test(text.trim())) throw new Error("MCP Telegram returned an invalid response");
+        throw new McpMediaServerError("download_failed");
+      }
+      if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+        throw new Error("download_media returned an invalid response");
+      }
+      // Wrapped `{result: "<json>"}` text, or the plain metadata object that chigwell telegram-mcp returns.
+      if ("result" in payload) {
+        if (typeof payload.result !== "string") throw new Error("download_media returned an invalid response");
+        metadataSource = payload.result;
+      } else if ("path" in payload) {
+        metadataSource = text;
+      } else {
+        throw new Error("download_media returned an invalid response");
+      }
+    } else {
+      metadataSource = structuredResult as string;
     }
-    if (typeof payload !== "object" || payload === null || Array.isArray(payload) || !("result" in payload) || typeof payload.result !== "string") {
-      throw new Error("download_media returned an invalid response");
-    }
-    const metadata = parseJson(payload.result);
+    const metadata = parseJson(metadataSource);
     if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata) || !("path" in metadata) || typeof metadata.path !== "string" || "error" in metadata || "error_code" in metadata) {
       throw new Error("download_media returned an invalid response");
     }

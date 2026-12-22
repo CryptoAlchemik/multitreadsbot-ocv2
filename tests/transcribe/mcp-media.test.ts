@@ -221,6 +221,56 @@ describe("downloadLargeMediaWithMcp", () => {
     }
   });
 
+  describe("chigwell result shapes", () => {
+    const withFile = async (run: (directory: string, filePath: string) => Promise<void>) => {
+      const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-shape-"));
+      const filePath = join(directory, "media.aac");
+      await writeFile(filePath, "audio");
+      try {
+        await run(directory, filePath);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    };
+
+    it("accepts plain metadata JSON in the text content with the same JSON mirrored in structuredContent", async () => {
+      await withFile(async (directory, filePath) => {
+        const metadata = JSON.stringify({ path: filePath, original_filename: "a.aac", size_bytes: 5, sha256: "abc" });
+        const call = vi.fn(async () => ({
+          content: [{ type: "text" as const, text: metadata }],
+          structuredContent: { result: metadata },
+        }));
+        await expect(downloadLargeMediaWithMcp(call, "-1", 42, async (path) => readFile(path, "utf8"), { downloadRoot: directory }, { kind: "sync" })).resolves.toBe("audio");
+      });
+    });
+
+    it("accepts a result carried only by structuredContent", async () => {
+      await withFile(async (directory, filePath) => {
+        const call = vi.fn(async () => ({
+          content: [],
+          structuredContent: { result: JSON.stringify({ path: filePath, size_bytes: 5 }) },
+        }));
+        await expect(downloadLargeMediaWithMcp(call, "-1", 42, async (path) => readFile(path, "utf8"), { downloadRoot: directory }, { kind: "sync" })).resolves.toBe("audio");
+      });
+    });
+
+    it("still rejects plain metadata whose size disagrees with the opened file", async () => {
+      await withFile(async (directory, filePath) => {
+        const consume = vi.fn();
+        const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path: filePath, size_bytes: 999 }) }] }));
+        await expect(downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: directory }, { kind: "sync" })).rejects.toThrow("download_media returned an invalid response");
+        expect(consume).not.toHaveBeenCalled();
+      });
+    });
+
+    it("rejects plain metadata that carries an error code", async () => {
+      const consume = vi.fn();
+      const call = vi.fn(async () => ({ content: [{ type: "text" as const, text: JSON.stringify({ path: "/x/y.aac", error_code: "download_failed" }) }] }));
+      await expect(downloadLargeMediaWithMcp(call, "-1", 42, consume, { downloadRoot: tmpdir() }, { kind: "sync" })).rejects.toThrow("download_media returned an invalid response");
+      expect(consume).not.toHaveBeenCalled();
+    });
+  });
+
   it("calls chigwell with chat_id and parses its metadata JSON result", async () => {
     const directory = await mkdtemp(join(tmpdir(), "transcribe-mcp-chigwell-"));
     const filePath = join(directory, "media.ogg");
