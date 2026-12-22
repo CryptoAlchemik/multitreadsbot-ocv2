@@ -406,6 +406,8 @@ export const zh: I18nDictionary = {
   "model.menu.favorites_hint": "ℹ️ 可在 OpenCode CLI 中将模型加入收藏，使其显示在列表顶部。",
   "model.menu.error": "🔴 获取模型列表失败",
   "model.search.button": "🔍 搜索",
+  "model.auto_tier.button": "🤖 自动 {tier}",
+  "model.auto_tier.set": "自动档位已设为 {tier}",
   "model.search.prompt": "🔍 输入模型名称进行搜索：",
   "model.search.results_title": '"{query}" 的搜索结果：',
   "model.search.no_results": '未找到 "{query}" 的模型',

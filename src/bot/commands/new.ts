@@ -15,6 +15,7 @@ import {
   loadClaudeQuotaEvidence,
   resolveAutomaticDispatchModel,
   setCurrentAgent,
+  setDialogAutoTier,
   setCurrentModel,
   setCurrentProject,
   setOrchestrationSettings,
@@ -277,6 +278,8 @@ export function createNewCommand(deps: NewCommandDeps) {
       });
       setCurrentAgent(projectAgent, topicScopeKey);
       setCurrentModel(getStoredModel(scopeKey), topicScopeKey);
+      // A new /new dialog starts as explicit Auto M (approved default for new unpinned requests).
+      await setDialogAutoTier(topicScopeKey, "M");
       const generalOrchestration = getOrchestrationSettings(scopeKey);
       if (generalOrchestration) {
         setOrchestrationSettings(generalOrchestration, topicScopeKey);
@@ -385,7 +388,10 @@ export function createNewCommand(deps: NewCommandDeps) {
           ...getThreadSendOptions(topicThreadId),
         });
 
-        const automaticModel = await resolveAutomaticDispatchModel(topicScopeKey, loadClaudeQuotaEvidence);
+        const automaticModel = await resolveAutomaticDispatchModel(topicScopeKey, loadClaudeQuotaEvidence, {
+          serverId,
+          sessionId: session.id,
+        });
         const promptModel: { providerID?: string; modelID?: string; variant?: string } = automaticModel
           ? { providerID: automaticModel.providerID, modelID: automaticModel.modelID }
           : getStoredModel(topicScopeKey);

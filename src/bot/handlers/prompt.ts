@@ -1055,7 +1055,7 @@ export async function processUserPrompt(
       remoteAgentOverride ?? (await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey));
     const storedModel = remoteModelOverride
       ? { ...getStoredModel(scopeKey), ...remoteModelOverride }
-      : (await resolveAutomaticDispatchModel(scopeKey, loadClaudeQuotaEvidence)) ?? getStoredModel(scopeKey);
+      : (await resolveAutomaticDispatchModel(scopeKey, loadClaudeQuotaEvidence, sessionRoute)) ?? getStoredModel(scopeKey);
     if (prepareSessionForPrompt) {
       // Finalizing the previous stream message is independent of this prompt. A failure there
       // (for example an uneditable message, 400) must not cancel the user's prompt; the prior

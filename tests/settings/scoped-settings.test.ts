@@ -227,6 +227,33 @@ describe("quota routing settings", () => {
     expect(getDialogModelSource("dm:341")).toBe("auto");
   });
 
+  it("applies precedence pinned > session profile > global profile for explicit Auto dispatch", async () => {
+    await setQuotaRoutingState({ configuredProfile: "balanced" });
+    await setSessionModelProfileOverride("srv-a", "sess-prec", "claude-primary");
+    const healthy = async () => ({ kind: "known", fetchedAt: 1, remainingPercent: 90, windows: ["7d"], resetAt: { "7d": 9 } }) as const;
+
+    // Session profile beats the global profile: claude-primary M is Sonnet, balanced M is Haiku.
+    await setDialogAutoTier("dm:600", "M");
+    expect(await resolveAutomaticDispatchModel("dm:600", healthy, { serverId: "srv-a", sessionId: "sess-prec" })).toEqual({ providerID: "cliproxy", modelID: "claude-sonnet-5-5" });
+
+    // Without a session override the global balanced profile applies.
+    expect(await resolveAutomaticDispatchModel("dm:600", healthy, { serverId: "srv-a", sessionId: "other" })).toEqual({ providerID: "cliproxy", modelID: "claude-haiku-5-5" });
+
+    // A pinned dialog keeps its model even with a session profile set.
+    setCurrentModel({ providerID: "anthropic", modelID: "claude-pinned", variant: "default" }, "dm:601");
+    await setDialogModelSource("dm:601", "pinned");
+    expect(await resolveAutomaticDispatchModel("dm:601", healthy, { serverId: "srv-a", sessionId: "sess-prec" })).toBeUndefined();
+  });
+
+  it("protection replaces only the Claude choice on the session profile path", async () => {
+    await setSessionModelProfileOverride("srv-b", "sess-prot", "claude-primary");
+    await setDialogAutoTier("dm:610", "S");
+    const unknown = async () => ({ kind: "unknown", reason: "stale" }) as const;
+    expect(await resolveAutomaticDispatchModel("dm:610", unknown, { serverId: "srv-b", sessionId: "sess-prot" })).toEqual({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+    await setDialogAutoTier("dm:610", "L");
+    expect(await resolveAutomaticDispatchModel("dm:610", unknown, { serverId: "srv-b", sessionId: "sess-prot" })).toEqual({ providerID: "cliproxy", modelID: "gpt-6.3-astra" });
+  });
+
   it("resolves the dispatch model only for explicit Auto and fails closed when quota evidence fails", async () => {
     await setQuotaRoutingState({ configuredProfile: "claude-primary" });
     setCurrentModel({ providerID: "anthropic", modelID: "claude-stored", variant: "default" }, "dm:330");

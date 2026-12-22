@@ -420,6 +420,8 @@ export const fr: I18nDictionary = {
   "model.menu.available_title": "📦 Tous les modèles runtime disponibles",
   "model.menu.available_empty": "— OpenCode n'a renvoyé aucun modèle runtime.",
   "model.search.button": "🔍 Rechercher",
+  "model.auto_tier.button": "🤖 Auto {tier}",
+  "model.auto_tier.set": "Niveau auto défini sur {tier}",
   "model.search.prompt": "🔍 Entrez le nom du modèle à rechercher :",
   "model.search.results_title": 'Résultats de recherche pour "{query}" :',
   "model.search.no_results": 'Aucun modèle trouvé pour "{query}"',

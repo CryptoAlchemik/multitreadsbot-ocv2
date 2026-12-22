@@ -29,6 +29,8 @@ const mocked = vi.hoisted(() => ({
   getStoredAgentMock: vi.fn(() => "builder"),
   getStoredModelMock: vi.fn(() => ({ providerID: "openai", modelID: "gpt-5", variant: "fast" })),
   resolveAutomaticDispatchModelMock: vi.fn(async () => undefined),
+  setDialogAutoTierMock: vi.fn(async () => undefined),
+  setDialogModelSourceMock: vi.fn(async () => undefined),
   applySessionSelectionMock: vi.fn(async () => undefined),
   formatVariantForButtonMock: vi.fn(() => "Fast"),
   createMainKeyboardMock: vi.fn(() => ({ keyboard: [] })),
@@ -100,6 +102,8 @@ vi.mock("../../../src/settings/manager.js", () => ({
     ACTIVE: "active",
   },
   resolveAutomaticDispatchModel: mocked.resolveAutomaticDispatchModelMock,
+  setDialogAutoTier: mocked.setDialogAutoTierMock,
+  setDialogModelSource: mocked.setDialogModelSourceMock,
   isTtsEnabled: vi.fn(() => false),
   loadClaudeQuotaEvidence: vi.fn(async () => ({ kind: "known", fetchedAt: 1, remainingPercent: 90, windows: ["7d"], resetAt: { "7d": 9 } })),
   getCurrentProject: mocked.getCurrentProjectMock,
@@ -439,6 +443,15 @@ describe("bot/commands/new", () => {
     expect(mocked.registerTopicSessionBindingMock).toHaveBeenCalledWith(
       expect.objectContaining({ serverId: "staging" }),
     );
+  });
+
+  it("marks a /new dialog as explicit Auto M and leaves the stored model pinned-equivalent", async () => {
+    const ensureEventSubscription = vi.fn().mockResolvedValue(undefined);
+    const command = createNewCommand({ ensureEventSubscription });
+    await command(createContext("/new Review pending PRs") as never);
+
+    expect(mocked.setDialogAutoTierMock).toHaveBeenCalledWith("chat:-100123:thread:777", "M");
+    expect(mocked.setDialogModelSourceMock).not.toHaveBeenCalledWith("chat:-100123:thread:777", "pinned");
   });
 
   it("applies the automatic Luna replacement, not the protected Claude model, under unknown quota on /new", async () => {

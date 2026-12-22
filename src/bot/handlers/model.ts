@@ -157,7 +157,7 @@ export async function handleModelSelect(ctx: Context): Promise<boolean> {
     const tier = callbackQuery.data.slice(AUTO_TIER_CALLBACK_PREFIX.length);
     if (tier === "S" || tier === "M" || tier === "L") {
       await handleAutoTierCallback(getScopeKeyFromContext(ctx), tier);
-      await ctx.answerCallbackQuery({ text: `🤖 Auto ${tier}` }).catch(() => {});
+      await ctx.answerCallbackQuery({ text: t("model.auto_tier.set", { tier }) }).catch(() => {});
     }
     return true;
   }
@@ -226,7 +226,7 @@ export async function buildModelSelectionMenu(
   }
 
   for (const tier of AUTO_TIER_CHOICES) {
-    keyboard.text(`🤖 Auto ${tier}`, `${AUTO_TIER_CALLBACK_PREFIX}${tier}`);
+    keyboard.text(t("model.auto_tier.button", { tier }), `${AUTO_TIER_CALLBACK_PREFIX}${tier}`);
   }
   keyboard.row();
 

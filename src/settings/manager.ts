@@ -371,7 +371,9 @@ export function resolveAutomaticDialogModel(
 export async function resolveAutomaticDispatchModel(
   scopeKey: string,
   loadEvidence: () => Promise<ClaudeQuotaEvidence>,
+  session?: { serverId: string; sessionId: string },
 ) {
+  // Precedence: pinned (undefined here) > session profile > global profile.
   if (getDialogModelSource(scopeKey) !== "auto") return undefined;
   let evidence: ClaudeQuotaEvidence;
   try {
@@ -379,7 +381,11 @@ export async function resolveAutomaticDispatchModel(
   } catch {
     evidence = { kind: "unknown", reason: "invalid_quota" };
   }
-  return resolveAutomaticDialogModel(scopeKey, getDialogAutoTier(scopeKey), evidence);
+  const state = getQuotaRoutingState();
+  const profile = session
+    ? resolveSessionModelProfile(session.serverId, session.sessionId)
+    : state.configuredProfile;
+  return resolveQuotaProfileModel(profile, getDialogAutoTier(scopeKey), isClaudeQuotaProtected(state, evidence));
 }
 
 export type SessionModelProfileOverride = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;

@@ -669,6 +669,8 @@ export const en = {
     "ℹ️ Add models to favorites in OpenCode CLI to keep them at the top.",
   "model.menu.error": "🔴 Failed to get models list",
   "model.search.button": "🔍 Search",
+  "model.auto_tier.button": "🤖 Auto {tier}",
+  "model.auto_tier.set": "Auto tier set to {tier}",
   "model.search.prompt": "🔍 Enter model name to search:",
   "model.search.results_title": 'Search results for "{query}":',
   "model.search.no_results": 'No models found for "{query}"',

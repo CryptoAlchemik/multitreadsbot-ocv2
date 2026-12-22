@@ -616,6 +616,8 @@ export const ru: I18nDictionary = {
     "ℹ️ Добавляйте модели в избранное через OpenCode CLI, чтобы они были вверху списка.",
   "model.menu.error": "🔴 Не удалось получить список моделей",
   "model.search.button": "🔍 Поиск",
+  "model.auto_tier.button": "🤖 Авто {tier}",
+  "model.auto_tier.set": "Автоуровень: {tier}",
   "model.search.prompt": "🔍 Введите название модели для поиска:",
   "model.search.results_title": 'Результаты поиска для "{query}":',
   "model.search.no_results": 'Модели не найдены для "{query}"',

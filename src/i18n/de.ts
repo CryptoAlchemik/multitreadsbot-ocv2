@@ -463,6 +463,8 @@ export const de: I18nDictionary = {
     "ℹ️ Füge Modelle in OpenCode CLI zu den Favoriten hinzu, damit sie oben angezeigt werden.",
   "model.menu.error": "🔴 Modellliste konnte nicht geladen werden",
   "model.search.button": "🔍 Suche",
+  "model.auto_tier.button": "🤖 Auto {tier}",
+  "model.auto_tier.set": "Auto-Stufe auf {tier} gesetzt",
   "model.search.prompt": "🔍 Modellnamen zum Suchen eingeben:",
   "model.search.results_title": 'Suchergebnisse für "{query}":',
   "model.search.no_results": 'Keine Modelle gefunden für "{query}"',
