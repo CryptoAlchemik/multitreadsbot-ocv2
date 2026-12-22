@@ -33,6 +33,7 @@ updated: 2026-11-26
 - [[modules/audio-and-transcription]] — STT, транскрибация, MCP media downloads и TTS.
 - [[modules/audiobook]] — Создание аудиокниг из файлов, синтез глав и доставка альбомов.
 - [[modules/numeric-limits]] — Инвентаризация числовых ограничений в `src/` с признаком доказательства (PROOF-SOURCED / NO PROOF) и предложением действия.
+- [[modules/authorization-and-admins]] — Решение 2026-12-22: администраторы бота = `config.telegram.allowedUserIds`, отдельного списка админов нет; проверка в `auth.ts`.
 
 ## Журнал и аудит источника
 

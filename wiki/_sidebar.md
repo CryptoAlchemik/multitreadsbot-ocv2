@@ -17,6 +17,7 @@
   - [Аудио и транскрибация](modules/audio-and-transcription.md)
   - [Аудиокниги](modules/audiobook.md)
   - [Числовые ограничения](modules/numeric-limits.md)
+  - [Авторизация и администраторы](modules/authorization-and-admins.md)
 - Журнал и источники
   - [Журнал изменений](log.md)
   - [Снимок источника](raw/SOURCE-SNAPSHOT.md)

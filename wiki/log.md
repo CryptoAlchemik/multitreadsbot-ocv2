@@ -1,5 +1,11 @@
 # Log
 
+## [2026-12-22] ingest | Решение об администраторах бота
+
+- Добавлена страница `wiki/modules/authorization-and-admins.md`: администраторы = `config.telegram.allowedUserIds` (`src/config.ts`, `src/bot/middleware/auth.ts`), отдельного списка админов нет. Основание: решение оператора 2026-12-22.
+- Обновлены `wiki/index.md` и `wiki/_sidebar.md`.
+- Проверка: `npm run check:wiki`.
+
 ## [2026-12-04] ingest | Согласование числовых ограничений оператором
 
 - `wiki/modules/numeric-limits.md`: добавлен раздел «Согласовано оператором (2026-12-04)» с версией 0.68.1. Согласованы сохраняемые значения, включая `TELEGRAM_NOT_ACCEPTED_STATUSES = {400, 413, 429}` и параметры тестов 60 с и 300 с. Построчные `remove` этим изменением не выполнены.
