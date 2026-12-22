@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.74.1] - 2026-12-22
+
+### Fixed
+
+- Large (e.g. 75 MB) audio files no longer fail with a generic error: the blocking MCP download timeout now scales with the file size (L-49), and download timeouts show a clear localized message
+
 ## [0.74.0] - 2026-12-22
 
 Commits: `59105a4`, `c057427`
@@ -1071,7 +1077,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.1...HEAD
+[0.74.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.0...v0.74.1
 [0.74.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.1...v0.74.0
 [0.73.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.72.0...v0.73.0
