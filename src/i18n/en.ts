@@ -1413,6 +1413,21 @@ export const en = {
   "quotas.failed": "❌ Could not build the quota report. Details are in the bot log.",
   "quotas.button.window": "{window}",
   "quotas.button.refresh": "♻️ Refresh",
+  "cmd.description.ask": "Ask the AI about a message (reply or text)",
+  "ask.no_access": "⛔ /ask is not available to you in this chat.",
+  "ask.admin_only": "⛔ Only /ask admins can do this.",
+  "ask.usage": "Reply to a message with /ask [question], or write /ask <question>.",
+  "ask.usage_admin": "Usage: /ask allow|deny <userId> or reply to a user; /ask admin add|remove|list <userId>; /ask access open|allowed.",
+  "ask.error": "❌ The AI request failed. Try again later.",
+  "ask.rate_limited": "⏳ Too many /ask requests, try again later.",
+  "ask.busy": "⏳ The AI is busy, try again in a minute.",
+  "ask.model.current": "Model: {model}\n\nAvailable:\n{models}\n\nChange (admins): /ask model <name>, reset: /ask model reset",
+  "ask.model.changed": "✅ /ask model: {model}",
+  "ask.model.invalid": "❌ Unknown model: {model}",
+  "ask.access.current": "/ask access mode: {mode} (open = all chat members, allowed = only allowed users)",
+  "ask.access.changed": "✅ /ask access mode: {mode}",
+  "ask.user.updated": "✅ /ask {action}: {userId}",
+  "ask.admin.list": "/ask admins: {admins}",
 } as const;
 
 export type I18nKey = keyof typeof en;
