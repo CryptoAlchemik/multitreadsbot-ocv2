@@ -61,6 +61,7 @@ import {
   isSttConfigured,
   transcribeAudio,
 } from "../../src/stt/client.js";
+import { SttServiceError } from "../../src/stt/service-error.js";
 import { logger } from "../../src/utils/logger.js";
 
 describe("computeSttTimeoutMs", () => {
@@ -271,6 +272,48 @@ describe("transcribeAudio", () => {
     await expect(transcribeAudio(audioBuffer, "voice.oga")).rejects.toThrow(
       "STT API returned HTTP 429: Rate limit exceeded",
     );
+  });
+
+  it("throws a typed service error carrying the HTTP status", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 401 }));
+
+    const error = await transcribeError();
+
+    expect(error).toBeInstanceOf(SttServiceError);
+    expect((error as SttServiceError).kind).toBe("unauthorized");
+    expect((error as SttServiceError).status).toBe(401);
+  });
+
+  it("classifies the FastAPI body-parse 400 as bodyParse", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ detail: "There was an error parsing the body" }, { status: 400 }),
+    );
+
+    const error = await transcribeError();
+
+    expect((error as SttServiceError).kind).toBe("bodyParse");
+  });
+
+  it("classifies a refused connection as unreachable", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      new TypeError("fetch failed", { cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) }),
+    );
+
+    const error = await transcribeError();
+
+    expect((error as SttServiceError).kind).toBe("unreachable");
+  });
+
+  it("classifies an undici headers timeout as timeout", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("timeout"), { code: "UND_ERR_HEADERS_TIMEOUT" }),
+      }),
+    );
+
+    const error = await transcribeError();
+
+    expect((error as SttServiceError).kind).toBe("timeout");
   });
 
   it("throws a typed not-installed error on 409 model_not_installed", async () => {

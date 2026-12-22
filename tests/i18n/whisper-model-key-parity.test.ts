@@ -38,6 +38,15 @@ const DOWNLOAD_KEYS: I18nKey[] = [
   "stt.google.badInput",
   "stt.google.timeout",
   "stt.google.failed",
+  "stt.local.unreachable",
+  "stt.local.timeout",
+  "stt.local.unauthorized",
+  "stt.local.rateLimited",
+  "stt.local.tooLarge",
+  "stt.local.rejected",
+  "stt.local.bodyParse",
+  "stt.local.serverError",
+  "stt.local.failed",
 ];
 
 function placeholders(text: string): string[] {
