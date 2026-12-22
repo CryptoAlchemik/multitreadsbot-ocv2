@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-22
+
+### Added
+
+- Localized, typed user messages for local STT service failures (unreachable, timeout, bad API key, rate limit, too large, rejected audio, full server temp disk, server error) in all locales, instead of the generic 'Transcription failed'
+
 ## [0.73.1] - 2026-12-18
 
 Commits: `1aa2e24`, `a07db34`
@@ -1063,7 +1069,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.0...HEAD
+[0.74.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.1...v0.74.0
 [0.73.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.71.2...v0.72.0
