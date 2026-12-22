@@ -28,6 +28,7 @@ import {
 } from "../bot/scope.js";
 import { getRuntimePaths } from "../runtime/paths.js";
 import { logger } from "../utils/logger.js";
+import { redactErrorForLog } from "../utils/log-redact.js";
 import { writeFileAtomically } from "./atomic-write.js";
 import {
   getQuotaProfile,
@@ -2112,7 +2113,7 @@ async function readSettingsFile(): Promise<unknown> {
     return JSON.parse(content) as unknown;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      logger.error("[SettingsManager] Error reading settings file:", error);
+      logger.error("[SettingsManager] Error reading settings file:", redactErrorForLog(error));
     }
     return createEmptySettings();
   }
@@ -2129,7 +2130,7 @@ function writeSettingsFile(
   failureMode: SettingsWriteFailureMode = "best_effort",
 ): Promise<void> {
   const write = settingsWriteQueue.catch((error: unknown) => {
-    logger.error("[SettingsManager] Previous settings write failed", error);
+    logger.error("[SettingsManager] Previous settings write failed", redactErrorForLog(error));
   }).then(async () => {
     if (settingsWriteBlockedReason) {
       throw new Error(`Settings writes are blocked: ${settingsWriteBlockedReason}`);
@@ -2141,7 +2142,7 @@ function writeSettingsFile(
     await writeFileAtomically(settingsFilePath, JSON.stringify(settings, null, 2));
   });
   settingsWriteQueue = write.catch((error: unknown) => {
-    logger.error("[SettingsManager] Error writing settings file:", error);
+    logger.error("[SettingsManager] Error writing settings file:", redactErrorForLog(error));
   });
 
   return failureMode === "delivery" ? write : settingsWriteQueue;

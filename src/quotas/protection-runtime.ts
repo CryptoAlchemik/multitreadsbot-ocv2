@@ -1,4 +1,5 @@
 import { logger } from "../utils/logger.js";
+import { redactErrorForLog } from "../utils/log-redact.js";
 import {
   type ClaudeQuotaEvidence,
   getQuotaRoutingState,
@@ -15,6 +16,8 @@ export type GeneralQuotaSend = (target: GeneralQuotaTarget, text: string) => Pro
 
 let activeSender: GeneralQuotaSend | undefined;
 let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+/** Largest delay Node's setTimeout honors (2^31 - 1 ms). Larger values fire after 1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /** Installs the Telegram sender used by the protection path. Tests pass a fake sink. */
 export function setGeneralQuotaSender(send: GeneralQuotaSend | undefined): void {
@@ -38,7 +41,7 @@ export async function flushGeneralQuotaNotice(): Promise<void> {
   try {
     await activeSender(target, renderProtectionNotice(claim.pending));
   } catch (error) {
-    logger.warn("[Quota] General protection notice failed; not rerouted", error);
+    logger.warn("[Quota] General protection notice failed; not rerouted", redactErrorForLog(error));
     await recordProtectionNoticeOutcome({ status: "failed" });
     return;
   }
@@ -73,10 +76,17 @@ export function armClaudeQuotaRecoveryTimer(now: number = Date.now()): void {
   const resets = Object.values(protection.resetAt).filter((resetAt) => resetAt > now);
   if (resets.length === 0) return;
   const delayMs = Math.max(0, Math.min(...resets) - now);
+  // L1: Node resets delays above MAX_TIMEOUT_MS to 1 ms, so a far reset is reached in capped steps.
+  // Source: nodejs.org/api/timers.html (setTimeout). Registered in wiki safety-limits as L-23.
+  const stepMs = Math.min(delayMs, MAX_TIMEOUT_MS);
   recoveryTimer = setTimeout(() => {
     recoveryTimer = undefined;
+    if (stepMs < delayMs) {
+      armClaudeQuotaRecoveryTimer(Date.now());
+      return;
+    }
     void refreshClaudeQuotaProtection(loadClaudeQuotaEvidence, Date.now()).catch((error: unknown) => {
-      logger.warn("[Quota] Timed recovery recheck failed; protection stays", error);
+      logger.warn("[Quota] Timed recovery recheck failed; protection stays", redactErrorForLog(error));
     });
-  }, delayMs);
+  }, stepMs);
 }

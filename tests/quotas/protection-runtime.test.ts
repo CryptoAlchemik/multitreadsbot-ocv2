@@ -143,6 +143,22 @@ describe("recovery timer is armed, replaced and fires a recheck (fake timers)", 
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("L1: a reset beyond Node's max timer delay does not recheck early (delay is capped and re-armed)", async () => {
+    // Node's setTimeout resets any delay above 2147483647 ms to 1 ms (nodejs.org/api/timers.html), so an
+    // uncapped far reset would fire a recheck immediately. The timer must re-arm instead of firing early.
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    const farReset = now + MAX_TIMEOUT_MS + 60_000;
+    await refreshClaudeQuotaProtection(async () => known(Date.now(), 12, farReset), Date.now());
+    mocked.load.mockClear();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(mocked.load).not.toHaveBeenCalled();
+    // The first capped step ends at the cap; the recheck waits for the real reset, 60s later.
+    await vi.advanceTimersByTimeAsync(MAX_TIMEOUT_MS);
+    expect(mocked.load).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocked.load).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps exactly one timer when re-armed", async () => {
     await refreshClaudeQuotaProtection(async () => known(Date.now(), 12, Date.now() + 5000), Date.now());
     expect(vi.getTimerCount()).toBe(1);

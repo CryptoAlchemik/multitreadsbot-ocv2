@@ -5,6 +5,7 @@ import type {
   CliproxyUnavailableAccount,
 } from "./types.js";
 import { logger } from "../utils/logger.js";
+import { redactErrorForLog } from "../utils/log-redact.js";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const CACHE_TTL_MS = 60_000;
@@ -219,7 +220,7 @@ export async function loadCliproxySection(
     if (err instanceof CliproxyAuthError) {
       return { status: "rejected" };
     }
-    logger.warn("[Quotas] CLIProxy account state unavailable:", err);
+    logger.warn("[Quotas] CLIProxy account state unavailable:", redactErrorForLog(err));
     return { status: "error", message: err instanceof Error ? err.message : String(err) };
   }
 }

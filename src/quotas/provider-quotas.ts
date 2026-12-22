@@ -13,6 +13,7 @@ import type {
   QuotaWindow,
 } from "./types.js";
 import { logger } from "../utils/logger.js";
+import { redactErrorForLog } from "../utils/log-redact.js";
 
 const ACCOUNT_CACHE_TTL_MS = 120_000;
 const MESSAGE_MAX_LENGTH = 120;
@@ -767,7 +768,7 @@ export async function loadProviderQuotas(
     if (err instanceof CliproxyAuthError) {
       return { status: "auth_rejected", providers: [], fetchedAt: now };
     }
-    logger.warn("[Quotas] provider quotas unavailable:", err);
+    logger.warn("[Quotas] provider quotas unavailable:", redactErrorForLog(err));
     return { status: "unreachable", providers: [], fetchedAt: now };
   }
 }
