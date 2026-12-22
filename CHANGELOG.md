@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.74.0] - 2026-12-22
 
+Commits: `59105a4`, `c057427`
+
 ### Added
 
 - Localized, typed user messages for local STT service failures (unreachable, timeout, bad API key, rate limit, too large, rejected audio, full server temp disk, server error) in all locales, instead of the generic 'Transcription failed'
