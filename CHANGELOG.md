@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.74.3] - 2026-12-22
 
+Commits: `7980aec`, `7698b0d`
+
 ### Fixed
 
 - Video and long-audio transcription no longer fails because ffmpeg was invoked with ffprobe arguments when FFMPEG_PATH has no .exe suffix
