@@ -97,6 +97,12 @@ vi.mock("../../../src/opencode/session/selection.js", () => ({
   applySessionSelection: mocked.applySessionSelectionMock,
 }));
 
+vi.mock("../../../src/quotas/protection-runtime.js", () => ({
+  refreshClaudeQuotaProtection: vi.fn(async () => undefined),
+  flushGeneralQuotaNotice: vi.fn(async () => undefined),
+  armClaudeQuotaRecoveryTimer: vi.fn(),
+  setGeneralQuotaSender: vi.fn(),
+}));
 vi.mock("../../../src/settings/manager.js", () => ({
   TOPIC_SESSION_STATUS: {
     ACTIVE: "active",

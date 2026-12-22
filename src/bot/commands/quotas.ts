@@ -19,6 +19,11 @@ import type {
 import type { QuotaProfileName } from "../../quotas/model-profiles.js";
 import { formatQuotaRoutingStatus } from "../../quotas/routing-status-format.js";
 import { getEffectiveQuotaRoutingStatus, getQuotaRoutingState, selectQuotaProfile } from "../../settings/manager.js";
+import {
+  getGeneralQuotaTarget,
+  makeGeneralQuotaSender,
+  notifyGeneralQuotaProfileChange,
+} from "../../quotas/general-notice-wiring.js";
 
 const DEFAULT_WINDOW_LABEL = "today";
 
@@ -98,7 +103,15 @@ export async function handleQuotasCommand(ctx: CommandContext<Context>): Promise
       return;
     }
     try {
-      await selectQuotaProfile(selection);
+      const from = getQuotaRoutingState().configuredProfile;
+      const changed = await selectQuotaProfile(selection);
+      await notifyGeneralQuotaProfileChange({
+        changed,
+        target: getGeneralQuotaTarget(),
+        send: makeGeneralQuotaSender(ctx.api),
+        from,
+        to: selection,
+      });
     } catch (err) {
       logger.error("[QuotasCommand] Error selecting model profile:", err);
       await ctx.reply(t("quotas.failed"));

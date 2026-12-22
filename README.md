@@ -301,6 +301,8 @@ Installed-mode config paths:
 | `TELEGRAM_BOT_TOKEN`               | Bot token from @BotFather                                                            |   Yes    | -                        |
 | `TELEGRAM_ALLOWED_USER_ID`         | Your numeric Telegram user ID                                                        |   Yes    | -                        |
 | `TELEGRAM_PROXY_URL`               | Proxy URL for Telegram API (SOCKS5/HTTP)                                             |    No    | -                        |
+| `QUOTA_GENERAL_CHAT_ID`            | Chat ID of the General topic for global quota notices (both QUOTA_GENERAL keys required; unset sends nothing) | No | - |
+| `QUOTA_GENERAL_THREAD_ID`          | Topic thread ID of the General topic for quota notices (example: `t.me/c/<digits>/1` means thread `1`) | No | - |
 | `OPENCODE_API_URL`                 | OpenCode server URL                                                                  |    No    | `http://localhost:4096`  |
 | `OPENCODE_SERVER_USERNAME`         | Server auth username                                                                 |    No    | `opencode`               |
 | `OPENCODE_SERVER_PASSWORD`         | Server auth password                                                                 |    No    | -                        |

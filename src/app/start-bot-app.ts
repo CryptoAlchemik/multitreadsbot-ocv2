@@ -13,8 +13,13 @@ import { reconcileStoredModelSelection } from "../model/manager.js";
 import {
   loadSettings,
   reconcileClaudeQuotaProtectionAtStartup,
-  scheduleClaudeQuotaRecovery,
 } from "../settings/manager.js";
+import {
+  armClaudeQuotaRecoveryTimer,
+  flushGeneralQuotaNotice,
+  setGeneralQuotaSender,
+} from "../quotas/protection-runtime.js";
+import { makeGeneralQuotaSender } from "../quotas/general-notice-wiring.js";
 import { flushTopicLedgerWrites } from "../settings/topic-ledger.js";
 import { reconcileTopicBindingsOnStartup } from "../topic/reconcile-startup.js";
 import { processManager } from "../process/manager.js";
@@ -110,8 +115,10 @@ export async function startBotApp(): Promise<void> {
   serverMonitorRuntime?.start();
   // Timed fresh recheck at the recorded reset (AC-7). Armed once per boot; the startup reconcile
   // above already covers any reset that passed while the bot was down.
-  const quotaRecoveryTimer = scheduleClaudeQuotaRecovery();
-  if (quotaRecoveryTimer) process.once("exit", () => clearTimeout(quotaRecoveryTimer));
+  // Installs the General sender once the bot exists, then arms the single recovery timer.
+  setGeneralQuotaSender(makeGeneralQuotaSender(bot.api));
+  armClaudeQuotaRecoveryTimer();
+  await flushGeneralQuotaNotice();
 
   let shutdownStarted = false;
   let serviceStateCleared = false;

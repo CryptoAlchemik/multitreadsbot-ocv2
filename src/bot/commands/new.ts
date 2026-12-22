@@ -1,4 +1,5 @@
 import { applySessionSelection } from "../../opencode/session/selection.js";
+import { flushGeneralQuotaNotice, refreshClaudeQuotaProtection } from "../../quotas/protection-runtime.js";
 import { syncSessionOrchestrationForScope } from "../../orchestration/manager.js";
 import { CommandContext, Context } from "grammy";
 import { classifyPromptSubmitError } from "../../opencode/prompt-submit-error.js";
@@ -388,6 +389,8 @@ export function createNewCommand(deps: NewCommandDeps) {
           ...getThreadSendOptions(topicThreadId),
         });
 
+        await refreshClaudeQuotaProtection(loadClaudeQuotaEvidence);
+        await flushGeneralQuotaNotice();
         const automaticModel = await resolveAutomaticDispatchModel(topicScopeKey, loadClaudeQuotaEvidence, {
           serverId,
           sessionId: session.id,

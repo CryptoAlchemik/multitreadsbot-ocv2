@@ -79,6 +79,12 @@ vi.mock("../../../src/session/cache-manager.js", () => ({
   __resetSessionDirectoryCacheForTests: vi.fn(),
 }));
 
+vi.mock("../../../src/quotas/protection-runtime.js", () => ({
+  refreshClaudeQuotaProtection: vi.fn(async () => undefined),
+  flushGeneralQuotaNotice: vi.fn(async () => undefined),
+  armClaudeQuotaRecoveryTimer: vi.fn(),
+  setGeneralQuotaSender: vi.fn(),
+}));
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: mocked.getCurrentProjectMock,
   setCurrentProject: mocked.setCurrentProjectMock,

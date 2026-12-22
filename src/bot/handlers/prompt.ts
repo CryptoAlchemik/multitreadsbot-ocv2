@@ -17,6 +17,7 @@ import {
 } from "../../settings/manager.js";
 import { getProjectByWorktree } from "../../project/manager.js";
 import { isTtsEnabled, loadClaudeQuotaEvidence, resolveAutomaticDispatchModel } from "../../settings/manager.js";
+import { flushGeneralQuotaNotice, refreshClaudeQuotaProtection } from "../../quotas/protection-runtime.js";
 import { getStoredAgent, resolveProjectAgent, selectAgent } from "../../agent/manager.js";
 import { getStoredModel, selectModel } from "../../model/manager.js";
 import type { ModelInfo } from "../../model/types.js";
@@ -1055,7 +1056,7 @@ export async function processUserPrompt(
       remoteAgentOverride ?? (await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey));
     const storedModel = remoteModelOverride
       ? { ...getStoredModel(scopeKey), ...remoteModelOverride }
-      : (await resolveAutomaticDispatchModel(scopeKey, loadClaudeQuotaEvidence, sessionRoute)) ?? getStoredModel(scopeKey);
+      : (await refreshAndResolveAutomaticModel(scopeKey, sessionRoute)) ?? getStoredModel(scopeKey);
     if (prepareSessionForPrompt) {
       // Finalizing the previous stream message is independent of this prompt. A failure there
       // (for example an uneditable message, 400) must not cancel the user's prompt; the prior
@@ -1113,4 +1114,14 @@ export async function processUserPrompt(
     await ctx.reply(t("error.generic"));
     return false;
   }
+}
+
+/** Refreshes Claude quota protection (fresh read, fail-closed) before resolving the automatic model. */
+async function refreshAndResolveAutomaticModel(
+  scopeKey: string,
+  sessionRoute: Parameters<typeof resolveAutomaticDispatchModel>[2],
+) {
+  await refreshClaudeQuotaProtection(loadClaudeQuotaEvidence);
+  await flushGeneralQuotaNotice();
+  return resolveAutomaticDispatchModel(scopeKey, loadClaudeQuotaEvidence, sessionRoute);
 }

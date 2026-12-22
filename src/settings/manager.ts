@@ -241,6 +241,20 @@ export interface Settings {
   assistantDeliveries?: AssistantDelivery[];
 }
 
+/**
+ * One pending global notice. Missing kind means profile-changed (records written before protection
+ * notices existed). Protection kinds carry the remaining percent and the earliest reset time.
+ */
+export interface QuotaNoticePending {
+  readonly id: string;
+  readonly kind?: "profile-changed" | "protection-started" | "protection-restored";
+  readonly from: string;
+  readonly to: string;
+  readonly percent?: number;
+  readonly resetAt?: number;
+  readonly reason?: "threshold" | "unknown";
+}
+
 export interface QuotaRoutingState {
   readonly configuredProfile: QuotaProfileName;
   readonly groupChatId?: number;
@@ -261,7 +275,9 @@ export interface QuotaRoutingState {
   readonly lastNoticeStatus?: "sent" | "failed" | "target-unconfigured";
   readonly notificationInFlightId?: string;
   readonly transitionId?: string;
-  readonly pendingNotification?: { readonly id: string; readonly from: string; readonly to: string };
+  readonly pendingNotification?: QuotaNoticePending;
+  /** Protection start/restore notice, kept apart from the profile-change slot so neither overwrites the other. */
+  readonly pendingProtectionNotice?: QuotaNoticePending;
 }
 
 export const DEFAULT_AUTO_TIER: QuotaTier = "M";
@@ -438,10 +454,11 @@ export function resolveSessionModelProfile(serverId: string, sessionId: string):
 
 export type OperatorQuotaProfileSelection = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;
 
-export async function selectQuotaProfile(profile: OperatorQuotaProfileSelection, originScopeKey?: string): Promise<void> {
+/** Returns true only for a real configured-profile change; a no-op returns false and changes nothing. */
+export async function selectQuotaProfile(profile: OperatorQuotaProfileSelection, originScopeKey?: string): Promise<boolean> {
   return enqueueQuotaRoutingMutation(async () => {
     const state = quotaRoutingState;
-    if (state.configuredProfile === profile) return;
+    if (state.configuredProfile === profile) return false;
     const protection = state.protection?.active
       ? { ...state.protection, latestOperatorProfile: profile }
       : state.protection;
@@ -454,6 +471,7 @@ export async function selectQuotaProfile(profile: OperatorQuotaProfileSelection,
       pendingNotification: { id: transitionId, from: state.configuredProfile, to: profile },
       ...(originScopeKey ? { pendingNotificationOriginScopeKey: originScopeKey } : {}),
     });
+    return true;
   });
 }
 
@@ -510,7 +528,7 @@ export async function recordQuotaNoticeOutcome(input:
   | { readonly claim: true }
   | { readonly status: "sent" | "failed" | "target-unconfigured"; readonly deliveredId?: string; readonly releaseId?: string },
 ): Promise<
-  | { readonly kind: "claimed"; readonly pending: { id: string; from: string; to: string } }
+  | { readonly kind: "claimed"; readonly pending: QuotaNoticePending }
   | { readonly kind: "duplicate" | "none" }
 > {
   let result: Awaited<ReturnType<typeof recordQuotaNoticeOutcome>> = { kind: "none" };
@@ -648,6 +666,24 @@ export function getSettingsFilePath(): string {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function sanitizePendingNotice(value: Record<string, unknown>): QuotaNoticePending {
+  const kind = value.kind === "protection-started" || value.kind === "protection-restored" || value.kind === "profile-changed"
+    ? value.kind
+    : undefined;
+  const percent = typeof value.percent === "number" && Number.isFinite(value.percent) ? value.percent : undefined;
+  const resetAt = typeof value.resetAt === "number" && Number.isFinite(value.resetAt) ? value.resetAt : undefined;
+  const reason = value.reason === "threshold" || value.reason === "unknown" ? value.reason : undefined;
+  return {
+    id: String(value.id),
+    from: String(value.from),
+    to: String(value.to),
+    ...(kind ? { kind } : {}),
+    ...(percent !== undefined ? { percent } : {}),
+    ...(resetAt !== undefined ? { resetAt } : {}),
+    ...(reason ? { reason } : {}),
+  };
 }
 
 function normalizeServerId(value: unknown): string {
@@ -1733,7 +1769,7 @@ function sanitizeSettingsV2(value: unknown): Settings {
   };
 }
 
-function sanitizeQuotaRoutingState(rawValue: unknown): QuotaRoutingState {
+export function sanitizeQuotaRoutingState(rawValue: unknown): QuotaRoutingState {
   if (!isObject(rawValue)) return { configuredProfile: "balanced" };
   const value = rawValue;
   const rawProtection = isObject(value.protection) ? value.protection : undefined;
@@ -1776,7 +1812,10 @@ function sanitizeQuotaRoutingState(rawValue: unknown): QuotaRoutingState {
     ...(typeof value.notificationInFlightId === "string" ? { notificationInFlightId: value.notificationInFlightId } : {}),
     ...(typeof value.transitionId === "string" ? { transitionId: value.transitionId } : {}),
     ...(isObject(value.pendingNotification) && typeof value.pendingNotification.id === "string" && typeof value.pendingNotification.from === "string" && typeof value.pendingNotification.to === "string"
-      ? { pendingNotification: { id: value.pendingNotification.id, from: value.pendingNotification.from, to: value.pendingNotification.to } }
+      ? { pendingNotification: sanitizePendingNotice(value.pendingNotification) }
+      : {}),
+    ...(isObject(value.pendingProtectionNotice) && typeof value.pendingProtectionNotice.id === "string"
+      ? { pendingProtectionNotice: sanitizePendingNotice(value.pendingProtectionNotice) }
       : {}),
   };
 }
@@ -3278,10 +3317,21 @@ export async function applyClaudeQuotaEvidence(evidence: ClaudeQuotaEvidence, no
     }
     const transitionId = `${now}:${active ? "protected" : "recovered"}`;
     const protection = active ? { active: true, resetAt, latestOperatorProfile: state.configuredProfile, ...(reason ? { reason } : {}) } : undefined;
+    const percent = evidence.kind === "known" ? evidence.remainingPercent : undefined;
+    const earliestReset = Object.values(resetAt);
     await persistQuotaRoutingState({
       ...state,
       ...(protection ? { protection } : { protection: undefined }),
       transitionId,
+      pendingProtectionNotice: {
+        id: transitionId,
+        kind: active ? "protection-started" : "protection-restored",
+        from: state.configuredProfile,
+        to: state.configuredProfile,
+        ...(percent !== undefined ? { percent } : {}),
+        ...(earliestReset.length > 0 ? { resetAt: Math.min(...earliestReset) } : {}),
+        ...(reason ? { reason } : {}),
+      },
     });
   });
 }
@@ -3305,8 +3355,51 @@ export async function reconcileClaudeQuotaProtection(
       ...quotaRoutingState,
       protection: { ...currentProtection, active: false, observedResetAt: now, lastGoodPercent: evidence.remainingPercent },
       transitionId: `${evidence.fetchedAt}:recovered`,
+      pendingProtectionNotice: {
+        id: `${evidence.fetchedAt}:recovered`,
+        kind: "protection-restored",
+        from: currentProtection.latestOperatorProfile,
+        to: currentProtection.latestOperatorProfile,
+        percent: evidence.remainingPercent,
+      },
     });
   });
+}
+
+/** Claims or clears the pending protection notice. Same claim/in-flight semantics as profile notices. */
+export async function recordProtectionNoticeOutcome(
+  input: { readonly claim: true } | { readonly status: "sent" | "failed"; readonly deliveredId?: string },
+): Promise<{ readonly kind: "claimed"; readonly pending: QuotaNoticePending } | { readonly kind: "duplicate" | "none" }> {
+  let result: { readonly kind: "claimed"; readonly pending: QuotaNoticePending } | { readonly kind: "duplicate" | "none" } = { kind: "none" };
+  await enqueueQuotaRoutingMutation(async () => {
+    const state = quotaRoutingState;
+    const pending = state.pendingProtectionNotice;
+    if ("claim" in input) {
+      if (!pending) return;
+      if (state.deliveredTransitionIds?.includes(pending.id) || state.notificationInFlightId === pending.id) {
+        result = { kind: "duplicate" };
+        return;
+      }
+      await persistQuotaRoutingState({ ...state, notificationInFlightId: pending.id });
+      result = { kind: "claimed", pending: { ...pending } };
+      return;
+    }
+    if (input.status === "failed") {
+      await persistQuotaRoutingState({ ...state, lastNoticeStatus: "failed", notificationInFlightId: undefined });
+      return;
+    }
+    if (input.deliveredId) {
+      await persistQuotaRoutingState({
+        ...state,
+        lastNoticeId: input.deliveredId,
+        lastNoticeStatus: "sent",
+        deliveredTransitionIds: [...(state.deliveredTransitionIds ?? []), input.deliveredId],
+        pendingProtectionNotice: undefined,
+        notificationInFlightId: undefined,
+      });
+    }
+  });
+  return result;
 }
 
 export async function loadClaudeQuotaEvidence(): Promise<ClaudeQuotaEvidence> {
@@ -3318,6 +3411,55 @@ export async function loadClaudeQuotaEvidence(): Promise<ClaudeQuotaEvidence> {
 
 export async function reconcileClaudeQuotaProtectionFromAdapter(): Promise<void> {
   return reconcileClaudeQuotaProtection(loadClaudeQuotaEvidence, Date.now());
+}
+
+/**
+ * Dispatch/refresh entry point (gap 3). A loader that throws is treated as unknown (fail closed).
+ * A due reset is reconciled BEFORE the new reading is applied, so the reset is not overwritten
+ * first, which would block restoration.
+ */
+export async function refreshClaudeQuotaProtection(
+  loadEvidence: () => Promise<ClaudeQuotaEvidence>,
+  now: number = Date.now(),
+): Promise<void> {
+  let evidence: ClaudeQuotaEvidence;
+  try {
+    evidence = await loadEvidence();
+  } catch {
+    evidence = { kind: "unknown", reason: "invalid_quota" };
+  }
+  // One read per refresh: a due reset with a fresh complete >30% reading restores; otherwise apply.
+  const protection = quotaRoutingState.protection;
+  const dueReset = protection?.active && Object.values(protection.resetAt).some((resetAt) => resetAt <= now);
+  if (dueReset && evidence.kind === "known") {
+    await restoreIfFreshReading(evidence, now);
+  }
+  await applyClaudeQuotaEvidence(evidence, now);
+}
+
+/** Restore only on a fresh (at/after the due reset) complete >30% reading (AC-7). Same rules as reconcile. */
+async function restoreIfFreshReading(evidence: Extract<ClaudeQuotaEvidence, { kind: "known" }>, now: number): Promise<void> {
+  const protection = quotaRoutingState.protection;
+  if (!protection?.active) return;
+  const dueResetAt = Math.min(...Object.values(protection.resetAt).filter((resetAt) => resetAt <= now));
+  if (evidence.fetchedAt > now || evidence.fetchedAt < dueResetAt || evidence.remainingPercent <= 30) return;
+  if (!Object.values(evidence.resetAt).some((resetAt) => resetAt > now)) return;
+  await enqueueQuotaRoutingMutation(async () => {
+    const current = quotaRoutingState.protection;
+    if (!current?.active) return;
+    await persistQuotaRoutingState({
+      ...quotaRoutingState,
+      protection: { ...current, active: false, observedResetAt: now, lastGoodPercent: evidence.remainingPercent },
+      transitionId: `${evidence.fetchedAt}:recovered`,
+      pendingProtectionNotice: {
+        id: `${evidence.fetchedAt}:recovered`,
+        kind: "protection-restored",
+        from: current.latestOperatorProfile,
+        to: current.latestOperatorProfile,
+        percent: evidence.remainingPercent,
+      },
+    });
+  });
 }
 
 export async function reconcileClaudeQuotaProtectionAtStartup(): Promise<void> {
