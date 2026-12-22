@@ -28,6 +28,8 @@ const mocked = vi.hoisted(() => ({
   keyboardGetContextInfoMock: vi.fn(() => null),
   getStoredAgentMock: vi.fn(() => "builder"),
   getStoredModelMock: vi.fn(() => ({ providerID: "openai", modelID: "gpt-5", variant: "fast" })),
+  resolveAutomaticDispatchModelMock: vi.fn(async () => undefined),
+  applySessionSelectionMock: vi.fn(async () => undefined),
   formatVariantForButtonMock: vi.fn(() => "Fast"),
   createMainKeyboardMock: vi.fn(() => ({ keyboard: [] })),
   tMock: vi.fn((key: string, params?: Record<string, string>) => {
@@ -89,10 +91,17 @@ vi.mock("../../../src/session/cache-manager.js", () => ({
   __resetSessionDirectoryCacheForTests: vi.fn(),
 }));
 
+vi.mock("../../../src/opencode/session/selection.js", () => ({
+  applySessionSelection: mocked.applySessionSelectionMock,
+}));
+
 vi.mock("../../../src/settings/manager.js", () => ({
   TOPIC_SESSION_STATUS: {
     ACTIVE: "active",
   },
+  resolveAutomaticDispatchModel: mocked.resolveAutomaticDispatchModelMock,
+  isTtsEnabled: vi.fn(() => false),
+  loadClaudeQuotaEvidence: vi.fn(async () => ({ kind: "known", fetchedAt: 1, remainingPercent: 90, windows: ["7d"], resetAt: { "7d": 9 } })),
   getCurrentProject: mocked.getCurrentProjectMock,
   clearProject: mocked.clearProjectMock,
   clearTopicSessionBinding: mocked.clearTopicSessionBindingMock,
@@ -429,6 +438,32 @@ describe("bot/commands/new", () => {
     );
     expect(mocked.registerTopicSessionBindingMock).toHaveBeenCalledWith(
       expect.objectContaining({ serverId: "staging" }),
+    );
+  });
+
+  it("applies the automatic Luna replacement, not the protected Claude model, under unknown quota on /new", async () => {
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "cliproxy", modelID: "claude-haiku-5-5", variant: "default" });
+    mocked.resolveAutomaticDispatchModelMock.mockResolvedValueOnce({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+    const ensureEventSubscription = vi.fn().mockResolvedValue(undefined);
+    const command = createNewCommand({ ensureEventSubscription });
+    const ctx = createContext("/new Review pending PRs");
+
+    await command(ctx as never);
+    const promptTask = mocked.safeBackgroundTaskMock.mock.calls.find(
+      ([options]) => options.taskName === "new.session.prompt",
+    )?.[0] as { task: () => Promise<unknown> } | undefined;
+    expect(promptTask).toBeDefined();
+    await promptTask!.task();
+
+    expect(mocked.applySessionSelectionMock).toHaveBeenCalledWith(
+      expect.anything(),
+      "session-123",
+      expect.objectContaining({ providerID: "cliproxy", modelID: "gpt-6-luna" }),
+    );
+    expect(mocked.applySessionSelectionMock).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ modelID: "claude-haiku-5-5" }),
     );
   });
 

@@ -41,6 +41,9 @@ import {
   setDialogAutoTier,
   resolveAutomaticSessionModel,
   resolveAutomaticDialogModel,
+  getDialogModelSource,
+  setDialogModelSource,
+  resolveAutomaticDispatchModel,
   setQuotaRoutingState,
   applyClaudeQuotaEvidence,
   reconcileClaudeQuotaProtection,
@@ -179,10 +182,62 @@ describe("quota routing settings", () => {
     await setQuotaRoutingState({ configuredProfile: "claude-primary" });
     setCurrentModel({ providerID: "openai", modelID: "gpt-pinned", variant: "default" }, "dm:900");
     const unknown = { kind: "unknown", reason: "stale" } as const;
-    // A pinned dialog is not an automatic selection: the resolver returns no automatic route.
+    // A legacy saved choice without explicit Auto provenance is pinned: no automatic route.
+    expect(getDialogModelSource("dm:900")).toBe("pinned");
     expect(resolveAutomaticDialogModel("dm:900", "S", unknown)).toBeUndefined();
-    // An unpinned dialog under the same unknown quota is rerouted.
+    // Only an explicit Auto selection is rerouted under the same unknown quota.
+    await setDialogAutoTier("dm:901", "S");
     expect(resolveAutomaticDialogModel("dm:901", "S", unknown)).toEqual({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+  });
+
+  it("treats undefined and legacy saved choices as pinned, sets auto explicitly with default M, and resets to pinned on a manual pick", async () => {
+    const untouched = "dm:310";
+    expect(getDialogModelSource(untouched)).toBe("pinned");
+    expect(getDialogAutoTier(untouched)).toBe("M");
+
+    const legacy = "dm:311";
+    setCurrentModel({ providerID: "anthropic", modelID: "claude-legacy", variant: "default" }, legacy);
+    expect(getDialogModelSource(legacy)).toBe("pinned");
+
+    await setDialogAutoTier(legacy, "M");
+    expect(getDialogModelSource(legacy)).toBe("auto");
+    await setDialogModelSource(legacy, "pinned");
+    expect(getDialogModelSource(legacy)).toBe("pinned");
+  });
+
+  it("keeps modelSource and Auto tier in the private sidecar across an unrelated settings save and reload", async () => {
+    await setDialogAutoTier("dm:320", "L");
+    await setDevopsThreadId(77);
+    __resetSettingsForTests();
+    await loadSettings();
+    expect(getDialogModelSource("dm:320")).toBe("auto");
+    expect(getDialogAutoTier("dm:320")).toBe("L");
+  });
+
+  it("keeps the modelSource field when an older settings writer saves the settings file", async () => {
+    // The source lives in its own sidecar file, so a settings.json writer that predates it never rewrites it.
+    setCurrentModel({ providerID: "anthropic", modelID: "claude-pinned", variant: "default" }, "dm:340");
+    await setDialogModelSource("dm:340", "pinned");
+    await setDialogAutoTier("dm:341", "S");
+    await setDevopsThreadId(88);
+    await setDevopsThreadId(89);
+    __resetSettingsForTests();
+    await loadSettings();
+    expect(getDialogModelSource("dm:340")).toBe("pinned");
+    expect(getDialogModelSource("dm:341")).toBe("auto");
+  });
+
+  it("resolves the dispatch model only for explicit Auto and fails closed when quota evidence fails", async () => {
+    await setQuotaRoutingState({ configuredProfile: "claude-primary" });
+    setCurrentModel({ providerID: "anthropic", modelID: "claude-stored", variant: "default" }, "dm:330");
+    const healthy = async () => ({ kind: "known", fetchedAt: 1, remainingPercent: 90, windows: ["7d"], resetAt: { "7d": 9 } }) as const;
+    expect(await resolveAutomaticDispatchModel("dm:330", healthy)).toBeUndefined();
+    await setDialogAutoTier("dm:330", "S");
+    const failing = async () => {
+      throw new Error("quota endpoint down");
+    };
+    expect(await resolveAutomaticDispatchModel("dm:330", failing)).toEqual({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+    expect(await resolveAutomaticDispatchModel("dm:330", healthy)).toEqual({ providerID: "cliproxy", modelID: "claude-haiku-5-5" });
   });
 
   it("persists dialog Auto tier and defaults a new dialog to M", async () => {

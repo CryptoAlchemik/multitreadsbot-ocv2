@@ -264,8 +264,11 @@ export interface QuotaRoutingState {
 
 export const DEFAULT_AUTO_TIER: QuotaTier = "M";
 export type DialogAutoTier = QuotaTier;
+/** Provenance of the dialog model: `auto` follows the Auto tier, `pinned` is a manual or legacy choice. */
+export type DialogModelSource = "auto" | "pinned";
 const DIALOG_AUTO_TIERS_FILE_NAME = "dialog-auto-tiers.json";
 let dialogAutoTiers: Record<string, DialogAutoTier> = {};
+let dialogModelSources: Record<string, DialogModelSource> = {};
 
 function dialogAutoTierKey(scopeKey: string): string {
   return normalizeScopeKey(scopeKey);
@@ -275,20 +278,47 @@ export function getDialogAutoTier(scopeKey: string): DialogAutoTier {
   return dialogAutoTiers[dialogAutoTierKey(scopeKey)] ?? DEFAULT_AUTO_TIER;
 }
 
+/**
+ * Missing provenance is pinned: legacy saved choices, manual picks and undefined all stay
+ * untouched. Auto is set only explicitly (new dialog default M or the 🤖 keyboard).
+ */
+export function getDialogModelSource(scopeKey: string): DialogModelSource {
+  return dialogModelSources[dialogAutoTierKey(scopeKey)] ?? "pinned";
+}
+
 export function getConfiguredAutoTier(): QuotaTier {
   return quotaRoutingState.defaultAutoTier ?? DEFAULT_AUTO_TIER;
 }
 
+async function persistDialogAutoState(
+  tiers: Record<string, DialogAutoTier>,
+  sources: Record<string, DialogModelSource>,
+): Promise<void> {
+  const fs = await import("fs/promises");
+  const filePath = path.join(path.dirname(getSettingsFilePath()), DIALOG_AUTO_TIERS_FILE_NAME);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await writeFileAtomically(filePath, JSON.stringify({ schemaVersion: 2, tiers, sources }, null, 2));
+  dialogAutoTiers = tiers;
+  dialogModelSources = sources;
+}
+
+/** Selecting an Auto tier makes the dialog model Auto; the tier and provenance share one private sidecar. */
 export async function setDialogAutoTier(scopeKey: string, tier: DialogAutoTier): Promise<void> {
   if (!parseScopeKey(scopeKey)) return;
-  return enqueueDialogAutoTierMutation(async () => {
-    const next = { ...dialogAutoTiers, [dialogAutoTierKey(scopeKey)]: tier };
-    const fs = await import("fs/promises");
-    const filePath = path.join(path.dirname(getSettingsFilePath()), DIALOG_AUTO_TIERS_FILE_NAME);
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    await writeFileAtomically(filePath, JSON.stringify({ schemaVersion: 1, tiers: next }, null, 2));
-    dialogAutoTiers = next;
-  });
+  return enqueueDialogAutoTierMutation(() =>
+    persistDialogAutoState(
+      { ...dialogAutoTiers, [dialogAutoTierKey(scopeKey)]: tier },
+      { ...dialogModelSources, [dialogAutoTierKey(scopeKey)]: "auto" },
+    ),
+  );
+}
+
+/** A manual model pick resets provenance to pinned. */
+export async function setDialogModelSource(scopeKey: string, source: DialogModelSource): Promise<void> {
+  if (!parseScopeKey(scopeKey)) return;
+  return enqueueDialogAutoTierMutation(() =>
+    persistDialogAutoState(dialogAutoTiers, { ...dialogModelSources, [dialogAutoTierKey(scopeKey)]: source }),
+  );
 }
 
 let dialogAutoTierMutationQueue: Promise<void> = Promise.resolve();
@@ -329,9 +359,27 @@ export function resolveAutomaticDialogModel(
   tier: QuotaTier,
   evidence?: ClaudeQuotaEvidence,
 ) {
-  if (getCurrentModel(scopeKey) !== undefined) return undefined;
+  if (getDialogModelSource(scopeKey) !== "auto") return undefined;
   const state = getQuotaRoutingState();
   return resolveQuotaProfileModel(state.configuredProfile, tier, isClaudeQuotaProtected(state, evidence));
+}
+
+/**
+ * Dispatch seam for normal prompt and /new. Only explicit Auto is rerouted. Pinned dialogs get
+ * undefined without loading quota evidence. A failing quota read is unknown and fails closed.
+ */
+export async function resolveAutomaticDispatchModel(
+  scopeKey: string,
+  loadEvidence: () => Promise<ClaudeQuotaEvidence>,
+) {
+  if (getDialogModelSource(scopeKey) !== "auto") return undefined;
+  let evidence: ClaudeQuotaEvidence;
+  try {
+    evidence = await loadEvidence();
+  } catch {
+    evidence = { kind: "unknown", reason: "invalid_quota" };
+  }
+  return resolveAutomaticDialogModel(scopeKey, getDialogAutoTier(scopeKey), evidence);
 }
 
 export type SessionModelProfileOverride = Extract<QuotaProfileName, "claude-primary" | "balanced" | "economy">;
@@ -3042,6 +3090,7 @@ export function __resetSettingsForTests(): void {
   dialogAutoTierMutationQueue = Promise.resolve();
   sessionModelProfileOverrides = {};
   dialogAutoTiers = {};
+  dialogModelSources = {};
   settingsWriteBlockedReason = null;
   quotaRoutingState = { configuredProfile: "balanced" };
 }
@@ -3516,12 +3565,19 @@ async function loadDialogAutoTiers(): Promise<void> {
   try {
     const fs = await import("fs/promises");
     const raw: unknown = JSON.parse(await fs.readFile(path.join(path.dirname(getSettingsFilePath()), DIALOG_AUTO_TIERS_FILE_NAME), "utf8"));
-    dialogAutoTiers = isObject(raw) && raw.schemaVersion === 1 && isObject(raw.tiers)
+    const versionOk = isObject(raw) && (raw.schemaVersion === 1 || raw.schemaVersion === 2);
+    dialogAutoTiers = versionOk && isObject(raw.tiers)
       ? Object.fromEntries(Object.entries(raw.tiers).filter((entry): entry is [string, QuotaTier] => QUOTA_TIERS.includes(entry[1] as QuotaTier)))
+      : {};
+    dialogModelSources = versionOk && isObject(raw.sources)
+      ? Object.fromEntries(
+          Object.entries(raw.sources).filter((entry): entry is [string, DialogModelSource] => entry[1] === "auto" || entry[1] === "pinned"),
+        )
       : {};
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") logger.error("[SettingsManager] Error reading dialog Auto tiers:", error);
     dialogAutoTiers = {};
+    dialogModelSources = {};
   }
 }
 

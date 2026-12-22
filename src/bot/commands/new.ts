@@ -12,6 +12,8 @@ import {
   getOrchestrationSettings,
   getProjectTag,
   getTopicSessionBinding,
+  loadClaudeQuotaEvidence,
+  resolveAutomaticDispatchModel,
   setCurrentAgent,
   setCurrentModel,
   setCurrentProject,
@@ -383,7 +385,10 @@ export function createNewCommand(deps: NewCommandDeps) {
           ...getThreadSendOptions(topicThreadId),
         });
 
-        const promptModel = getStoredModel(topicScopeKey);
+        const automaticModel = await resolveAutomaticDispatchModel(topicScopeKey, loadClaudeQuotaEvidence);
+        const promptModel: { providerID?: string; modelID?: string; variant?: string } = automaticModel
+          ? { providerID: automaticModel.providerID, modelID: automaticModel.modelID }
+          : getStoredModel(topicScopeKey);
         const promptAgent = await resolveProjectAgent(getStoredAgent(topicScopeKey), topicScopeKey);
         const promptOptions: {
           sessionID: string;

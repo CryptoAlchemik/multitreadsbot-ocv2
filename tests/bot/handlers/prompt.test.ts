@@ -29,6 +29,7 @@ const mocked = vi.hoisted(() => ({
   getServerMock: vi.fn(),
   getStoredAgentMock: vi.fn(),
   getStoredModelMock: vi.fn(),
+  resolveAutomaticDispatchModelMock: vi.fn(async () => undefined),
   getCurrentSessionSettingMock: vi.fn(),
   selectModelMock: vi.fn(),
   selectAgentMock: vi.fn(),
@@ -93,6 +94,8 @@ vi.mock("../../../src/settings/manager.js", () => ({
   getPendingSessionSelection: mocked.getPendingSessionSettingMock,
   clearPendingSessionSelection: mocked.clearPendingSessionSettingMock,
   markPendingSessionSelection: mocked.markPendingSelectionMock,
+  resolveAutomaticDispatchModel: mocked.resolveAutomaticDispatchModelMock,
+  loadClaudeQuotaEvidence: vi.fn(async () => ({ kind: "known", fetchedAt: 1, remainingPercent: 90, windows: ["7d"], resetAt: { "7d": 9 } })),
 }));
 
 vi.mock("../../../src/agent/manager.js", () => ({
@@ -985,6 +988,28 @@ describe("bot/handlers/prompt", () => {
     expect(mocked.sessionPromptMock).not.toHaveBeenCalled();
     expect(mocked.switchModelMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ model: { id: "claude-current", providerID: "anthropic" } }),
+    );
+  });
+
+  it("submits the automatic Luna replacement, not the protected Claude model, under unknown quota", async () => {
+    mocked.getScheduledTaskTopicByChatAndThreadMock.mockResolvedValue(null);
+    mocked.sessionActiveMock.mockResolvedValueOnce({});
+    mocked.getStoredModelMock.mockReturnValue({ providerID: "cliproxy", modelID: "claude-haiku-5-5" });
+    mocked.resolveAutomaticDispatchModelMock.mockResolvedValueOnce({ providerID: "cliproxy", modelID: "gpt-6-luna" });
+    const ctx = createContext();
+    const bot = { api: { sendMessage: vi.fn().mockResolvedValue(undefined) } } as unknown as Bot<Context>;
+
+    await processUserPrompt(ctx, "Test", { bot, ensureEventSubscription: vi.fn() });
+    await flushBackgroundTasks();
+
+    expect(mocked.sessionPromptMock).toHaveBeenCalledTimes(1);
+    // The dispatched model is applied through switchModel before session.prompt.
+    expect(mocked.switchModelMock).toHaveBeenCalledWith({
+      sessionID: "session-1",
+      model: { id: "gpt-6-luna", providerID: "cliproxy" },
+    });
+    expect(mocked.switchModelMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ model: expect.objectContaining({ id: "claude-haiku-5-5" }) }),
     );
   });
 

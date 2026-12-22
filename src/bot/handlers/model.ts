@@ -22,9 +22,21 @@ import { interactionManager } from "../../interaction/manager.js";
 import { t } from "../../i18n/index.js";
 import { getScopeFromContext, getScopeKeyFromContext, getThreadSendOptions } from "../scope.js";
 import { replyWithBoundedRetry } from "../utils/send-with-markdown-fallback.js";
-import { getCurrentSession, markPendingSessionSelection } from "../../settings/manager.js";
+import {
+  getCurrentSession,
+  markPendingSessionSelection,
+  setDialogAutoTier,
+  setDialogModelSource,
+} from "../../settings/manager.js";
 
 const MODEL_SEARCH_CALLBACK = "model:search";
+const AUTO_TIER_CALLBACK_PREFIX = "model:auto:";
+const AUTO_TIER_CHOICES = ["S", "M", "L"] as const;
+
+/** 🤖 Auto S/M/L: an explicit Auto selection for this dialog. Default tier is M. */
+export async function handleAutoTierCallback(scopeKey: string, tier: "S" | "M" | "L"): Promise<void> {
+  await setDialogAutoTier(scopeKey, tier);
+}
 const MODEL_SEARCH_AGAIN_CALLBACK = "model:search:again";
 const MODEL_SEARCH_CANCEL_CALLBACK = "model:search:cancel";
 
@@ -88,6 +100,8 @@ async function applyModelSelectionAndNotify(
   }
 
   selectModel(modelInfo, scopeKey);
+  // A manual pick is never Auto: provenance resets to pinned.
+  await setDialogModelSource(scopeKey, "pinned");
   const session = getCurrentSession(scopeKey);
   if (session) markPendingSessionSelection(scopeKey, session.id, "model");
   keyboardManager.updateModel(modelInfo, scopeKey);
@@ -137,6 +151,15 @@ export async function handleModelSelect(ctx: Context): Promise<boolean> {
     callbackQuery.data === MODEL_SEARCH_CANCEL_CALLBACK
   ) {
     return false;
+  }
+
+  if (callbackQuery.data.startsWith(AUTO_TIER_CALLBACK_PREFIX)) {
+    const tier = callbackQuery.data.slice(AUTO_TIER_CALLBACK_PREFIX.length);
+    if (tier === "S" || tier === "M" || tier === "L") {
+      await handleAutoTierCallback(getScopeKeyFromContext(ctx), tier);
+      await ctx.answerCallbackQuery({ text: `🤖 Auto ${tier}` }).catch(() => {});
+    }
+    return true;
   }
 
   const isActiveMenu = await ensureActiveInlineMenu(ctx, "model");
@@ -201,6 +224,11 @@ export async function buildModelSelectionMenu(
   if (options.withSearch !== false) {
     keyboard.text(t("model.search.button"), MODEL_SEARCH_CALLBACK).row();
   }
+
+  for (const tier of AUTO_TIER_CHOICES) {
+    keyboard.text(`🤖 Auto ${tier}`, `${AUTO_TIER_CALLBACK_PREFIX}${tier}`);
+  }
+  keyboard.row();
 
   if (favorites.length === 0 && recent.length === 0 && available.length === 0) {
     logger.warn("[ModelHandler] No model choices found in favorites/recent/runtime catalog");

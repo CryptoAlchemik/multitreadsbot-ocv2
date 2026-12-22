@@ -16,7 +16,7 @@ import {
   clearPendingSessionSelection,
 } from "../../settings/manager.js";
 import { getProjectByWorktree } from "../../project/manager.js";
-import { isTtsEnabled } from "../../settings/manager.js";
+import { isTtsEnabled, loadClaudeQuotaEvidence, resolveAutomaticDispatchModel } from "../../settings/manager.js";
 import { getStoredAgent, resolveProjectAgent, selectAgent } from "../../agent/manager.js";
 import { getStoredModel, selectModel } from "../../model/manager.js";
 import type { ModelInfo } from "../../model/types.js";
@@ -1055,7 +1055,7 @@ export async function processUserPrompt(
       remoteAgentOverride ?? (await resolveProjectAgent(getStoredAgent(scopeKey), scopeKey));
     const storedModel = remoteModelOverride
       ? { ...getStoredModel(scopeKey), ...remoteModelOverride }
-      : getStoredModel(scopeKey);
+      : (await resolveAutomaticDispatchModel(scopeKey, loadClaudeQuotaEvidence)) ?? getStoredModel(scopeKey);
     if (prepareSessionForPrompt) {
       // Finalizing the previous stream message is independent of this prompt. A failure there
       // (for example an uneditable message, 400) must not cancel the user's prompt; the prior
