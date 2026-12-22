@@ -920,6 +920,7 @@ export const ru: I18nDictionary = {
   "transcribe.large_too_large": "Файлы размером более 1 ГиБ нельзя распознать.",
   "transcribe.error": "🔴 Не удалось распознать файл: {error}",
   "transcribe.download_timeout": "Загрузка файла из Telegram заняла слишком много времени и была остановлена. Попробуйте ещё раз или отправьте файл поменьше.",
+  "transcribe.queued": "⏳ В очереди {position}/{total}: {filename}",
   "transcribe.empty_result": "📝 В файле не обнаружена речь.",
   "transcribe.expired": "Срок действия этой транскрибации истёк. Отправьте файл заново.",
   "transcribe.button.fix": "✏️ Очистить",

@@ -16,8 +16,10 @@ import {
 import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { sttUserMessage } from "../stt/service-user-message.js";
+import { withSttQueueObserver } from "../stt/queue-observer.js";
+import { FifoSlotQueue } from "./job-queue.js";
 import { saveTranscript } from "./token-store.js";
-import { ConfirmedLargeMediaUnsupportedError, downloadLargeMediaWithMcp, McpDownloadTimeoutError, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES, type MediaDownloadAdapter } from "./mcp-media.js";
+import { ConfirmedLargeMediaUnsupportedError, downloadLargeMediaWithMcp, McpDownloadTimeoutError, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES, removeDeliveredOriginal, type MediaDownloadAdapter } from "./mcp-media.js";
 import { callMcpTelegramMediaTool, discoverMediaDownloadAdapterFromEndpoint, supportsConfirmedLargeMedia } from "./mcp-client.js";
 import { transcribeDownloadedMedia } from "./audio-transcription.js";
 import { getTranscribeMediaInput } from "./media-input.js";
@@ -32,18 +34,24 @@ const LARGE_CONFIRMATION_PREFIX = "tl:";
 const TRANSCRIBE_MEDIA_LIMITS = { BASELINE: MAX_MCP_MEDIA_BYTES, CONFIRMED: MAX_CONFIRMED_MCP_MEDIA_BYTES } as const;
 const confirmationStore = createConfirmationStore();
 confirmationStore.failInterruptedClaims(Date.now());
-const MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT = MAX_CONFIRMED_MCP_MEDIA_BYTES;
-let activeConfirmedMediaBytes = 0;
-let activeConfirmedMediaJobs = 0;
 let supportsLargeMediaUntil = 0;
 
-function acquireLargeMediaSlot(bytes: number): (() => void) | undefined {
-  if (activeConfirmedMediaJobs >= 1 || activeConfirmedMediaBytes + bytes > MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT) return undefined;
-  activeConfirmedMediaJobs += 1;
-  activeConfirmedMediaBytes += bytes;
-  return () => {
-    activeConfirmedMediaJobs -= 1;
-    activeConfirmedMediaBytes -= bytes;
+/** One shared FIFO for large (MCP-downloaded) jobs; the whisper service has its own FIFO shared with the public API. */
+const largeJobQueue = new FifoSlotQueue();
+
+/** Edits one status message to show queue position or progress; edits are de-duplicated and best effort. */
+function createStatusUpdater(ctx: Context, messageId: number | undefined, filename: string) {
+  let shown = `${t("transcribe.processing")} ${filename}`;
+  const show = (text: string): void => {
+    if (text === shown || !ctx.chat || messageId === undefined) return;
+    shown = text;
+    void ctx.api.editMessageText(ctx.chat.id, messageId, text).catch((error: unknown) => {
+      logger.debug("[Transcribe] Could not update status message", error);
+    });
+  };
+  return {
+    queued: (position: number, total: number) => show(t("transcribe.queued", { position, total, filename })),
+    processing: () => show(`${t("transcribe.processing")} ${filename}`),
   };
 }
 
@@ -76,6 +84,9 @@ export interface TranscribeDeps {
   readonly probeAudioDuration?: (path: string) => Promise<number>;
   readonly extractAudioSegment?: (source: string, destination: string, start: number, duration: number, maxBytes: number) => Promise<void>;
   readonly largeMediaConcurrency?: { readonly acquire: () => (() => void) | undefined };
+  readonly largeJobQueue?: FifoSlotQueue;
+  /** Run a confirmed large transcription detached so the update loop is not blocked while it waits in the queue. */
+  readonly runInBackground?: boolean;
 }
 
 export { getTranscribeMediaInput, isTranscribableDocument } from "./media-input.js";
@@ -232,10 +243,8 @@ export async function handleTranscribeMedia(
     return;
   }
   const isLargeJob = useMcpDownload && !requiresConfirmation;
-  const releaseLargeMediaSlot = isLargeJob
-    ? (deps.largeMediaConcurrency ? deps.largeMediaConcurrency.acquire() : acquireLargeMediaSlot(input.fileSizeBytes ?? TRANSCRIBE_MEDIA_LIMITS.BASELINE))
-    : undefined;
-  if (isLargeJob && !releaseLargeMediaSlot) {
+  const injectedSlot = isLargeJob && deps.largeMediaConcurrency ? deps.largeMediaConcurrency.acquire() : undefined;
+  if (isLargeJob && deps.largeMediaConcurrency && !injectedSlot) {
     await ctx.reply(t("transcribe.error", { error: "Too many large transcriptions are already running" }));
     return;
   }
@@ -244,49 +253,61 @@ export async function handleTranscribeMedia(
 
   let statusMessage: { readonly message_id: number } | undefined;
   let transcriptionComplete = false;
+  let releaseLargeMediaSlot = injectedSlot;
+  let originalPath: string | undefined;
+  const mcpDownloadRoot = deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot;
   try {
     statusMessage = await ctx.reply(`${t("transcribe.processing")} ${input.filename}`, {
       message_thread_id: threadId,
       reply_parameters: replyParameters,
     });
+    const status = createStatusUpdater(ctx, statusMessage?.message_id, input.filename);
+    if (isLargeJob && !deps.largeMediaConcurrency) {
+      releaseLargeMediaSlot = await (deps.largeJobQueue ?? largeJobQueue).acquire(status.queued);
+      status.processing();
+    }
     const options = {
       durationSeconds: input.durationSeconds,
       timeoutMs: computeSttTimeoutMs(input.durationSeconds),
     };
-    let result: SttResult;
-    if (useMcpDownload) {
-      const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
-      const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint, deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot);
-      result = await (deps.downloadLargeMedia ?? downloadLargeMediaWithMcp)(
-         deps.mcpCallTool ?? ((request, options) => callMcpTelegramMediaTool(request, endpoint, options)),
-        String(ctx.chat?.id ?? ""),
-        ctx.message?.message_id ?? 0,
-        async (path) => {
-            return transcribeDownloadedMedia(path, input.filename, options, {
-              transcribeAudio: transcribe,
-              extractAudio: deps.extractAudio,
-              readAudio: deps.readLargeMedia,
-            });
-        },
-        {
-          downloadRoot: deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot,
-          maxMediaBytes: TRANSCRIBE_MEDIA_LIMITS.BASELINE,
-          expectedBytes: input.fileSizeBytes,
-        },
-        selectedAdapter,
-      );
-    } else {
-      const file = await ctx.api.getFile(input.fileId);
-      if (!file.file_path) throw new Error("File path not available from Telegram");
-      const fileUrl = `https://api.telegram.org/file/bot${config.telegram.token}/${file.file_path}`;
-      const buffer = await download(
-        fileUrl,
-        0,
-        MAX_FILE_SIZE_BYTES,
-      );
-      if (buffer.byteLength > TRANSCRIBE_MEDIA_LIMITS.CONFIRMED) throw new MediaTooLargeError(TRANSCRIBE_MEDIA_LIMITS.CONFIRMED);
-      result = await transcribe(buffer, input.filename, options);
-    }
+    const result = await withSttQueueObserver(
+      (queue) => (queue.state === "queued" ? status.queued(queue.position, queue.total) : status.processing()),
+      async (): Promise<SttResult> => {
+        if (useMcpDownload) {
+          const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
+          const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint, mcpDownloadRoot);
+          return (deps.downloadLargeMedia ?? downloadLargeMediaWithMcp)(
+            deps.mcpCallTool ?? ((request, callOptions) => callMcpTelegramMediaTool(request, endpoint, callOptions)),
+            String(ctx.chat?.id ?? ""),
+            ctx.message?.message_id ?? 0,
+            async (path) => {
+              return transcribeDownloadedMedia(path, input.filename, options, {
+                transcribeAudio: transcribe,
+                extractAudio: deps.extractAudio,
+                readAudio: deps.readLargeMedia,
+              });
+            },
+            {
+              downloadRoot: mcpDownloadRoot,
+              maxMediaBytes: TRANSCRIBE_MEDIA_LIMITS.BASELINE,
+              expectedBytes: input.fileSizeBytes,
+              onOriginalPath: (path) => { originalPath = path; },
+            },
+            selectedAdapter,
+          );
+        }
+        const file = await ctx.api.getFile(input.fileId);
+        if (!file.file_path) throw new Error("File path not available from Telegram");
+        const fileUrl = `https://api.telegram.org/file/bot${config.telegram.token}/${file.file_path}`;
+        const buffer = await download(
+          fileUrl,
+          0,
+          MAX_FILE_SIZE_BYTES,
+        );
+        if (buffer.byteLength > TRANSCRIBE_MEDIA_LIMITS.CONFIRMED) throw new MediaTooLargeError(TRANSCRIBE_MEDIA_LIMITS.CONFIRMED);
+        return transcribe(buffer, input.filename, options);
+      },
+    );
     const text = result.text.trim();
     transcriptionComplete = true;
     if (!text) {
@@ -298,11 +319,13 @@ export async function handleTranscribeMedia(
         message_thread_id: threadId,
         reply_parameters: replyParameters,
       });
+      if (originalPath) await removeDeliveredOriginal(originalPath, mcpDownloadRoot);
       return;
     }
 
     if (statusMessage) await ctx.api.deleteMessage(ctx.chat!.id, statusMessage.message_id).catch(() => {});
     await sendTranscriptReply(ctx, text, input.filename);
+    if (originalPath) await removeDeliveredOriginal(originalPath, mcpDownloadRoot);
   } catch (err) {
     if (transcriptionComplete) throw err;
     if (err instanceof SttModelNotInstalledError) {
@@ -387,12 +410,7 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
     return true;
   }
   const confirmedRecord = confirmations.get(token);
-  const reservationBytes = confirmedRecord?.declaredSizeBytes
-    ? Math.min(confirmedRecord.declaredSizeBytes, MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT)
-    : MAX_CONFIRMED_MEDIA_BYTES_IN_FLIGHT;
-  const releaseSlot = deps.largeMediaConcurrency
-    ? deps.largeMediaConcurrency.acquire()
-    : acquireLargeMediaSlot(reservationBytes);
+  const releaseSlot = deps.largeMediaConcurrency ? deps.largeMediaConcurrency.acquire() : () => {};
   if (!releaseSlot) {
     try {
       confirmations.markTerminal(token, "failed", Date.now());
@@ -435,22 +453,31 @@ export async function handleLargeMediaConfirmation(ctx: Context, deps: Transcrib
   } catch (error) {
     logger.debug("[Transcribe] Could not remove large media confirmation keyboard", error);
   }
-  try {
-    await runConfirmedLargeTranscription(ctx, record, {
-      fileId: record.fileId,
-      fileSizeBytes: record.declaredSizeBytes,
-      filename: record.filename,
-    }, deps);
-    confirmations.markTerminal(token, "completed", Date.now());
-  } catch (error) {
-    confirmations.markTerminal(token, "failed", Date.now());
-    if (error instanceof ConfirmedLargeMediaUnsupportedError) {
-      logger.warn(`[Transcribe] Confirmed large media unsupported; code=${error.code}`);
-      return true;
+  const run = async (): Promise<void> => {
+    try {
+      await runConfirmedLargeTranscription(ctx, record, {
+        fileId: record.fileId,
+        fileSizeBytes: record.declaredSizeBytes,
+        filename: record.filename,
+      }, deps);
+      confirmations.markTerminal(token, "completed", Date.now());
+    } catch (error) {
+      confirmations.markTerminal(token, "failed", Date.now());
+      if (error instanceof ConfirmedLargeMediaUnsupportedError) {
+        logger.warn(`[Transcribe] Confirmed large media unsupported; code=${error.code}`);
+        return;
+      }
+      throw error;
+    } finally {
+      releaseSlot();
     }
-    throw error;
-  } finally {
-    releaseSlot();
+  };
+  if (deps.runInBackground) {
+    void run().catch((error: unknown) => {
+      logger.error("[Transcribe] Background large transcription failed", error);
+    });
+  } else {
+    await run();
   }
   return true;
 }
@@ -468,10 +495,20 @@ async function runConfirmedLargeTranscription(
     message_thread_id: record.threadId,
     reply_parameters: { message_id: record.messageId },
   });
+  let originalPath: string | undefined;
+  let releaseQueueSlot: (() => void) | undefined;
+  const mcpDownloadRoot = deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot;
+  const status = createStatusUpdater(ctx, reply.message_id, safeFilename(input.filename));
   try {
+    if (!deps.largeMediaConcurrency) {
+      releaseQueueSlot = await (deps.largeJobQueue ?? largeJobQueue).acquire(status.queued);
+      status.processing();
+    }
     const endpoint = deps.mcpTelegramUrl ?? config.transcribe.mcpTelegramUrl;
-    const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint, deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot);
-    const result = await download(
+    const selectedAdapter = await (deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint)(endpoint, mcpDownloadRoot);
+    const result = await withSttQueueObserver(
+      (queue) => (queue.state === "queued" ? status.queued(queue.position, queue.total) : status.processing()),
+      () => download(
       deps.mcpCallTool ?? ((request, options) => callMcpTelegramMediaTool(request, endpoint, options)),
       String(record.chatId),
       record.messageId,
@@ -483,16 +520,19 @@ async function runConfirmedLargeTranscription(
         extractSegment: deps.extractAudioSegment,
       }),
       {
-        downloadRoot: deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot,
+        downloadRoot: mcpDownloadRoot,
         confirmedLargeMedia: true,
         maxMediaBytes: MAX_CONFIRMED_MCP_MEDIA_BYTES,
+        onOriginalPath: (path) => { originalPath = path; },
       },
       selectedAdapter,
+      ),
     );
     await ctx.api.deleteMessage(record.chatId, reply.message_id).catch((error: unknown) => {
       logger.debug("[Transcribe] Could not remove large-media processing status", error);
     });
     await sendTranscriptReply(ctx, result.text, safeFilename(input.filename));
+    if (originalPath) await removeDeliveredOriginal(originalPath, mcpDownloadRoot);
   } catch (error) {
     const sttMessage = sttUserMessage(error);
     const userMessage = error instanceof ConfirmedLargeMediaUnsupportedError
@@ -506,6 +546,8 @@ async function runConfirmedLargeTranscription(
       logger.warn("[Transcribe] Could not update failed large-media transcription status", replyError);
     }
     throw error;
+  } finally {
+    releaseQueueSlot?.();
   }
 }
 

@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { Agent } from "undici";
 import { config } from "../config.js";
 import { getSttSettings } from "../settings/manager.js";
 import { logger } from "../utils/logger.js";
 import { transcribeWithGoogle } from "./google-transcribe.js";
 import type { SttModelId } from "./model.js";
+import { getSttQueueObserver, type SttQueueObserver, type SttQueueStatus } from "./queue-observer.js";
 import { createSttServiceClient } from "./service-client.js";
 import { SttServiceError, classifyFetchFailure, kindForHttpStatus } from "./service-error.js";
 
@@ -79,6 +81,29 @@ async function listInstalledModels(): Promise<SttModelId[] | null> {
   return status.value.models.filter((model) => model.installed === true).map((model) => model.id);
 }
 
+/** How often the position in the shared whisper queue is polled while a request is in flight. */
+export const QUEUE_POLL_INTERVAL_MS = 5_000;
+const QUEUE_POLL_TIMEOUT_MS = 3_000;
+
+function startQueuePolling(jobId: string, observer: SttQueueObserver): ReturnType<typeof setInterval> {
+  const poll = async (): Promise<void> => {
+    try {
+      const response = await fetch(`${config.stt.apiUrl}/queue/${jobId}`, {
+        headers: { Authorization: `Bearer ${config.stt.apiKey}` },
+        signal: AbortSignal.timeout(QUEUE_POLL_TIMEOUT_MS),
+      });
+      if (!response.ok) return;
+      const status = (await response.json()) as Partial<SttQueueStatus>;
+      if ((status.state === "queued" || status.state === "running") && typeof status.position === "number" && typeof status.total === "number") {
+        observer({ state: status.state, position: status.position, total: status.total });
+      }
+    } catch {
+      // Queue visibility is best effort; the transcription itself is unaffected.
+    }
+  };
+  return setInterval(() => void poll(), QUEUE_POLL_INTERVAL_MS);
+}
+
 async function postTranscription(
   audioBuffer: Buffer,
   filename: string,
@@ -100,6 +125,10 @@ async function postTranscription(
     `[STT] Sending transcription request: url=${url}, model=${model}, filename=${filename}, size=${audioBuffer.length} bytes`,
   );
 
+  const observer = getSttQueueObserver();
+  const jobId = observer ? `bot-${randomBytes(6).toString("hex")}` : undefined;
+  const poller = observer && jobId ? startQueuePolling(jobId, observer) : undefined;
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   // undici's default headersTimeout/bodyTimeout (300s) would cut long transcriptions
@@ -111,6 +140,7 @@ async function postTranscription(
     method: "POST",
     headers: {
       Authorization: `Bearer ${config.stt.apiKey}`,
+      ...(jobId ? { "X-Job-Id": jobId } : {}),
     },
     body: formData,
     signal: controller.signal,
@@ -153,6 +183,7 @@ async function postTranscription(
     throw classifyFetchFailure(err) ?? err;
   } finally {
     clearTimeout(timeout);
+    if (poller) clearInterval(poller);
     void dispatcher.close().catch(() => {});
   }
 }

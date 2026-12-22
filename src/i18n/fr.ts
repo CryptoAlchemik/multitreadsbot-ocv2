@@ -29,6 +29,7 @@ export const fr: I18nDictionary = {
   "transcribe.processing": "📝 Transcription en cours...",
   "transcribe.error": "🔴 Échec de la transcription du fichier : {error}",
   "transcribe.download_timeout": "Le téléchargement depuis Telegram a pris trop de temps et a été arrêté. Réessayez ou envoyez un fichier plus petit.",
+  "transcribe.queued": "⏳ En file d'attente {position}/{total} : {filename}",
   "transcribe.empty_result": "📝 Aucune parole détectée dans le fichier.",
   "transcribe.expired": "Cette transcription a expiré. Renvoie le fichier.",
   "transcribe.button.fix": "✏️ Nettoyer",

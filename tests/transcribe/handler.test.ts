@@ -1,12 +1,13 @@
 import type { Context } from "grammy";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config, DEFAULT_MCP_DOWNLOAD_ROOT } from "../../src/config.js";
 import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
 import { SttModelNotInstalledError } from "../../src/stt/client.js";
+import { getSttQueueObserver } from "../../src/stt/queue-observer.js";
 import { McpDownloadTimeoutError, McpMediaServerError } from "../../src/transcribe/mcp-media.js";
 import {
   getTranscribeMediaInput,
@@ -1009,6 +1010,117 @@ describe("handleTranscribeCallback", () => {
       "🔴 Failed to process the transcript: upstream down",
       expect.anything(),
     );
+  });
+});
+
+describe("transcription queue and cleanup", () => {
+  beforeEach(() => {
+    execFileMock.mockImplementation((_file: string, _args: readonly string[], _options: unknown, callback: (error: Error | null, result: { stdout: string; stderr: string }) => void) => callback(null, { stdout: "30\n", stderr: "" }));
+    setRuntimeLocale("en");
+    __resetTranscriptStoreForTests();
+    mocked.getSttSettings.mockReturnValue({ provider: "local", model: "small" });
+  });
+
+  it("shows the shared whisper queue position in the status message", async () => {
+    const ctx = createMediaContext({ voice: { file_id: "v1", duration: 5, file_size: 300 } });
+    const transcribeAudio = vi.fn(async () => {
+      getSttQueueObserver()?.({ state: "queued", position: 2, total: 3 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return { text: "hello" };
+    });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio,
+    });
+
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(-100123, 9, expect.stringContaining("2/3"));
+    expect(ctx.api.deleteMessage).toHaveBeenCalledWith(-100123, 9);
+  });
+
+  it("waits in a shared FIFO queue for a large file instead of rejecting it", async () => {
+    const first = createMediaContext({ audio: { file_id: "big-1", duration: 5, file_size: 21 * 1024 * 1024 } });
+    const second = createMediaContext({ audio: { file_id: "big-2", duration: 5, file_size: 21 * 1024 * 1024 } });
+    const order: string[] = [];
+    let releaseFirst: () => void = () => {};
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const downloadLargeMedia = vi.fn(async (_call, _entity, id: number) => {
+      order.push(`start-${id}`);
+      if (order.length === 1) await firstGate;
+      order.push(`end-${id}`);
+      return { text: "done" };
+    });
+    const deps = { isSttConfigured: () => true, discoverMediaAdapter: async () => ({ kind: "legacy" as const }), downloadLargeMedia };
+    (first.message as { message_id: number }).message_id = 1;
+    (second.message as { message_id: number }).message_id = 2;
+
+    const firstTask = handleTranscribeMedia(first, deps);
+    const secondTask = handleTranscribeMedia(second, deps);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(order).toEqual(["start-1"]);
+    expect(second.api.editMessageText).toHaveBeenCalledWith(-100123, 9, expect.stringContaining("2/2"));
+    expect(second.reply).not.toHaveBeenCalledWith(expect.stringContaining("Too many"));
+
+    releaseFirst();
+    await Promise.all([firstTask, secondTask]);
+    expect(order).toEqual(["start-1", "end-1", "start-2", "end-2"]);
+  });
+
+  describe("server-side original", () => {
+    async function setup() {
+      const root = realpathSync(await mkdtemp(join(tmpdir(), "transcribe-cleanup-root-")));
+      const scratch = await mkdtemp(join(tmpdir(), "transcribe-cleanup-copy-"));
+      const original = join(root, "telegram_1_7_abc");
+      const copy = join(scratch, "media.ogg");
+      await writeFile(original, "audio");
+      await writeFile(copy, "audio");
+      const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume: (path: string) => Promise<unknown>, options: { onOriginalPath?: (path: string) => void }) => {
+        options.onOriginalPath?.(original);
+        return consume(copy);
+      });
+      return { root, scratch, original, downloadLargeMedia };
+    }
+
+    it("is removed right after the transcript is delivered", async () => {
+      const { root, scratch, original, downloadLargeMedia } = await setup();
+      const ctx = createMediaContext({ audio: { file_id: "big", duration: 60, file_size: 21 * 1024 * 1024 } });
+      try {
+        await handleTranscribeMedia(ctx, {
+          isSttConfigured: () => true,
+          discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
+          mcpDownloadRoot: root,
+          downloadLargeMedia,
+          readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+          transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+        });
+        expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("ok"), expect.anything());
+        expect(existsSync(original)).toBe(false);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(scratch, { recursive: true, force: true });
+      }
+    });
+
+    it("is kept when the transcription fails", async () => {
+      const { root, scratch, original, downloadLargeMedia } = await setup();
+      const ctx = createMediaContext({ audio: { file_id: "big", duration: 60, file_size: 21 * 1024 * 1024 } });
+      try {
+        await handleTranscribeMedia(ctx, {
+          isSttConfigured: () => true,
+          discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
+          mcpDownloadRoot: root,
+          downloadLargeMedia,
+          readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+          transcribeAudio: vi.fn().mockRejectedValue(new Error("boom")),
+        });
+        expect(existsSync(original)).toBe(true);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(scratch, { recursive: true, force: true });
+      }
+    });
   });
 });
 
