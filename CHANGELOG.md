@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.79.0] - 2026-12-23
 
+Commits: `cf557d7`, `a12b38e`, `cbcf683`
+
 ### Added
 
 - Durable chunk progress with resume after a bot restart, per-chunk retry with partial transcript, chunk progress k/n in the status, STT timeout derived from measured speed (L-79..L-85)
