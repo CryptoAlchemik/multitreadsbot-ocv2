@@ -2,10 +2,16 @@ name: Test
 
 on:
   pull_request:
+    branches-ignore:
+      - "backup/**"
   push:
-    branches:
-      - "**"
-      - "!main"
+    branches-ignore:
+      - main
+      - "backup/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -25,3 +31,29 @@ jobs:
       - run: npm test
         env:
           MCP_TELEGRAM_DOWNLOAD_ROOT: ${{ runner.temp }}/mcp-download-root
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  e2e:
+    if: github.event_name != 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Telegram smoke against test bot and test chat
+        run: node scripts/e2e-smoke.mjs
+        env:
+          TEST_BOT_TOKEN: ${{ secrets.TEST_BOT_TOKEN }}
+          TEST_CHAT_ID: ${{ vars.TEST_CHAT_ID }}
+          TEST_BOT_USERNAME: ${{ vars.TEST_BOT_USERNAME }}
