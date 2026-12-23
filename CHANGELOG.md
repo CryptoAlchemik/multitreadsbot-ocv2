@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.77.1] - 2026-12-23
 
+Commits: `89fd1e0`, `9847467`
+
 ### Fixed
 
 - /trans: transcript now has the clean-up and summary buttons, and allowed group members can use them
