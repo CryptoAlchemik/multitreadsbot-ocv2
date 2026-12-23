@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-23
+
+### Added
+
+- /trans <youtube link> (or reply to a message with one): downloads audio only with yt-dlp using account cookies, then transcribes it (limits L-75..L-77)
+
 ## [0.77.1] - 2026-12-23
 
 Commits: `89fd1e0`, `9847467`
@@ -1144,7 +1150,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.78.0...HEAD
+[0.78.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.1...v0.78.0
 [0.77.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.0...v0.77.1
 [0.77.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.2...v0.77.0
 [0.76.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.1...v0.76.2
