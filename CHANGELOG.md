@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.78.0] - 2026-12-23
 
+Commits: `e24d18f`, `57dd11e`
+
 ### Added
 
 - /trans <youtube link> (or reply to a message with one): downloads audio only with yt-dlp using account cookies, then transcribes it (limits L-75..L-77)
