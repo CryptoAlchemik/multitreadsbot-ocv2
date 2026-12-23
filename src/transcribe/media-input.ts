@@ -1,4 +1,5 @@
 import type { Context } from "grammy";
+import type { Message } from "grammy/types";
 import { basename } from "node:path";
 
 export interface TranscribeMediaInput {
@@ -19,7 +20,11 @@ function sourceFilename(filename: string): string {
 
 /** Maps Telegram audio/video messages to STT input metadata. */
 export function getTranscribeMediaInput(ctx: Context): TranscribeMediaInput | null {
-  const message = ctx.message;
+  return getMessageMediaInput(ctx.message);
+}
+
+/** Same mapping for an arbitrary message, for example the one a command replies to. */
+export function getMessageMediaInput(message: Message | undefined): TranscribeMediaInput | null {
   if (!message) return null;
   const voice = message.voice;
   if (voice) return { fileId: voice.file_id, fileSizeBytes: voice.file_size, durationSeconds: voice.duration, filename: "voice.ogg" };

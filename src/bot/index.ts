@@ -4,6 +4,7 @@ import { HttpsProxyAgent } from "https-proxy-agent";
 import { config } from "../config.js";
 import { authMiddleware } from "./middleware/auth.js";
 import { askMiddleware } from "../ask/handler.js";
+import { transMiddleware } from "../trans/handler.js";
 import { interactionGuardMiddleware } from "./middleware/interaction-guard.js";
 import { scheduledOutputTopicMiddleware } from "./middleware/scheduled-output-topic.js";
 import { unknownCommandMiddleware } from "./middleware/unknown-command.js";
@@ -2316,6 +2317,7 @@ export function createBot(): Bot<Context> {
   });
 
   bot.use(askMiddleware);
+  bot.use((ctx, next) => transMiddleware(ctx, next));
   bot.use(authMiddleware);
   bot.use(async (ctx, next) => {
     if (ctx.message && ctx.chat?.type !== CHAT_TYPE.PRIVATE) {

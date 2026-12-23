@@ -1438,4 +1438,11 @@ export const ru: I18nDictionary = {
   "ask.access.changed": "✅ Режим доступа /ask: {mode}",
   "ask.user.updated": "✅ /ask {action}: {userId}",
   "ask.admin.list": "Админы /ask: {admins}",
+  "cmd.description.trans": "Расшифровать аудио или видео (вложение или реплай)",
+  "trans.usage": "Приложите аудио/видео к /trans или ответьте /trans на сообщение с аудио, голосовым или видео.",
+  "trans.no_access": "🔒 /trans вам в этом чате недоступна.",
+  "trans.rate_limited": "⏳ Слишком много запросов /trans, попробуйте позже.",
+  "trans.busy": "⏳ Расшифровка занята, повторите через минуту.",
+  "trans.error": "❌ Не удалось расшифровать. Попробуйте позже.",
+  "trans.too_large": "❌ Файл слишком большой для /trans.",
 };

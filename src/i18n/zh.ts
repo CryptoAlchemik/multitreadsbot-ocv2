@@ -998,4 +998,11 @@ export const zh: I18nDictionary = {
   "ask.access.changed": "✅ /ask access mode: {mode}",
   "ask.user.updated": "✅ /ask {action}: {userId}",
   "ask.admin.list": "/ask admins: {admins}",
+  "cmd.description.trans": "Transcribe audio or video (attach or reply)",
+  "trans.usage": "Attach audio/video to /trans or reply with /trans to a message with audio, voice or video.",
+  "trans.no_access": "🔒 /trans is not available to you in this chat.",
+  "trans.rate_limited": "⏳ Too many /trans requests, try again later.",
+  "trans.busy": "⏳ Transcription is busy, try again in a minute.",
+  "trans.error": "❌ Transcription failed. Try again later.",
+  "trans.too_large": "❌ This file is too large for /trans.",
 };

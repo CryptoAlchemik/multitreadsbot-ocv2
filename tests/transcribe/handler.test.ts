@@ -154,6 +154,31 @@ describe("handleTranscribeMedia", () => {
     mocked.getSttSettings.mockReturnValue({ provider: "local", model: "small" });
   });
 
+  it("transcribes the replied-to message for /trans without buttons", async () => {
+    const ctx = createMediaContext({ text: "/trans" });
+    const replied = { message_id: 3, message_thread_id: 555, chat: { id: -100123 }, voice: { file_id: "r1", file_size: 10, duration: 2 } };
+    const transcribeAudio = vi.fn().mockResolvedValue({ text: "hello" });
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      transcribeAudio,
+      downloadFile: vi.fn().mockResolvedValue(Buffer.from("x")),
+      sourceMessage: replied as never,
+    });
+    expect(ctx.api.getFile).toHaveBeenCalledWith("r1");
+    expect(transcribeAudio).toHaveBeenCalledTimes(1);
+    const options = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1];
+    expect(options.reply_markup).toBeUndefined();
+  });
+
+  it("refuses files that need confirmation for /trans", async () => {
+    const ctx = createMediaContext({ text: "/trans" });
+    const big = { message_id: 3, chat: { id: -100123 }, video: { file_id: "b", file_size: 600 * 1024 * 1024, duration: 9 } };
+    const transcribeAudio = vi.fn();
+    await handleTranscribeMedia(ctx, { isSttConfigured: () => true, transcribeAudio, sourceMessage: big as never });
+    expect(transcribeAudio).not.toHaveBeenCalled();
+    expect((ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toBe(t("trans.too_large"));
+  });
+
   it("uses MCP to download files over 20 MiB before transcription", async () => {
     const ctx = createMediaContext({
       audio: { file_id: "big", duration: 60, file_size: 21 * 1024 * 1024 },

@@ -1,6 +1,7 @@
 export const BOT_COMMAND = {
   START: "start",
   ASK: "ask",
+  TRANS: "trans",
   HELP: "help",
   STATUS: "status",
   NEW: "new",
@@ -55,6 +56,7 @@ export const BOT_COMMAND_ALIASES: readonly BotCommandName[] = [BOT_COMMAND.SERVE
 // Admin and infrastructure commands that are never offered to remote group users.
 export const REMOTE_EXCLUDED_COMMANDS: readonly BotCommandName[] = [
   BOT_COMMAND.ASK,
+  BOT_COMMAND.TRANS,
   BOT_COMMAND.SERVERS,
   BOT_COMMAND.SERVER,
   BOT_COMMAND.SERVER_DELETE,

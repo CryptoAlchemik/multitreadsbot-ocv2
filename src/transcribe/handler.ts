@@ -22,7 +22,8 @@ import { saveTranscript } from "./token-store.js";
 import { ConfirmedLargeMediaUnsupportedError, downloadLargeMediaWithMcp, McpDownloadTimeoutError, McpMediaServerError, MAX_MCP_MEDIA_BYTES, MAX_CONFIRMED_MCP_MEDIA_BYTES, removeDeliveredOriginal, type MediaDownloadAdapter } from "./mcp-media.js";
 import { callMcpTelegramMediaTool, discoverMediaDownloadAdapterFromEndpoint, supportsConfirmedLargeMedia } from "./mcp-client.js";
 import { transcribeDownloadedMedia } from "./audio-transcription.js";
-import { getTranscribeMediaInput } from "./media-input.js";
+import { getMessageMediaInput, getTranscribeMediaInput } from "./media-input.js";
+import type { Message } from "grammy/types";
 import { LargeMediaConfirmationStore } from "./confirmation-store.js";
 import { getRuntimePaths } from "../runtime/paths.js";
 import { basename, join } from "node:path";
@@ -87,6 +88,8 @@ export interface TranscribeDeps {
   readonly largeJobQueue?: FifoSlotQueue;
   /** Run a confirmed large transcription detached so the update loop is not blocked while it waits in the queue. */
   readonly runInBackground?: boolean;
+  /** /trans: transcribe this message (the replied-to media) instead of ctx.message; no confirmation flow, no fix/summary buttons. */
+  readonly sourceMessage?: Message;
 }
 
 export { getTranscribeMediaInput, isTranscribableDocument } from "./media-input.js";
@@ -115,10 +118,11 @@ export async function sendTranscriptReply(
   ctx: Context,
   text: string,
   filename = "transcript",
+  withButtons = true,
 ): Promise<void> {
   const { threadId, replyToMessageId } = getReplyTarget(ctx);
   const replyParameters = replyToMessageId ? { message_id: replyToMessageId } : undefined;
-  const keyboard = buildTranscriptKeyboard(text, filename);
+  const keyboard = withButtons ? buildTranscriptKeyboard(text, filename) : undefined;
   const transcript = `${filename}\n\n${text}`;
 
   if (transcript.length <= MAX_INLINE_TRANSCRIPT_LENGTH) {
@@ -150,11 +154,12 @@ export async function handleTranscribeMedia(
   const download = deps.downloadFile ?? downloadTelegramFileByUrl;
   const confirmations = deps.confirmationStore ?? confirmationStore;
 
-  const input = getTranscribeMediaInput(ctx);
+  const input = deps.sourceMessage ? getMessageMediaInput(deps.sourceMessage) : getTranscribeMediaInput(ctx);
   if (!input) {
     await ctx.reply(t("transcribe.only_files"));
     return;
   }
+  const mediaMessageId = deps.sourceMessage?.message_id ?? ctx.message?.message_id ?? 0;
 
   const useMcpDownload = input.fileSizeBytes === undefined || input.fileSizeBytes > MAX_FILE_SIZE_BYTES;
   const requiresConfirmation = input.fileSizeBytes === undefined || input.fileSizeBytes > TRANSCRIBE_MEDIA_LIMITS.BASELINE;
@@ -170,6 +175,10 @@ export async function handleTranscribeMedia(
   }
   if (exceedsMediaLimit) {
     await ctx.reply(t("transcribe.large_too_large"));
+    return;
+  }
+  if (requiresConfirmation && deps.sourceMessage) {
+    await ctx.reply(t("trans.too_large"));
     return;
   }
   if (requiresConfirmation) {
@@ -279,7 +288,7 @@ export async function handleTranscribeMedia(
           return (deps.downloadLargeMedia ?? downloadLargeMediaWithMcp)(
             deps.mcpCallTool ?? ((request, callOptions) => callMcpTelegramMediaTool(request, endpoint, callOptions)),
             String(ctx.chat?.id ?? ""),
-            ctx.message?.message_id ?? 0,
+            mediaMessageId,
             async (path) => {
               return transcribeDownloadedMedia(path, input.filename, options, {
                 transcribeAudio: transcribe,
@@ -324,7 +333,7 @@ export async function handleTranscribeMedia(
     }
 
     if (statusMessage) await ctx.api.deleteMessage(ctx.chat!.id, statusMessage.message_id).catch(() => {});
-    await sendTranscriptReply(ctx, text, input.filename);
+    await sendTranscriptReply(ctx, text, input.filename, !deps.sourceMessage);
     if (originalPath) await removeDeliveredOriginal(originalPath, mcpDownloadRoot);
   } catch (err) {
     if (transcriptionComplete) throw err;

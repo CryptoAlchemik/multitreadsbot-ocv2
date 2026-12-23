@@ -374,6 +374,15 @@ export const config = {
       getEnvVar("CLIPROXY_MANAGEMENT_URL", false) || "http://164.215.97.195:8317",
     cliproxyManagementKey: getEnvVar("CLIPROXY_MANAGEMENT_KEY", false),
   },
+  trans: {
+    enabled: getOptionalBooleanEnvVar("TRANS_ENABLED", true),
+    /** "open": every chat member; "allowed": ask admins, ask allowed users and TRANS allowed users (see /ask access). */
+    accessMode: getEnvVar("TRANS_ACCESS_MODE", false).trim().toLowerCase() === "allowed" ? "allowed" as const : "open" as const,
+    /** Empty list means every chat the bot is a member of. */
+    allowedChatIds: getOptionalIntListEnvVar("TRANS_ALLOWED_CHAT_IDS"),
+    userRatePerHour: getOptionalPositiveIntEnvVar("TRANS_USER_RATE_PER_HOUR", 10), // L-73
+    maxConcurrent: getOptionalPositiveIntEnvVar("TRANS_MAX_CONCURRENT", 2), // L-74
+  },
   ask: {
     enabled: getOptionalBooleanEnvVar("ASK_ENABLED", true),
     /** "open": every chat member; "allowed": only ask admins and allowed users. Admins may override at runtime. */

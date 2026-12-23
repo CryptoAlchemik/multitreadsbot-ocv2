@@ -1,0 +1,108 @@
+import type { Context, NextFunction } from "grammy";
+import type { Message } from "grammy/types";
+import { config } from "../config.js";
+import { t } from "../i18n/index.js";
+import { logger } from "../utils/logger.js";
+import { isAskAdmin } from "../ask/access.js";
+import { getAskStore } from "../ask/store.js";
+import { handleTranscribeMedia, type TranscribeDeps } from "../transcribe/handler.js";
+import { getMessageMediaInput } from "../transcribe/media-input.js";
+import { isSttConfigured } from "../stt/client.js";
+
+const HOUR_MS = 3_600_000;
+const userRequests = new Map<number, number[]>();
+let running = 0;
+
+export function resetTransRuntimeForTests(): void {
+  userRequests.clear();
+  running = 0;
+}
+
+function takeRateSlot(userId: number, now = Date.now()): boolean {
+  const recent = (userRequests.get(userId) ?? []).filter((at) => now - at < HOUR_MS);
+  if (recent.length >= config.trans.userRatePerHour) {
+    userRequests.set(userId, recent);
+    return false;
+  }
+  recent.push(now);
+  userRequests.set(userId, recent);
+  return true;
+}
+
+async function say(ctx: Context, message: Message, text: string): Promise<void> {
+  await ctx
+    .reply(text, {
+      ...(message.is_topic_message && message.message_thread_id !== undefined
+        ? { message_thread_id: message.message_thread_id }
+        : {}),
+      reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+    })
+    .catch((error: unknown) => logger.warn("[Trans] Cannot send reply", error));
+}
+
+function isTransAllowed(userId: number, chatId: number): boolean {
+  if (!config.trans.enabled) return false;
+  if (config.trans.allowedChatIds.length > 0 && !config.trans.allowedChatIds.includes(chatId)) return false;
+  if (isAskAdmin(userId) || config.telegram.allowedUserIds.includes(userId)) return true;
+  if (config.trans.accessMode === "open") return true;
+  return config.ask.allowedUserIds.includes(userId) || getAskStore().hasUser("ask_allowed_users", userId);
+}
+
+/**
+ * /trans in a group: transcribes the audio/video/voice attached to the command message or to the message it replies to.
+ * Runs before the owner-only auth, so every allowed chat member can use it without a bound topic.
+ */
+export async function transMiddleware(
+  ctx: Context,
+  next: NextFunction,
+  deps: TranscribeDeps = {},
+): Promise<void> {
+  const message = ctx.message;
+  const text = message?.text ?? message?.caption;
+  const userId = ctx.from?.id;
+  const command = text ? /^\/trans(?:@(\w+))?(?:\s|$)/i.exec(text.trim()) : null;
+  if (!message || !command || userId === undefined || message.chat.id >= 0 || ctx.from?.is_bot) {
+    await next();
+    return;
+  }
+  if (command[1] && command[1].toLowerCase() !== ctx.me.username?.toLowerCase()) {
+    await next();
+    return;
+  }
+  if (!config.trans.enabled) {
+    await next();
+    return;
+  }
+  if (!isTransAllowed(userId, message.chat.id)) {
+    await say(ctx, message, t("trans.no_access"));
+    return;
+  }
+
+  const source = [message, message.reply_to_message].find((candidate) => getMessageMediaInput(candidate));
+  if (!source) {
+    await say(ctx, message, t("trans.usage"));
+    return;
+  }
+  if (!(deps.isSttConfigured ?? isSttConfigured)()) {
+    await say(ctx, message, t("stt.not_configured"));
+    return;
+  }
+  if (!isAskAdmin(userId) && !takeRateSlot(userId)) {
+    await say(ctx, message, t("trans.rate_limited"));
+    return;
+  }
+  if (running >= config.trans.maxConcurrent) {
+    await say(ctx, message, t("trans.busy"));
+    return;
+  }
+
+  running += 1;
+  void handleTranscribeMedia(ctx, { ...deps, sourceMessage: source })
+    .catch((error: unknown) => {
+      logger.error(`[Trans] Request failed chat=${message.chat.id} user=${userId}`, error);
+      return say(ctx, message, t("trans.error"));
+    })
+    .finally(() => {
+      running -= 1;
+    });
+}
