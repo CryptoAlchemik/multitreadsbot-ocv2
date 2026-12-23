@@ -17,7 +17,7 @@ const call = async (method, payload) => {
     throw new Error(`${method} failed: Telegram API unreachable`);
   });
   const body = await res.json();
-  if (!body.ok) throw new Error(`${method} failed: HTTP ${res.status} ${body.description ?? ""}`);
+  if (!body.ok) throw new Error(`${method} failed: HTTP ${res.status}`);
   return body.result;
 };
 
