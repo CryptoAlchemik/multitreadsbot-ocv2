@@ -154,6 +154,104 @@ describe("bot/handlers/document", () => {
       );
     });
 
+    describe("saved copy (bot storage mode)", () => {
+      const SAVED = {
+        absolutePath: "/bot/.telegram-uploads/proj-1234abcd/20261223-120000-test.txt",
+        relativePath: ".telegram-uploads/proj-1234abcd/20261223-120000-test.txt",
+        size: 17,
+      };
+
+      it("saves a copy and adds its path inside the file block", async () => {
+        config.files.uploadStorage = "bot";
+        const saveUploadMock = vi.fn().mockResolvedValue(SAVED);
+        const { ctx } = createDocumentContext();
+        const { deps, processPromptMock } = createDocumentDeps({ saveUpload: saveUploadMock });
+
+        await handleDocumentMessage(ctx, deps);
+
+        expect(saveUploadMock).toHaveBeenCalledWith({
+          projectDirectory,
+          buffer: Buffer.from("file content here"),
+          originalName: "test.txt",
+        });
+        expect(processPromptMock).toHaveBeenCalledWith(
+          ctx,
+          `--- Content of test.txt ---\nSaved at: ${SAVED.absolutePath}\nfile content here\n--- End of file ---\n\n`,
+          deps,
+        );
+      });
+
+      it("does not save in project storage mode", async () => {
+        config.files.uploadStorage = "project";
+        const saveUploadMock = vi.fn();
+        const { ctx } = createDocumentContext();
+        const { deps, processPromptMock } = createDocumentDeps({ saveUpload: saveUploadMock });
+
+        await handleDocumentMessage(ctx, deps);
+
+        expect(saveUploadMock).not.toHaveBeenCalled();
+        expect(processPromptMock).toHaveBeenCalledWith(
+          ctx,
+          "--- Content of test.txt ---\nfile content here\n--- End of file ---\n\n",
+          deps,
+        );
+      });
+
+      it("keeps the plain prompt when there is no project", async () => {
+        config.files.uploadStorage = "bot";
+        getCurrentProjectMock.mockReturnValue(undefined);
+        const saveUploadMock = vi.fn();
+        const { ctx } = createDocumentContext();
+        const { deps, processPromptMock } = createDocumentDeps({ saveUpload: saveUploadMock });
+
+        await handleDocumentMessage(ctx, deps);
+
+        expect(saveUploadMock).not.toHaveBeenCalled();
+        expect(processPromptMock).toHaveBeenCalledWith(
+          ctx,
+          "--- Content of test.txt ---\nfile content here\n--- End of file ---\n\n",
+          deps,
+        );
+      });
+
+      it("keeps the plain prompt when the project is on a remote server", async () => {
+        config.files.uploadStorage = "bot";
+        const remote = { ...LOCAL_SERVER, id: "remote", api: { ...LOCAL_SERVER.api, url: "http://10.0.0.5:4096" } };
+        loadServerRegistryMock.mockResolvedValue({
+          getServer: () => remote,
+          getDefaultServer: () => remote,
+        });
+        const saveUploadMock = vi.fn();
+        const { ctx } = createDocumentContext();
+        const { deps, processPromptMock } = createDocumentDeps({ saveUpload: saveUploadMock });
+
+        await handleDocumentMessage(ctx, deps);
+
+        expect(saveUploadMock).not.toHaveBeenCalled();
+        expect(processPromptMock).toHaveBeenCalledWith(
+          ctx,
+          "--- Content of test.txt ---\nfile content here\n--- End of file ---\n\n",
+          deps,
+        );
+      });
+
+      it("still sends the prompt when saving fails", async () => {
+        config.files.uploadStorage = "bot";
+        const saveUploadMock = vi.fn().mockRejectedValue(new Error("disk full"));
+        const { ctx, replyMock } = createDocumentContext();
+        const { deps, processPromptMock } = createDocumentDeps({ saveUpload: saveUploadMock });
+
+        await handleDocumentMessage(ctx, deps);
+
+        expect(replyMock).not.toHaveBeenCalledWith(t("bot.file_download_error"));
+        expect(processPromptMock).toHaveBeenCalledWith(
+          ctx,
+          "--- Content of test.txt ---\nfile content here\n--- End of file ---\n\n",
+          deps,
+        );
+      });
+    });
+
     it("passes a large text document to the prompt path in full even when previous stream finalization fails (D11)", async () => {
       // The large document must reach processUserPrompt in one piece. The previous stream
       // finalization failure is absorbed inside processUserPrompt (see prompt.test.ts), so the
