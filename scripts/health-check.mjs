@@ -26,6 +26,6 @@ try {
   const body = await res.json();
   if (!body.ok) fail(`Telegram getMe rejected (HTTP ${res.status})`);
   console.log(`HEALTHY: telegram ok, bot @${body.result.username}`);
-} catch (err) {
-  fail(`Telegram API unreachable: ${err instanceof Error ? err.message : "unknown error"}`);
+} catch {
+  fail("Telegram API unreachable");
 }
