@@ -921,6 +921,8 @@ export const ru: I18nDictionary = {
   "transcribe.error": "🔴 Не удалось распознать файл: {error}",
   "transcribe.download_timeout": "Загрузка файла из Telegram заняла слишком много времени и была остановлена. Попробуйте ещё раз или отправьте файл поменьше.",
   "transcribe.queued": "⏳ В очереди {position}/{total}: {filename}",
+  "transcribe.chunk_progress": "📝 Распознаю… {completed}/{total}: {filename}",
+  "transcribe.chunk_failed": "[фрагмент {chunk} из {total} не распознан: {reason}]",
   "transcribe.empty_result": "📝 В файле не обнаружена речь.",
   "transcribe.expired": "Срок действия этой транскрибации истёк. Отправьте файл заново.",
   "transcribe.button.fix": "✏️ Очистить",

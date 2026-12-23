@@ -49,6 +49,8 @@ const DOWNLOAD_KEYS: I18nKey[] = [
   "stt.local.failed",
   "transcribe.download_timeout",
   "transcribe.queued",
+  "transcribe.chunk_progress",
+  "transcribe.chunk_failed",
 ];
 
 function placeholders(text: string): string[] {

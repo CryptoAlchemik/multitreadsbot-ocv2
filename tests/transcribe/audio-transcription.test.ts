@@ -17,6 +17,7 @@ vi.mock("../../src/settings/manager.js", async (importOriginal) => ({
 import { transcribeDownloadedMedia } from "../../src/transcribe/audio-transcription.js";
 import { transcribeAudioInChunks, mergeAudioChunkTranscripts } from "../../src/transcribe/audio-chunk-transcription.js";
 import { GOOGLE_STT_MAX_EXTRACTED_AUDIO_BYTES, LOCAL_STT_MAX_EXTRACTED_AUDIO_BYTES } from "../../src/transcribe/audio-extraction.js";
+import { SttServiceError } from "../../src/stt/service-error.js";
 
 describe("transcribeDownloadedMedia", () => {
   afterEach(() => {
@@ -61,6 +62,27 @@ describe("transcribeDownloadedMedia", () => {
         .toBe("the next step is very important important work begins now");
       expect(mergeAudioChunkTranscripts(["Wait, really?!", "really, yes."]))
         .toBe("Wait, really?! really, yes.");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("retries a transient chunk failure without losing earlier chunk text", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-retry-chunk-"));
+    const source = join(directory, "track.mp3");
+    await writeFile(source, "audio");
+    let attempts = 0;
+    try {
+      await expect(transcribeAudioInChunks(source, "track.mp3", {
+        probeDuration: async () => 571,
+        extractSegment: async (_input, destination) => writeFile(destination, "segment"),
+        transcribeAudio: async () => {
+          attempts += 1;
+          if (attempts === 2) throw new SttServiceError("unreachable", "network unavailable");
+          return { text: attempts === 1 ? "first" : "second" };
+        },
+      })).resolves.toEqual({ text: "first second" });
+      expect(attempts).toBe(3);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -299,7 +321,7 @@ describe("transcribeDownloadedMedia", () => {
         extractAudio: async (_input, output) => writeFile(output, "audio"),
         probeDuration: async () => 47,
       });
-      expect(transcribeAudio).toHaveBeenCalledWith(expect.any(Buffer), "video.ogg", { durationSeconds: 47, timeoutMs: 124_000 });
+      expect(transcribeAudio).toHaveBeenCalledWith(expect.any(Buffer), "video.ogg", { durationSeconds: 47, timeoutMs: 265_000 });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

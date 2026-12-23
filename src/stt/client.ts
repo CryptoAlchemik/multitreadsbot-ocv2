@@ -10,6 +10,12 @@ import { createSttServiceClient } from "./service-client.js";
 import { SttServiceError, classifyFetchFailure, kindForHttpStatus } from "./service-error.js";
 
 const STT_FALLBACK_TIMEOUT_MS = 120_000;
+// L-78: measured local Whisper worst case, 4.8–5.0 wall seconds/audio-second (2026-12-23).
+const STT_SECONDS_PER_AUDIO_SECOND = 5;
+// L-79: fixed allowance for request setup and response transfer.
+const STT_BASE_SECONDS = 30;
+// L-84: measured FIFO queue wait is variable; allow one hour before per-request inference deadline.
+const MAX_QUEUE_WAIT_SECONDS = 3_600;
 
 export interface SttResult {
   text: string;
@@ -47,7 +53,7 @@ function parseNotInstalledModel(body: string): string | null {
 }
 
 /**
- * Returns the STT request timeout for audio of the given duration: `duration * 2 + 30` seconds.
+ * Returns the STT request timeout for audio of the given duration.
  * Falls back to 120 s when the duration is unknown or not a finite positive number.
  */
 export function computeSttTimeoutMs(durationSeconds?: number): number {
@@ -56,7 +62,7 @@ export function computeSttTimeoutMs(durationSeconds?: number): number {
   }
 
   // undici rejects non-integer timeouts, and ffprobe durations are fractional.
-  return Math.ceil((durationSeconds * 2 + 30) * 1000);
+  return Math.ceil((durationSeconds * STT_SECONDS_PER_AUDIO_SECOND + STT_BASE_SECONDS) * 1000);
 }
 
 /**
@@ -128,13 +134,28 @@ async function postTranscription(
 
   const observer = getSttQueueObserver();
   const jobId = observer ? `bot-${randomBytes(6).toString("hex")}` : undefined;
-  const poller = observer && jobId ? startQueuePolling(jobId, observer) : undefined;
-
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  // L-84: bound queue observation separately so queued jobs do not consume inference budget.
+  let queueTimeout: ReturnType<typeof setTimeout> | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const startTimeout = (): void => {
+    if (timeout !== undefined) return;
+    timeout = setTimeout(() => controller.abort(), timeoutMs);
+  };
+  if (!observer) startTimeout();
+  if (observer) queueTimeout = setTimeout(() => controller.abort(), MAX_QUEUE_WAIT_SECONDS * 1000);
+  const queueObserver = observer;
+  const reportQueue: typeof observer = queueObserver ? (status) => {
+    if (status.state === "running") {
+      if (queueTimeout !== undefined) clearTimeout(queueTimeout);
+      startTimeout();
+    }
+    queueObserver(status);
+  } : undefined;
+  const poller = observer && jobId ? startQueuePolling(jobId, (status) => reportQueue?.(status)) : undefined;
   // undici's default headersTimeout/bodyTimeout (300s) would cut long transcriptions
   // before our own timeoutMs; align them with it.
-  const undiciTimeoutMs = Math.ceil(timeoutMs);
+  const undiciTimeoutMs = Math.ceil(timeoutMs + MAX_QUEUE_WAIT_SECONDS * 1000);
   const dispatcher = new Agent({ headersTimeout: undiciTimeoutMs, bodyTimeout: undiciTimeoutMs });
 
   // The undici package and Node's bundled undici-types declare different Dispatcher types.
@@ -185,6 +206,7 @@ async function postTranscription(
     throw classifyFetchFailure(err) ?? err;
   } finally {
     clearTimeout(timeout);
+    clearTimeout(queueTimeout);
     if (poller) clearInterval(poller);
     void dispatcher.close().catch(() => {});
   }

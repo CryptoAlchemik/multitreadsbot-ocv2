@@ -715,6 +715,8 @@ export const es: I18nDictionary = {
   "transcribe.error": "🔴 No se pudo transcribir el archivo: {error}",
   "transcribe.download_timeout": "La descarga desde Telegram tardó demasiado y se detuvo. Inténtalo de nuevo o envía un archivo más pequeño.",
   "transcribe.queued": "⏳ En cola {position}/{total}: {filename}",
+  "transcribe.chunk_progress": "📝 Transcribiendo… {completed}/{total}: {filename}",
+  "transcribe.chunk_failed": "[no se reconoció el fragmento {chunk} de {total}: {reason}]",
   "transcribe.empty_result": "📝 No se detectó voz en el archivo.",
   "transcribe.expired": "Esta transcripción ha caducado. Envía el archivo de nuevo.",
   "transcribe.button.fix": "✏️ Limpiar",

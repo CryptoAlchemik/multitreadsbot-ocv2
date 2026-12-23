@@ -52,6 +52,7 @@ export type McpDownloadOptions = {
   readonly afterSourceOpen?: (path: string) => Promise<void>;
   /** Receives the canonical server-side original once it is verified, so the caller can delete it after delivery. */
   readonly onOriginalPath?: (path: string) => void;
+  readonly preservePrivateCopy?: () => boolean;
 };
 
 type StartResponse =
@@ -414,6 +415,11 @@ export async function removeDeliveredOriginal(path: string, rootPath: string): P
   }
 }
 
+export async function removePrivateTranscriptionCopy(path: string): Promise<void> {
+  if (!path.includes(`${sep}bot-transcribe-`)) return;
+  await rm(dirname(path), { recursive: true, force: true });
+}
+
 function errorCodeFromResult(result: McpToolResult): string | undefined {
   const text = result.content?.find((item) => item.type === "text")?.text;
   if (!text) return undefined;
@@ -503,8 +509,10 @@ export async function downloadLargeMediaWithMcp<T>(
     try {
       return await consume(privateCopy.path);
     } finally {
-      await rm(privateCopy.path, { force: true });
-      await rm(privateCopy.directory, { recursive: true, force: true });
+      if (!options.preservePrivateCopy?.()) {
+        await rm(privateCopy.path, { force: true });
+        await rm(privateCopy.directory, { recursive: true, force: true });
+      }
     }
   }
   const startResult = await callToolBounded({
@@ -585,7 +593,9 @@ export async function downloadLargeMediaWithMcp<T>(
   try {
     return await consume(privateCopy.path);
   } finally {
-    await rm(privateCopy.path, { force: true });
-    await rm(privateCopy.directory, { recursive: true, force: true });
+    if (!options.preservePrivateCopy?.()) {
+      await rm(privateCopy.path, { force: true });
+      await rm(privateCopy.directory, { recursive: true, force: true });
+    }
   }
 }

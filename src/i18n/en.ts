@@ -973,6 +973,8 @@ export const en = {
   "transcribe.error": "🔴 Failed to transcribe the file: {error}",
   "transcribe.download_timeout": "The download from Telegram took too long and was stopped. Try again, or send a smaller file.",
   "transcribe.queued": "⏳ In queue {position}/{total}: {filename}",
+  "transcribe.chunk_progress": "📝 Transcribing... {completed}/{total}: {filename}",
+  "transcribe.chunk_failed": "[chunk {chunk} of {total} was not recognized: {reason}]",
   "transcribe.empty_result": "📝 No speech detected in the file.",
   "transcribe.expired": "This transcript has expired. Send the file again.",
   "transcribe.button.fix": "✏️ Clean up",

@@ -31,6 +31,7 @@ import { clearServiceStateFile } from "../service/manager.js";
 import { getServiceStateFilePathFromEnv, isServiceChildProcess } from "../service/runtime.js";
 import { logger } from "../utils/logger.js";
 import { getBotVersion } from "../utils/bot-version.js";
+import { resumeInterruptedTranscriptions } from "../transcribe/handler.js";
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 
@@ -180,6 +181,7 @@ export async function startBotApp(): Promise<void> {
     await bot.start({
       onStart: (botInfo) => {
         logger.info(`Bot @${botInfo.username} started!`);
+        void resumeInterruptedTranscriptions(bot.api);
         void deliverPendingRestartNotice(bot.api);
       },
     });

@@ -67,9 +67,9 @@ import { withSttQueueObserver } from "../../src/stt/queue-observer.js";
 import { logger } from "../../src/utils/logger.js";
 
 describe("computeSttTimeoutMs", () => {
-  it("scales with duration: duration * 2 + 30 seconds", () => {
-    expect(computeSttTimeoutMs(60)).toBe(150_000);
-    expect(computeSttTimeoutMs(1)).toBe(32_000);
+  it("scales with measured duration: duration * 5 + 30 seconds", () => {
+    expect(computeSttTimeoutMs(60)).toBe(330_000);
+    expect(computeSttTimeoutMs(1)).toBe(35_000);
   });
 
   it.each([undefined, 0, -5, NaN, Infinity])("falls back to 120 s for %s", (duration) => {
@@ -146,7 +146,7 @@ describe("transcribeAudio Google routing", () => {
         model: "gemini-3.5-transcribe",
         mode: "smart",
         durationSeconds: 7,
-        timeoutMs: 44_000,
+        timeoutMs: 65_000,
       }),
     );
   });
@@ -212,10 +212,12 @@ describe("transcribeAudio", () => {
     const symbols = Object.getOwnPropertySymbols(init.dispatcher as object);
     const optionsSymbol = symbols.find((symbol) => symbol.description === "options");
     const agentOptions = optionsSymbol
-      ? ((init.dispatcher as Record<symbol, { headersTimeout?: number; bodyTimeout?: number }>)[optionsSymbol])
+      ? (init.dispatcher as Record<symbol, { headersTimeout?: number; bodyTimeout?: number }>)[
+          optionsSymbol
+        ]
       : undefined;
-    expect(agentOptions?.headersTimeout).toBe(900_000);
-    expect(agentOptions?.bodyTimeout).toBe(900_000);
+    expect(agentOptions?.headersTimeout).toBe(4_500_000);
+    expect(agentOptions?.bodyTimeout).toBe(4_500_000);
   });
 
   it("hands undici a whole-number timeout even when the caller passes a fractional one", async () => {
@@ -232,7 +234,9 @@ describe("transcribeAudio", () => {
     const symbols = Object.getOwnPropertySymbols(init.dispatcher as object);
     const optionsSymbol = symbols.find((symbol) => symbol.description === "options");
     const agentOptions = optionsSymbol
-      ? ((init.dispatcher as Record<symbol, { headersTimeout?: number; bodyTimeout?: number }>)[optionsSymbol])
+      ? (init.dispatcher as Record<symbol, { headersTimeout?: number; bodyTimeout?: number }>)[
+          optionsSymbol
+        ]
       : undefined;
     expect(Number.isInteger(agentOptions?.headersTimeout)).toBe(true);
     expect(Number.isInteger(agentOptions?.bodyTimeout)).toBe(true);
@@ -244,14 +248,19 @@ describe("transcribeAudio", () => {
       let finish: (response: Response) => void = () => {};
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
         if (String(input).includes("/queue/")) {
-          return new Response(JSON.stringify({ state: "queued", position: 2, total: 3 }), { status: 200 });
+          return new Response(JSON.stringify({ state: "queued", position: 2, total: 3 }), {
+            status: 200,
+          });
         }
-        return new Promise<Response>((resolve) => { finish = resolve; });
+        return new Promise<Response>((resolve) => {
+          finish = resolve;
+        });
       });
       const seen: unknown[] = [];
 
-      const pending = withSttQueueObserver((status) => seen.push(status), () =>
-        transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga"),
+      const pending = withSttQueueObserver(
+        (status) => seen.push(status),
+        () => transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga"),
       );
       await vi.advanceTimersByTimeAsync(QUEUE_POLL_INTERVAL_MS);
       finish(new Response(JSON.stringify({ text: "Hello" }), { status: 200 }));
@@ -260,7 +269,9 @@ describe("transcribeAudio", () => {
       const postInit = fetchSpy.mock.calls[0][1] as RequestInit;
       const jobId = (postInit.headers as Record<string, string>)["X-Job-Id"];
       expect(jobId).toMatch(/^bot-[0-9a-f]{12}$/);
-      expect(String(fetchSpy.mock.calls[1][0])).toBe(`https://api.groq.com/openai/v1/queue/${jobId}`);
+      expect(String(fetchSpy.mock.calls[1][0])).toBe(
+        `https://api.groq.com/openai/v1/queue/${jobId}`,
+      );
       expect(seen).toEqual([{ state: "queued", position: 2, total: 3 }]);
     } finally {
       vi.useRealTimers();
@@ -268,9 +279,9 @@ describe("transcribeAudio", () => {
   });
 
   it("does not send X-Job-Id or poll without an observer", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ text: "Hello" }), { status: 200 }),
-    );
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ text: "Hello" }), { status: 200 }));
 
     await transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga");
 
@@ -366,7 +377,9 @@ describe("transcribeAudio", () => {
 
   it("classifies a refused connection as unreachable", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(
-      new TypeError("fetch failed", { cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) }),
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }),
+      }),
     );
 
     const error = await transcribeError();
@@ -526,9 +539,9 @@ describe("transcribeAudio", () => {
 
       const audioBuffer = Buffer.from("fake-audio-data");
       const result = transcribeAudio(audioBuffer, "voice.oga", { durationSeconds: 60 });
-      const assertion = expect(result).rejects.toThrow("STT request timed out after 150000ms");
+      const assertion = expect(result).rejects.toThrow("STT request timed out after 330000ms");
 
-      await vi.advanceTimersByTimeAsync(149_999);
+      await vi.advanceTimersByTimeAsync(329_999);
       expect(receivedSignal?.aborted).toBe(false);
 
       await vi.advanceTimersByTimeAsync(1);

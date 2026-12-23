@@ -637,6 +637,8 @@ export const zh: I18nDictionary = {
   "transcribe.error": "🔴 文件转录失败：{error}",
   "transcribe.download_timeout": "从 Telegram 下载文件耗时过长，已被停止。请重试，或发送更小的文件。",
   "transcribe.queued": "⏳ 排队中 {position}/{total}：{filename}",
+  "transcribe.chunk_progress": "📝 正在转录… {completed}/{total}：{filename}",
+  "transcribe.chunk_failed": "[第 {chunk}/{total} 段未识别：{reason}]",
   "transcribe.empty_result": "📝 文件中未检测到语音。",
   "transcribe.expired": "此转录已过期，请重新发送文件。",
   "transcribe.button.fix": "✏️ 清理",
