@@ -111,6 +111,25 @@ describe("orchestration model picker", () => {
     expect(all.at(-1)?.callback_data).toBe("orch:s:back");
   });
 
+  it("caps provider section including its back button", async () => {
+    mocks.getModelSelectionLists.mockResolvedValue({
+      favorites: [],
+      recent: [],
+      available: Array.from({ length: 101 }, (_, index) => ({
+        providerID: "openai",
+        modelID: `m${index}`,
+      })),
+    });
+    await handleOrchestrationCallback(createCtx("orch:enable").ctx);
+    const { ctx, editMessageText } = createCtx("orch:s:p0");
+
+    await handleOrchestrationCallback(ctx);
+
+    const all = buttons(editMessageText);
+    expect(all.length).toBeLessThanOrEqual(100);
+    expect(all.at(-1)?.callback_data).toBe("orch:s:back");
+  });
+
   it("favorites section marks models with a star and picking one moves to permissions", async () => {
     await handleOrchestrationCallback(createCtx("orch:enable").ctx);
     const section = createCtx("orch:s:fav");

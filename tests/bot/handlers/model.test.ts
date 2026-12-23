@@ -45,4 +45,70 @@ describe("buildModelSelectionMenu", () => {
       buttonCount(await buildModelSelectionMenu(undefined, lists, { withSearch: false })),
     ).toBeLessThanOrEqual(100);
   });
+
+  it("reserves the requested slots beyond the model buttons", async () => {
+    const lists: ModelSelectionLists = {
+      favorites: [],
+      recent: [],
+      available: Array.from({ length: 100 }, (_, index) => makeModel(`available-${index}`)),
+    };
+
+    expect(
+      buttonCount(
+        await buildModelSelectionMenu(undefined, lists, {
+          withSearch: false,
+          reservedButtons: 1,
+        }),
+      ),
+    ).toBe(99);
+  });
+
+  it("keeps exact boundaries of 99, 100, and 101 total buttons", async () => {
+    const buttonTotalForModels = async (count: number): Promise<number> =>
+      buttonCount(
+        await buildModelSelectionMenu(undefined, {
+          favorites: [],
+          recent: [],
+          available: Array.from({ length: count }, (_, index) => makeModel(`m${index}`)),
+        }),
+      );
+
+    expect(await buttonTotalForModels(98)).toBe(99);
+    expect(await buttonTotalForModels(99)).toBe(100);
+    expect(await buttonTotalForModels(100)).toBe(100);
+  });
+
+  it("returns only the search button for empty model lists", async () => {
+    expect(
+      buttonCount(
+        await buildModelSelectionMenu(undefined, { favorites: [], recent: [], available: [] }),
+      ),
+    ).toBe(1);
+  });
+
+  it("preserves duplicate models across categories in priority order", async () => {
+    const duplicate = makeModel("same");
+    const keyboard = await buildModelSelectionMenu(undefined, {
+      favorites: [duplicate],
+      recent: [duplicate],
+      available: [duplicate],
+    });
+
+    expect(keyboard.inline_keyboard.flat().map((button) => button.callback_data)).toEqual([
+      "model:search",
+      "model:provider:same",
+      "model:provider:same",
+      "model:provider:same",
+    ]);
+  });
+
+  it("uses custom callback data for every retained model", async () => {
+    const keyboard = await buildModelSelectionMenu(
+      undefined,
+      { favorites: [], recent: [], available: [makeModel("custom")] },
+      { callbackData: (model) => `picked:${model.modelID}` },
+    );
+
+    expect(keyboard.inline_keyboard.flat().at(-1)?.callback_data).toBe("picked:custom");
+  });
 });

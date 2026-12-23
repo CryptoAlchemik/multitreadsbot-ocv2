@@ -184,6 +184,8 @@ export interface ModelSelectionMenuOptions {
   callbackData?: (model: FavoriteModel) => string;
   /** Show the search button (root-session picker only). Defaults to true. */
   withSearch?: boolean;
+  /** Reserve space for buttons appended by the caller. */
+  reservedButtons?: number;
 }
 
 export async function buildModelSelectionMenu(
@@ -199,7 +201,9 @@ export async function buildModelSelectionMenu(
   const callbackData =
     options.callbackData ?? ((model) => `model:${model.providerID}:${model.modelID}`);
   let remainingModelButtons =
-    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - Number(options.withSearch !== false);
+    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT -
+    Number(options.withSearch !== false) -
+    (options.reservedButtons ?? 0);
 
   if (options.withSearch !== false) {
     keyboard.text(t("model.search.button"), MODEL_SEARCH_CALLBACK).row();
@@ -235,7 +239,9 @@ export async function buildModelSelectionMenu(
 
   if (
     favorites.length + recent.length + available.length >
-    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - Number(options.withSearch !== false)
+    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT -
+      Number(options.withSearch !== false) -
+      (options.reservedButtons ?? 0)
   ) {
     logger.info("[ModelHandler] Model menu capped; remaining models are available via search");
   }

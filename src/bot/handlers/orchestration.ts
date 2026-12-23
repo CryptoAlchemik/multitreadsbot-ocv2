@@ -215,6 +215,7 @@ async function buildSectionStep(
   );
   const keyboard = await buildModelSelectionMenu(currentModel, lists, {
     withSearch: false,
+    reservedButtons: 1,
     callbackData: (model) =>
       `${CALLBACK.MODEL_PREFIX}${indexByKey.get(`${model.providerID}/${model.modelID}`)}`,
   });
