@@ -393,6 +393,8 @@ export const config = {
     timeoutMs: getOptionalPositiveIntEnvVar("ASK_TIMEOUT_MS", 120000),
     maxConcurrent: getOptionalPositiveIntEnvVar("ASK_MAX_CONCURRENT", 4),
     userRatePerHour: getOptionalPositiveIntEnvVar("ASK_USER_RATE_PER_HOUR", 30),
+    maxImageBytes: getOptionalPositiveIntEnvVar("ASK_IMAGE_MAX_BYTES", 5 * 1024 * 1024),
+    maxImages: getOptionalPositiveIntEnvVar("ASK_MAX_IMAGES", 4),
   },
   orchestrator: {
     directory: getEnvVar("ORCHESTRATOR_DIRECTORY", false) || "",
