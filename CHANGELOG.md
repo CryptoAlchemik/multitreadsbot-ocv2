@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-23
+
+### Added
+
+- /trans command: transcribes audio/video from the command message or the replied message in any group chat (no bound topic), reusing the existing STT pipeline; access, rate limit and concurrency configurable via TRANS_* (L-73, L-74)
+
 ## [0.76.2] - 2026-12-23
 
 Commits: `ca1c8ff`, `57c568c`, `3b774b9`
@@ -1128,7 +1134,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.2...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.0...HEAD
+[0.77.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.2...v0.77.0
 [0.76.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.1...v0.76.2
 [0.76.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.0...v0.76.1
 [0.76.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.75.0...v0.76.0
