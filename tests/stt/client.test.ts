@@ -75,6 +75,13 @@ describe("computeSttTimeoutMs", () => {
   it.each([undefined, 0, -5, NaN, Infinity])("falls back to 120 s for %s", (duration) => {
     expect(computeSttTimeoutMs(duration)).toBe(120_000);
   });
+
+  it.each([70.123, 0.0004, 3.3333, 98765.4321])(
+    "returns a whole number of milliseconds for fractional duration %s",
+    (duration) => {
+      expect(Number.isInteger(computeSttTimeoutMs(duration))).toBe(true);
+    },
+  );
 });
 
 describe("isSttConfigured", () => {
@@ -209,6 +216,26 @@ describe("transcribeAudio", () => {
       : undefined;
     expect(agentOptions?.headersTimeout).toBe(900_000);
     expect(agentOptions?.bodyTimeout).toBe(900_000);
+  });
+
+  it("hands undici a whole-number timeout even when the caller passes a fractional one", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ text: "Hello" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await transcribeAudio(Buffer.from("fake-audio-data"), "voice.oga", { timeoutMs: 170_246.5 });
+
+    const init = fetchSpy.mock.calls[0][1] as RequestInit & { dispatcher?: unknown };
+    const symbols = Object.getOwnPropertySymbols(init.dispatcher as object);
+    const optionsSymbol = symbols.find((symbol) => symbol.description === "options");
+    const agentOptions = optionsSymbol
+      ? ((init.dispatcher as Record<symbol, { headersTimeout?: number; bodyTimeout?: number }>)[optionsSymbol])
+      : undefined;
+    expect(Number.isInteger(agentOptions?.headersTimeout)).toBe(true);
+    expect(Number.isInteger(agentOptions?.bodyTimeout)).toBe(true);
   });
 
   it("sends X-Job-Id and reports the service queue position to the observer", async () => {
