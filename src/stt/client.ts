@@ -55,7 +55,8 @@ export function computeSttTimeoutMs(durationSeconds?: number): number {
     return STT_FALLBACK_TIMEOUT_MS;
   }
 
-  return (durationSeconds * 2 + 30) * 1000;
+  // undici rejects non-integer timeouts, and ffprobe durations are fractional.
+  return Math.ceil((durationSeconds * 2 + 30) * 1000);
 }
 
 /**
@@ -133,7 +134,8 @@ async function postTranscription(
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   // undici's default headersTimeout/bodyTimeout (300s) would cut long transcriptions
   // before our own timeoutMs; align them with it.
-  const dispatcher = new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
+  const undiciTimeoutMs = Math.ceil(timeoutMs);
+  const dispatcher = new Agent({ headersTimeout: undiciTimeoutMs, bodyTimeout: undiciTimeoutMs });
 
   // The undici package and Node's bundled undici-types declare different Dispatcher types.
   const init: RequestInit = {
