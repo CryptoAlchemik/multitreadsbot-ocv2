@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.76.2] - 2026-12-23
 
+Commits: `ca1c8ff`, `57c568c`, `3b774b9`
+
 ### Fixed
 
 - /ask reads the command from photo captions, sends images (photo or image document, also from the replied message) to the model and keeps them in dialogue branches
