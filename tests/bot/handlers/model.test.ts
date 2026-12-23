@@ -63,6 +63,20 @@ describe("buildModelSelectionMenu", () => {
     ).toBe(99);
   });
 
+  it("keeps the menu within the limit when all slots are reserved", async () => {
+    const keyboard = await buildModelSelectionMenu(
+      undefined,
+      {
+        favorites: [],
+        recent: [],
+        available: [makeModel("only")],
+      },
+      { reservedButtons: 100 },
+    );
+
+    expect(buttonCount(keyboard)).toBe(1);
+  });
+
   it("keeps exact boundaries of 99, 100, and 101 total buttons", async () => {
     const buttonTotalForModels = async (count: number): Promise<number> =>
       buttonCount(
@@ -110,5 +124,29 @@ describe("buildModelSelectionMenu", () => {
     );
 
     expect(keyboard.inline_keyboard.flat().at(-1)?.callback_data).toBe("picked:custom");
+  });
+
+  it.each([
+    ["negative", -1, 99, true],
+    ["over limit", 101, 0, true],
+    ["NaN", Number.NaN, 99, true],
+    ["infinity", Number.POSITIVE_INFINITY, 99, true],
+    ["fractional", 1.9, 98, true],
+    ["search enabled", 1, 98, true],
+    ["search disabled", 1, 99, false],
+  ])("clamps reserved button count for %s", async (_case, reservedButtons, expectedModels, withSearch) => {
+    const keyboard = await buildModelSelectionMenu(
+      undefined,
+      {
+        favorites: [],
+        recent: [],
+        available: Array.from({ length: 101 }, (_, index) => makeModel(`reserve-${index}`)),
+      },
+      { reservedButtons, withSearch },
+    );
+
+    const callbacks = keyboard.inline_keyboard.flat().map((button) => button.callback_data);
+    expect(callbacks).toHaveLength(expectedModels + Number(withSearch));
+    expect(callbacks.length).toBeLessThanOrEqual(100);
   });
 });
