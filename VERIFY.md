@@ -5,7 +5,8 @@
 - CI: GitHub Actions workflow `.github/workflows/test.yml`.
 - Staging: CI-ephemeral (`test.yml` / `e2e` is the selected target, but the E2E job is not implemented yet).
 - Production: `ocv2-bot` through `/var/opt/opencode-stack-scripts/opencode-stack.services.repo.conf`; read-only checks only.
-- Telegram test entities: a separate test bot and private test group, not provisioned yet.
+- Telegram test chat: `-1003973780965` (private test group, user-provided 2026-12-23). E2E sends go only here.
+- Telegram test bot: not set yet. The token must be entered by the user directly into the GitHub repository secret store; never in chat or in files.
 - Telegram MCP account: the account already configured in the running Telegram MCP server. Do not record credentials or session strings here.
 
 ## Checks
