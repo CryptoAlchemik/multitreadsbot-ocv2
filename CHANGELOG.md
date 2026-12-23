@@ -9,6 +9,16 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-23
+
+### Added
+
+- Durable chunk progress with resume after a bot restart, per-chunk retry with partial transcript, chunk progress k/n in the status, STT timeout derived from measured speed (L-79..L-85)
+
+### Fixed
+
+- Long audio transcription no longer lost when one chunk fails or the bot restarts; STT timeout no longer shorter than real processing time
+
 ## [0.78.0] - 2026-12-23
 
 Commits: `e24d18f`, `57dd11e`
@@ -1152,7 +1162,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.78.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.79.0...HEAD
+[0.79.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.78.0...v0.79.0
 [0.78.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.1...v0.78.0
 [0.77.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.0...v0.77.1
 [0.77.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.2...v0.77.0
