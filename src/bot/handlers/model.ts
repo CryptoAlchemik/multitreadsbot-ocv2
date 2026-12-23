@@ -200,17 +200,18 @@ export async function buildModelSelectionMenu(
   const available = lists.available;
   const callbackData =
     options.callbackData ?? ((model) => `model:${model.providerID}:${model.modelID}`);
+  const searchSlots = Number(options.withSearch !== false);
   const reservedButtons =
     typeof options.reservedButtons === "number" && Number.isFinite(options.reservedButtons)
-      ? Math.min(TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT, Math.max(0, Math.floor(options.reservedButtons)))
+      ? Math.min(
+          TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - searchSlots,
+          Math.max(0, Math.floor(options.reservedButtons)),
+        )
       : 0;
-  let remainingModelButtons =
-    Math.max(
-      0,
-      TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT -
-        Number(options.withSearch !== false) -
-        reservedButtons,
-    );
+  let remainingModelButtons = Math.max(
+    0,
+    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - searchSlots - reservedButtons,
+  );
 
   if (options.withSearch !== false) {
     keyboard.text(t("model.search.button"), MODEL_SEARCH_CALLBACK).row();
@@ -244,9 +245,7 @@ export async function buildModelSelectionMenu(
     if (remainingModelButtons === 0) break;
   }
 
-  if (
-    favorites.length + recent.length + available.length > remainingModelButtons
-  ) {
+  if (favorites.length + recent.length + available.length > remainingModelButtons) {
     logger.info("[ModelHandler] Model menu capped; remaining models are available via search");
   }
 
