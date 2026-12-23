@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.76.0] - 2026-12-23
 
+Commits: `4fa8b58`, `088dad0`
+
 ### Added
 
 - /ask command: explain a message or continue a dialogue in any group chat without a bound topic; dialogue tree stored in SQLite (reply branches), own system prompt from agent-kit, access and model configurable via env and admin-only /ask model
