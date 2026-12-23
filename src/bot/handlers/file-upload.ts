@@ -127,7 +127,7 @@ export function shouldSkipDocumentUpload(ctx: Context): boolean {
   return ctx.message?.animation !== undefined;
 }
 
-async function isRemoteProjectServer(serverId: string | undefined): Promise<boolean> {
+export async function isRemoteProjectServer(serverId: string | undefined): Promise<boolean> {
   const registry = await loadServerRegistry();
   const server = registry.getServer(serverId ?? registry.getDefaultServer().id);
   return isRemoteServer(server);
