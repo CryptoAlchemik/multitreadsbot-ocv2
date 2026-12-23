@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.76.1] - 2026-12-23
 
+Commits: `23e3271`, `70f6928`
+
 ### Fixed
 
 - Transcription of files with a fractional probed duration (video, MCP-downloaded audio) no longer fails with UND_ERR_INVALID_ARG: STT timeouts are rounded up to whole milliseconds before they reach undici
