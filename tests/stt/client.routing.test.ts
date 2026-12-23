@@ -83,7 +83,7 @@ describe("transcribeAudio provider routing", () => {
       model: "gemini-3.5-transcribe",
       mode: "verbatim",
       durationSeconds: 5,
-      timeoutMs: 40_000,
+      timeoutMs: 55_000,
     });
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
