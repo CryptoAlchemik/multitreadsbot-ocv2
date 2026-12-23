@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ completion: vi.fn() }));
 
+vi.mock("../../src/bot/utils/file-download.js", () => ({
+  downloadTelegramFile: vi.fn(async () => ({ buffer: Buffer.from("PNGDATA"), filePath: "p.jpg" })),
+}));
+
 vi.mock("../../src/ask/llm.js", () => ({
   askCompletion: state.completion,
   listAskModels: vi.fn(async () => ["model-a", "model-b"]),
@@ -20,7 +24,13 @@ const MEMBER = 777;
 const CHAT = -1001;
 let nextBotMessageId = 700;
 
-function makeCtx(opts: { text: string; from?: number; replyTo?: Record<string, unknown> }) {
+function makeCtx(opts: {
+  text?: string;
+  caption?: string;
+  photo?: boolean;
+  from?: number;
+  replyTo?: Record<string, unknown>;
+}) {
   const sent: { text: string }[] = [];
   const ctx = {
     from: { id: opts.from ?? MEMBER, first_name: "Ann", is_bot: false },
@@ -29,6 +39,13 @@ function makeCtx(opts: { text: string; from?: number; replyTo?: Record<string, u
       message_id: 500,
       chat: { id: CHAT, type: "supergroup" },
       text: opts.text,
+      caption: opts.caption,
+      photo: opts.photo
+        ? [
+            { file_id: "small", file_size: 10 },
+            { file_id: "big", file_size: 2000 },
+          ]
+        : undefined,
       reply_to_message: opts.replyTo,
     },
     reply: vi.fn(async (text: string) => {
@@ -80,10 +97,16 @@ describe("askMiddleware", () => {
     await askMiddleware(first.ctx, vi.fn());
     await settle();
     const botMsgId = 701;
-    const reply1 = makeCtx({ text: "and Y?", replyTo: { message_id: botMsgId, text: "the answer" } });
+    const reply1 = makeCtx({
+      text: "and Y?",
+      replyTo: { message_id: botMsgId, text: "the answer" },
+    });
     await askMiddleware(reply1.ctx, vi.fn());
     await settle();
-    const reply2 = makeCtx({ text: "and Z?", replyTo: { message_id: botMsgId, text: "the answer" } });
+    const reply2 = makeCtx({
+      text: "and Z?",
+      replyTo: { message_id: botMsgId, text: "the answer" },
+    });
     await askMiddleware(reply2.ctx, vi.fn());
     await settle();
 
@@ -92,6 +115,41 @@ describe("askMiddleware", () => {
     expect(historyOf(1)).toContain("what is X?");
     expect(historyOf(2)).toContain("what is X?");
     expect(historyOf(2)).not.toContain("and Y?");
+  });
+
+  it("reads a photo whose /ask command is in the caption, and keeps it for replies", async () => {
+    const next = vi.fn();
+    const first = makeCtx({ caption: "/ask what is on the picture?", photo: true });
+    await askMiddleware(first.ctx, next);
+    await settle();
+    expect(next).not.toHaveBeenCalled();
+    const firstUser = (state.completion.mock.calls[0][1] as { content: unknown }[]).at(-1)?.content;
+    expect(Array.isArray(firstUser)).toBe(true);
+    expect(JSON.stringify(firstUser)).toContain("data:image/jpeg;base64,");
+
+    const reply = makeCtx({
+      text: "and the colors?",
+      replyTo: { message_id: 701, text: "the answer" },
+    });
+    await askMiddleware(reply.ctx, vi.fn());
+    await settle();
+    const history = state.completion.mock.calls[1][1] as { content: unknown }[];
+    expect(JSON.stringify(history)).toContain("data:image/jpeg;base64,");
+  });
+
+  it("uses the image of the replied message with a bare /ask", async () => {
+    const { ctx } = makeCtx({
+      text: "/ask",
+      replyTo: {
+        message_id: 41,
+        photo: [{ file_id: "p", file_size: 100 }],
+        from: { id: 9, first_name: "Bob" },
+      },
+    });
+    await askMiddleware(ctx, vi.fn());
+    await settle();
+    const last = (state.completion.mock.calls[0][1] as { content: unknown }[]).at(-1)?.content;
+    expect(JSON.stringify(last)).toContain("data:image/jpeg;base64,");
   });
 
   it("ignores plain messages that do not reply to the bot", async () => {

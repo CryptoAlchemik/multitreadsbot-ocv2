@@ -1,8 +1,12 @@
 import { config } from "../config.js";
 
+export type AskContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
 export interface AskChatMessage {
   role: "system" | "user" | "assistant";
-  content: string;
+  content: string | AskContentPart[];
 }
 
 export class AskLlmError extends Error {}

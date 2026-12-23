@@ -14,12 +14,18 @@ export interface AskNode {
   model: string | null;
   authorId: number | null;
   createdAt: number;
+  images: AskImage[];
+}
+
+export interface AskImage {
+  mime: string;
+  data: Buffer;
 }
 
 export interface AskExchangeInput {
   chatId: number;
   parentId: number | null;
-  user: { content: string; authorId: number | null; messageId: number };
+  user: { content: string; authorId: number | null; messageId: number; images?: AskImage[] };
   assistant: { content: string; model: string; messageIds: number[] };
 }
 
@@ -55,6 +61,13 @@ CREATE TABLE IF NOT EXISTS ask_messages (
   PRIMARY KEY (chat_id, tg_message_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_ask_messages_node ON ask_messages(node_id);
+CREATE TABLE IF NOT EXISTS ask_images (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id INTEGER NOT NULL REFERENCES ask_nodes(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL,
+  data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ask_images_node ON ask_images(node_id);
 CREATE TABLE IF NOT EXISTS ask_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ask_admins (
   user_id INTEGER PRIMARY KEY, added_by INTEGER, created_at INTEGER NOT NULL
@@ -74,6 +87,7 @@ function toNode(row: NodeRow): AskNode {
     model: row.model,
     authorId: row.author_id,
     createdAt: row.created_at,
+    images: [],
   };
 }
 
@@ -114,7 +128,14 @@ export class AskStore {
          SELECT * FROM chain ORDER BY depth DESC`,
       )
       .all(nodeId, limit) as NodeRow[];
-    return rows.map(toNode);
+    const nodes = rows.map(toNode);
+    const imageQuery = this.db.prepare(
+      `SELECT mime, data FROM ask_images WHERE node_id = ? ORDER BY id`,
+    );
+    for (const node of nodes) {
+      node.images = imageQuery.all(node.id) as AskImage[];
+    }
+    return nodes;
   }
 
   /** Stores a finished question/answer pair atomically; a failed LLM call leaves no trace. */
@@ -150,6 +171,12 @@ export class AskStore {
           now,
         ).lastInsertRowid,
       );
+      const insertImage = this.db.prepare(
+        `INSERT INTO ask_images (node_id, mime, data) VALUES (?, ?, ?)`,
+      );
+      for (const image of input.user.images ?? []) {
+        insertImage.run(userNodeId, image.mime, image.data);
+      }
       link.run(input.chatId, input.user.messageId, userNodeId);
       for (const messageId of input.assistant.messageIds) {
         link.run(input.chatId, messageId, assistantNodeId);

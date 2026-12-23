@@ -4,9 +4,19 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskStore } from "../../src/ask/store.js";
 import { buildAskMessages, composeAskUserContent, parseAskText } from "../../src/ask/context.js";
-import { DEFAULT_ASK_SYSTEM_PROMPT, loadAskSystemPrompt, resetAskPromptCacheForTests } from "../../src/ask/prompt.js";
+import {
+  DEFAULT_ASK_SYSTEM_PROMPT,
+  loadAskSystemPrompt,
+  resetAskPromptCacheForTests,
+} from "../../src/ask/prompt.js";
 
-function exchange(store: AskStore, parentId: number | null, q: string, a: string, ids: [number, number[]]) {
+function exchange(
+  store: AskStore,
+  parentId: number | null,
+  q: string,
+  a: string,
+  ids: [number, number[]],
+) {
   return store.recordExchange({
     chatId: -100,
     parentId,
@@ -100,12 +110,56 @@ describe("ask context", () => {
 
   it("trims history to the budget and starts with a user turn", () => {
     const chain = [
-      { id: 1, chatId: 1, parentId: null, role: "user", content: "aaaa", model: null, authorId: 1, createdAt: 0 },
-      { id: 2, chatId: 1, parentId: 1, role: "assistant", content: "bbbb", model: "m", authorId: null, createdAt: 0 },
-      { id: 3, chatId: 1, parentId: 2, role: "user", content: "cccc", model: null, authorId: 1, createdAt: 0 },
-      { id: 4, chatId: 1, parentId: 3, role: "assistant", content: "dddd", model: "m", authorId: null, createdAt: 0 },
+      {
+        id: 1,
+        chatId: 1,
+        parentId: null,
+        role: "user",
+        content: "aaaa",
+        model: null,
+        authorId: 1,
+        createdAt: 0,
+        images: [],
+      },
+      {
+        id: 2,
+        chatId: 1,
+        parentId: 1,
+        role: "assistant",
+        content: "bbbb",
+        model: "m",
+        authorId: null,
+        createdAt: 0,
+        images: [],
+      },
+      {
+        id: 3,
+        chatId: 1,
+        parentId: 2,
+        role: "user",
+        content: "cccc",
+        model: null,
+        authorId: 1,
+        createdAt: 0,
+        images: [],
+      },
+      {
+        id: 4,
+        chatId: 1,
+        parentId: 3,
+        role: "assistant",
+        content: "dddd",
+        model: "m",
+        authorId: null,
+        createdAt: 0,
+        images: [],
+      },
     ] as const;
-    const messages = buildAskMessages("sys", chain, "now", { maxNodes: 10, maxChars: 11 });
+    const messages = buildAskMessages("sys", chain, "now", [], {
+      maxNodes: 10,
+      maxChars: 11,
+      maxImages: 4,
+    });
     expect(messages.map((m) => m.content)).toEqual(["sys", "cccc", "dddd", "now"]);
   });
 });

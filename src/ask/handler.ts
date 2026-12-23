@@ -16,7 +16,8 @@ import {
 import { buildAskMessages, composeAskUserContent, parseAskText } from "./context.js";
 import { askCompletion, listAskModels } from "./llm.js";
 import { DEFAULT_ASK_TASK, loadAskSystemPrompt } from "./prompt.js";
-import { getAskStore, type AskNode } from "./store.js";
+import { downloadTelegramFile } from "../bot/utils/file-download.js";
+import { getAskStore, type AskImage, type AskNode } from "./store.js";
 
 const HOUR_MS = 3_600_000;
 const userRequests = new Map<number, number[]>();
@@ -62,11 +63,51 @@ function quotedFrom(reply: Message | undefined): { author: string; text: string 
     return undefined;
   }
   const text = (reply.text ?? reply.caption ?? "").trim();
-  if (!text) {
+  if (!text && !imageSource(reply)) {
     return undefined;
   }
   const author = reply.sender_chat?.title ?? displayName(reply.from);
-  return { author, text: text.slice(0, config.ask.maxInputChars) };
+  return { author, text: text.slice(0, config.ask.maxInputChars) || "(image)" };
+}
+
+function imageSource(
+  message: Message | undefined,
+): { fileId: string; mime: string; size?: number } | undefined {
+  if (!message) {
+    return undefined;
+  }
+  const photo = message.photo?.at(-1);
+  if (photo) {
+    return { fileId: photo.file_id, mime: "image/jpeg", size: photo.file_size };
+  }
+  const doc = message.document;
+  if (doc?.mime_type && /^image\/(jpeg|png|webp|gif)$/.test(doc.mime_type)) {
+    return { fileId: doc.file_id, mime: doc.mime_type, size: doc.file_size };
+  }
+  return undefined;
+}
+
+/** Downloads images of the message and of the one it replies to; oversized or failed files are skipped. */
+async function collectImages(ctx: Context, messages: (Message | undefined)[]): Promise<AskImage[]> {
+  const images: AskImage[] = [];
+  for (const source of messages.map(imageSource)) {
+    if (!source || images.length >= config.ask.maxImages) {
+      continue;
+    }
+    if (source.size && source.size > config.ask.maxImageBytes) {
+      logger.warn(`[Ask] Image skipped: ${source.size} bytes exceeds ASK_IMAGE_MAX_BYTES`);
+      continue;
+    }
+    try {
+      const file = await downloadTelegramFile(ctx.api, source.fileId);
+      if (file.buffer.length <= config.ask.maxImageBytes) {
+        images.push({ mime: source.mime, data: file.buffer });
+      }
+    } catch (error) {
+      logger.warn("[Ask] Image download failed", error);
+    }
+  }
+  return images;
 }
 
 function parseTargetUserId(message: Message, arg: string | undefined): number | null {
@@ -195,17 +236,16 @@ async function answer(
   userId: number,
   parent: AskNode | undefined,
   userContent: string,
+  images: AskImage[],
 ): Promise<void> {
   const chatId = message.chat.id;
   const model = getAskModel();
   const store = getAskStore();
   const chain = parent ? store.getChain(parent.id, config.ask.maxContextNodes) : [];
-  const messages = buildAskMessages(loadAskSystemPrompt(), chain, userContent);
+  const messages = buildAskMessages(loadAskSystemPrompt(), chain, userContent, images);
 
   const typing = setInterval(() => {
-    void ctx.api
-      .sendChatAction(chatId, "typing", threadOptions(message))
-      .catch(() => undefined);
+    void ctx.api.sendChatAction(chatId, "typing", threadOptions(message)).catch(() => undefined);
   }, 4_000);
   void ctx.api.sendChatAction(chatId, "typing", threadOptions(message)).catch(() => undefined);
 
@@ -235,7 +275,7 @@ async function answer(
     store.recordExchange({
       chatId,
       parentId: parent?.id ?? null,
-      user: { content: userContent, authorId: userId, messageId: message.message_id },
+      user: { content: userContent, authorId: userId, messageId: message.message_id, images },
       assistant: { content: text, model, messageIds },
     });
     logger.info(
@@ -256,7 +296,7 @@ async function answer(
  */
 export async function askMiddleware(ctx: Context, next: NextFunction): Promise<void> {
   const message = ctx.message;
-  const text = message?.text;
+  const text = message?.text ?? message?.caption;
   const userId = ctx.from?.id;
   if (!message || !text || userId === undefined || message.chat.id >= 0 || ctx.from?.is_bot) {
     await next();
@@ -297,7 +337,9 @@ export async function askMiddleware(ctx: Context, next: NextFunction): Promise<v
     return;
   }
 
+  const images = await collectImages(ctx, [message, repliedMessage]);
   const userContent = composeAskUserContent({
+    hasImages: images.length > 0,
     args: parsed.args.slice(0, config.ask.maxInputChars),
     quoted: quotedFrom(repliedMessage),
     defaultTask: DEFAULT_ASK_TASK,
@@ -319,5 +361,5 @@ export async function askMiddleware(ctx: Context, next: NextFunction): Promise<v
 
   running += 1;
   // Not awaited: grammY handles updates one by one and a slow model must not block the bot.
-  void answer(ctx, message, userId, continuation, userContent);
+  void answer(ctx, message, userId, continuation, userContent, images);
 }
