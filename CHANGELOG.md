@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-23
+
+### Added
+
+- /ask command: explain a message or continue a dialogue in any group chat without a bound topic; dialogue tree stored in SQLite (reply branches), own system prompt from agent-kit, access and model configurable via env and admin-only /ask model
+
 ## [0.75.0] - 2026-12-22
 
 Commits: `090fecd`, `4988eb3`
@@ -1104,7 +1110,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.75.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.0...HEAD
+[0.76.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.3...v0.75.0
 [0.74.3]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.2...v0.74.3
 [0.74.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.74.1...v0.74.2
