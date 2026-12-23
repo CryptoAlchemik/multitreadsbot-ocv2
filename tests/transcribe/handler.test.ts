@@ -154,7 +154,7 @@ describe("handleTranscribeMedia", () => {
     mocked.getSttSettings.mockReturnValue({ provider: "local", model: "small" });
   });
 
-  it("transcribes the replied-to message for /trans without buttons", async () => {
+  it("transcribes the replied-to message for /trans with the clean-up and summary buttons", async () => {
     const ctx = createMediaContext({ text: "/trans" });
     const replied = { message_id: 3, message_thread_id: 555, chat: { id: -100123 }, voice: { file_id: "r1", file_size: 10, duration: 2 } };
     const transcribeAudio = vi.fn().mockResolvedValue({ text: "hello" });
@@ -167,7 +167,7 @@ describe("handleTranscribeMedia", () => {
     expect(ctx.api.getFile).toHaveBeenCalledWith("r1");
     expect(transcribeAudio).toHaveBeenCalledTimes(1);
     const options = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1];
-    expect(options.reply_markup).toBeUndefined();
+    expect(options.reply_markup).toBeDefined();
   });
 
   it("refuses files that need confirmation for /trans", async () => {

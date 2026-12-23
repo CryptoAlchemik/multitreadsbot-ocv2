@@ -5,7 +5,8 @@ import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { isAskAdmin } from "../ask/access.js";
 import { getAskStore } from "../ask/store.js";
-import { handleTranscribeMedia, type TranscribeDeps } from "../transcribe/handler.js";
+import { handleTranscribeMedia, TRANSCRIBE_CALLBACK_PREFIX, type TranscribeDeps } from "../transcribe/handler.js";
+import { handleTranscribeCallback } from "../transcribe/callback-handler.js";
 import { getMessageMediaInput } from "../transcribe/media-input.js";
 import { isSttConfigured } from "../stt/client.js";
 
@@ -40,7 +41,7 @@ async function say(ctx: Context, message: Message, text: string): Promise<void> 
     .catch((error: unknown) => logger.warn("[Trans] Cannot send reply", error));
 }
 
-function isTransAllowed(userId: number, chatId: number): boolean {
+export function isTransAllowed(userId: number, chatId: number): boolean {
   if (!config.trans.enabled) return false;
   if (config.trans.allowedChatIds.length > 0 && !config.trans.allowedChatIds.includes(chatId)) return false;
   if (isAskAdmin(userId) || config.telegram.allowedUserIds.includes(userId)) return true;
@@ -105,4 +106,31 @@ export async function transMiddleware(
     .finally(() => {
       running -= 1;
     });
+}
+
+/**
+ * Clean-up / summary buttons under a /trans transcript. They are handled before the owner-only auth so every member
+ * allowed to use /trans can press them; the work reuses the transcription-topic one-shot path.
+ */
+export async function transCallbackMiddleware(
+  ctx: Context,
+  next: NextFunction,
+  deps: { runOneShot?: (prompt: string, scopeKey: string) => Promise<string> } = {},
+): Promise<void> {
+  const data = ctx.callbackQuery?.data;
+  const chatId = ctx.callbackQuery?.message?.chat.id;
+  const userId = ctx.from?.id;
+  if (!data?.startsWith(TRANSCRIBE_CALLBACK_PREFIX) || chatId === undefined || chatId >= 0 || userId === undefined) {
+    await next();
+    return;
+  }
+  if (!isTransAllowed(userId, chatId)) {
+    await ctx.answerCallbackQuery({ text: t("trans.no_access"), show_alert: true }).catch(() => {});
+    return;
+  }
+  if (!isAskAdmin(userId) && !takeRateSlot(userId)) {
+    await ctx.answerCallbackQuery({ text: t("trans.rate_limited"), show_alert: true }).catch(() => {});
+    return;
+  }
+  await handleTranscribeCallback(ctx, deps);
 }

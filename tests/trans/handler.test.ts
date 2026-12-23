@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ transcribe: vi.fn() }));
 
-vi.mock("../../src/transcribe/handler.js", () => ({ handleTranscribeMedia: state.transcribe }));
+const cb = vi.hoisted(() => ({ handle: vi.fn() }));
+
+vi.mock("../../src/transcribe/handler.js", () => ({ handleTranscribeMedia: state.transcribe, TRANSCRIBE_CALLBACK_PREFIX: "tr:" }));
+vi.mock("../../src/transcribe/callback-handler.js", () => ({ handleTranscribeCallback: cb.handle }));
 
 import { config } from "../../src/config.js";
-import { transMiddleware, resetTransRuntimeForTests } from "../../src/trans/handler.js";
+import { transMiddleware, transCallbackMiddleware, resetTransRuntimeForTests } from "../../src/trans/handler.js";
 import { getAskStore, resetAskStoreForTests } from "../../src/ask/store.js";
 
 const OWNER = config.telegram.allowedUserId;
@@ -118,5 +121,42 @@ describe("transMiddleware", () => {
       await settle();
     }
     expect(state.transcribe).toHaveBeenCalledTimes(3);
+  });
+
+  describe("transCallbackMiddleware", () => {
+    function cbCtx(data: string, from = MEMBER, chatId = CHAT) {
+      const answer = vi.fn(async () => {});
+      const next = vi.fn(async () => {});
+      return { ctx: { from: { id: from }, callbackQuery: { data, message: { chat: { id: chatId } } }, answerCallbackQuery: answer } as never, answer, next };
+    }
+
+    it("handles tr: buttons from a group member without owner auth", async () => {
+      cb.handle.mockReset().mockResolvedValue(true);
+      const { ctx, next } = cbCtx("tr:fix:abc");
+      await transCallbackMiddleware(ctx, next);
+      expect(cb.handle).toHaveBeenCalledTimes(1);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("passes other callbacks and private chats through", async () => {
+      cb.handle.mockReset();
+      const a = cbCtx("tl:x");
+      await transCallbackMiddleware(a.ctx, a.next);
+      const b = cbCtx("tr:fix:abc", MEMBER, 55);
+      await transCallbackMiddleware(b.ctx, b.next);
+      expect(a.next).toHaveBeenCalled();
+      expect(b.next).toHaveBeenCalled();
+      expect(cb.handle).not.toHaveBeenCalled();
+    });
+
+    it("denies members when access is restricted", async () => {
+      cb.handle.mockReset();
+      config.trans.accessMode = "allowed";
+      const { ctx, answer, next } = cbCtx("tr:sum:abc");
+      await transCallbackMiddleware(ctx, next);
+      expect(answer).toHaveBeenCalledWith(expect.objectContaining({ show_alert: true }));
+      expect(cb.handle).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    });
   });
 });

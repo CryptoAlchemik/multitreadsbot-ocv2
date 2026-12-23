@@ -333,7 +333,7 @@ export async function handleTranscribeMedia(
     }
 
     if (statusMessage) await ctx.api.deleteMessage(ctx.chat!.id, statusMessage.message_id).catch(() => {});
-    await sendTranscriptReply(ctx, text, input.filename, !deps.sourceMessage);
+    await sendTranscriptReply(ctx, text, input.filename);
     if (originalPath) await removeDeliveredOriginal(originalPath, mcpDownloadRoot);
   } catch (err) {
     if (transcriptionComplete) throw err;
