@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.77.0] - 2026-12-23
 
+Commits: `dce370c`, `da1eca9`
+
 ### Added
 
 - /trans command: transcribes audio/video from the command message or the replied message in any group chat (no bound topic), reusing the existing STT pipeline; access, rate limit and concurrency configurable via TRANS_* (L-73, L-74)
