@@ -5,7 +5,18 @@ import { t } from "../i18n/index.js";
 import { logger } from "../utils/logger.js";
 import { isAskAdmin } from "../ask/access.js";
 import { getAskStore } from "../ask/store.js";
-import { handleTranscribeMedia, TRANSCRIBE_CALLBACK_PREFIX, type TranscribeDeps } from "../transcribe/handler.js";
+import { extname } from "node:path";
+import {
+  handleTranscribeMedia,
+  sendTranscriptReply,
+  TRANSCRIBE_CALLBACK_PREFIX,
+  type TranscribeDeps,
+} from "../transcribe/handler.js";
+import { transcribeDownloadedMedia } from "../transcribe/audio-transcription.js";
+import { computeSttTimeoutMs, transcribeAudio } from "../stt/client.js";
+import { withSttQueueObserver } from "../stt/queue-observer.js";
+import { sttUserMessage } from "../stt/service-user-message.js";
+import { downloadYoutubeAudio, findYoutubeUrl, YoutubeRejectedError, type YoutubeAudio } from "./youtube.js";
 import { handleTranscribeCallback } from "../transcribe/callback-handler.js";
 import { getMessageMediaInput } from "../transcribe/media-input.js";
 import { isSttConfigured } from "../stt/client.js";
@@ -39,6 +50,60 @@ async function say(ctx: Context, message: Message, text: string): Promise<void> 
       reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
     })
     .catch((error: unknown) => logger.warn("[Trans] Cannot send reply", error));
+}
+
+async function transcribeYoutube(
+  ctx: Context,
+  message: Message,
+  url: string,
+  deps: TranscribeDeps & { downloadYoutube?: typeof downloadYoutubeAudio },
+): Promise<void> {
+  const status = await ctx.reply(t("trans.youtube.downloading"), {
+    ...(message.is_topic_message && message.message_thread_id !== undefined
+      ? { message_thread_id: message.message_thread_id }
+      : {}),
+    reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+  });
+  const finish = async (text: string): Promise<void> => {
+    await ctx.api.editMessageText(status.chat.id, status.message_id, text).catch(() => say(ctx, message, text));
+  };
+  let audio: YoutubeAudio | undefined;
+  try {
+    audio = await (deps.downloadYoutube ?? downloadYoutubeAudio)(url);
+    await ctx.api.editMessageText(status.chat.id, status.message_id, `${t("transcribe.processing")} ${audio.title}`).catch(() => {});
+    const options = {
+      durationSeconds: audio.durationSeconds,
+      timeoutMs: computeSttTimeoutMs(audio.durationSeconds),
+    };
+    const result = await withSttQueueObserver(
+      (queue) => {
+        const text =
+          queue.state === "queued"
+            ? t("transcribe.queued", { position: queue.position, total: queue.total, filename: audio?.title ?? "" })
+            : `${t("transcribe.processing")} ${audio?.title ?? ""}`;
+        void ctx.api.editMessageText(status.chat.id, status.message_id, text).catch(() => {});
+      },
+      () =>
+        transcribeDownloadedMedia(audio!.path, `youtube${extname(audio!.path)}`, options, {
+          transcribeAudio: deps.transcribeAudio ?? transcribeAudio,
+        }),
+    );
+    const transcript = result.text.trim();
+    await ctx.api.deleteMessage(status.chat.id, status.message_id).catch(() => {});
+    if (!transcript) {
+      await say(ctx, message, `${audio.title}\n\n${t("transcribe.empty_result")}`);
+      return;
+    }
+    await sendTranscriptReply(ctx, transcript, audio.title);
+  } catch (error) {
+    logger.error(`[Trans] YouTube transcription failed url=${url}`, error);
+    const sttMessage = sttUserMessage(error);
+    await finish(
+      sttMessage ?? (error instanceof YoutubeRejectedError ? t("trans.youtube.rejected") : t("trans.youtube.failed")),
+    );
+  } finally {
+    await audio?.cleanup().catch(() => {});
+  }
 }
 
 export function isTransAllowed(userId: number, chatId: number): boolean {
@@ -80,7 +145,10 @@ export async function transMiddleware(
   }
 
   const source = [message, message.reply_to_message].find((candidate) => getMessageMediaInput(candidate));
-  if (!source) {
+  const youtubeUrl = source || !config.trans.youtube.enabled
+    ? undefined
+    : findYoutubeUrl(text) ?? findYoutubeUrl(message.reply_to_message?.text ?? message.reply_to_message?.caption);
+  if (!source && !youtubeUrl) {
     await say(ctx, message, t("trans.usage"));
     return;
   }
@@ -98,7 +166,10 @@ export async function transMiddleware(
   }
 
   running += 1;
-  void handleTranscribeMedia(ctx, { ...deps, sourceMessage: source })
+  const job = youtubeUrl
+    ? transcribeYoutube(ctx, message, youtubeUrl, deps)
+    : handleTranscribeMedia(ctx, { ...deps, sourceMessage: source });
+  void job
     .catch((error: unknown) => {
       logger.error(`[Trans] Request failed chat=${message.chat.id} user=${userId}`, error);
       return say(ctx, message, t("trans.error"));

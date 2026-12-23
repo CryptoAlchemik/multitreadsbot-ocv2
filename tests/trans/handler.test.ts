@@ -3,11 +3,19 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ transcribe: vi.fn() }));
+const state = vi.hoisted(() => ({ transcribe: vi.fn(), send: vi.fn() }));
 
 const cb = vi.hoisted(() => ({ handle: vi.fn() }));
 
-vi.mock("../../src/transcribe/handler.js", () => ({ handleTranscribeMedia: state.transcribe, TRANSCRIBE_CALLBACK_PREFIX: "tr:" }));
+vi.mock("../../src/transcribe/handler.js", () => ({
+  handleTranscribeMedia: state.transcribe,
+  sendTranscriptReply: state.send,
+  TRANSCRIBE_CALLBACK_PREFIX: "tr:",
+}));
+vi.mock("../../src/transcribe/audio-transcription.js", () => ({
+  transcribeDownloadedMedia: async (_p: string, _n: string, _o: unknown, deps: { transcribeAudio: (b: Buffer, n: string) => Promise<{ text: string }> }) =>
+    deps.transcribeAudio(Buffer.from("a"), "a.ogg"),
+}));
 vi.mock("../../src/transcribe/callback-handler.js", () => ({ handleTranscribeCallback: cb.handle }));
 
 import { config } from "../../src/config.js";
@@ -34,8 +42,14 @@ function makeCtx(opts: { text?: string; caption?: string; voice?: boolean; reply
     },
     reply: vi.fn(async (text: string) => {
       sent.push(text);
-      return { message_id: 600 };
+      return { message_id: 600, chat: { id: CHAT } };
     }),
+    api: {
+      editMessageText: vi.fn(async (_c: number, _m: number, text: string) => {
+        sent.push(text);
+      }),
+      deleteMessage: vi.fn(async () => {}),
+    },
   };
   return { ctx: ctx as never, sent, next };
 }
@@ -83,6 +97,39 @@ describe("transMiddleware", () => {
     await transMiddleware(ctx, vi.fn(), sttOk);
     expect(sent[0]).toContain("/trans");
     expect(state.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("transcribes a YouTube link from the command text", async () => {
+    const audio = { path: "/x/audio.webm", title: "Zoo", durationSeconds: 19, cleanup: vi.fn(async () => {}) };
+    const downloadYoutube = vi.fn(async () => audio);
+    const transcribeAudio = vi.fn(async () => ({ text: " hello " }));
+    const { ctx } = makeCtx({ text: "/trans https://youtu.be/jNQXAC9IVRw?t=3" });
+    await transMiddleware(ctx, vi.fn(), { ...sttOk, downloadYoutube, transcribeAudio } as never);
+    await settle();
+    expect(downloadYoutube).toHaveBeenCalledWith("https://www.youtube.com/watch?v=jNQXAC9IVRw");
+    expect(state.transcribe).not.toHaveBeenCalled();
+    expect(audio.cleanup).toHaveBeenCalled();
+    expect(state.send).toHaveBeenCalledWith(expect.anything(), "hello", "Zoo");
+  });
+
+  it("takes the YouTube link from the replied message", async () => {
+    const downloadYoutube = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    const replied = { message_id: 400, chat: { id: CHAT }, text: "see https://www.youtube.com/shorts/jNQXAC9IVRw" };
+    const { ctx, sent } = makeCtx({ text: "/trans", replyTo: replied });
+    await transMiddleware(ctx, vi.fn(), { ...sttOk, downloadYoutube } as never);
+    await settle();
+    expect(downloadYoutube).toHaveBeenCalledWith("https://www.youtube.com/watch?v=jNQXAC9IVRw");
+    expect(sent.at(-1)).toContain("YouTube");
+  });
+
+  it("ignores YouTube links when the feature is disabled", async () => {
+    config.trans.youtube.enabled = false;
+    const { ctx, sent } = makeCtx({ text: "/trans https://youtu.be/jNQXAC9IVRw" });
+    await transMiddleware(ctx, vi.fn(), sttOk);
+    expect(sent[0]).toContain("/trans");
+    config.trans.youtube.enabled = true;
   });
 
   it("ignores other commands and commands for other bots", async () => {

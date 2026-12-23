@@ -382,6 +382,15 @@ export const config = {
     allowedChatIds: getOptionalIntListEnvVar("TRANS_ALLOWED_CHAT_IDS"),
     userRatePerHour: getOptionalPositiveIntEnvVar("TRANS_USER_RATE_PER_HOUR", 10), // L-73
     maxConcurrent: getOptionalPositiveIntEnvVar("TRANS_MAX_CONCURRENT", 2), // L-74
+    youtube: {
+      enabled: getOptionalBooleanEnvVar("TRANS_YOUTUBE_ENABLED", true),
+      path: getEnvVar("YTDLP_PATH", false) || "/var/opt/yt-dlp/venv/bin/yt-dlp",
+      /** Netscape cookie file of a logged-in YouTube account; datacenter IPs are otherwise asked to sign in. */
+      cookiesPath: getEnvVar("YTDLP_COOKIES_PATH", false) || "/var/opt/yt-dlp/cookies.txt",
+      maxDurationSeconds: getOptionalPositiveIntEnvVar("TRANS_YT_MAX_DURATION_S", 3600), // L-75
+      maxBytes: getOptionalPositiveIntEnvVar("TRANS_YT_MAX_BYTES", 104_857_600), // L-76
+      timeoutMs: getOptionalPositiveIntEnvVar("TRANS_YT_TIMEOUT_MS", 300_000), // L-77
+    },
   },
   ask: {
     enabled: getOptionalBooleanEnvVar("ASK_ENABLED", true),
