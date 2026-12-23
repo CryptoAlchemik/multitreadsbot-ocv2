@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.77.1] - 2026-12-23
+
+### Fixed
+
+- /trans: transcript now has the clean-up and summary buttons, and allowed group members can use them
+
 ## [0.77.0] - 2026-12-23
 
 Commits: `dce370c`, `da1eca9`
@@ -1136,7 +1142,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.1...HEAD
+[0.77.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.0...v0.77.1
 [0.77.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.2...v0.77.0
 [0.76.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.1...v0.76.2
 [0.76.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.76.0...v0.76.1
