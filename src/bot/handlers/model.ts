@@ -27,6 +27,7 @@ import { getCurrentSession, markPendingSessionSelection } from "../../settings/m
 const MODEL_SEARCH_CALLBACK = "model:search";
 const MODEL_SEARCH_AGAIN_CALLBACK = "model:search:again";
 const MODEL_SEARCH_CANCEL_CALLBACK = "model:search:cancel";
+const TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT = 100;
 
 function buildModelSelectionMenuText(modelLists: ModelSelectionLists): string {
   const lines = [t("model.menu.select"), t("model.menu.favorites_title")];
@@ -197,6 +198,8 @@ export async function buildModelSelectionMenu(
   const available = lists.available;
   const callbackData =
     options.callbackData ?? ((model) => `model:${model.providerID}:${model.modelID}`);
+  let remainingModelButtons =
+    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - Number(options.withSearch !== false);
 
   if (options.withSearch !== false) {
     keyboard.text(t("model.search.button"), MODEL_SEARCH_CALLBACK).row();
@@ -219,9 +222,23 @@ export async function buildModelSelectionMenu(
     keyboard.text(labelWithCheck, callbackData(model)).row();
   };
 
-  favorites.forEach((model) => addButton(model, "⭐"));
-  recent.forEach((model) => addButton(model, "🕘"));
-  available.forEach((model) => addButton(model, "📦"));
+  for (const [models, prefix] of [
+    [favorites, "⭐"],
+    [recent, "🕘"],
+    [available, "📦"],
+  ] as const) {
+    const visibleModels = models.slice(0, remainingModelButtons);
+    visibleModels.forEach((model) => addButton(model, prefix));
+    remainingModelButtons -= visibleModels.length;
+    if (remainingModelButtons === 0) break;
+  }
+
+  if (
+    favorites.length + recent.length + available.length >
+    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - Number(options.withSearch !== false)
+  ) {
+    logger.info("[ModelHandler] Model menu capped; remaining models are available via search");
+  }
 
   return keyboard;
 }
