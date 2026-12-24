@@ -6,7 +6,6 @@ import {
   acquireTranscribeJobClaim,
   hasActiveTranscribeJobClaim,
   loadChunkTexts,
-  MAX_TRANSCRIBE_CLAIM_AGE_MS,
   readTranscribeJob,
   removeTranscribeJob,
   releaseTranscribeJobClaim,
@@ -155,7 +154,7 @@ describe("transcription job store", () => {
     await expect(readTranscribeJob(key)).rejects.toThrow("Invalid transcription job manifest");
   });
 
-  it("treats a claim older than the claim age limit as inactive even when its pid is alive", async () => {
+  it("treats a claim whose pid start time differs from the recorded one as inactive", async () => {
     const key = transcribeJobKey(-100123, 7, "file");
     const directory = join(home, "transcribe-jobs", key);
     await mkdir(directory, { recursive: true });
@@ -164,11 +163,26 @@ describe("transcription job store", () => {
       JSON.stringify({
         owner: "reused-pid",
         pid: process.pid,
-        claimedAt: Date.now() - MAX_TRANSCRIBE_CLAIM_AGE_MS - 1,
+        claimedAt: Date.now(),
+        startTicks: -1,
       }),
     );
 
     await expect(hasActiveTranscribeJobClaim(key)).resolves.toBe(false);
+  });
+
+  it("keeps a done manifest with its finish time and character count", async () => {
+    const key = transcribeJobKey(-100123, 7, "file");
+    const done: TranscribeJob = {
+      ...job("/source/audio"),
+      phase: "done",
+      chunkTotal: 3,
+      finishedAt: 1_800_000_100_000,
+      chars: 42,
+    };
+    await saveTranscribeJob(key, done);
+
+    await expect(readTranscribeJob(key)).resolves.toEqual(done);
   });
 
   it("reports a fresh claim of a live process as active", async () => {

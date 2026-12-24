@@ -45,7 +45,7 @@ export const fr: I18nDictionary = {
   "transcribe.job.state.done": "terminée",
   "transcribe.job.unknown": "Cette transcription est introuvable ou déjà terminée.",
   "transcribe.job.already_running": "Cette transcription est déjà en cours.",
-  "transcribe.job.expired": "Cette transcription a expiré. Renvoyez le fichier.",
+  "transcribe.job.status_done": "Terminée : {chunks} partie(s), {chars} caractères, à {finished} UTC.",
   "transcribe.job.source_missing": "Le fichier enregistré n'est plus disponible. Renvoyez le fichier.",
   "transcribe.job.retry_started": "Nouvelle tentative de transcription.",
   "transcribe.working": "⏳ Traitement en cours...",

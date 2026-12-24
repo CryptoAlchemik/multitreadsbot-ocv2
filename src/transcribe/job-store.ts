@@ -1,11 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, open, readFile, readdir, rename, rm, stat, unlink } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getRuntimePaths } from "../runtime/paths.js";
 
-export const MAX_RESUME_AGE_MS = 24 * 60 * 60 * 1000;
-// L-83: a live process owns the claim; dead processes are stale immediately.
-export const MAX_TRANSCRIBE_CLAIM_AGE_MS = MAX_RESUME_AGE_MS;
 export type TranscribeJob = {
   readonly chatId: number;
   readonly threadId?: number;
@@ -20,12 +18,14 @@ export type TranscribeJob = {
   readonly phase?: TranscribeJobPhase;
   readonly chunkTotal?: number;
   readonly lastError?: TranscribeJobError;
+  readonly finishedAt?: number;
+  readonly chars?: number;
 };
 
-export type TranscribeJobPhase = "downloading" | "transcribing" | "failed";
+export type TranscribeJobPhase = "downloading" | "transcribing" | "failed" | "done";
 export type TranscribeJobError = "timeout" | "unsupported" | "failed";
 
-const JOB_PHASES: readonly string[] = ["downloading", "transcribing", "failed"];
+const JOB_PHASES: readonly string[] = ["downloading", "transcribing", "failed", "done"];
 const JOB_ERRORS: readonly string[] = ["timeout", "unsupported", "failed"];
 
 function parseTranscribeJob(value: unknown): TranscribeJob {
@@ -83,7 +83,13 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
       (typeof value.chunkTotal !== "number" || !Number.isSafeInteger(value.chunkTotal))) ||
     ("lastError" in value &&
       value.lastError !== undefined &&
-      (typeof value.lastError !== "string" || !JOB_ERRORS.includes(value.lastError)))
+      (typeof value.lastError !== "string" || !JOB_ERRORS.includes(value.lastError))) ||
+    ("finishedAt" in value &&
+      value.finishedAt !== undefined &&
+      (typeof value.finishedAt !== "number" || !Number.isSafeInteger(value.finishedAt))) ||
+    ("chars" in value &&
+      value.chars !== undefined &&
+      (typeof value.chars !== "number" || !Number.isSafeInteger(value.chars)))
   ) {
     throw new Error("Invalid transcription job manifest");
   }
@@ -95,6 +101,9 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
     "chunkTotal" in value && typeof value.chunkTotal === "number" ? value.chunkTotal : undefined;
   const lastError =
     "lastError" in value && typeof value.lastError === "string" ? value.lastError : undefined;
+  const finishedAt =
+    "finishedAt" in value && typeof value.finishedAt === "number" ? value.finishedAt : undefined;
+  const chars = "chars" in value && typeof value.chars === "number" ? value.chars : undefined;
   return {
     chatId: value.chatId,
     ...(threadId === undefined ? {} : { threadId }),
@@ -109,6 +118,8 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
     ...(phase === undefined ? {} : { phase: phase as TranscribeJobPhase }),
     ...(chunkTotal === undefined ? {} : { chunkTotal }),
     ...(lastError === undefined ? {} : { lastError: lastError as TranscribeJobError }),
+    ...(finishedAt === undefined ? {} : { finishedAt }),
+    ...(chars === undefined ? {} : { chars }),
   };
 }
 
@@ -124,6 +135,7 @@ type ClaimRecord = {
   readonly owner: string;
   readonly pid: number;
   readonly claimedAt: number;
+  readonly startTicks?: number;
 };
 
 function parseClaim(value: unknown): ClaimRecord | undefined {
@@ -136,10 +148,32 @@ function parseClaim(value: unknown): ClaimRecord | undefined {
     !Number.isSafeInteger(value.pid) ||
     !("claimedAt" in value) ||
     typeof value.claimedAt !== "number" ||
-    !Number.isSafeInteger(value.claimedAt)
+    !Number.isSafeInteger(value.claimedAt) ||
+    ("startTicks" in value &&
+      value.startTicks !== undefined &&
+      typeof value.startTicks !== "number")
   )
     return undefined;
-  return { owner: value.owner, pid: value.pid, claimedAt: value.claimedAt };
+  const startTicks =
+    "startTicks" in value && typeof value.startTicks === "number" ? value.startTicks : undefined;
+  return {
+    owner: value.owner,
+    pid: value.pid,
+    claimedAt: value.claimedAt,
+    ...(startTicks === undefined ? {} : { startTicks }),
+  };
+}
+
+/** Linux process start time in clock ticks (`/proc/<pid>/stat` field 22); undefined where unavailable. */
+function readStartTicks(pid: number): number | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const ticks = Number(fields[19]);
+    return Number.isSafeInteger(ticks) ? ticks : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function processIsAlive(pid: number): boolean {
@@ -162,11 +196,12 @@ function parseClaimText(contents: string): ClaimRecord | undefined {
   }
 }
 
+// A claim is live only while its pid runs with the same start time it recorded, so a reused pid does not keep it.
 function isActiveClaim(record: ClaimRecord | undefined): boolean {
   return (
     record !== undefined &&
     processIsAlive(record.pid) &&
-    Date.now() - record.claimedAt <= MAX_TRANSCRIBE_CLAIM_AGE_MS
+    (record.startTicks === undefined || readStartTicks(record.pid) === record.startTicks)
   );
 }
 
@@ -213,7 +248,13 @@ export async function acquireTranscribeJobClaim(
   const owner = randomUUID();
   for (;;) {
     try {
-      const record: ClaimRecord = { owner, pid: process.pid, claimedAt: Date.now() };
+      const startTicks = readStartTicks(process.pid);
+      const record: ClaimRecord = {
+        owner,
+        pid: process.pid,
+        claimedAt: Date.now(),
+        ...(startTicks === undefined ? {} : { startTicks }),
+      };
       const temporaryPath = join(directory, `claim-${owner}.tmp`);
       const file = await open(temporaryPath, "wx", 0o600);
       try {
@@ -317,6 +358,21 @@ export async function listTranscribeJobKeys(): Promise<readonly string[]> {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
     throw error;
   }
+}
+
+/** Chunk texts in order when every chunk 0..total-1 is stored; undefined when one is missing or the total is unknown. */
+export function orderedChunkTexts(
+  chunks: Readonly<Record<number, string>>,
+  total: number | undefined,
+): string[] | undefined {
+  if (total === undefined) return undefined;
+  const ordered: string[] = [];
+  for (let index = 0; index < total; index += 1) {
+    const text = chunks[index];
+    if (text === undefined) return undefined;
+    ordered.push(text);
+  }
+  return ordered;
 }
 
 export async function sourceMatchesJob(job: TranscribeJob): Promise<boolean> {

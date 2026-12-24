@@ -936,7 +936,7 @@ export const ru: I18nDictionary = {
   "transcribe.job.state.done": "завершена",
   "transcribe.job.unknown": "Эта расшифровка не найдена или уже завершена.",
   "transcribe.job.already_running": "Эта расшифровка уже выполняется.",
-  "transcribe.job.expired": "Срок этой расшифровки истёк. Отправьте файл снова.",
+  "transcribe.job.status_done": "Завершена: частей {chunks}, символов {chars}, время {finished} UTC.",
   "transcribe.job.source_missing": "Сохранённый файл больше недоступен. Отправьте файл снова.",
   "transcribe.job.retry_started": "Повторяю расшифровку.",
   "transcribe.working": "⏳ Обрабатываю...",

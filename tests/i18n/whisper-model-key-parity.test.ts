@@ -68,7 +68,7 @@ const DOWNLOAD_KEYS: I18nKey[] = [
   "transcribe.job.state.done",
   "transcribe.job.unknown",
   "transcribe.job.already_running",
-  "transcribe.job.expired",
+  "transcribe.job.status_done",
   "transcribe.job.source_missing",
   "transcribe.job.retry_started",
 ];

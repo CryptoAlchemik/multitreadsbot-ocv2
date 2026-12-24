@@ -731,7 +731,7 @@ export const de: I18nDictionary = {
   "transcribe.job.state.done": "abgeschlossen",
   "transcribe.job.unknown": "Diese Transkription wurde nicht gefunden oder ist abgeschlossen.",
   "transcribe.job.already_running": "Diese Transkription läuft bereits.",
-  "transcribe.job.expired": "Diese Transkription ist abgelaufen. Sende die Datei erneut.",
+  "transcribe.job.status_done": "Abgeschlossen: {chunks} Teil(e), {chars} Zeichen, um {finished} UTC.",
   "transcribe.job.source_missing": "Die gespeicherte Datei ist nicht mehr verfügbar. Sende die Datei erneut.",
   "transcribe.job.retry_started": "Transkription wird wiederholt.",
   "transcribe.working": "⏳ Wird bearbeitet...",

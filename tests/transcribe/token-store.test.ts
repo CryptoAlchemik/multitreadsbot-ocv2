@@ -31,15 +31,15 @@ describe("transcript token store", () => {
     expect(getTranscript("missing")).toBeNull();
   });
 
-  it("expires transcripts after 24 hours", () => {
+  it("keeps a transcript available after 24 hours", () => {
     // Given
-    const token = saveTranscript("stale");
+    const token = saveTranscript("old but usable");
 
     // When
     vi.advanceTimersByTime(24 * 60 * 60 * 1000 + 1);
 
     // Then
-    expect(getTranscript(token)).toBeNull();
+    expect(getTranscript(token)).toBe("old but usable");
   });
 
   it("evicts the oldest transcript when the cap is reached", () => {

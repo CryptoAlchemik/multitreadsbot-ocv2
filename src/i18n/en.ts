@@ -988,7 +988,7 @@ export const en = {
   "transcribe.job.state.done": "finished",
   "transcribe.job.unknown": "This transcription was not found or has finished.",
   "transcribe.job.already_running": "This transcription is already running.",
-  "transcribe.job.expired": "This transcription has expired. Send the file again.",
+  "transcribe.job.status_done": "Finished: {chunks} part(s), {chars} characters, at {finished} UTC.",
   "transcribe.job.source_missing": "The saved file is no longer available. Send the file again.",
   "transcribe.job.retry_started": "Retrying the transcription.",
   "transcribe.working": "⏳ Working on it...",

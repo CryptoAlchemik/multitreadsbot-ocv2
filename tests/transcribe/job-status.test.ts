@@ -11,7 +11,6 @@ import {
 } from "../../src/transcribe/job-status.js";
 import {
   acquireTranscribeJobClaim,
-  MAX_RESUME_AGE_MS,
   releaseTranscribeJobClaim,
   saveTranscribeJob,
   transcribeJobCallbackId,
@@ -163,14 +162,74 @@ describe("job status callbacks", () => {
     }
   });
 
-  it("Retry answers 'expired' for a manifest older than L-83 and does not resume it", async () => {
-    await persistJob({ startedAt: Date.now() - MAX_RESUME_AGE_MS - 1000 });
+  it("Retry resumes a manifest older than the former 24 h limit", async () => {
+    const job = await persistJob({ startedAt: Date.now() - 30 * 24 * 60 * 60 * 1000 });
     const ctx = makeCtx(`tj:r:${transcribeJobCallbackId(key)}`);
-    const resume = vi.fn();
+    const resume = vi.fn().mockResolvedValue(undefined);
     expect(await handleJobCallback(ctx, { resume })).toBe(true);
-    expect(resume).not.toHaveBeenCalled();
-    expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(
+    expect(resume).toHaveBeenCalledWith(
+      ctx.api,
+      key,
+      expect.objectContaining({ chatId: job.chatId }),
+      {},
+    );
+    expect(ctx.answerCallbackQuery).not.toHaveBeenCalledWith(
       expect.objectContaining({ text: expect.stringContaining("expired") }),
+    );
+  });
+
+  it("Status for a done job shows finished, the chunk count, the size in characters and the finish time only", async () => {
+    await persistJob({
+      phase: "done",
+      chunkTotal: 6,
+      chars: 1234,
+      finishedAt: Date.now() - 60_000,
+    });
+    const ctx = makeCtx(`tj:s:${transcribeJobCallbackId(key)}`);
+
+    expect(await handleJobCallback(ctx)).toBe(true);
+
+    const text = String(
+      (vi.mocked(ctx.answerCallbackQuery).mock.calls[0]?.[0] as { text: string }).text,
+    );
+    expect(text).toContain("Finished");
+    expect(text).toContain("6");
+    expect(text).toContain("1234");
+    expect(text).not.toContain(sourcePath);
+    expect(text.length).toBeLessThan(200);
+  });
+
+  it("Retry for a done job calls the shared resume with the done manifest and never re-runs STT itself", async () => {
+    const job = await persistJob({
+      phase: "done",
+      chunkTotal: 6,
+      chars: 1234,
+      finishedAt: Date.now(),
+    });
+    const ctx = makeCtx(`tj:r:${transcribeJobCallbackId(key)}`);
+    const resume = vi.fn().mockResolvedValue(undefined);
+
+    expect(await handleJobCallback(ctx, { resume })).toBe(true);
+
+    expect(resume).toHaveBeenCalledWith(
+      ctx.api,
+      key,
+      expect.objectContaining({ phase: "done", chatId: job.chatId }),
+      {},
+    );
+  });
+
+  it("Retry with a missing source re-downloads through the shared resume when a fileId exists", async () => {
+    await persistJob();
+    await rm(sourcePath);
+    const ctx = makeCtx(`tj:r:${transcribeJobCallbackId(key)}`);
+    const resume = vi.fn().mockResolvedValue(undefined);
+
+    expect(await handleJobCallback(ctx, { resume })).toBe(true);
+
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(ctx.answerCallbackQuery).not.toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringMatching(/no longer available/) }),
     );
   });
 
@@ -182,9 +241,14 @@ describe("job status callbacks", () => {
 
     expect(await handleJobCallback(ctx, { resume, largeJobQueue: queue })).toBe(true);
 
-    expect(resume).toHaveBeenCalledWith(ctx.api, key, expect.objectContaining({ chatId: job.chatId }), {
-      largeJobQueue: queue,
-    });
+    expect(resume).toHaveBeenCalledWith(
+      ctx.api,
+      key,
+      expect.objectContaining({ chatId: job.chatId }),
+      {
+        largeJobQueue: queue,
+      },
+    );
   });
 
   it("Retry rejects a callback from a chat that differs from the manifest chat", async () => {

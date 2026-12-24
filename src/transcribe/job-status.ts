@@ -6,15 +6,12 @@ import {
   acquireTranscribeJobClaim,
   hasActiveTranscribeJobClaim,
   listTranscribeJobKeys,
-  MAX_RESUME_AGE_MS,
   releaseTranscribeJobClaim,
-  removeTranscribeJob,
   sourceMatchesJob,
   tryReadTranscribeJob,
   type TranscribeJob,
   type TranscribeJobError,
 } from "./job-store.js";
-import { removePrivateTranscriptionCopy } from "./mcp-media.js";
 
 export const TRANSCRIBE_JOB_CALLBACK_PREFIX = "tj:";
 
@@ -26,6 +23,9 @@ export type DescribedJob = {
   readonly state: JobState;
   readonly lastError?: TranscribeJobError;
   readonly startedAt?: number;
+  readonly chunkTotal?: number;
+  readonly chars?: number;
+  readonly finishedAt?: number;
 };
 
 export type JobStatusDeps = {
@@ -56,11 +56,23 @@ async function findJobKey(id: string): Promise<string | undefined> {
 export async function describeTranscribeJob(key: string): Promise<DescribedJob> {
   const job = await tryReadTranscribeJob(key);
   if (!job) return { state: "done" };
+  if (job.phase === "done") {
+    return {
+      state: "done",
+      ...(job.chunkTotal === undefined ? {} : { chunkTotal: job.chunkTotal }),
+      ...(job.chars === undefined ? {} : { chars: job.chars }),
+      ...(job.finishedAt === undefined ? {} : { finishedAt: job.finishedAt }),
+    };
+  }
   if (await hasActiveTranscribeJobClaim(key)) {
     return { state: "running", startedAt: job.startedAt };
   }
   if (job.phase === "failed") {
-    return { state: "failed", startedAt: job.startedAt, ...(job.lastError ? { lastError: job.lastError } : {}) };
+    return {
+      state: "failed",
+      startedAt: job.startedAt,
+      ...(job.lastError ? { lastError: job.lastError } : {}),
+    };
   }
   return {
     state: "interrupted",
@@ -77,6 +89,17 @@ async function answer(ctx: Context, text: string): Promise<void> {
 
 async function showStatus(ctx: Context, key: string): Promise<void> {
   const described = await describeTranscribeJob(key);
+  if (described.state === "done" && described.finishedAt !== undefined) {
+    await answer(
+      ctx,
+      t("transcribe.job.status_done", {
+        chunks: described.chunkTotal ?? 1,
+        chars: described.chars ?? 0,
+        finished: new Date(described.finishedAt).toISOString().replace("T", " ").slice(0, 16),
+      }),
+    );
+    return;
+  }
   const elapsedSeconds = described.startedAt
     ? Math.max(0, Math.floor((Date.now() - described.startedAt) / 1000))
     : 0;
@@ -107,15 +130,7 @@ async function retryJob(ctx: Context, key: string, deps: JobStatusDeps): Promise
     return;
   }
   try {
-    if (Date.now() - job.startedAt > MAX_RESUME_AGE_MS) {
-      await removePrivateTranscriptionCopy(job.sourcePath).catch((error: unknown) => {
-        logger.warn("[Transcribe] Could not clean up expired job copy", error);
-      });
-      await removeTranscribeJob(key);
-      await answer(ctx, t("transcribe.job.expired"));
-      return;
-    }
-    if (!(await sourceMatchesJob(job))) {
+    if (job.phase !== "done" && job.fileId === undefined && !(await sourceMatchesJob(job))) {
       await answer(ctx, t("transcribe.job.source_missing"));
       return;
     }

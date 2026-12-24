@@ -1501,30 +1501,21 @@ describe("durable transcription recovery", () => {
     transcribeSpy.mockRestore();
   });
 
-  it.each(["missing source", "expired manifest"] as const)(
-    "marks a %s as interrupted",
-    async (kind) => {
-      const { sourcePath } = await persistedJob(
-        kind === "expired manifest" ? Date.now() - 25 * 60 * 60 * 1000 : Date.now(),
-      );
-      if (kind === "missing source") await rm(sourcePath);
-      const api = {
-        editMessageText: vi.fn().mockResolvedValue(true),
-        sendMessage: vi.fn(),
-        sendDocument: vi.fn(),
-        deleteMessage: vi.fn().mockResolvedValue(true),
-      };
+  it.each(["missing source"] as const)("marks a %s as interrupted", async (kind) => {
+    const { sourcePath } = await persistedJob(Date.now());
+    if (kind === "missing source") await rm(sourcePath);
+    const api = {
+      editMessageText: vi.fn().mockResolvedValue(true),
+      sendMessage: vi.fn(),
+      sendDocument: vi.fn(),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+    };
 
-      await resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
+    await resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
 
-      expect(api.editMessageText).toHaveBeenCalledWith(
-        -100123,
-        9,
-        t("transcribe.large_interrupted"),
-      );
-      expect(api.sendMessage).not.toHaveBeenCalled();
-    },
-  );
+    expect(api.editMessageText).toHaveBeenCalledWith(-100123, 9, t("transcribe.large_interrupted"));
+    expect(api.sendMessage).not.toHaveBeenCalled();
+  });
 
   it("allows concurrent recovery passes to deliver a job only once", async () => {
     const { key } = await persistedJob();
@@ -1546,9 +1537,13 @@ describe("durable transcription recovery", () => {
       "transcribeDownloadedMedia",
     );
     transcribeSpy.mockResolvedValue({ text: "transcript" });
-    const first = resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
+    const first = resumeInterruptedTranscriptions(api as never, {
+      largeJobQueue: new FifoSlotQueue(),
+    });
     await vi.waitFor(() => expect(api.sendMessage).toHaveBeenCalledTimes(1));
-    const second = resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
+    const second = resumeInterruptedTranscriptions(api as never, {
+      largeJobQueue: new FifoSlotQueue(),
+    });
     await second;
     unblock();
     await first;
@@ -1559,7 +1554,7 @@ describe("durable transcription recovery", () => {
       await import("../../src/transcribe/job-store.js").then(({ tryReadTranscribeJob }) =>
         tryReadTranscribeJob(key),
       ),
-    ).toBeUndefined();
+    ).toMatchObject({ phase: "done" });
     transcribeSpy.mockRestore();
   });
 });
@@ -1584,14 +1579,18 @@ describe("durable state for every MCP-downloaded job", () => {
 
   function mcpAudioContext() {
     return createMediaContext({
-      audio: { file_id: "mid-file", duration: 120, file_size: 77 * 1024 * 1024, file_name: "m.mp3" },
+      audio: {
+        file_id: "mid-file",
+        duration: 120,
+        file_size: 77 * 1024 * 1024,
+        file_name: "m.mp3",
+      },
     });
   }
 
   async function readJobs(): Promise<TranscribeJob[]> {
-    const { listTranscribeJobKeys, readTranscribeJob } = await import(
-      "../../src/transcribe/job-store.js"
-    );
+    const { listTranscribeJobKeys, readTranscribeJob } =
+      await import("../../src/transcribe/job-store.js");
     const keys = await listTranscribeJobKeys();
     return Promise.all(keys.map((key) => readTranscribeJob(key)));
   }
@@ -1637,7 +1636,10 @@ describe("durable state for every MCP-downloaded job", () => {
       await deps?.onChunkComplete?.(0, "chunk zero", 2);
       const { listTranscribeJobKeys: listKeys } = await import("../../src/transcribe/job-store.js");
       const [activeKey] = await listKeys();
-      savedChunk = await readFile(join(home, "transcribe-jobs", activeKey ?? "", "chunk-0.txt"), "utf8");
+      savedChunk = await readFile(
+        join(home, "transcribe-jobs", activeKey ?? "", "chunk-0.txt"),
+        "utf8",
+      );
       return { text: "chunk zero" };
     });
 
@@ -1662,9 +1664,8 @@ describe("durable state for every MCP-downloaded job", () => {
     const downloadLargeMedia = vi.fn(async () => {
       throw new McpDownloadTimeoutError();
     });
-    const { listTranscribeJobKeys, readTranscribeJob } = await import(
-      "../../src/transcribe/job-store.js"
-    );
+    const { listTranscribeJobKeys, readTranscribeJob } =
+      await import("../../src/transcribe/job-store.js");
 
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
@@ -1699,8 +1700,10 @@ describe("durable state for every MCP-downloaded job", () => {
       transcribeAudio,
     });
 
-    const { listTranscribeJobKeys } = await import("../../src/transcribe/job-store.js");
-    expect(await listTranscribeJobKeys()).toHaveLength(0);
+    const { listTranscribeJobKeys, tryReadTranscribeJob } =
+      await import("../../src/transcribe/job-store.js");
+    const [finishedKey] = await listTranscribeJobKeys();
+    expect(finishedKey && (await tryReadTranscribeJob(finishedKey))?.phase).toBe("done");
     const creation = ctx.reply.mock.calls.find((call) => String(call[0]).startsWith("📝"));
     expect(creation?.[1]).toMatchObject({
       reply_markup: { inline_keyboard: [[expect.any(Object), expect.any(Object)]] },
@@ -1747,7 +1750,10 @@ describe("durable state for every MCP-downloaded job", () => {
   });
 
   it("does not restart a failed job silently on every bot start", async () => {
-    const { key, sourcePath } = await persistedJobForRecovery({ phase: "failed", lastError: "failed" });
+    const { key, sourcePath } = await persistedJobForRecovery({
+      phase: "failed",
+      lastError: "failed",
+    });
     const api = {
       editMessageText: vi.fn().mockResolvedValue(true),
       sendMessage: vi.fn(),

@@ -652,7 +652,7 @@ export const zh: I18nDictionary = {
   "transcribe.job.state.done": "已完成",
   "transcribe.job.unknown": "未找到该转写，或已完成。",
   "transcribe.job.already_running": "该转写已在运行。",
-  "transcribe.job.expired": "该转写已过期，请重新发送文件。",
+  "transcribe.job.status_done": "已完成：{chunks} 段，{chars} 个字符，完成于 {finished} UTC。",
   "transcribe.job.source_missing": "保存的文件已不可用，请重新发送文件。",
   "transcribe.job.retry_started": "正在重试转写。",
   "transcribe.working": "⏳ 处理中...",
