@@ -68,7 +68,12 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
     typeof value.sourcePath !== "string" ||
     !("sourceHash" in value) ||
     typeof value.sourceHash !== "string" ||
-    !/^[a-f\d]{64}$/i.test(value.sourceHash) ||
+    (!/^[a-f\d]{64}$/i.test(value.sourceHash) &&
+      !(
+        value.sourceHash === "" &&
+        "phase" in value &&
+        (value.phase === "downloading" || value.phase === "failed")
+      )) ||
     ("fileId" in value && value.fileId !== undefined && typeof value.fileId !== "string") ||
     ("phase" in value &&
       value.phase !== undefined &&

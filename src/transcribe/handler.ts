@@ -46,6 +46,7 @@ import {
   removeTranscribeJob,
   releaseTranscribeJobClaim,
 } from "./job-store.js";
+import type { TranscribeJob, TranscribeJobError } from "./job-store.js";
 import {
   loadChunkTexts,
   MAX_RESUME_AGE_MS,
@@ -75,12 +76,17 @@ let supportsLargeMediaUntil = 0;
 const largeJobQueue = new FifoSlotQueue();
 
 /** Edits one status message to show queue position or progress; edits are de-duplicated and best effort. */
-function createStatusUpdater(ctx: Context, messageId: number | undefined, filename: string) {
+function createStatusUpdater(
+  api: Context["api"],
+  chatId: number | undefined,
+  messageId: number | undefined,
+  filename: string,
+) {
   let shown = `${t("transcribe.processing")} ${filename}`;
   const show = (text: string): void => {
-    if (text === shown || !ctx.chat || messageId === undefined) return;
+    if (text === shown || chatId === undefined || messageId === undefined) return;
     shown = text;
-    void ctx.api.editMessageText(ctx.chat.id, messageId, text).catch((error: unknown) => {
+    void api.editMessageText(chatId, messageId, text).catch((error: unknown) => {
       logger.debug("[Transcribe] Could not update status message", error);
     });
   };
@@ -345,12 +351,29 @@ export async function handleTranscribeMedia(
   let releaseLargeMediaSlot = injectedSlot;
   let originalPath: string | undefined;
   const mcpDownloadRoot = deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot;
+  let durableJob: DurableMcpJob | undefined;
   try {
     statusMessage = await ctx.reply(`${t("transcribe.processing")} ${input.filename}`, {
       message_thread_id: threadId,
       reply_parameters: replyParameters,
     });
-    const status = createStatusUpdater(ctx, statusMessage?.message_id, input.filename);
+    if (useMcpDownload && ctx.chat && statusMessage) {
+      durableJob = {
+        key: transcribeJobKey(ctx.chat.id, mediaMessageId, input.fileId),
+        chatId: ctx.chat.id,
+        ...(threadId === undefined ? {} : { threadId }),
+        messageId: mediaMessageId,
+        statusMessageId: statusMessage.message_id,
+        filename: input.filename,
+        fileId: input.fileId,
+      };
+    }
+    const status = createStatusUpdater(
+      ctx.api,
+      ctx.chat?.id,
+      statusMessage?.message_id,
+      input.filename,
+    );
     if (isLargeJob && !deps.largeMediaConcurrency) {
       releaseLargeMediaSlot = await (deps.largeJobQueue ?? largeJobQueue).acquire(status.queued);
       status.processing();
@@ -368,16 +391,30 @@ export async function handleTranscribeMedia(
           const selectedAdapter = await (
             deps.discoverMediaAdapter ?? discoverMediaDownloadAdapterFromEndpoint
           )(endpoint, mcpDownloadRoot);
+          if (durableJob) await saveDownloadingJob(durableJob);
           return (deps.downloadLargeMedia ?? downloadLargeMediaWithMcp)(
             deps.mcpCallTool ??
               ((request, callOptions) => callMcpTelegramMediaTool(request, endpoint, callOptions)),
             String(ctx.chat?.id ?? ""),
             mediaMessageId,
             async (path) => {
+              const job = durableJob;
+              if (job) {
+                await saveTranscribingJob(job, path, originalPath ?? path).catch((error: unknown) => {
+                  logger.warn("[Transcribe] Could not record durable source; job is not resumable", error);
+                });
+              }
               return transcribeDownloadedMedia(path, input.filename, options, {
                 transcribeAudio: transcribe,
                 extractAudio: deps.extractAudio,
                 readAudio: deps.readLargeMedia,
+                ...(job
+                  ? {
+                      completedChunks: await loadChunkTexts(job.key),
+                      onChunkComplete: (index: number, text: string) =>
+                        saveChunkText(job.key, index, text),
+                    }
+                  : {}),
               });
             },
             {
@@ -387,6 +424,7 @@ export async function handleTranscribeMedia(
               onOriginalPath: (path) => {
                 originalPath = path;
               },
+              preservePrivateCopy: () => durableJob !== undefined,
             },
             selectedAdapter,
           );
@@ -419,8 +457,10 @@ export async function handleTranscribeMedia(
       await ctx.api.deleteMessage(ctx.chat!.id, statusMessage.message_id).catch(() => {});
     await sendTranscriptReply(ctx, text, input.filename);
     if (originalPath) await removeDeliveredOriginal(originalPath, mcpDownloadRoot);
+    if (durableJob) await finishDurableJob(durableJob.key);
   } catch (err) {
     if (transcriptionComplete) throw err;
+    if (durableJob) await markJobFailed(durableJob.key, err);
     if (err instanceof SttModelNotInstalledError) {
       logger.warn(`[Transcribe] STT model not installed: ${err.model}`);
       const message = t("stt.model.not_installed_for_transcribe", {
@@ -470,6 +510,75 @@ export async function handleTranscribeMedia(
   } finally {
     releaseLargeMediaSlot?.();
   }
+}
+
+type DurableMcpJob = {
+  readonly key: string;
+  readonly chatId: number;
+  readonly threadId?: number;
+  readonly messageId: number;
+  readonly statusMessageId: number;
+  readonly filename: string;
+  readonly fileId: string;
+};
+
+/** Writes the early `downloading` manifest, so a restart during download is visible and resumable. */
+async function saveDownloadingJob(job: DurableMcpJob): Promise<void> {
+  await saveTranscribeJob(job.key, {
+    chatId: job.chatId,
+    ...(job.threadId === undefined ? {} : { threadId: job.threadId }),
+    messageId: job.messageId,
+    statusMessageId: job.statusMessageId,
+    originalFilename: job.filename,
+    sourcePath: "",
+    sourceSize: 0,
+    sourceHash: "",
+    startedAt: Date.now(),
+    fileId: job.fileId,
+    phase: "downloading",
+  });
+}
+
+/** Removes a finished durable job's manifest, chunks and private copy once its transcript is delivered. */
+async function finishDurableJob(key: string): Promise<void> {
+  const job = await tryReadTranscribeJob(key).catch(() => undefined);
+  if (job?.sourcePath) await removePrivateTranscriptionCopy(job.sourcePath).catch(() => {});
+  await removeTranscribeJob(key).catch((error: unknown) => {
+    logger.warn("[Transcribe] Could not remove finished transcription job", error);
+  });
+}
+
+/** Records the verified source and moves the job to `transcribing`; chunks are then saved as they finish. */
+async function saveTranscribingJob(job: DurableMcpJob, path: string, sourcePath: string): Promise<void> {
+  const info = await stat(path);
+  const sourceHash = createHash("sha256").update(await readFile(path)).digest("hex");
+  await saveTranscribeJob(job.key, {
+    chatId: job.chatId,
+    ...(job.threadId === undefined ? {} : { threadId: job.threadId }),
+    messageId: job.messageId,
+    statusMessageId: job.statusMessageId,
+    originalFilename: job.filename,
+    sourcePath,
+    sourceSize: info.size,
+    sourceHash,
+    startedAt: Date.now(),
+    fileId: job.fileId,
+    phase: "transcribing",
+  });
+}
+
+async function markJobFailed(key: string, error: unknown): Promise<void> {
+  const job = await tryReadTranscribeJob(key).catch(() => undefined);
+  if (!job) return;
+  const lastError: TranscribeJobError =
+    error instanceof McpDownloadTimeoutError
+      ? "timeout"
+      : error instanceof ConfirmedLargeMediaUnsupportedError
+        ? "unsupported"
+        : "failed";
+  await saveTranscribeJob(key, { ...job, phase: "failed", lastError }).catch((saveError: unknown) => {
+    logger.warn("[Transcribe] Could not record failed transcription job", saveError);
+  });
 }
 
 export async function handleLargeMediaConfirmation(
@@ -678,7 +787,12 @@ async function runConfirmedLargeTranscription(
     }
     let releaseQueueSlot: (() => void) | undefined;
     const mcpDownloadRoot = deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot;
-    const status = createStatusUpdater(ctx, reply.message_id, safeFilename(input.filename));
+    const status = createStatusUpdater(
+      ctx.api,
+      record.chatId,
+      reply.message_id,
+      safeFilename(input.filename),
+    );
     try {
       if (!deps.largeMediaConcurrency) {
         releaseQueueSlot = await (deps.largeJobQueue ?? largeJobQueue).acquire(status.queued);
@@ -804,8 +918,70 @@ async function runConfirmedLargeTranscription(
   }
 }
 
+/** Shared resume for startup recovery and the Retry button: reuses stored chunks and edits the original status message. */
+export async function resumeTranscriptionJob(
+  api: Context["api"],
+  key: string,
+  job: TranscribeJob,
+  deps: Pick<TranscribeDeps, "largeJobQueue" | "transcribeAudio"> = {},
+): Promise<void> {
+  const filename = safeFilename(job.originalFilename);
+  const status = createStatusUpdater(api, job.chatId, job.statusMessageId, filename);
+  await api
+    .editMessageText(job.chatId, job.statusMessageId, `${t("transcribe.processing")} ${filename}`)
+    .catch((error: unknown) => {
+      logger.debug("[Transcribe] Could not restore resumed status", error);
+    });
+  const release = await (deps.largeJobQueue ?? largeJobQueue).acquire(status.queued);
+  try {
+    const completedChunks = await loadChunkTexts(key);
+    const result = await withSttQueueObserver(
+      (queue) =>
+        queue.state === "queued" ? status.queued(queue.position, queue.total) : status.processing(),
+      () =>
+        transcribeDownloadedMedia(
+          job.sourcePath,
+          filename,
+          { durationSeconds: undefined },
+          {
+            transcribeAudio: deps.transcribeAudio ?? transcribeAudio,
+            completedChunks,
+            onChunkComplete: (index, text) => saveChunkText(key, index, text),
+            onProgress: status.progress,
+          },
+        ),
+    );
+    const transcript = `${filename}\n\n${result.text}`;
+    const replyOptions = {
+      message_thread_id: job.threadId,
+      reply_parameters: { message_id: job.messageId },
+      reply_markup: buildTranscriptKeyboard(result.text, filename),
+    };
+    if (transcript.length <= MAX_INLINE_TRANSCRIPT_LENGTH) {
+      await api.sendMessage(job.chatId, transcript, replyOptions);
+    } else {
+      await api.sendDocument(
+        job.chatId,
+        new InputFile(Buffer.from(transcript, "utf8"), `${filename}.txt`),
+        replyOptions,
+      );
+    }
+    await api.deleteMessage(job.chatId, job.statusMessageId).catch((error: unknown) => {
+      logger.debug("[Transcribe] Could not remove resumed status", error);
+    });
+    await removeTranscribeJob(key);
+    await removePrivateTranscriptionCopy(job.sourcePath);
+    logger.info(`[Transcribe] Resumed durable transcription ${key.slice(0, 12)}`);
+  } finally {
+    release();
+  }
+}
+
 /** Attempts recovery of durable chunk jobs after the bot has connected to Telegram. */
-export async function resumeInterruptedTranscriptions(api: Context["api"]): Promise<void> {
+export async function resumeInterruptedTranscriptions(
+  api: Context["api"],
+  deps: Pick<TranscribeDeps, "largeJobQueue" | "transcribeAudio"> = {},
+): Promise<void> {
   for (const key of await listTranscribeJobKeys()) {
     if (await hasActiveTranscribeJobClaim(key)) continue;
     let claim: Awaited<ReturnType<typeof acquireTranscribeJobClaim>>;
@@ -837,6 +1013,17 @@ export async function resumeInterruptedTranscriptions(api: Context["api"]): Prom
         });
         continue;
       }
+      if (job.phase === "failed") {
+        await api
+          .editMessageText(job.chatId, job.statusMessageId, t("transcribe.large_interrupted"))
+          .catch((error: unknown) => {
+            logger.debug("[Transcribe] Could not mark failed job as interrupted", error);
+          });
+        await releaseTranscribeJobClaim(claim).catch((error: unknown) => {
+          logger.warn("[Transcribe] Could not release failed-job claim", error);
+        });
+        continue;
+      }
       const sourceInfo = await stat(job.sourcePath);
       if (!sourceInfo.isFile()) throw new Error("Saved transcription source is not a regular file");
       const sourceHash = createHash("sha256")
@@ -844,64 +1031,7 @@ export async function resumeInterruptedTranscriptions(api: Context["api"]): Prom
         .digest("hex");
       if (sourceInfo.size !== job.sourceSize || sourceHash !== job.sourceHash)
         throw new Error("Saved transcription source changed");
-      await api
-        .editMessageText(
-          job.chatId,
-          job.statusMessageId,
-          `${t("transcribe.processing")} ${safeFilename(job.originalFilename)}`,
-        )
-        .catch((error: unknown) => {
-          logger.debug("[Transcribe] Could not restore interrupted status", error);
-        });
-      const chunks = await loadChunkTexts(key);
-      const filename = safeFilename(job.originalFilename);
-      const status = {
-        progress: (completed: number, total: number) => {
-          void api
-            .editMessageText(
-              job.chatId,
-              job.statusMessageId,
-              t("transcribe.chunk_progress", { completed, total, filename }),
-            )
-            .catch((error: unknown) => {
-              logger.debug("[Transcribe] Could not update resumed chunk progress", error);
-            });
-        },
-      };
-      const result = await transcribeDownloadedMedia(
-        job.sourcePath,
-        filename,
-        { durationSeconds: undefined },
-        {
-          transcribeAudio: transcribeAudio,
-          completedChunks: chunks,
-          onChunkComplete: (index, text) => saveChunkText(key, index, text),
-          onProgress: status.progress,
-        },
-      );
-      const transcript = `${filename}\n\n${result.text}`;
-      if (transcript.length <= MAX_INLINE_TRANSCRIPT_LENGTH) {
-        await api.sendMessage(job.chatId, transcript, {
-          message_thread_id: job.threadId,
-          reply_parameters: { message_id: job.messageId },
-          reply_markup: buildTranscriptKeyboard(result.text, filename),
-        });
-      } else {
-        await api.sendDocument(
-          job.chatId,
-          new InputFile(Buffer.from(transcript, "utf8"), `${filename}.txt`),
-          {
-            message_thread_id: job.threadId,
-            reply_parameters: { message_id: job.messageId },
-            reply_markup: buildTranscriptKeyboard(result.text, filename),
-          },
-        );
-      }
-      await removeTranscribeJob(key);
-      await api.deleteMessage(job.chatId, job.statusMessageId).catch((error: unknown) => {
-        logger.debug("[Transcribe] Could not remove recovered status", error);
-      });
-      await removePrivateTranscriptionCopy(job.sourcePath);
+      await resumeTranscriptionJob(api, key, job, deps);
     } catch (error) {
       logger.warn("[Transcribe] Could not resume durable chunk job", error);
     } finally {

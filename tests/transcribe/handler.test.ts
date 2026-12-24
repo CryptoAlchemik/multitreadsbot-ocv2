@@ -8,6 +8,7 @@ import { config, DEFAULT_MCP_DOWNLOAD_ROOT } from "../../src/config.js";
 import { resetRuntimeLocale, setRuntimeLocale, t } from "../../src/i18n/index.js";
 import { SttModelNotInstalledError } from "../../src/stt/client.js";
 import { getSttQueueObserver } from "../../src/stt/queue-observer.js";
+import { FifoSlotQueue } from "../../src/transcribe/job-queue.js";
 import { McpDownloadTimeoutError, McpMediaServerError } from "../../src/transcribe/mcp-media.js";
 import {
   getTranscribeMediaInput,
@@ -1579,7 +1580,7 @@ describe("durable state for every MCP-downloaded job", () => {
 
   function mcpAudioContext() {
     return createMediaContext({
-      audio: { file_id: "mid-file", duration: 600, file_size: 77 * 1024 * 1024, file_name: "m.mp3" },
+      audio: { file_id: "mid-file", duration: 120, file_size: 77 * 1024 * 1024, file_name: "m.mp3" },
     });
   }
 
@@ -1604,6 +1605,7 @@ describe("durable state for every MCP-downloaded job", () => {
 
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
+      largeJobQueue: new FifoSlotQueue(),
       supportsLargeMedia: async () => true,
       downloadLargeMedia,
       discoverMediaAdapter: async () => ({ kind: "sync" as const }),
@@ -1626,13 +1628,18 @@ describe("durable state for every MCP-downloaded job", () => {
       await import("../../src/transcribe/audio-transcription.js"),
       "transcribeDownloadedMedia",
     );
+    let savedChunk = "";
     transcribeSpy.mockImplementation(async (_path, _name, _options, deps) => {
       await deps?.onChunkComplete?.(0, "chunk zero", 2);
+      const { listTranscribeJobKeys: listKeys } = await import("../../src/transcribe/job-store.js");
+      const [activeKey] = await listKeys();
+      savedChunk = await readFile(join(home, "transcribe-jobs", activeKey ?? "", "chunk-0.txt"), "utf8");
       return { text: "chunk zero" };
     });
 
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
+      largeJobQueue: new FifoSlotQueue(),
       supportsLargeMedia: async () => true,
       downloadLargeMedia,
       discoverMediaAdapter: async () => ({ kind: "sync" as const }),
@@ -1640,11 +1647,7 @@ describe("durable state for every MCP-downloaded job", () => {
       transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
     });
 
-    const { listTranscribeJobKeys } = await import("../../src/transcribe/job-store.js");
-    const keys = await listTranscribeJobKeys();
-    expect(keys).toHaveLength(1);
-    const chunk = join(home, "transcribe-jobs", keys[0] ?? "", "chunk-0.txt");
-    expect(await readFile(chunk, "utf8")).toBe("chunk zero");
+    expect(savedChunk).toBe("chunk zero");
     transcribeSpy.mockRestore();
     await rm(directory, { recursive: true, force: true });
   });
@@ -1661,6 +1664,7 @@ describe("durable state for every MCP-downloaded job", () => {
 
     await handleTranscribeMedia(ctx, {
       isSttConfigured: () => true,
+      largeJobQueue: new FifoSlotQueue(),
       supportsLargeMedia: async () => true,
       downloadLargeMedia,
       discoverMediaAdapter: async () => ({ kind: "sync" as const }),
@@ -1719,7 +1723,6 @@ describe("durable state for every MCP-downloaded job", () => {
 
   it("runs a resumed job through the large job queue and the STT queue observer", async () => {
     await persistedJobForRecovery();
-    const { FifoSlotQueue } = await import("../../src/transcribe/job-queue.js");
     const queue = new FifoSlotQueue();
     const acquire = vi.spyOn(queue, "acquire");
     const api = {
