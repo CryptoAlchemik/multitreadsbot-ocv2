@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.81.0] - 2026-12-24
 
+Commits: `fa8581a`, `c9121bf`, `f1dad22`, `25c22f5`, `02ab086`, `50f746a`, `ef20372`, `ef0735e`, `e600939`, `3f53c00`, `6f52fcf`, `6817339`
+
 ### Added
 
 - Durable Status and Retry buttons on transcription status messages; Status shows state, chunk progress and elapsed time
