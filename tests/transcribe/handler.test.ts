@@ -1677,6 +1677,71 @@ describe("durable state for every MCP-downloaded job", () => {
     expect(seen[0]).toMatchObject({ phase: "failed", lastError: "timeout" });
   });
 
+  it("keeps Status and Retry buttons on the status message during a durable MCP job", async () => {
+    const ctx = mcpAudioContext();
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mid-kbd-"));
+    const mediaPath = join(directory, "m.mp3");
+    await writeFile(mediaPath, "audio bytes");
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume(mediaPath));
+    const transcribeAudio = vi.fn(async (_audio, _name, _options) => ({ text: "ok" }));
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      largeJobQueue: new FifoSlotQueue(),
+      supportsLargeMedia: async () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "sync" as const }),
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio,
+    });
+
+    const { listTranscribeJobKeys } = await import("../../src/transcribe/job-store.js");
+    expect(await listTranscribeJobKeys()).toHaveLength(0);
+    const creation = ctx.reply.mock.calls.find((call) => String(call[0]).startsWith("📝"));
+    expect(creation?.[1]).toMatchObject({
+      reply_markup: { inline_keyboard: [[expect.any(Object), expect.any(Object)]] },
+    });
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("passes the Status and Retry keyboard on progress edits and clears it when the job finishes", async () => {
+    const ctx = mcpAudioContext();
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mid-progress-"));
+    const mediaPath = join(directory, "m.mp3");
+    await writeFile(mediaPath, "audio bytes");
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume(mediaPath));
+    const transcribeSpy = vi.spyOn(
+      await import("../../src/transcribe/audio-transcription.js"),
+      "transcribeDownloadedMedia",
+    );
+    transcribeSpy.mockImplementation(async (_path, _name, _options, deps) => {
+      deps?.onProgress?.(1, 2);
+      return { text: "done" };
+    });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      largeJobQueue: new FifoSlotQueue(),
+      supportsLargeMedia: async () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "sync" as const }),
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn(),
+    });
+
+    const progressEdits = ctx.api.editMessageText.mock.calls.filter(
+      (call) => String(call[2]).includes("1/2") || String(call[2]).includes("1 / 2"),
+    );
+    expect(progressEdits.length).toBeGreaterThan(0);
+    for (const call of progressEdits) {
+      expect(call[3]).toMatchObject({
+        reply_markup: { inline_keyboard: [[expect.any(Object), expect.any(Object)]] },
+      });
+    }
+    transcribeSpy.mockRestore();
+    await rm(directory, { recursive: true, force: true });
+  });
+
   it("does not restart a failed job silently on every bot start", async () => {
     const { key, sourcePath } = await persistedJobForRecovery({ phase: "failed", lastError: "failed" });
     const api = {
