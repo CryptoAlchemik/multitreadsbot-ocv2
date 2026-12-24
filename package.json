@@ -29,7 +29,7 @@
     "release:notes:preview": "node scripts/release-notes-preview.mjs",
     "lint": "eslint src --ext .ts --max-warnings=0",
     "format": "prettier --write \"src/**/*.ts\"",
-    "test": "vitest run",
+    "test": "bash scripts/test-batches.sh",
     "test:coverage": "vitest run --coverage",
     "check:wiki": "node scripts/check-wiki.mjs"
   },
