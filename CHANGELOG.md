@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.79.1] - 2026-12-24
+
+### Fixed
+
+- Local test runs now go through scripts/test-batches.sh in small guarded batches (L-86)
+
 ## [0.79.0] - 2026-12-23
 
 Commits: `cf557d7`, `a12b38e`, `cbcf683`
@@ -1164,7 +1170,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.79.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.79.1...HEAD
+[0.79.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.79.0...v0.79.1
 [0.79.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.78.0...v0.79.0
 [0.78.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.1...v0.78.0
 [0.77.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.77.0...v0.77.1
