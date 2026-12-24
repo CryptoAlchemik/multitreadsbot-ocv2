@@ -173,7 +173,9 @@ import {
   handleTranscribeCallback,
   handleLargeMediaConfirmation,
   handleTranscribeMedia,
+  resumeTranscriptionJob,
 } from "../transcribe/handler.js";
+import { handleJobCallback } from "../transcribe/job-status.js";
 import { isTranscribeTopicContext } from "../transcribe/topic.js";
 import { handleBookCallback } from "../book/callbacks.js";
 import { handleBookTopicMessage } from "../book/intake.js";
@@ -2487,6 +2489,10 @@ export function createBot(): Bot<Context> {
       const handledCompactConfirm = await handleCompactConfirm(ctx);
       const handledTts = (await handleTtsCallback(ctx)) || (await handleTtsConfigCallback(ctx));
       const handledTranscribe = await handleTranscribeCallback(ctx);
+      const handledJobCallback = await handleJobCallback(ctx, {
+        resume: resumeTranscriptionJob,
+        runInBackground: true,
+      });
       const handledLargeMediaConfirmation = await handleLargeMediaConfirmation(ctx, { runInBackground: true });
       const handledWhisperModel = await handleWhisperModelCallback(ctx);
       const handledBook = await handleBookCallback(ctx);
@@ -2545,6 +2551,7 @@ export function createBot(): Bot<Context> {
         !handledTts &&
         !handledTranscribe &&
         !handledLargeMediaConfirmation &&
+        !handledJobCallback &&
         !handledWhisperModel &&
         !handledBook &&
         !handledToolview &&

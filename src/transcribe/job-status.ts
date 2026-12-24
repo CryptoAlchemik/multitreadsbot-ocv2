@@ -36,6 +36,7 @@ export type JobStatusDeps = {
     deps: { readonly largeJobQueue?: FifoSlotQueue },
   ) => Promise<void>;
   readonly largeJobQueue?: FifoSlotQueue;
+  readonly runInBackground?: boolean;
 };
 
 const CALLBACK_ID_PATTERN = /^[0-9a-f]{32}$/;
@@ -140,7 +141,16 @@ export async function handleJobCallback(ctx: Context, deps: JobStatusDeps = {}):
     await answer(ctx, t("transcribe.job.unknown"));
     return true;
   }
-  if (parsed.action === "s") await showStatus(ctx, key);
-  else await retryJob(ctx, key, deps);
+  if (parsed.action === "s") {
+    await showStatus(ctx, key);
+    return true;
+  }
+  if (deps.runInBackground) {
+    void retryJob(ctx, key, deps).catch((error: unknown) => {
+      logger.error("[Transcribe] Background job retry failed", error);
+    });
+  } else {
+    await retryJob(ctx, key, deps);
+  }
   return true;
 }
