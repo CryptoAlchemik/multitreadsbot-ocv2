@@ -59,6 +59,18 @@ const DOWNLOAD_KEYS: I18nKey[] = [
   "transcribe.queued",
   "transcribe.chunk_progress",
   "transcribe.chunk_failed",
+  "transcribe.job.button.status",
+  "transcribe.job.button.retry",
+  "transcribe.job.status",
+  "transcribe.job.state.running",
+  "transcribe.job.state.failed",
+  "transcribe.job.state.interrupted",
+  "transcribe.job.state.done",
+  "transcribe.job.unknown",
+  "transcribe.job.already_running",
+  "transcribe.job.expired",
+  "transcribe.job.source_missing",
+  "transcribe.job.retry_started",
 ];
 
 function placeholders(text: string): string[] {
