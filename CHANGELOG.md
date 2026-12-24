@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.81.1] - 2026-12-24
+
+### Fixed
+
+- Transcript job buttons and Summary/Fix no longer expire: removed the 24 h job limit (L-83), claim age limit (L-85) and token TTL; Status and Retry work on finished jobs
+
 ## [0.81.0] - 2026-12-24
 
 Commits: `fa8581a`, `c9121bf`, `f1dad22`, `25c22f5`, `02ab086`, `50f746a`, `ef20372`, `ef0735e`, `e600939`, `3f53c00`, `6f52fcf`, `6817339`
@@ -1204,7 +1210,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.81.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.81.1...HEAD
+[0.81.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.81.0...v0.81.1
 [0.81.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.79.2...v0.80.0
 [0.79.2]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.79.1...v0.79.2
