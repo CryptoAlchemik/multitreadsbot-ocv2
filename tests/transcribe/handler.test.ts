@@ -1,5 +1,5 @@
 import type { Context } from "grammy";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1557,6 +1557,239 @@ describe("durable transcription recovery", () => {
     ).toBeUndefined();
     transcribeSpy.mockRestore();
   });
+});
+
+describe("durable state for every MCP-downloaded job", () => {
+  let home: string;
+  let previousHome: string | undefined;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "transcribe-durable-test-"));
+    previousHome = process.env.OPENCODE_TELEGRAM_HOME;
+    process.env.OPENCODE_TELEGRAM_HOME = home;
+    setRuntimeLocale("en");
+    mocked.getSttSettings.mockReturnValue({ provider: "local", model: "small" });
+  });
+
+  afterEach(async () => {
+    if (previousHome === undefined) delete process.env.OPENCODE_TELEGRAM_HOME;
+    else process.env.OPENCODE_TELEGRAM_HOME = previousHome;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  function mcpAudioContext() {
+    return createMediaContext({
+      audio: { file_id: "mid-file", duration: 600, file_size: 77 * 1024 * 1024, file_name: "m.mp3" },
+    });
+  }
+
+  async function readJobs(): Promise<TranscribeJob[]> {
+    const { listTranscribeJobKeys, readTranscribeJob } = await import(
+      "../../src/transcribe/job-store.js"
+    );
+    const keys = await listTranscribeJobKeys();
+    return Promise.all(keys.map((key) => readTranscribeJob(key)));
+  }
+
+  it("writes a durable manifest with phase and fileId for a 77 MB MCP job without confirmation", async () => {
+    const ctx = mcpAudioContext();
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mid-"));
+    const mediaPath = join(directory, "m.mp3");
+    await writeFile(mediaPath, "audio bytes");
+    const seen: TranscribeJob[] = [];
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => {
+      seen.push(...(await readJobs()));
+      return consume(mediaPath);
+    });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "sync" as const }),
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ phase: "downloading", fileId: "mid-file" });
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("writes chunk files through the resumable chunked path for the non-confirmed MCP job", async () => {
+    const ctx = mcpAudioContext();
+    const directory = await mkdtemp(join(tmpdir(), "transcribe-mid-chunks-"));
+    const mediaPath = join(directory, "m.mp3");
+    await writeFile(mediaPath, "audio bytes");
+    const downloadLargeMedia = vi.fn(async (_call, _entity, _id, consume) => consume(mediaPath));
+    const transcribeSpy = vi.spyOn(
+      await import("../../src/transcribe/audio-transcription.js"),
+      "transcribeDownloadedMedia",
+    );
+    transcribeSpy.mockImplementation(async (_path, _name, _options, deps) => {
+      await deps?.onChunkComplete?.(0, "chunk zero", 2);
+      return { text: "chunk zero" };
+    });
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "sync" as const }),
+      readLargeMedia: vi.fn().mockResolvedValue(Buffer.from("audio")),
+      transcribeAudio: vi.fn().mockResolvedValue({ text: "ok" }),
+    });
+
+    const { listTranscribeJobKeys } = await import("../../src/transcribe/job-store.js");
+    const keys = await listTranscribeJobKeys();
+    expect(keys).toHaveLength(1);
+    const chunk = join(home, "transcribe-jobs", keys[0] ?? "", "chunk-0.txt");
+    expect(await readFile(chunk, "utf8")).toBe("chunk zero");
+    transcribeSpy.mockRestore();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("records failed phase and lastError in the manifest when the MCP job fails", async () => {
+    const ctx = mcpAudioContext();
+    const seen: TranscribeJob[] = [];
+    const downloadLargeMedia = vi.fn(async () => {
+      throw new McpDownloadTimeoutError();
+    });
+    const { listTranscribeJobKeys, readTranscribeJob } = await import(
+      "../../src/transcribe/job-store.js"
+    );
+
+    await handleTranscribeMedia(ctx, {
+      isSttConfigured: () => true,
+      supportsLargeMedia: async () => true,
+      downloadLargeMedia,
+      discoverMediaAdapter: async () => ({ kind: "sync" as const }),
+      readLargeMedia: vi.fn(),
+      transcribeAudio: vi.fn(),
+    });
+
+    for (const key of await listTranscribeJobKeys()) seen.push(await readTranscribeJob(key));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ phase: "failed", lastError: "timeout" });
+  });
+
+  it("does not restart a failed job silently on every bot start", async () => {
+    const { key, sourcePath } = await persistedJobForRecovery({ phase: "failed", lastError: "failed" });
+    const api = {
+      editMessageText: vi.fn().mockResolvedValue(true),
+      sendMessage: vi.fn(),
+      sendDocument: vi.fn(),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+    };
+    const transcribeSpy = vi.spyOn(
+      await import("../../src/transcribe/audio-transcription.js"),
+      "transcribeDownloadedMedia",
+    );
+
+    await resumeInterruptedTranscriptions(api as never);
+
+    expect(transcribeSpy).not.toHaveBeenCalled();
+    expect(api.sendMessage).not.toHaveBeenCalled();
+    expect(api.editMessageText).toHaveBeenCalledWith(-100123, 9, t("transcribe.large_interrupted"));
+    expect(await tryReadJob(key)).toBeDefined();
+    expect(existsSync(sourcePath)).toBe(true);
+    transcribeSpy.mockRestore();
+  });
+
+  it("edits the original status message on recovery and removes it on success", async () => {
+    await persistedJobForRecovery();
+    const api = {
+      editMessageText: vi.fn().mockResolvedValue(true),
+      sendMessage: vi.fn().mockResolvedValue({ message_id: 11 }),
+      sendDocument: vi.fn(),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+    };
+    const transcribeSpy = vi.spyOn(
+      await import("../../src/transcribe/audio-transcription.js"),
+      "transcribeDownloadedMedia",
+    );
+    transcribeSpy.mockResolvedValue({ text: "transcript" });
+
+    await resumeInterruptedTranscriptions(api as never);
+
+    for (const call of api.editMessageText.mock.calls) expect(call[1]).toBe(9);
+    expect(api.deleteMessage).toHaveBeenCalledWith(-100123, 9);
+    transcribeSpy.mockRestore();
+  });
+
+  it("runs a resumed job through the large job queue and the STT queue observer", async () => {
+    await persistedJobForRecovery();
+    const { FifoSlotQueue } = await import("../../src/transcribe/job-queue.js");
+    const queue = new FifoSlotQueue();
+    const acquire = vi.spyOn(queue, "acquire");
+    const api = {
+      editMessageText: vi.fn().mockResolvedValue(true),
+      sendMessage: vi.fn().mockResolvedValue({ message_id: 11 }),
+      sendDocument: vi.fn(),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+    };
+    const transcribeSpy = vi.spyOn(
+      await import("../../src/transcribe/audio-transcription.js"),
+      "transcribeDownloadedMedia",
+    );
+    transcribeSpy.mockResolvedValue({ text: "transcript" });
+
+    await resumeInterruptedTranscriptions(api as never, { largeJobQueue: queue });
+
+    expect(acquire).toHaveBeenCalledOnce();
+    expect(transcribeSpy.mock.calls[0]?.[0]).toBeDefined();
+    transcribeSpy.mockRestore();
+  });
+
+  it("logs a successful resume at info level", async () => {
+    await persistedJobForRecovery();
+    const { logger } = await import("../../src/utils/logger.js");
+    const info = vi.spyOn(logger, "info");
+    const api = {
+      editMessageText: vi.fn().mockResolvedValue(true),
+      sendMessage: vi.fn().mockResolvedValue({ message_id: 11 }),
+      sendDocument: vi.fn(),
+      deleteMessage: vi.fn().mockResolvedValue(true),
+    };
+    const transcribeSpy = vi.spyOn(
+      await import("../../src/transcribe/audio-transcription.js"),
+      "transcribeDownloadedMedia",
+    );
+    transcribeSpy.mockResolvedValue({ text: "transcript" });
+
+    await resumeInterruptedTranscriptions(api as never);
+
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("Resumed durable transcription"));
+    info.mockRestore();
+    transcribeSpy.mockRestore();
+  });
+
+  async function tryReadJob(key: string) {
+    const { tryReadTranscribeJob } = await import("../../src/transcribe/job-store.js");
+    return tryReadTranscribeJob(key);
+  }
+
+  async function persistedJobForRecovery(extra: Partial<TranscribeJob> = {}) {
+    const sourcePath = join(home, "recovery-audio.mp3");
+    await writeFile(sourcePath, "verified source audio");
+    const { createHash } = await import("node:crypto");
+    const job: TranscribeJob = {
+      chatId: -100123,
+      threadId: 555,
+      messageId: 7,
+      statusMessageId: 9,
+      originalFilename: "meeting.mp3",
+      sourcePath,
+      sourceSize: Buffer.byteLength("verified source audio"),
+      sourceHash: createHash("sha256").update("verified source audio").digest("hex"),
+      startedAt: Date.now(),
+      fileId: "mid-file",
+      ...extra,
+    };
+    const key = transcribeJobKey(job.chatId, job.messageId, "mid-file");
+    await saveTranscribeJob(key, job);
+    return { job, key, sourcePath };
+  }
 });
 
 afterEach(() => {
