@@ -21,6 +21,8 @@ vi.mock("../../src/transcribe/callback-handler.js", () => ({ handleTranscribeCal
 import { config } from "../../src/config.js";
 import { transMiddleware, transCallbackMiddleware, resetTransRuntimeForTests } from "../../src/trans/handler.js";
 import { getAskStore, resetAskStoreForTests } from "../../src/ask/store.js";
+import { t } from "../../src/i18n/index.js";
+import { YoutubeDownloadError } from "../../src/trans/youtube-error.js";
 
 const OWNER = config.telegram.allowedUserId;
 const MEMBER = 777;
@@ -122,6 +124,26 @@ describe("transMiddleware", () => {
     await settle();
     expect(downloadYoutube).toHaveBeenCalledWith("https://www.youtube.com/watch?v=jNQXAC9IVRw");
     expect(sent.at(-1)).toContain("YouTube");
+  });
+
+  it("shows the localized bot-check message for a classified yt-dlp failure", async () => {
+    const downloadYoutube = vi.fn(async () => {
+      throw new YoutubeDownloadError("botCheck", "ERROR: Sign in to confirm you're not a bot.");
+    });
+    const { ctx, sent } = makeCtx({ text: "/trans https://youtu.be/jNQXAC9IVRw" });
+    await transMiddleware(ctx, vi.fn(), { ...sttOk, downloadYoutube } as never);
+    await settle();
+    expect(sent.at(-1)).toBe(t("trans.youtube.error.botCheck"));
+  });
+
+  it("shows the generic message for an unclassified YouTube failure", async () => {
+    const downloadYoutube = vi.fn(async () => {
+      throw new YoutubeDownloadError("other", "ERROR: something unexpected");
+    });
+    const { ctx, sent } = makeCtx({ text: "/trans https://youtu.be/jNQXAC9IVRw" });
+    await transMiddleware(ctx, vi.fn(), { ...sttOk, downloadYoutube } as never);
+    await settle();
+    expect(sent.at(-1)).toBe(t("trans.youtube.failed"));
   });
 
   it("ignores YouTube links when the feature is disabled", async () => {

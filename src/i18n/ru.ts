@@ -1450,4 +1450,9 @@ export const ru: I18nDictionary = {
   "trans.youtube.downloading": "⏬ Скачиваю аудио с YouTube…",
   "trans.youtube.rejected": "❌ Ролик не подходит: слишком длинный, слишком большой или это прямой эфир.",
   "trans.youtube.failed": "❌ Не удалось получить аудио с YouTube. Попробуйте позже.",
+  "trans.youtube.error.botCheck": "❌ YouTube попросил подтвердить, что вы не бот, поэтому аудио не скачалось. Возможно, истекли куки аккаунта: попросите администратора обновить их.",
+  "trans.youtube.error.ageRestricted": "❌ Этот ролик с возрастным ограничением, без входа в аккаунт его не скачать.",
+  "trans.youtube.error.privateOrUnavailable": "❌ Ролик приватный, удалён или недоступен.",
+  "trans.youtube.error.geoBlocked": "❌ Ролик недоступен в стране, где работает бот.",
+  "trans.youtube.error.rateLimited": "❌ YouTube сейчас ограничивает запросы. Попробуйте позже.",
 };

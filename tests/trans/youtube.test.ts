@@ -44,6 +44,7 @@ describe("downloadYoutubeAudio", () => {
       expect(seen).toContain("--no-playlist");
       expect(seen).toContain("--max-filesize");
       expect(seen.at(-2)).toBe("--");
+      expect(seen[seen.indexOf("--js-runtimes") + 1]).toBe("node");
       expect(seen[seen.indexOf("--cookies") + 1]).not.toBe(cookies);
       expect(fs.existsSync(audio.path)).toBe(true);
       await audio.cleanup();
@@ -52,6 +53,42 @@ describe("downloadYoutubeAudio", () => {
       Object.assign(config.trans.youtube, saved);
       fs.rmSync(path.dirname(cookies), { recursive: true, force: true });
     }
+  });
+
+  it("uses the configured JavaScript runtime for yt-dlp", async () => {
+    const saved = { ...config.trans.youtube };
+    config.trans.youtube.jsRuntime = "/usr/bin/node";
+    let seen: string[] = [];
+    try {
+      await downloadYoutubeAudio("https://www.youtube.com/watch?v=jNQXAC9IVRw", {
+        run: async (_binary, args) => {
+          seen = args;
+          fs.writeFileSync(args[args.indexOf("-o") + 1]!.replace("%(ext)s", "webm"), "audio");
+          return "";
+        },
+      });
+      expect(seen[seen.indexOf("--js-runtimes") + 1]).toBe("/usr/bin/node");
+    } finally {
+      Object.assign(config.trans.youtube, saved);
+    }
+  });
+
+  it("throws a typed error carrying the classified yt-dlp kind", async () => {
+    const stderr = "ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you're not a bot.\n";
+    await expect(
+      downloadYoutubeAudio("https://www.youtube.com/watch?v=jNQXAC9IVRw", {
+        run: async () => {
+          throw Object.assign(new Error("Command failed"), { stderr });
+        },
+      }),
+    ).rejects.toMatchObject({ kind: "botCheck", stderr });
+    await expect(
+      downloadYoutubeAudio("https://www.youtube.com/watch?v=jNQXAC9IVRw", {
+        run: async () => {
+          throw new Error("timed out");
+        },
+      }),
+    ).rejects.toMatchObject({ kind: "other" });
   });
 
   it("rejects when yt-dlp produced no file (filtered out) and removes the temp dir", async () => {

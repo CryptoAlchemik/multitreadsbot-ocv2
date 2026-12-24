@@ -1440,6 +1440,11 @@ export const en = {
   "trans.youtube.downloading": "⏬ Downloading audio from YouTube…",
   "trans.youtube.rejected": "❌ This video is not suitable: too long, too large or a live stream.",
   "trans.youtube.failed": "❌ Could not get the audio from YouTube. Try again later.",
+  "trans.youtube.error.botCheck": "❌ YouTube asked to confirm that you are not a bot, so the audio could not be downloaded. The account cookies may have expired; ask the admin to refresh them.",
+  "trans.youtube.error.ageRestricted": "❌ This YouTube video is age-restricted and cannot be downloaded without signing in.",
+  "trans.youtube.error.privateOrUnavailable": "❌ This video is private, removed or unavailable.",
+  "trans.youtube.error.geoBlocked": "❌ This video is not available in the bot's country.",
+  "trans.youtube.error.rateLimited": "❌ YouTube is limiting requests right now. Try again later.",
 } as const;
 
 export type I18nKey = keyof typeof en;

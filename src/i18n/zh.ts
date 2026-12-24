@@ -1010,4 +1010,9 @@ export const zh: I18nDictionary = {
   "trans.youtube.downloading": "⏬ Downloading audio from YouTube…",
   "trans.youtube.rejected": "❌ This video is not suitable: too long, too large or a live stream.",
   "trans.youtube.failed": "❌ Could not get the audio from YouTube. Try again later.",
+  "trans.youtube.error.botCheck": "❌ YouTube 要求确认您不是机器人，因此无法获取音频。账户 cookies 可能已过期，请让管理员更新。",
+  "trans.youtube.error.ageRestricted": "❌ 该 YouTube 视频有年龄限制，未登录无法下载。",
+  "trans.youtube.error.privateOrUnavailable": "❌ 该视频为私享、已被删除或不可用。",
+  "trans.youtube.error.geoBlocked": "❌ 该视频在机器人所在地区不可用。",
+  "trans.youtube.error.rateLimited": "❌ YouTube 目前限制了请求，请稍后再试。",
 };

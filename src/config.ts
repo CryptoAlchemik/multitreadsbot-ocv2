@@ -385,6 +385,8 @@ export const config = {
     youtube: {
       enabled: getOptionalBooleanEnvVar("TRANS_YOUTUBE_ENABLED", true),
       path: getEnvVar("YTDLP_PATH", false) || "/var/opt/yt-dlp/venv/bin/yt-dlp",
+      /** JavaScript runtime yt-dlp uses to solve YouTube's challenges (`RUNTIME` or `RUNTIME:PATH`). */
+      jsRuntime: getEnvVar("YTDLP_JS_RUNTIME", false) || "node",
       /** Netscape cookie file of a logged-in YouTube account; datacenter IPs are otherwise asked to sign in. */
       cookiesPath: getEnvVar("YTDLP_COOKIES_PATH", false) || "/var/opt/yt-dlp/cookies.txt",
       maxDurationSeconds: getOptionalPositiveIntEnvVar("TRANS_YT_MAX_DURATION_S", 3600), // L-75

@@ -17,6 +17,7 @@ import { computeSttTimeoutMs, transcribeAudio } from "../stt/client.js";
 import { withSttQueueObserver } from "../stt/queue-observer.js";
 import { sttUserMessage } from "../stt/service-user-message.js";
 import { downloadYoutubeAudio, findYoutubeUrl, YoutubeRejectedError, type YoutubeAudio } from "./youtube.js";
+import { YoutubeDownloadError, youtubeErrorUserMessage } from "./youtube-error.js";
 import { handleTranscribeCallback } from "../transcribe/callback-handler.js";
 import { getMessageMediaInput } from "../transcribe/media-input.js";
 import { isSttConfigured } from "../stt/client.js";
@@ -50,6 +51,18 @@ async function say(ctx: Context, message: Message, text: string): Promise<void> 
       reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
     })
     .catch((error: unknown) => logger.warn("[Trans] Cannot send reply", error));
+}
+
+/** Logs the classified yt-dlp kind and the first stderr line; the cookie file is never read or logged. */
+function logYoutubeFailure(url: string, error: unknown): void {
+  if (!(error instanceof YoutubeDownloadError)) {
+    logger.error(`[Trans] YouTube transcription failed url=${url}`, error);
+    return;
+  }
+  const firstLine = error.stderr.split("\n").find((line) => line.trim())?.slice(0, 300) ?? "";
+  const details = `[Trans] YouTube download failed kind=${error.kind} url=${url} yt-dlp="${firstLine}"`;
+  if (error.kind === "other") logger.error(details);
+  else logger.warn(details);
 }
 
 async function transcribeYoutube(
@@ -96,10 +109,12 @@ async function transcribeYoutube(
     }
     await sendTranscriptReply(ctx, transcript, audio.title);
   } catch (error) {
-    logger.error(`[Trans] YouTube transcription failed url=${url}`, error);
+    logYoutubeFailure(url, error);
     const sttMessage = sttUserMessage(error);
     await finish(
-      sttMessage ?? (error instanceof YoutubeRejectedError ? t("trans.youtube.rejected") : t("trans.youtube.failed")),
+      sttMessage ??
+        youtubeErrorUserMessage(error) ??
+        (error instanceof YoutubeRejectedError ? t("trans.youtube.rejected") : t("trans.youtube.failed")),
     );
   } finally {
     await audio?.cleanup().catch(() => {});

@@ -3,6 +3,7 @@ import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { config } from "../config.js";
+import { classifyYoutubeStderr, YoutubeDownloadError } from "./youtube-error.js";
 
 const YOUTUBE_ID = "[\\w-]{11}";
 const YOUTUBE_URL = new RegExp(
@@ -32,11 +33,21 @@ export interface YoutubeDeps {
 
 function runProcess(binary: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(binary, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024, killSignal: "SIGKILL" }, (error, stdout) => {
-      if (error) reject(error);
+    execFile(binary, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024, killSignal: "SIGKILL" }, (error, stdout, stderr) => {
+      if (error) reject(Object.assign(error, { stderr: String(stderr) }));
       else resolve(stdout);
     });
   });
+}
+
+async function runYtDlp(run: NonNullable<YoutubeDeps["run"]>, binary: string, args: string[], timeoutMs: number): Promise<string> {
+  try {
+    return await run(binary, args, timeoutMs);
+  } catch (error) {
+    const stderr = typeof (error as { stderr?: unknown }).stderr === "string" ? (error as { stderr: string }).stderr : "";
+    const kind = classifyYoutubeStderr(stderr);
+    throw new YoutubeDownloadError(kind, `yt-dlp failed: ${kind}`, stderr);
+  }
 }
 
 export function isYoutubeConfigured(): boolean {
@@ -45,7 +56,7 @@ export function isYoutubeConfigured(): boolean {
 
 /** Downloads only the audio track of one video (never a playlist) into a private temp dir. */
 export async function downloadYoutubeAudio(url: string, deps: YoutubeDeps = {}): Promise<YoutubeAudio> {
-  const { path: binary, cookiesPath, maxDurationSeconds, maxBytes, timeoutMs } = config.trans.youtube;
+  const { path: binary, jsRuntime, cookiesPath, maxDurationSeconds, maxBytes, timeoutMs } = config.trans.youtube;
   const dir = await mkdtemp(join(tmpdir(), "trans-yt-"));
   const cleanup = () => rm(dir, { recursive: true, force: true });
   try {
@@ -54,7 +65,7 @@ export async function downloadYoutubeAudio(url: string, deps: YoutubeDeps = {}):
       "--no-warnings",
       "--no-simulate",
       "--js-runtimes",
-      "node",
+      jsRuntime,
       "--match-filter",
       `duration<=${maxDurationSeconds} & !is_live`,
       "--max-filesize",
@@ -73,7 +84,7 @@ export async function downloadYoutubeAudio(url: string, deps: YoutubeDeps = {}):
       args.push("--cookies", copy);
     }
     args.push("--", url);
-    const stdout = await (deps.run ?? runProcess)(binary, args, timeoutMs);
+    const stdout = await runYtDlp(deps.run ?? runProcess, binary, args, timeoutMs);
     const files = (await readdir(dir)).filter((name) => name.startsWith("audio.") && !name.endsWith(".part"));
     if (files.length === 0) throw new YoutubeRejectedError("Video is too long, too large or live");
     let title = "YouTube";

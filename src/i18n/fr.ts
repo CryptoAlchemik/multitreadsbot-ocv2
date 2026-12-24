@@ -565,4 +565,9 @@ export const fr: I18nDictionary = {
   "trans.youtube.downloading": "⏬ Downloading audio from YouTube…",
   "trans.youtube.rejected": "❌ This video is not suitable: too long, too large or a live stream.",
   "trans.youtube.failed": "❌ Could not get the audio from YouTube. Try again later.",
+  "trans.youtube.error.botCheck": "❌ YouTube demande de confirmer que vous n'êtes pas un robot, l'audio n'a donc pas pu être téléchargé. Les cookies du compte ont peut-être expiré ; demandez à l'administrateur de les renouveler.",
+  "trans.youtube.error.ageRestricted": "❌ Cette vidéo YouTube est soumise à une restriction d'âge et ne peut pas être téléchargée sans connexion.",
+  "trans.youtube.error.privateOrUnavailable": "❌ Cette vidéo est privée, supprimée ou indisponible.",
+  "trans.youtube.error.geoBlocked": "❌ Cette vidéo n'est pas disponible dans le pays du bot.",
+  "trans.youtube.error.rateLimited": "❌ YouTube limite les requêtes pour le moment. Réessayez plus tard.",
 };
