@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.80.0] - 2026-12-24
 
+Commits: `68571a0`, `736e3f8`
+
 ### Added
 
 - YouTube audio downloads through a rotating proxy list (YTDLP_PROXIES_FILE), fail-closed without direct fallback
