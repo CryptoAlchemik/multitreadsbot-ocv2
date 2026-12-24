@@ -53,7 +53,7 @@ async function findJobKey(id: string): Promise<string | undefined> {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export async function describeTranscribeJob(key: string, now: number): Promise<DescribedJob> {
+export async function describeTranscribeJob(key: string): Promise<DescribedJob> {
   const job = await tryReadTranscribeJob(key);
   if (!job) return { state: "done" };
   if (await hasActiveTranscribeJobClaim(key)) {
@@ -76,7 +76,7 @@ async function answer(ctx: Context, text: string): Promise<void> {
 }
 
 async function showStatus(ctx: Context, key: string): Promise<void> {
-  const described = await describeTranscribeJob(key, Date.now());
+  const described = await describeTranscribeJob(key);
   const elapsedSeconds = described.startedAt
     ? Math.max(0, Math.floor((Date.now() - described.startedAt) / 1000))
     : 0;

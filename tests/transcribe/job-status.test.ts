@@ -133,7 +133,7 @@ describe("job status callbacks", () => {
     const claim = await acquireTranscribeJobClaim(key);
     expect(claim).toBeDefined();
     try {
-      const described = await describeTranscribeJob(key, Date.now());
+      const described = await describeTranscribeJob(key);
       expect(described.state).toBe("running");
     } finally {
       if (claim) await releaseTranscribeJobClaim(claim);
@@ -142,7 +142,7 @@ describe("job status callbacks", () => {
 
   it("describes a failed manifest as failed and names the resume at next start", async () => {
     await persistJob({ phase: "failed", lastError: "timeout" });
-    const described = await describeTranscribeJob(key, Date.now());
+    const described = await describeTranscribeJob(key);
     expect(described.state).toBe("failed");
     expect(described.lastError).toBe("timeout");
   });
