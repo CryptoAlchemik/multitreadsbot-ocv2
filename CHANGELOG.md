@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.79.2] - 2026-12-24
 
+Commits: `f6c9456`, `cca78d3`
+
 ### Fixed
 
 - YouTube download failures are classified (bot check, age, private, geo, rate limit) and shown to the user with a clear localized message; yt-dlp JS runtime is configurable via YTDLP_JS_RUNTIME
