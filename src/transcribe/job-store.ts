@@ -16,7 +16,17 @@ export type TranscribeJob = {
   readonly sourceSize: number;
   readonly sourceHash: string;
   readonly startedAt: number;
+  readonly fileId?: string;
+  readonly phase?: TranscribeJobPhase;
+  readonly chunkTotal?: number;
+  readonly lastError?: TranscribeJobError;
 };
+
+export type TranscribeJobPhase = "downloading" | "transcribing" | "failed";
+export type TranscribeJobError = "timeout" | "unsupported" | "failed";
+
+const JOB_PHASES: readonly string[] = ["downloading", "transcribing", "failed"];
+const JOB_ERRORS: readonly string[] = ["timeout", "unsupported", "failed"];
 
 function parseTranscribeJob(value: unknown): TranscribeJob {
   if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -58,12 +68,28 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
     typeof value.sourcePath !== "string" ||
     !("sourceHash" in value) ||
     typeof value.sourceHash !== "string" ||
-    !/^[a-f\d]{64}$/i.test(value.sourceHash)
+    !/^[a-f\d]{64}$/i.test(value.sourceHash) ||
+    ("fileId" in value && value.fileId !== undefined && typeof value.fileId !== "string") ||
+    ("phase" in value &&
+      value.phase !== undefined &&
+      (typeof value.phase !== "string" || !JOB_PHASES.includes(value.phase))) ||
+    ("chunkTotal" in value &&
+      value.chunkTotal !== undefined &&
+      (typeof value.chunkTotal !== "number" || !Number.isSafeInteger(value.chunkTotal))) ||
+    ("lastError" in value &&
+      value.lastError !== undefined &&
+      (typeof value.lastError !== "string" || !JOB_ERRORS.includes(value.lastError)))
   ) {
     throw new Error("Invalid transcription job manifest");
   }
   const threadId =
     "threadId" in value && typeof value.threadId === "number" ? value.threadId : undefined;
+  const fileId = "fileId" in value && typeof value.fileId === "string" ? value.fileId : undefined;
+  const phase = "phase" in value && typeof value.phase === "string" ? value.phase : undefined;
+  const chunkTotal =
+    "chunkTotal" in value && typeof value.chunkTotal === "number" ? value.chunkTotal : undefined;
+  const lastError =
+    "lastError" in value && typeof value.lastError === "string" ? value.lastError : undefined;
   return {
     chatId: value.chatId,
     ...(threadId === undefined ? {} : { threadId }),
@@ -74,6 +100,10 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
     sourceSize: value.sourceSize,
     sourceHash: value.sourceHash,
     startedAt: value.startedAt,
+    ...(fileId === undefined ? {} : { fileId }),
+    ...(phase === undefined ? {} : { phase: phase as TranscribeJobPhase }),
+    ...(chunkTotal === undefined ? {} : { chunkTotal }),
+    ...(lastError === undefined ? {} : { lastError: lastError as TranscribeJobError }),
   };
 }
 
@@ -215,8 +245,7 @@ export async function hasActiveTranscribeJobClaim(key: string): Promise<boolean>
     const claimPath = join(jobDir(key), "claim.json");
     const contents = await readFile(claimPath, "utf8");
     const parsed: unknown = JSON.parse(contents);
-    const record = parseClaim(parsed);
-    return Boolean(record && processIsAlive(record.pid));
+    return isActiveClaim(parseClaim(parsed));
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
     if (error instanceof SyntaxError) return false;
@@ -236,6 +265,10 @@ export async function releaseTranscribeJobClaim(claim: TranscribeJobClaim): Prom
 
 export function transcribeJobKey(chatId: number, messageId: number, fileId: string): string {
   return createHash("sha256").update(`${chatId}:${messageId}:${fileId}`).digest("hex");
+}
+
+export function transcribeJobCallbackId(key: string): string {
+  return key.slice(0, 32);
 }
 
 export async function saveTranscribeJob(key: string, job: TranscribeJob): Promise<void> {

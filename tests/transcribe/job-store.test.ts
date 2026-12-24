@@ -1,15 +1,18 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   acquireTranscribeJobClaim,
+  hasActiveTranscribeJobClaim,
   loadChunkTexts,
+  MAX_TRANSCRIBE_CLAIM_AGE_MS,
   readTranscribeJob,
   removeTranscribeJob,
   releaseTranscribeJobClaim,
   saveChunkText,
   saveTranscribeJob,
+  transcribeJobCallbackId,
   transcribeJobKey,
   tryReadTranscribeJob,
   type TranscribeJob,
@@ -127,5 +130,60 @@ describe("transcription job store", () => {
     await saveTranscribeJob(key, { ...job("/source/audio"), sourceHash: "not-a-hash" });
 
     await expect(readTranscribeJob(key)).rejects.toThrow("Invalid transcription job manifest");
+  });
+
+  it("keeps the optional state fields and reads older manifests without them", async () => {
+    const key = transcribeJobKey(-100123, 7, "file");
+    const extended: TranscribeJob = {
+      ...job("/source/audio"),
+      fileId: "file",
+      phase: "transcribing",
+      chunkTotal: 6,
+      lastError: "timeout",
+    };
+    await saveTranscribeJob(key, extended);
+    await expect(readTranscribeJob(key)).resolves.toEqual(extended);
+
+    await saveTranscribeJob(key, job("/source/audio"));
+    await expect(readTranscribeJob(key)).resolves.toEqual(job("/source/audio"));
+  });
+
+  it("rejects optional state fields with the wrong type", async () => {
+    const key = transcribeJobKey(-100123, 7, "file");
+    await saveTranscribeJob(key, { ...job("/source/audio"), chunkTotal: "six" } as never);
+
+    await expect(readTranscribeJob(key)).rejects.toThrow("Invalid transcription job manifest");
+  });
+
+  it("treats a claim older than the claim age limit as inactive even when its pid is alive", async () => {
+    const key = transcribeJobKey(-100123, 7, "file");
+    const directory = join(home, "transcribe-jobs", key);
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      join(directory, "claim.json"),
+      JSON.stringify({
+        owner: "reused-pid",
+        pid: process.pid,
+        claimedAt: Date.now() - MAX_TRANSCRIBE_CLAIM_AGE_MS - 1,
+      }),
+    );
+
+    await expect(hasActiveTranscribeJobClaim(key)).resolves.toBe(false);
+  });
+
+  it("reports a fresh claim of a live process as active", async () => {
+    const key = transcribeJobKey(-100123, 7, "file");
+    const claim = await acquireTranscribeJobClaim(key);
+    if (!claim) throw new Error("Expected a transcription claim");
+
+    await expect(hasActiveTranscribeJobClaim(key)).resolves.toBe(true);
+    await releaseTranscribeJobClaim(claim);
+  });
+
+  it("derives a 32-hex callback id that is a prefix of the job key", () => {
+    const key = transcribeJobKey(-100123, 7, "file");
+
+    expect(transcribeJobCallbackId(key)).toBe(key.slice(0, 32));
+    expect(transcribeJobCallbackId(key)).toMatch(/^[0-9a-f]{32}$/);
   });
 });
