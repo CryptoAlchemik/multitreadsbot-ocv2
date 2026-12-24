@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.79.1] - 2026-12-24
 
+Commits: `1cb5948`, `d1e7c01`
+
 ### Fixed
 
 - Local test runs now go through scripts/test-batches.sh in small guarded batches (L-86)
