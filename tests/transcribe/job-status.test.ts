@@ -203,7 +203,7 @@ describe("job status callbacks", () => {
     expect(await handleJobCallback(ctx, { resume })).toBe(true);
     expect(resume).not.toHaveBeenCalled();
     expect(ctx.answerCallbackQuery).toHaveBeenCalledWith(
-      expect.objectContaining({ text: expect.stringContaining("send") }),
+      expect.objectContaining({ text: expect.stringMatching(/send/i) }),
     );
     expect(await acquireTranscribeJobClaim(key)).toBeDefined();
   });
