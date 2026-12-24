@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.81.1] - 2026-12-24
 
+Commits: `c981ae6`, `5e73db1`
+
 ### Fixed
 
 - Transcript job buttons and Summary/Fix no longer expire: removed the 24 h job limit (L-83), claim age limit (L-85) and token TTL; Status and Retry work on finished jobs
