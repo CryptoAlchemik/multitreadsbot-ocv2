@@ -1445,6 +1445,9 @@ export const en = {
   "trans.youtube.error.privateOrUnavailable": "❌ This video is private, removed or unavailable.",
   "trans.youtube.error.geoBlocked": "❌ This video is not available in the bot's country.",
   "trans.youtube.error.rateLimited": "❌ YouTube is limiting requests right now. Try again later.",
+  "trans.youtube.error.network": "❌ Could not reach YouTube through the proxy. Try again later.",
+  "trans.youtube.error.proxiesExhausted": "❌ All YouTube proxies failed, so the audio could not be downloaded. Try again later or ask the admin to check the proxy list.",
+  "trans.youtube.error.proxyConfig": "❌ YouTube downloads go only through the proxy list, and the list is missing or empty. Ask the admin to fix it.",
 } as const;
 
 export type I18nKey = keyof typeof en;

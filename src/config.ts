@@ -389,6 +389,8 @@ export const config = {
       jsRuntime: getEnvVar("YTDLP_JS_RUNTIME", false) || "node",
       /** Netscape cookie file of a logged-in YouTube account; datacenter IPs are otherwise asked to sign in. */
       cookiesPath: getEnvVar("YTDLP_COOKIES_PATH", false) || "/var/opt/yt-dlp/cookies.txt",
+      /** Proxy list (one per line). When set, every download goes through these proxies and never direct. */
+      proxiesFile: getEnvVar("YTDLP_PROXIES_FILE", false),
       maxDurationSeconds: getOptionalPositiveIntEnvVar("TRANS_YT_MAX_DURATION_S", 3600), // L-75
       maxBytes: getOptionalPositiveIntEnvVar("TRANS_YT_MAX_BYTES", 104_857_600), // L-76
       timeoutMs: getOptionalPositiveIntEnvVar("TRANS_YT_TIMEOUT_MS", 300_000), // L-77

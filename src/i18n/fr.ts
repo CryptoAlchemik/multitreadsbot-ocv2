@@ -570,4 +570,7 @@ export const fr: I18nDictionary = {
   "trans.youtube.error.privateOrUnavailable": "❌ Cette vidéo est privée, supprimée ou indisponible.",
   "trans.youtube.error.geoBlocked": "❌ Cette vidéo n'est pas disponible dans le pays du bot.",
   "trans.youtube.error.rateLimited": "❌ YouTube limite les requêtes pour le moment. Réessayez plus tard.",
+  "trans.youtube.error.network": "❌ YouTube est injoignable via le proxy. Réessayez plus tard.",
+  "trans.youtube.error.proxiesExhausted": "❌ Tous les proxys YouTube ont échoué, l'audio n'a donc pas pu être téléchargé. Réessayez plus tard ou demandez à l'administrateur de vérifier la liste des proxys.",
+  "trans.youtube.error.proxyConfig": "❌ Les téléchargements YouTube passent uniquement par la liste de proxys, et elle est absente ou vide. Demandez à l'administrateur de la corriger.",
 };

@@ -1455,4 +1455,7 @@ export const ru: I18nDictionary = {
   "trans.youtube.error.privateOrUnavailable": "❌ Ролик приватный, удалён или недоступен.",
   "trans.youtube.error.geoBlocked": "❌ Ролик недоступен в стране, где работает бот.",
   "trans.youtube.error.rateLimited": "❌ YouTube сейчас ограничивает запросы. Попробуйте позже.",
+  "trans.youtube.error.network": "❌ Не удалось связаться с YouTube через прокси. Попробуйте позже.",
+  "trans.youtube.error.proxiesExhausted": "❌ Все прокси для YouTube не сработали, поэтому аудио не скачалось. Попробуйте позже или попросите администратора проверить список прокси.",
+  "trans.youtube.error.proxyConfig": "❌ Загрузка с YouTube идёт только через список прокси, а он отсутствует или пуст. Попросите администратора исправить список.",
 };

@@ -14,6 +14,10 @@ describe("classifyYoutubeStderr", () => {
     ["ERROR: [youtube] jNQXAC9IVRw: The uploader has not made this video available in your country", "geoBlocked"],
     ["ERROR: [youtube] jNQXAC9IVRw: The uploader has blocked it in your country", "geoBlocked"],
     ["ERROR: unable to download video data: HTTP Error 429: Too Many Requests", "rateLimited"],
+    ["ERROR: Unable to download webpage: HTTP Error 407: Proxy Authentication Required", "network"],
+    ["ERROR: unable to download video data: HTTP Error 503: Service Unavailable", "network"],
+    ["ERROR: Unable to connect to proxy", "network"],
+    ["ERROR: [Errno 111] Connection refused", "network"],
     ["ERROR: [youtube] jNQXAC9IVRw: Requested format is not available", "other"],
     ["", "other"],
   ] as const)("classifies %s as %s", (stderr, kind) => {

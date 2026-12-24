@@ -1015,4 +1015,7 @@ export const zh: I18nDictionary = {
   "trans.youtube.error.privateOrUnavailable": "❌ 该视频为私享、已被删除或不可用。",
   "trans.youtube.error.geoBlocked": "❌ 该视频在机器人所在地区不可用。",
   "trans.youtube.error.rateLimited": "❌ YouTube 目前限制了请求，请稍后再试。",
+  "trans.youtube.error.network": "❌ 无法通过代理连接 YouTube，请稍后再试。",
+  "trans.youtube.error.proxiesExhausted": "❌ 所有 YouTube 代理都失败了，无法下载音频。请稍后再试，或请管理员检查代理列表。",
+  "trans.youtube.error.proxyConfig": "❌ YouTube 下载只能通过代理列表进行，而该列表缺失或为空。请管理员修复。",
 };
