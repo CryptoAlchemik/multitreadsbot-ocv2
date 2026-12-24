@@ -979,6 +979,8 @@ export const en = {
   "transcribe.expired": "This transcript has expired. Send the file again.",
   "transcribe.button.fix": "✏️ Clean up",
   "transcribe.button.summary": "📋 Summary",
+  "transcribe.job.button.status": "📊 Status",
+  "transcribe.job.button.retry": "🔁 Retry",
   "transcribe.working": "⏳ Working on it...",
   "transcribe.llm_error": "🔴 Failed to process the transcript: {error}",
   "transcribe.llm_empty": "🔴 The model returned an empty result.",

@@ -721,6 +721,8 @@ export const es: I18nDictionary = {
   "transcribe.expired": "Esta transcripción ha caducado. Envía el archivo de nuevo.",
   "transcribe.button.fix": "✏️ Limpiar",
   "transcribe.button.summary": "📋 Resumen",
+  "transcribe.job.button.status": "📊 Estado",
+  "transcribe.job.button.retry": "🔁 Reintentar",
   "transcribe.working": "⏳ Procesando...",
   "transcribe.llm_error": "🔴 No se pudo procesar la transcripción: {error}",
   "transcribe.llm_empty": "🔴 El modelo devolvió un resultado vacío.",

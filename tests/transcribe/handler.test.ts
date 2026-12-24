@@ -825,6 +825,7 @@ describe("handleTranscribeMedia", () => {
     expect(ctx.reply).toHaveBeenCalledWith("📝 Transcribing... meeting_secret.mp3", {
       message_thread_id: 555,
       reply_parameters: { message_id: 7 },
+      reply_markup: expect.any(Object),
     });
     await rm(directory, { recursive: true, force: true });
   });
@@ -1351,6 +1352,7 @@ describe("transcription queue and cleanup", () => {
       -100123,
       9,
       expect.stringContaining("2/2"),
+      expect.objectContaining({ reply_markup: expect.any(Object) }),
     );
     expect(second.reply).not.toHaveBeenCalledWith(expect.stringContaining("Too many"));
 
@@ -1390,6 +1392,7 @@ describe("transcription queue and cleanup", () => {
       try {
         await handleTranscribeMedia(ctx, {
           isSttConfigured: () => true,
+          largeJobQueue: new FifoSlotQueue(),
           discoverMediaAdapter: async () => ({ kind: "legacy" as const }),
           mcpDownloadRoot: root,
           downloadLargeMedia,
@@ -1478,7 +1481,7 @@ describe("durable transcription recovery", () => {
     );
     transcribeSpy.mockResolvedValue({ text: "first chunk second chunk" });
 
-    await resumeInterruptedTranscriptions(api as never);
+    await resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
 
     expect(api.sendMessage).toHaveBeenCalledWith(
       -100123,
@@ -1492,6 +1495,7 @@ describe("durable transcription recovery", () => {
       -100123,
       9,
       expect.stringContaining("Transcribing"),
+      expect.objectContaining({ reply_markup: expect.any(Object) }),
     );
     expect(transcribeSpy.mock.calls[0]?.[3].completedChunks).toEqual({ 0: "first chunk" });
     transcribeSpy.mockRestore();
@@ -1511,7 +1515,7 @@ describe("durable transcription recovery", () => {
         deleteMessage: vi.fn().mockResolvedValue(true),
       };
 
-      await resumeInterruptedTranscriptions(api as never);
+      await resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
 
       expect(api.editMessageText).toHaveBeenCalledWith(
         -100123,
@@ -1542,9 +1546,9 @@ describe("durable transcription recovery", () => {
       "transcribeDownloadedMedia",
     );
     transcribeSpy.mockResolvedValue({ text: "transcript" });
-    const first = resumeInterruptedTranscriptions(api as never);
+    const first = resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
     await vi.waitFor(() => expect(api.sendMessage).toHaveBeenCalledTimes(1));
-    const second = resumeInterruptedTranscriptions(api as never);
+    const second = resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
     await second;
     unblock();
     await first;
@@ -1755,7 +1759,7 @@ describe("durable state for every MCP-downloaded job", () => {
       "transcribeDownloadedMedia",
     );
 
-    await resumeInterruptedTranscriptions(api as never);
+    await resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
 
     expect(transcribeSpy).not.toHaveBeenCalled();
     expect(api.sendMessage).not.toHaveBeenCalled();
@@ -1779,7 +1783,7 @@ describe("durable state for every MCP-downloaded job", () => {
     );
     transcribeSpy.mockResolvedValue({ text: "transcript" });
 
-    await resumeInterruptedTranscriptions(api as never);
+    await resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
 
     for (const call of api.editMessageText.mock.calls) expect(call[1]).toBe(9);
     expect(api.deleteMessage).toHaveBeenCalledWith(-100123, 9);
@@ -1825,7 +1829,7 @@ describe("durable state for every MCP-downloaded job", () => {
     );
     transcribeSpy.mockResolvedValue({ text: "transcript" });
 
-    await resumeInterruptedTranscriptions(api as never);
+    await resumeInterruptedTranscriptions(api as never, { largeJobQueue: new FifoSlotQueue() });
 
     expect(info).toHaveBeenCalledWith(expect.stringContaining("Resumed durable transcription"));
     info.mockRestore();

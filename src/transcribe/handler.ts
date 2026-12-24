@@ -55,11 +55,13 @@ import {
   saveChunkText,
   saveTranscribeJob,
   sourceMatchesJob,
+  transcribeJobCallbackId,
   transcribeJobKey,
   listTranscribeJobKeys,
 } from "./job-store.js";
 
 export const TRANSCRIBE_CALLBACK_PREFIX = "tr:";
+export const TRANSCRIBE_JOB_CALLBACK_PREFIX = "tj:";
 const TRANSCRIBE_ACTION = { FIX: "fix", SUMMARY: "sum" } as const;
 const MAX_INLINE_TRANSCRIPT_LENGTH = 4000;
 const LARGE_CONFIRMATION_PREFIX = "tl:";
@@ -76,17 +78,31 @@ let supportsLargeMediaUntil = 0;
 const largeJobQueue = new FifoSlotQueue();
 
 /** Edits one status message to show queue position or progress; edits are de-duplicated and best effort. */
+export function buildTranscribeJobKeyboard(key: string): InlineKeyboard {
+  const id = transcribeJobCallbackId(key);
+  return new InlineKeyboard()
+    .text(t("transcribe.job.button.status"), `${TRANSCRIBE_JOB_CALLBACK_PREFIX}s:${id}`)
+    .text(t("transcribe.job.button.retry"), `${TRANSCRIBE_JOB_CALLBACK_PREFIX}r:${id}`);
+}
+
+/** Edits one status message to show queue position or progress; edits are de-duplicated and best effort. */
 function createStatusUpdater(
   api: Context["api"],
   chatId: number | undefined,
   messageId: number | undefined,
   filename: string,
+  jobKey?: string,
 ) {
   let shown = `${t("transcribe.processing")} ${filename}`;
+  const replyMarkup = jobKey === undefined ? undefined : buildTranscribeJobKeyboard(jobKey);
   const show = (text: string): void => {
     if (text === shown || chatId === undefined || messageId === undefined) return;
     shown = text;
-    void api.editMessageText(chatId, messageId, text).catch((error: unknown) => {
+    const request =
+      replyMarkup === undefined
+        ? api.editMessageText(chatId, messageId, text)
+        : api.editMessageText(chatId, messageId, text, { reply_markup: replyMarkup });
+    void request.catch((error: unknown) => {
       logger.debug("[Transcribe] Could not update status message", error);
     });
   };
@@ -353,13 +369,21 @@ export async function handleTranscribeMedia(
   const mcpDownloadRoot = deps.mcpDownloadRoot ?? config.transcribe.mcpDownloadRoot;
   let durableJob: DurableMcpJob | undefined;
   try {
-    statusMessage = await ctx.reply(`${t("transcribe.processing")} ${input.filename}`, {
+    const durableKey =
+      useMcpDownload && ctx.chat ? transcribeJobKey(ctx.chat.id, mediaMessageId, input.fileId) : undefined;
+    const creationOptions = {
       message_thread_id: threadId,
       reply_parameters: replyParameters,
-    });
-    if (useMcpDownload && ctx.chat && statusMessage) {
+    };
+    statusMessage = await ctx.reply(
+      `${t("transcribe.processing")} ${input.filename}`,
+      durableKey === undefined
+        ? creationOptions
+        : { ...creationOptions, reply_markup: buildTranscribeJobKeyboard(durableKey) },
+    );
+    if (durableKey !== undefined && ctx.chat && statusMessage) {
       durableJob = {
-        key: transcribeJobKey(ctx.chat.id, mediaMessageId, input.fileId),
+        key: durableKey,
         chatId: ctx.chat.id,
         ...(threadId === undefined ? {} : { threadId }),
         messageId: mediaMessageId,
@@ -373,6 +397,7 @@ export async function handleTranscribeMedia(
       ctx.chat?.id,
       statusMessage?.message_id,
       input.filename,
+      durableKey,
     );
     if (isLargeJob && !deps.largeMediaConcurrency) {
       releaseLargeMediaSlot = await (deps.largeJobQueue ?? largeJobQueue).acquire(status.queued);
@@ -408,6 +433,7 @@ export async function handleTranscribeMedia(
                 transcribeAudio: transcribe,
                 extractAudio: deps.extractAudio,
                 readAudio: deps.readLargeMedia,
+                onProgress: status.progress,
                 ...(job
                   ? {
                       completedChunks: await loadChunkTexts(job.key),
@@ -724,12 +750,13 @@ async function runConfirmedLargeTranscription(
   const transcribe = deps.transcribeAudio ?? transcribeAudio;
   const download = deps.downloadLargeMedia ?? downloadLargeMediaWithMcp;
   if (!(deps.isSttConfigured ?? isSttConfigured)()) throw new Error("STT is not configured");
+  const key = transcribeJobKey(record.chatId, record.messageId, record.fileId);
   const reply = await ctx.reply(`${t("transcribe.processing")} ${safeFilename(input.filename)}`, {
     message_thread_id: record.threadId,
     reply_parameters: { message_id: record.messageId },
+    reply_markup: buildTranscribeJobKeyboard(key),
   });
   let originalPath: string | undefined;
-  const key = transcribeJobKey(record.chatId, record.messageId, record.fileId);
   let claim: Awaited<ReturnType<typeof acquireTranscribeJobClaim>>;
   try {
     claim = await acquireTranscribeJobClaim(key);
@@ -792,6 +819,7 @@ async function runConfirmedLargeTranscription(
       record.chatId,
       reply.message_id,
       safeFilename(input.filename),
+      key,
     );
     try {
       if (!deps.largeMediaConcurrency) {
@@ -926,9 +954,11 @@ export async function resumeTranscriptionJob(
   deps: Pick<TranscribeDeps, "largeJobQueue" | "transcribeAudio"> = {},
 ): Promise<void> {
   const filename = safeFilename(job.originalFilename);
-  const status = createStatusUpdater(api, job.chatId, job.statusMessageId, filename);
+  const status = createStatusUpdater(api, job.chatId, job.statusMessageId, filename, key);
   await api
-    .editMessageText(job.chatId, job.statusMessageId, `${t("transcribe.processing")} ${filename}`)
+    .editMessageText(job.chatId, job.statusMessageId, `${t("transcribe.processing")} ${filename}`, {
+      reply_markup: buildTranscribeJobKeyboard(key),
+    })
     .catch((error: unknown) => {
       logger.debug("[Transcribe] Could not restore resumed status", error);
     });

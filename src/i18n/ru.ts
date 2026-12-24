@@ -927,6 +927,8 @@ export const ru: I18nDictionary = {
   "transcribe.expired": "Срок действия этой транскрибации истёк. Отправьте файл заново.",
   "transcribe.button.fix": "✏️ Очистить",
   "transcribe.button.summary": "📋 Резюме",
+  "transcribe.job.button.status": "📊 Статус",
+  "transcribe.job.button.retry": "🔁 Повторить",
   "transcribe.working": "⏳ Обрабатываю...",
   "transcribe.llm_error": "🔴 Не удалось обработать транскрибацию: {error}",
   "transcribe.llm_empty": "🔴 Модель вернула пустой результат.",

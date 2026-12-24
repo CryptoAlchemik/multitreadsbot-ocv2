@@ -36,6 +36,8 @@ export const fr: I18nDictionary = {
   "transcribe.expired": "Cette transcription a expiré. Renvoie le fichier.",
   "transcribe.button.fix": "✏️ Nettoyer",
   "transcribe.button.summary": "📋 Résumé",
+  "transcribe.job.button.status": "📊 Statut",
+  "transcribe.job.button.retry": "🔁 Réessayer",
   "transcribe.working": "⏳ Traitement en cours...",
   "transcribe.llm_error": "🔴 Échec du traitement de la transcription : {error}",
   "transcribe.llm_empty": "🔴 Le modèle a renvoyé un résultat vide.",

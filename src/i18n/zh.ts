@@ -643,6 +643,8 @@ export const zh: I18nDictionary = {
   "transcribe.expired": "此转录已过期，请重新发送文件。",
   "transcribe.button.fix": "✏️ 清理",
   "transcribe.button.summary": "📋 摘要",
+  "transcribe.job.button.status": "📊 状态",
+  "transcribe.job.button.retry": "🔁 重试",
   "transcribe.working": "⏳ 处理中...",
   "transcribe.llm_error": "🔴 转录处理失败：{error}",
   "transcribe.llm_empty": "🔴 模型返回了空结果。",

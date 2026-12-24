@@ -722,6 +722,8 @@ export const de: I18nDictionary = {
   "transcribe.expired": "Dieses Transkript ist abgelaufen. Sende die Datei erneut.",
   "transcribe.button.fix": "✏️ Bereinigen",
   "transcribe.button.summary": "📋 Zusammenfassung",
+  "transcribe.job.button.status": "📊 Status",
+  "transcribe.job.button.retry": "🔁 Wiederholen",
   "transcribe.working": "⏳ Wird bearbeitet...",
   "transcribe.llm_error": "🔴 Das Transkript konnte nicht verarbeitet werden: {error}",
   "transcribe.llm_empty": "🔴 Das Modell hat ein leeres Ergebnis geliefert.",
