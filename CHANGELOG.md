@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.82.0] - 2026-12-26
 
+Commits: `da84d7c`, `bc6113a`
+
 ### Added
 
 - Status and Retry buttons for every transcription, including Bot API files up to 20 MB; Retry re-delivers finished jobs from saved parts
