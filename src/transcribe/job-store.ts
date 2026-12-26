@@ -15,6 +15,9 @@ export type TranscribeJob = {
   readonly sourceHash: string;
   readonly startedAt: number;
   readonly fileId?: string;
+  /** Absent in manifests written before v0.82.0, which were all MCP jobs. */
+  readonly source?: TranscribeJobSource;
+  readonly durationSeconds?: number;
   readonly phase?: TranscribeJobPhase;
   readonly chunkTotal?: number;
   readonly lastError?: TranscribeJobError;
@@ -24,9 +27,11 @@ export type TranscribeJob = {
 
 export type TranscribeJobPhase = "downloading" | "transcribing" | "failed" | "done";
 export type TranscribeJobError = "timeout" | "unsupported" | "failed";
+export type TranscribeJobSource = "botapi" | "mcp";
 
 const JOB_PHASES: readonly string[] = ["downloading", "transcribing", "failed", "done"];
 const JOB_ERRORS: readonly string[] = ["timeout", "unsupported", "failed"];
+const JOB_SOURCES: readonly string[] = ["botapi", "mcp"];
 
 function parseTranscribeJob(value: unknown): TranscribeJob {
   if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -71,9 +76,15 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
     (!/^[a-f\d]{64}$/i.test(value.sourceHash) &&
       !(
         value.sourceHash === "" &&
-        "phase" in value &&
-        (value.phase === "downloading" || value.phase === "failed")
+        (("source" in value && value.source === "botapi") ||
+          ("phase" in value && (value.phase === "downloading" || value.phase === "failed")))
       )) ||
+    ("source" in value &&
+      value.source !== undefined &&
+      (typeof value.source !== "string" || !JOB_SOURCES.includes(value.source))) ||
+    ("durationSeconds" in value &&
+      value.durationSeconds !== undefined &&
+      (typeof value.durationSeconds !== "number" || !Number.isFinite(value.durationSeconds))) ||
     ("fileId" in value && value.fileId !== undefined && typeof value.fileId !== "string") ||
     ("phase" in value &&
       value.phase !== undefined &&
@@ -104,6 +115,14 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
   const finishedAt =
     "finishedAt" in value && typeof value.finishedAt === "number" ? value.finishedAt : undefined;
   const chars = "chars" in value && typeof value.chars === "number" ? value.chars : undefined;
+  const source =
+    "source" in value && typeof value.source === "string"
+      ? (value.source as TranscribeJobSource)
+      : undefined;
+  const durationSeconds =
+    "durationSeconds" in value && typeof value.durationSeconds === "number"
+      ? value.durationSeconds
+      : undefined;
   return {
     chatId: value.chatId,
     ...(threadId === undefined ? {} : { threadId }),
@@ -115,6 +134,8 @@ function parseTranscribeJob(value: unknown): TranscribeJob {
     sourceHash: value.sourceHash,
     startedAt: value.startedAt,
     ...(fileId === undefined ? {} : { fileId }),
+    ...(source === undefined ? {} : { source }),
+    ...(durationSeconds === undefined ? {} : { durationSeconds }),
     ...(phase === undefined ? {} : { phase: phase as TranscribeJobPhase }),
     ...(chunkTotal === undefined ? {} : { chunkTotal }),
     ...(lastError === undefined ? {} : { lastError: lastError as TranscribeJobError }),
