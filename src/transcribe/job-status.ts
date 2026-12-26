@@ -119,7 +119,7 @@ async function showStatus(ctx: Context, key: string): Promise<void> {
       minutes: Math.floor(elapsedSeconds / 60),
       seconds: elapsedSeconds % 60,
       parts: described.savedParts ?? 0,
-      size: ((described.sizeBytes ?? 0) / (1024 * 1024)).toFixed(1),
+      size: ((described.sizeBytes ?? 0) / (1024 * 1024)).toFixed(1), // limits-ok: bytes-to-MB display conversion, not a limit
     }),
   );
 }
