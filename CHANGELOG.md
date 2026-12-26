@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.82.1] - 2026-12-26
+
+### Fixed
+
+- limits gate no longer flags the MB display conversion in the job status popup
+
 ## [0.82.0] - 2026-12-26
 
 Commits: `da84d7c`, `bc6113a`
@@ -1220,7 +1226,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.82.0...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.82.1...HEAD
+[0.82.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.82.0...v0.82.1
 [0.82.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.81.1...v0.82.0
 [0.81.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.81.0...v0.81.1
 [0.81.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.80.0...v0.81.0
