@@ -11,6 +11,8 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [0.82.1] - 2026-12-26
 
+Commits: `df5ba8c`, `709a882`
+
 ### Fixed
 
 - limits gate no longer flags the MB display conversion in the job status popup
