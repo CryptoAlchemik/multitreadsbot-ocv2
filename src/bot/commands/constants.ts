@@ -53,20 +53,15 @@ export const BOT_COMMAND = {
 
 export type BotCommandName = (typeof BOT_COMMAND)[keyof typeof BOT_COMMAND];
 
-/** Host-mutating kit commands are never available from Telegram or /commands passthrough. */
-export const REMOTE_DENIED_OPENCODE_COMMANDS: readonly string[] = [
-  "kit/deploy",
-  "kit/deploy restart",
-  "kit/onboard",
-  "kit/onboard --apply",
-  "kit/eval",
-  "kit/improve",
-  "kit/quality run",
-  "kit/quality run anything",
-  "kit/quality digest",
-  "kit/quality", // The command can be invoked with arbitrary args through /commands.
-  "kit/host-config",
-];
+/**
+ * Every OpenCode `kit/*` command is reachable from Telegram only through the owner-checked
+ * `/kit_*` handlers, never through the generic `/commands` menu, callbacks or argument text.
+ * One prefix rule covers the menu, stale callbacks and future kit commands.
+ */
+export function isKitOpenCodeCommand(commandName: string): boolean {
+  const normalized = commandName.trim().replace(/^\/+/, "").toLowerCase();
+  return normalized === "kit" || /^kit[/\s]/.test(normalized);
+}
 
 export const BOT_COMMAND_ALIASES: readonly BotCommandName[] = [BOT_COMMAND.SERVER];
 

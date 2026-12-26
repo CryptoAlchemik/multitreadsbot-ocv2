@@ -480,6 +480,7 @@ describe("bot/commands/commands", () => {
         { name: "kit/status", description: "read-only" },
         { name: "kit/quality", description: "read-only" },
         { name: "mcp-helper", description: "hidden", source: "mcp", type: "prompt" },
+        { name: "plan", description: "make a plan" },
         { name: "review", description: "review changes" },
       ],
     });
@@ -504,20 +505,11 @@ describe("bot/commands/commands", () => {
     const state = interactionManager.getSnapshot();
     expect(state?.metadata.commands).toEqual([
       { name: "init", description: "create/update AGENTS.md" },
-      { name: "kit/status", description: "read-only" },
+      { name: "plan", description: "make a plan" },
       { name: "review", description: "review changes" },
     ]);
     expect(
-      state?.metadata.commands.some((command) =>
-        ["kit/deploy", "kit/onboard", "kit/eval", "kit/improve", "kit/quality"].includes(
-          command.name,
-        ),
-      ),
-    ).toBe(false);
-    expect(
-      options.reply_markup.inline_keyboard
-        .flat()
-        .some((button) => /kit\/(?:deploy|onboard|eval|improve|quality)/.test(button.text ?? "")),
+      options.reply_markup.inline_keyboard.flat().some((button) => /kit\//.test(button.text ?? "")),
     ).toBe(false);
   });
 
@@ -554,6 +546,103 @@ describe("bot/commands/commands", () => {
       expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
     },
   );
+
+  it("hides every kit/* name from the /commands menu, including read-only and future ones", async () => {
+    mocked.commandListMock.mockResolvedValue({
+      data: [
+        { name: "init", description: "create/update AGENTS.md" },
+        { name: "kit/status", description: "read-only" },
+        { name: "KIT/Status", description: "case variant" },
+        { name: "/kit/status", description: "leading slash" },
+        { name: " kit/quality estimate", description: "padded" },
+        { name: "kit/some-future-command", description: "future" },
+        { name: "kit", description: "bare" },
+        { name: "kitchen", description: "not a kit command" },
+        { name: "review", description: "review changes" },
+      ],
+    });
+
+    const ctx = createCommandContext(125);
+    await commandsCommand(ctx as never);
+
+    expect(interactionManager.getSnapshot()?.metadata.commands).toEqual([
+      { name: "init", description: "create/update AGENTS.md" },
+      { name: "kitchen", description: "not a kit command" },
+      { name: "review", description: "review changes" },
+    ]);
+  });
+
+  it.each([
+    "kit/status",
+    "KIT/STATUS",
+    "/kit/status",
+    "kit/quality status",
+    "kit/quality estimate",
+    "kit/some-future-command",
+    "kit",
+  ])("refuses %s from the commands callback so only /kit_* handlers can run it", async (name) => {
+    interactionManager.start({
+      kind: "custom",
+      expectedInput: "mixed",
+      metadata: {
+        flow: "commands",
+        stage: "confirm",
+        messageId: 402,
+        projectDirectory: "D:\\Projects\\Repo",
+        commandName: name,
+      },
+    });
+
+    const ctx = createCallbackContext("commands:execute", 402);
+    await handleCommandsCallback(ctx, createDeps());
+
+    expect(ctx.reply).toHaveBeenCalledWith(t("commands.not_available_from_chat"));
+    expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses kit/status supplied through the arguments text path", async () => {
+    interactionManager.start({
+      kind: "custom",
+      expectedInput: "mixed",
+      metadata: {
+        flow: "commands",
+        stage: "confirm",
+        messageId: 501,
+        projectDirectory: "D:\\Projects\\Repo",
+        commandName: "kit/status",
+      },
+    });
+
+    const ctx = createTextContext("anything");
+    const handled = await handleCommandTextArguments(ctx, createDeps());
+
+    expect(handled).toBe(true);
+    expect(ctx.reply).toHaveBeenCalledWith(t("commands.not_available_from_chat"));
+    expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+  });
+
+  it("still executes a normal command whose name only starts with kit", async () => {
+    interactionManager.start({
+      kind: "custom",
+      expectedInput: "mixed",
+      metadata: {
+        flow: "commands",
+        stage: "confirm",
+        messageId: 403,
+        projectDirectory: "D:\\Projects\\Repo",
+        commandName: "kitchen",
+      },
+    });
+
+    const ctx = createCallbackContext("commands:execute", 403);
+    await handleCommandsCallback(ctx, createDeps());
+
+    await vi.waitFor(() => {
+      expect(mocked.sessionCommandMock).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "kitchen" }),
+      );
+    });
+  });
 
   it("switches command pages via callback", async () => {
     interactionManager.start({
