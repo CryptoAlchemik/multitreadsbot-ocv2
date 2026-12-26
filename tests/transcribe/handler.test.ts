@@ -1068,7 +1068,12 @@ describe("handleTranscribeMedia", () => {
     }
 
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(ctx.api.editMessageText).toHaveBeenCalledWith(-100123, 9, t("stt.google.tooLong"));
+    expect(ctx.api.editMessageText).toHaveBeenCalledWith(
+      -100123,
+      9,
+      t("stt.google.tooLong"),
+      expect.anything(),
+    );
   });
 
   it("points the user to /whisper_model when the service reports the model is not installed", async () => {
@@ -1313,6 +1318,7 @@ describe("transcription queue and cleanup", () => {
       -100123,
       9,
       expect.stringContaining("2/3"),
+      expect.anything(),
     );
     expect(ctx.api.deleteMessage).toHaveBeenCalledWith(-100123, 9);
   });
@@ -1344,6 +1350,7 @@ describe("transcription queue and cleanup", () => {
     (second.message as { message_id: number }).message_id = 2;
 
     const firstTask = handleTranscribeMedia(first, deps);
+    await vi.waitFor(() => expect(order).toEqual(["start-1"]));
     const secondTask = handleTranscribeMedia(second, deps);
     await new Promise((resolve) => setTimeout(resolve, 20));
 

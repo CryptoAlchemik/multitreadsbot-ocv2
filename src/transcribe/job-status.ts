@@ -6,6 +6,7 @@ import {
   acquireTranscribeJobClaim,
   hasActiveTranscribeJobClaim,
   listTranscribeJobKeys,
+  loadChunkTexts,
   releaseTranscribeJobClaim,
   sourceMatchesJob,
   tryReadTranscribeJob,
@@ -26,6 +27,8 @@ export type DescribedJob = {
   readonly chunkTotal?: number;
   readonly chars?: number;
   readonly finishedAt?: number;
+  readonly savedParts?: number;
+  readonly sizeBytes?: number;
 };
 
 export type JobStatusDeps = {
@@ -64,19 +67,25 @@ export async function describeTranscribeJob(key: string): Promise<DescribedJob> 
       ...(job.finishedAt === undefined ? {} : { finishedAt: job.finishedAt }),
     };
   }
+  const progress = {
+    savedParts: Object.keys(await loadChunkTexts(key)).length,
+    sizeBytes: job.sourceSize,
+  };
   if (await hasActiveTranscribeJobClaim(key)) {
-    return { state: "running", startedAt: job.startedAt };
+    return { state: "running", startedAt: job.startedAt, ...progress };
   }
   if (job.phase === "failed") {
     return {
       state: "failed",
       startedAt: job.startedAt,
+      ...progress,
       ...(job.lastError ? { lastError: job.lastError } : {}),
     };
   }
   return {
     state: "interrupted",
     startedAt: job.startedAt,
+    ...progress,
     ...(job.lastError ? { lastError: job.lastError } : {}),
   };
 }
@@ -109,6 +118,8 @@ async function showStatus(ctx: Context, key: string): Promise<void> {
       state: t(`transcribe.job.state.${described.state}`),
       minutes: Math.floor(elapsedSeconds / 60),
       seconds: elapsedSeconds % 60,
+      parts: described.savedParts ?? 0,
+      size: ((described.sizeBytes ?? 0) / (1024 * 1024)).toFixed(1),
     }),
   );
 }
@@ -133,6 +144,16 @@ async function retryJob(ctx: Context, key: string, deps: JobStatusDeps): Promise
     if (job.phase !== "done" && job.fileId === undefined && !(await sourceMatchesJob(job))) {
       await answer(ctx, t("transcribe.job.source_missing"));
       return;
+    }
+    if (job.phase !== "done" && job.source === "botapi" && job.fileId !== undefined) {
+      const fetchable = await ctx.api.getFile(job.fileId).then(
+        () => true,
+        () => false,
+      );
+      if (!fetchable) {
+        await answer(ctx, t("transcribe.job.source_missing"));
+        return;
+      }
     }
     await answer(ctx, t("transcribe.job.retry_started"));
     await deps.resume?.(ctx.api, key, job, {

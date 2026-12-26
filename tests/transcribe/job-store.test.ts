@@ -147,6 +147,32 @@ describe("transcription job store", () => {
     await expect(readTranscribeJob(key)).resolves.toEqual(job("/source/audio"));
   });
 
+  it("keeps the source kind and duration of a Bot API job and reads older manifests as MCP jobs", async () => {
+    const key = transcribeJobKey(-100123, 7, "voice-file");
+    const botApi = {
+      ...job(""),
+      sourceHash: "",
+      fileId: "voice-file",
+      source: "botapi",
+      durationSeconds: 3,
+      phase: "downloading",
+    } as TranscribeJob;
+    await saveTranscribeJob(key, botApi);
+    await expect(readTranscribeJob(key)).resolves.toEqual(botApi);
+
+    await saveTranscribeJob(key, job("/source/audio"));
+    const older = await readTranscribeJob(key);
+    expect(older.source).toBeUndefined();
+    expect(older.durationSeconds).toBeUndefined();
+  });
+
+  it("rejects an unknown source kind", async () => {
+    const key = transcribeJobKey(-100123, 7, "file");
+    await saveTranscribeJob(key, { ...job("/source/audio"), source: "web" } as never);
+
+    await expect(readTranscribeJob(key)).rejects.toThrow("Invalid transcription job manifest");
+  });
+
   it("rejects optional state fields with the wrong type", async () => {
     const key = transcribeJobKey(-100123, 7, "file");
     await saveTranscribeJob(key, { ...job("/source/audio"), chunkTotal: "six" } as never);

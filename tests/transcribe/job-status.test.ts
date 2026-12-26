@@ -12,6 +12,7 @@ import {
 import {
   acquireTranscribeJobClaim,
   releaseTranscribeJobClaim,
+  saveChunkText,
   saveTranscribeJob,
   transcribeJobCallbackId,
   transcribeJobKey,
@@ -117,6 +118,26 @@ describe("job status callbacks", () => {
     expect(call.text.length).toBeLessThan(200);
     expect(call.text).not.toContain(sourcePath);
     expect(call.text).not.toContain("meeting.mp3");
+  });
+
+  it("shows saved parts and the size in MB for a running job, with no file name", async () => {
+    await persistJob({ phase: "transcribing", sourceSize: 3 * 1024 * 1024, startedAt: Date.now() });
+    await saveChunkText(key, 0, "first part");
+    const claim = await acquireTranscribeJobClaim(key);
+    const ctx = makeCtx(`tj:s:${transcribeJobCallbackId(key)}`);
+    try {
+      expect(await handleJobCallback(ctx)).toBe(true);
+    } finally {
+      if (claim) await releaseTranscribeJobClaim(claim);
+    }
+
+    const text = String(
+      (vi.mocked(ctx.answerCallbackQuery).mock.calls[0]?.[0] as { text: string }).text,
+    );
+    expect(text).toContain("Parts saved: 1");
+    expect(text).toContain("3.0 MB");
+    expect(text).not.toContain("meeting.mp3");
+    expect(text.length).toBeLessThan(200);
   });
 
   it("reports unknown for an id with no manifest", async () => {
