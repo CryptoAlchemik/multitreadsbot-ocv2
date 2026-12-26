@@ -26,17 +26,24 @@ function useAssistantEntitiesFormat(): boolean {
 }
 
 export function renderAssistantFinalPartsSafe(
-  text: string,
+  text: string, // L-94: Telegram Bot API sendMessage text limit for the default part length.
   maxPartLength = 4096,
 ): TelegramRenderedPart[] {
   if (!text) {
     return [];
   }
 
-  if (!useAssistantEntitiesFormat()) {
-    return createPlainRenderedParts(text, maxPartLength);
-  }
+  const parts = useAssistantEntitiesFormat()
+    ? renderWithFallback(text, maxPartLength)
+    : createPlainRenderedParts(text, maxPartLength);
+  return parts.flatMap((part) =>
+    part.text.length <= maxPartLength
+      ? [part]
+      : createPlainRenderedParts(part.fallbackText, maxPartLength),
+  );
+}
 
+function renderWithFallback(text: string, maxPartLength: number): TelegramRenderedPart[] {
   try {
     return renderTelegramParts(text, { maxPartLength });
   } catch (error) {

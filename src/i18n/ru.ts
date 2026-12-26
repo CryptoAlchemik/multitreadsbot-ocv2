@@ -841,6 +841,7 @@ export const ru: I18nDictionary = {
   "commands.arguments_empty":
     "⚠️ Аргументы не могут быть пустыми. Отправьте текст или нажмите Выполнить.",
   "commands.execute_error": "🔴 Не удалось выполнить команду OpenCode.",
+  "commands.not_available_from_chat": "Эта команда недоступна из чата.",
 
   "cmd.description.rename": "Переименовать текущую сессию",
   "cmd.description.goal": "Задать, посмотреть, приостановить, возобновить или сбросить цель сессии",
@@ -947,6 +948,8 @@ export const ru: I18nDictionary = {
   "cmd.description.whisper_book": "Преобразовать книгу в аудиокнигу",
   "cmd.description.allwhisper_book": "Список всех тем аудиокниг и их прогресс",
   "cmd.description.whisper_model": "Выбрать модель распознавания речи и время простоя",
+  "cmd.description.kit_status": "Статус набора агента (только чтение)",
+  "cmd.description.kit_quality": "Статус или оценка качества (только чтение)",
   "stt.model.wrong_place": "🎤 Выполните /whisper_model в общей теме настроенной группы.",
   "stt.model.menu": "🎤 <b>Модель распознавания речи</b>\n\nПрименено: {applied}\nВыбрано: {staged}",
   "stt.model.apply_unavailable": "Применение изменений пока недоступно. Выбор сохраняется только как ожидающий.",

@@ -56,6 +56,8 @@ export const fr: I18nDictionary = {
   "cmd.description.whisper_book": "Convertir un livre en livre audio",
   "cmd.description.allwhisper_book": "Lister tous les sujets de livres audio et leur progression",
   "cmd.description.whisper_model": "Choisir le modèle de transcription vocale et le délai d'inactivité",
+  "cmd.description.kit_status": "État du kit agent (lecture seule)",
+  "cmd.description.kit_quality": "État ou estimation qualité (lecture seule)",
   "stt.model.wrong_place": "🎤 Exécutez /whisper_model dans le sujet Général d'un groupe configuré.",
   "stt.model.menu": "🎤 <b>Modèle de reconnaissance vocale</b>\n\nAppliqué : {applied}\nEn attente : {staged}",
   "stt.model.apply_unavailable": "L'application des modifications n'est pas encore disponible. Votre choix reste en attente.",

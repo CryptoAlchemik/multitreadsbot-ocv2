@@ -47,9 +47,21 @@ export const BOT_COMMAND = {
   WHISPER_BOOK: "whisper_book",
   ALL_WHISPER_BOOK: "allwhisper_book",
   WHISPER_MODEL: "whisper_model",
+  KIT_STATUS: "kit_status",
+  KIT_QUALITY: "kit_quality",
 } as const;
 
 export type BotCommandName = (typeof BOT_COMMAND)[keyof typeof BOT_COMMAND];
+
+/**
+ * Every OpenCode `kit/*` command is reachable from Telegram only through the owner-checked
+ * `/kit_*` handlers, never through the generic `/commands` menu, callbacks or argument text.
+ * One prefix rule covers the menu, stale callbacks and future kit commands.
+ */
+export function isKitOpenCodeCommand(commandName: string): boolean {
+  const normalized = commandName.trim().replace(/^\/+/, "").toLowerCase();
+  return normalized === "kit" || /^kit[/\s]/.test(normalized);
+}
 
 export const BOT_COMMAND_ALIASES: readonly BotCommandName[] = [BOT_COMMAND.SERVER];
 
@@ -79,6 +91,8 @@ export const REMOTE_EXCLUDED_COMMANDS: readonly BotCommandName[] = [
   BOT_COMMAND.WHISPER_BOOK,
   BOT_COMMAND.ALL_WHISPER_BOOK,
   BOT_COMMAND.WHISPER_MODEL,
+  BOT_COMMAND.KIT_STATUS,
+  BOT_COMMAND.KIT_QUALITY,
 ];
 
 export const DM_ALLOWED_COMMANDS: readonly BotCommandName[] = [
