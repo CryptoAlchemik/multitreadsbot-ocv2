@@ -9,6 +9,12 @@ Each version lists its commit id(s) and has a matching git tag `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-26
+
+### Added
+
+- Status and Retry buttons for every transcription, including Bot API files up to 20 MB; Retry re-delivers finished jobs from saved parts
+
 ## [0.81.1] - 2026-12-24
 
 Commits: `c981ae6`, `5e73db1`
@@ -1212,7 +1218,8 @@ Commits: `b4a9205` (b4a9205cb119bda05567ff79a78186121eb01b4b)
 
 - Hard-coded service list from the `service.usage` text.
 
-[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.81.1...HEAD
+[Unreleased]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.82.0...HEAD
+[0.82.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.81.1...v0.82.0
 [0.81.1]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.81.0...v0.81.1
 [0.81.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/CryptoAlchemik/multitreadsbot-ocv2/compare/v0.79.2...v0.80.0
