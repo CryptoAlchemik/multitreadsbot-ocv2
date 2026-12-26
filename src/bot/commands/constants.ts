@@ -47,9 +47,26 @@ export const BOT_COMMAND = {
   WHISPER_BOOK: "whisper_book",
   ALL_WHISPER_BOOK: "allwhisper_book",
   WHISPER_MODEL: "whisper_model",
+  KIT_STATUS: "kit_status",
+  KIT_QUALITY: "kit_quality",
 } as const;
 
 export type BotCommandName = (typeof BOT_COMMAND)[keyof typeof BOT_COMMAND];
+
+/** Host-mutating kit commands are never available from Telegram or /commands passthrough. */
+export const REMOTE_DENIED_OPENCODE_COMMANDS: readonly string[] = [
+  "kit/deploy",
+  "kit/deploy restart",
+  "kit/onboard",
+  "kit/onboard --apply",
+  "kit/eval",
+  "kit/improve",
+  "kit/quality run",
+  "kit/quality run anything",
+  "kit/quality digest",
+  "kit/quality", // The command can be invoked with arbitrary args through /commands.
+  "kit/host-config",
+];
 
 export const BOT_COMMAND_ALIASES: readonly BotCommandName[] = [BOT_COMMAND.SERVER];
 
@@ -79,6 +96,8 @@ export const REMOTE_EXCLUDED_COMMANDS: readonly BotCommandName[] = [
   BOT_COMMAND.WHISPER_BOOK,
   BOT_COMMAND.ALL_WHISPER_BOOK,
   BOT_COMMAND.WHISPER_MODEL,
+  BOT_COMMAND.KIT_STATUS,
+  BOT_COMMAND.KIT_QUALITY,
 ];
 
 export const DM_ALLOWED_COMMANDS: readonly BotCommandName[] = [

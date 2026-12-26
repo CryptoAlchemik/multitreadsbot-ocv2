@@ -894,6 +894,9 @@ export const en = {
   "commands.executing": "⚡ Starting OpenCode command\n{command}",
   "commands.arguments_empty": "⚠️ Arguments cannot be empty. Send text or tap Execute.",
   "commands.execute_error": "🔴 Failed to execute OpenCode command.",
+  "commands.not_available_from_chat": "This command is not available from chat.",
+  "cmd.description.kit_status": "Read-only agent kit status",
+  "cmd.description.kit_quality": "Read-only quality status or estimate",
 
   "cmd.description.rename": "Rename current session",
   "cmd.description.goal": "Set, check, pause, resume, or clear the session goal",

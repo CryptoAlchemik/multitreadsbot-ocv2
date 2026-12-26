@@ -64,6 +64,8 @@ export const COMMAND_DEFINITIONS: BotCommandI18nDefinition[] = [
   { command: BOT_COMMAND.WHISPER_BOOK, descriptionKey: "cmd.description.whisper_book" },
   { command: BOT_COMMAND.ALL_WHISPER_BOOK, descriptionKey: "cmd.description.allwhisper_book" },
   { command: BOT_COMMAND.WHISPER_MODEL, descriptionKey: "cmd.description.whisper_model" },
+  { command: BOT_COMMAND.KIT_STATUS, descriptionKey: "cmd.description.kit_status" },
+  { command: BOT_COMMAND.KIT_QUALITY, descriptionKey: "cmd.description.kit_quality" },
   { command: BOT_COMMAND.ORCHESTRATOR, descriptionKey: "cmd.description.orchestrator" },
   { command: BOT_COMMAND.SUBAGENTS, descriptionKey: "cmd.description.subagents" },
   { command: BOT_COMMAND.ASK, descriptionKey: "cmd.description.ask" },

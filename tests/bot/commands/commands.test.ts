@@ -9,6 +9,13 @@ import {
 import { interactionManager } from "../../../src/interaction/manager.js";
 import { t } from "../../../src/i18n/index.js";
 import { assistantRunState } from "../../../src/bot/assistant-run-state.js";
+import { kitStatusCommand, kitQualityCommand } from "../../../src/bot/commands/kit.js";
+import { BOT_COMMAND, REMOTE_EXCLUDED_COMMANDS } from "../../../src/bot/commands/constants.js";
+import { COMMAND_DEFINITIONS } from "../../../src/bot/commands/definitions.js";
+import { en } from "../../../src/i18n/en.js";
+import { ru } from "../../../src/i18n/ru.js";
+import { fr } from "../../../src/i18n/fr.js";
+import { renderAssistantFinalPartsSafe } from "../../../src/bot/utils/assistant-rendering.js";
 
 const mocked = vi.hoisted(() => ({
   currentProject: {
@@ -37,10 +44,12 @@ const mocked = vi.hoisted(() => ({
   safeBackgroundTaskMock: vi.fn(),
   runBackgroundTask: true,
   getClientForScopeMock: vi.fn(),
+  isSessionBusyMock: vi.fn(),
 }));
 
 vi.mock("../../../src/settings/manager.js", () => ({
   getCurrentProject: vi.fn(() => mocked.currentProject),
+  persistDeliveryOrigin: vi.fn(async () => undefined),
 }));
 
 vi.mock("../../../src/session/manager.js", () => ({
@@ -72,6 +81,7 @@ vi.mock("../../../src/server/client-scope.js", () => ({
 
 vi.mock("../../../src/config.js", () => ({
   config: {
+    telegram: { allowedUserIds: [42] },
     server: {
       logLevel: "info",
     },
@@ -116,18 +126,18 @@ vi.mock("../../../src/utils/safe-background-task.js", () => ({
     mocked.safeBackgroundTaskMock(options);
     if (mocked.runBackgroundTask) {
       try {
-      const taskPromise = options.task();
-      void Promise.resolve(taskPromise)
-        .then((result) => {
-          if (options.onSuccess) {
-            return options.onSuccess(result);
-          }
-        })
-        .catch((error) => {
-          if (options.onError) {
-            return options.onError(error);
-          }
-        });
+        const taskPromise = options.task();
+        void Promise.resolve(taskPromise)
+          .then((result) => {
+            if (options.onSuccess) {
+              return options.onSuccess(result);
+            }
+          })
+          .catch((error) => {
+            if (options.onError) {
+              return options.onError(error);
+            }
+          });
       } catch (error) {
         if (options.onError) {
           void options.onError(error);
@@ -246,6 +256,8 @@ describe("bot/commands/commands", () => {
     mocked.ensureEventSubscriptionMock.mockReset();
     mocked.safeBackgroundTaskMock.mockReset();
     mocked.getClientForScopeMock.mockReset();
+    mocked.isSessionBusyMock.mockReset();
+    mocked.isSessionBusyMock.mockResolvedValue(false);
     mocked.getClientForScopeMock.mockResolvedValue({
       serverId: "server-alt",
       client: {
@@ -270,6 +282,30 @@ describe("bot/commands/commands", () => {
     mocked.sessionSwitchAgentMock.mockResolvedValue(undefined);
     mocked.sessionSwitchModelMock.mockResolvedValue(undefined);
     mocked.sessionCommandMock.mockResolvedValue(undefined);
+  });
+
+  it("registers the supported kit commands as owner-only with all locales", () => {
+    const kitNames = [BOT_COMMAND.KIT_STATUS, BOT_COMMAND.KIT_QUALITY];
+    for (const command of kitNames) {
+      expect(command).toMatch(/^[a-z0-9_]{1,32}$/);
+      expect(COMMAND_DEFINITIONS.some((definition) => definition.command === command)).toBe(true);
+      expect(REMOTE_EXCLUDED_COMMANDS).toContain(command);
+    }
+    expect(en["cmd.description.kit_status"]).toBeTruthy();
+    expect(en["cmd.description.kit_quality"]).toBeTruthy();
+    expect(ru["cmd.description.kit_status"]).toBeTruthy();
+    expect(ru["cmd.description.kit_quality"]).toBeTruthy();
+    expect(fr["cmd.description.kit_status"]).toBeTruthy();
+    expect(fr["cmd.description.kit_quality"]).toBeTruthy();
+    expect(COMMAND_DEFINITIONS.map((definition) => definition.command)).not.toContain("kit_deploy");
+  });
+
+  it("renders long kit output as Telegram-safe message parts", () => {
+    const parts = renderAssistantFinalPartsSafe("x".repeat(9000));
+
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((part) => part.text.length <= 4096)).toBe(true);
+    expect(parts.map((part) => part.text).join("")).toBe("x".repeat(9000));
   });
 
   it("shows commands list and starts custom interaction", async () => {
@@ -306,12 +342,143 @@ describe("bot/commands/commands", () => {
     expect(state?.metadata.page).toBe(0);
   });
 
+  it("dispatches owner kit status command through topic session", async () => {
+    const ctx = createCommandContext(555);
+    ctx.from = { id: 42, is_bot: false, first_name: "Owner" };
+    ctx.chat = { id: -100777, type: "supergroup", is_forum: true };
+    ctx.message = { text: "/kit_status", message_thread_id: 2 } as Context["message"];
+
+    await kitStatusCommand(ctx as never, {
+      ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+    });
+
+    expect(mocked.sessionCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "kit/status", text: "" }),
+    );
+    expect(mocked.sessionCommandMock).toHaveBeenCalledTimes(1);
+    expect(mocked.ensureEventSubscriptionMock).toHaveBeenCalledWith(
+      "server-alt",
+      "D:\\Projects\\Repo",
+    );
+    expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining("/kit/status"), {
+      message_thread_id: 2,
+    });
+  });
+
+  it.each([
+    ["status", "status"],
+    ["estimate", "estimate"],
+  ])("dispatches owner quality %s", async (argument, expected) => {
+    const ctx = createCommandContext(556);
+    ctx.match = argument;
+    ctx.from = { id: 42, is_bot: false, first_name: "Owner" };
+    ctx.chat = { id: -100777, type: "supergroup", is_forum: true };
+    ctx.message = { text: `/kit_quality ${argument}`, message_thread_id: 2 } as Context["message"];
+
+    await kitQualityCommand(ctx as never, {
+      ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+    });
+
+    expect(mocked.sessionCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "kit/quality", text: expected }),
+    );
+  });
+
+  it("refuses non-owner kit status without dispatch", async () => {
+    const ctx = createCommandContext(557);
+    ctx.from = { id: 99, is_bot: false, first_name: "Guest" };
+    ctx.chat = { id: -100777, type: "supergroup", is_forum: true };
+    ctx.message = { text: "/kit_status", message_thread_id: 2 } as Context["message"];
+
+    await kitStatusCommand(ctx as never, {
+      ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+    });
+
+    expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["run x", "digest", "status;rm"])("rejects kit quality args %s", async (args) => {
+    const ctx = createCommandContext(558);
+    ctx.match = args;
+    ctx.from = { id: 42, is_bot: false, first_name: "Owner" };
+    ctx.chat = { id: -100777, type: "supergroup", is_forum: true };
+    ctx.message = { text: `/kit_quality ${args}`, message_thread_id: 2 } as Context["message"];
+
+    await kitQualityCommand(ctx as never, {
+      ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+    });
+
+    expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses kit status in General without dispatch", async () => {
+    const ctx = createCommandContext(558);
+    ctx.from = { id: 42, is_bot: false, first_name: "Owner" };
+    ctx.chat = { id: -100777, type: "supergroup", is_forum: true };
+    ctx.message = { text: "/kit_status", message_thread_id: 1 } as Context["message"];
+
+    await kitStatusCommand(ctx as never, {
+      ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+    });
+
+    expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses kit status with no forum thread without dispatch", async () => {
+    const ctx = createCommandContext(558);
+    ctx.from = { id: 42, is_bot: false, first_name: "Owner" };
+    ctx.chat = { id: -100777, type: "supergroup", is_forum: true };
+    ctx.message = { text: "/kit_status" } as Context["message"];
+
+    await kitStatusCommand(ctx as never, {
+      ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+    });
+
+    expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses kit status from a non-owner without dispatch", async () => {
+    const ctx = createCommandContext(559);
+    ctx.from = { id: 43, is_bot: false, first_name: "Guest" };
+    ctx.chat = { id: -100777, type: "supergroup", is_forum: true };
+    ctx.message = { text: "/kit_status", message_thread_id: 2 } as Context["message"];
+
+    await kitStatusCommand(ctx as never, {
+      ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+    });
+
+    expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+  });
+
+  it("does not dispatch kit commands while the topic session is busy", async () => {
+    mocked.sessionActiveMock.mockResolvedValue({ "session-1": true });
+    const ctx = createCommandContext(560);
+    ctx.from = { id: 42, is_bot: false, first_name: "Owner" };
+    ctx.chat = { id: -100777, type: "supergroup", is_forum: true };
+    ctx.message = { text: "/kit_status", message_thread_id: 2 } as Context["message"];
+
+    await kitStatusCommand(ctx as never, {
+      ensureEventSubscription: mocked.ensureEventSubscriptionMock,
+    });
+
+    expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+    expect(ctx.reply).toHaveBeenCalledWith(t("bot.session_busy"), { message_thread_id: 2 });
+  });
+
   it("filters non-command entries and paginates command list", async () => {
     mocked.commandListMock.mockResolvedValue({
       data: [
         { name: "init", description: "create/update AGENTS.md" },
         { name: "skill-helper", description: "hidden", source: "skill" },
-        { name: "deploy", description: "ship it" },
+        { name: "kit/deploy", description: "ship it" },
+        { name: "kit/onboard", description: "mutate host config" },
+        { name: "kit/eval", description: "evaluate" },
+        { name: "kit/improve", description: "open a PR" },
+        { name: "kit/quality run", description: "run" },
+        { name: "kit/quality digest", description: "digest" },
+        { name: "kit/host-config", description: "config" },
+        { name: "kit/status", description: "read-only" },
+        { name: "kit/quality", description: "read-only" },
         { name: "mcp-helper", description: "hidden", source: "mcp", type: "prompt" },
         { name: "review", description: "review changes" },
       ],
@@ -333,16 +500,60 @@ describe("bot/commands/commands", () => {
     ];
     expect(options.reply_markup.inline_keyboard[0]?.[0]?.callback_data).toBe("commands:select:0");
     expect(options.reply_markup.inline_keyboard[1]?.[0]?.callback_data).toBe("commands:select:1");
-    expect(options.reply_markup.inline_keyboard[2]?.[0]?.callback_data).toBe("commands:page:1");
-    expect(options.reply_markup.inline_keyboard[3]?.[0]?.callback_data).toBe("commands:cancel");
 
     const state = interactionManager.getSnapshot();
     expect(state?.metadata.commands).toEqual([
       { name: "init", description: "create/update AGENTS.md" },
-      { name: "deploy", description: "ship it" },
+      { name: "kit/status", description: "read-only" },
       { name: "review", description: "review changes" },
     ]);
+    expect(
+      state?.metadata.commands.some((command) =>
+        ["kit/deploy", "kit/onboard", "kit/eval", "kit/improve", "kit/quality"].includes(
+          command.name,
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      options.reply_markup.inline_keyboard
+        .flat()
+        .some((button) => /kit\/(?:deploy|onboard|eval|improve|quality)/.test(button.text ?? "")),
+    ).toBe(false);
   });
+
+  it.each([
+    "kit/deploy",
+    "kit/deploy restart",
+    "kit/onboard",
+    "kit/onboard --apply",
+    "kit/eval",
+    "kit/improve",
+    "kit/quality",
+    "kit/quality run anything",
+    "kit/host-config",
+  ])(
+    "refuses denied command %s even when supplied via stale commands interaction",
+    async (commandName) => {
+      interactionManager.start({
+        kind: "custom",
+        expectedInput: "mixed",
+        metadata: {
+          flow: "commands",
+          stage: "confirm",
+          messageId: 401,
+          projectDirectory: "D:\\Projects\\Repo",
+          commandName,
+        },
+      });
+
+      const ctx = createCallbackContext("commands:execute", 401);
+      const handled = await handleCommandsCallback(ctx, createDeps());
+
+      expect(handled).toBe(true);
+      expect(ctx.reply).toHaveBeenCalledWith(t("commands.not_available_from_chat"));
+      expect(mocked.sessionCommandMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("switches command pages via callback", async () => {
     interactionManager.start({

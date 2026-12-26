@@ -28,6 +28,7 @@ import {
 } from "../scope.js";
 import { BOT_I18N_KEY, CHAT_TYPE, TELEGRAM_CHAT_FIELD } from "../constants.js";
 import { startAssistantRun, clearAssistantRun } from "../assistant-run-dispatch.js";
+import { REMOTE_DENIED_OPENCODE_COMMANDS } from "./constants.js";
 
 const COMMANDS_CALLBACK_PREFIX = "commands:";
 const COMMANDS_CALLBACK_SELECT_PREFIX = `${COMMANDS_CALLBACK_PREFIX}select:`;
@@ -77,6 +78,13 @@ function formatExecutingCommandMessage(commandName: string, args: string): strin
 
 function normalizeDirectoryForCommandApi(directory: string): string {
   return directory.replace(/\\/g, "/");
+}
+
+function isDeniedOpenCodeCommand(commandName: string): boolean {
+  const normalized = commandName.trim().toLowerCase();
+  return REMOTE_DENIED_OPENCODE_COMMANDS.some(
+    (denied) => normalized === denied || normalized.startsWith(`${denied} `),
+  );
 }
 
 function isGeneralForumScope(ctx: Context): boolean {
@@ -332,6 +340,7 @@ async function getCommandList(scopeKey: string, projectDirectory: string): Promi
   });
 
   return data
+    .filter((command) => !isDeniedOpenCodeCommand(command.name))
     .filter(
       (command) => !shouldHideCommandListItem(command as { source?: unknown; type?: unknown }),
     )
@@ -430,6 +439,11 @@ async function executeCommand(
 
   const args = params.argumentsText.trim();
   const threadId = getScopeFromContext(ctx)?.threadId ?? null;
+
+  if (isDeniedOpenCodeCommand(params.commandName)) {
+    await ctx.reply(t("commands.not_available_from_chat"));
+    return;
+  }
 
   if (isGeneralForumScope(ctx)) {
     await ctx.reply(t(BOT_I18N_KEY.GROUP_GENERAL_PROMPTS_DISABLED), getThreadSendOptions(threadId));
