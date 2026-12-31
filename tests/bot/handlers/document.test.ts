@@ -214,6 +214,28 @@ describe("bot/handlers/document", () => {
         );
       });
 
+      it("keeps the plain prompt when the project worktree is empty", async () => {
+        config.files.uploadStorage = "bot";
+        getCurrentProjectMock.mockReturnValue({
+          id: "project-id",
+          worktree: "   ",
+          name: "project",
+          serverId: "default",
+        });
+        const saveUploadMock = vi.fn();
+        const { ctx } = createDocumentContext();
+        const { deps, processPromptMock } = createDocumentDeps({ saveUpload: saveUploadMock });
+
+        await handleDocumentMessage(ctx, deps);
+
+        expect(saveUploadMock).not.toHaveBeenCalled();
+        expect(processPromptMock).toHaveBeenCalledWith(
+          ctx,
+          "--- Content of test.txt ---\nfile content here\n--- End of file ---\n\n",
+          deps,
+        );
+      });
+
       it("keeps the plain prompt when the project is on a remote server", async () => {
         config.files.uploadStorage = "bot";
         const remote = { ...LOCAL_SERVER, id: "remote", api: { ...LOCAL_SERVER.api, url: "http://10.0.0.5:4096" } };
