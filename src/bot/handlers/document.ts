@@ -23,10 +23,18 @@ import { getClientForScope, type OpenCodeClient } from "../../server/client-scop
 import {
   getUploadSourceFromMessage,
   handleFileUpload,
+  isRemoteProjectServer,
   shouldSkipDocumentUpload,
 } from "./file-upload.js";
+import { getCurrentProject } from "../../settings/manager.js";
+import {
+  saveUploadedFile,
+  type SaveUploadedFileInput,
+  type SavedUpload,
+} from "../utils/upload-storage.js";
 
 export interface DocumentHandlerDeps extends ProcessPromptDeps {
+  saveUpload?: (input: SaveUploadedFileInput) => Promise<SavedUpload>;
   downloadFile?: (
     api: Context["api"],
     fileId: string,
@@ -56,6 +64,39 @@ async function handleUpload(
     return;
   }
   await handleFileUpload(ctx, source, caption, deps);
+}
+
+/**
+ * Inlined text files used to leave no copy on disk, so the agent could not find the file later.
+ * Only bot storage mode keeps a copy: project mode would put possibly secret content into the repository.
+ * Never throws: any problem returns null and the file is still inlined into the prompt.
+ */
+async function saveInlineTextCopy(
+  ctx: Context,
+  buffer: Buffer,
+  originalName: string,
+  deps: DocumentHandlerDeps,
+): Promise<SavedUpload | null> {
+  if (config.files.uploadStorage !== "bot") {
+    return null;
+  }
+
+  try {
+    const project = getCurrentProject(getScopeKeyFromContext(ctx));
+    if (!project || project.worktree.trim() === "") {
+      return null;
+    }
+
+    if (await isRemoteProjectServer(project.serverId)) {
+      return null;
+    }
+
+    const save = deps.saveUpload ?? saveUploadedFile;
+    return await save({ projectDirectory: project.worktree, buffer, originalName });
+  } catch (err) {
+    logger.warn(`[Document] Could not save a copy of ${originalName}:`, err);
+    return null;
+  }
 }
 
 export async function handleDocumentMessage(
@@ -91,7 +132,9 @@ export async function handleDocumentMessage(
 
       const textContent = downloadedFile.buffer.toString("utf-8");
 
-      const promptWithFile = `--- Content of ${filename} ---\n${textContent}\n--- End of file ---\n\n${caption}`;
+      const saved = await saveInlineTextCopy(ctx, downloadedFile.buffer, filename, deps);
+      const savedLine = saved ? `Saved at: ${saved.absolutePath}\n` : "";
+      const promptWithFile = `--- Content of ${filename} ---\n${savedLine}${textContent}\n--- End of file ---\n\n${caption}`;
 
       logger.info(
         `[Document] Sending text file (${downloadedFile.buffer.length} bytes, ${filename}) as prompt`,
