@@ -20,6 +20,9 @@ beforeEach(() => {
   saved = { ...config.trans.youtube };
   config.trans.youtube.proxiesFile = path.join(dir, "proxies.txt");
   fs.writeFileSync(config.trans.youtube.proxiesFile, `${PROXY_LINES.join("\n")}\n`);
+  // Never fall back to the host-only cookie file from config defaults.
+  config.trans.youtube.cookiesPath = path.join(dir, "cookies.txt");
+  fs.writeFileSync(config.trans.youtube.cookiesPath, "# Netscape HTTP Cookie File\n");
 });
 
 afterEach(() => {

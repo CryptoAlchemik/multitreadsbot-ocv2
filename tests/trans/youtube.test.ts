@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { config } from "../../src/config.js";
 import { downloadYoutubeAudio, findYoutubeUrl, YoutubeRejectedError } from "../../src/trans/youtube.js";
 
@@ -24,6 +24,21 @@ describe("findYoutubeUrl", () => {
 });
 
 describe("downloadYoutubeAudio", () => {
+  // The config default points at the host-only cookie file; every test gets its own fake one instead.
+  let cookiesDir: string;
+  let savedYoutube: typeof config.trans.youtube;
+  beforeEach(() => {
+    cookiesDir = fs.mkdtempSync(path.join(os.tmpdir(), "ytc-"));
+    const cookies = path.join(cookiesDir, "cookies.txt");
+    fs.writeFileSync(cookies, "# Netscape HTTP Cookie File\n");
+    savedYoutube = { ...config.trans.youtube };
+    config.trans.youtube.cookiesPath = cookies;
+  });
+  afterEach(() => {
+    Object.assign(config.trans.youtube, savedYoutube);
+    fs.rmSync(cookiesDir, { recursive: true, force: true });
+  });
+
   it("passes safe yt-dlp arguments, uses a cookie copy and cleans up", async () => {
     const cookies = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ytc-")), "cookies.txt");
     fs.writeFileSync(cookies, "# Netscape HTTP Cookie File\n");

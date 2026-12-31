@@ -13,6 +13,7 @@ import { startCommand } from "./commands/start.js";
 import { helpCommand } from "./commands/help.js";
 import { lastCommand, lastUserCommand } from "./commands/last.js";
 import { statusCommand } from "./commands/status.js";
+import { kitQualityCommand, kitStatusCommand } from "./commands/kit.js";
 import {
   AGENT_MODE_BUTTON_TEXT_PATTERN,
   MODEL_BUTTON_TEXT_PATTERN,
@@ -2399,6 +2400,10 @@ export function createBot(): Bot<Context> {
   bot.command(BOT_COMMAND.START, startCommand);
   bot.command(BOT_COMMAND.HELP, helpCommand);
   bot.command(BOT_COMMAND.STATUS, statusCommand);
+  bot.command(BOT_COMMAND.KIT_STATUS, (ctx) => kitStatusCommand(ctx, { ensureEventSubscription }));
+  bot.command(BOT_COMMAND.KIT_QUALITY, (ctx) =>
+    kitQualityCommand(ctx, { ensureEventSubscription }),
+  );
   bot.command(BOT_COMMAND.LAST, lastCommand);
   bot.command(BOT_COMMAND.LAST_USER, lastUserCommand);
   bot.command(BOT_COMMAND.TTS, ttsCommand);
