@@ -27,6 +27,8 @@ import { getCurrentSession, markPendingSessionSelection } from "../../settings/m
 const MODEL_SEARCH_CALLBACK = "model:search";
 const MODEL_SEARCH_AGAIN_CALLBACK = "model:search:again";
 const MODEL_SEARCH_CANCEL_CALLBACK = "model:search:cancel";
+// L-78: Telegram inline keyboards support up to 100 buttons total.
+const TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT = 100;
 
 function buildModelSelectionMenuText(modelLists: ModelSelectionLists): string {
   const lines = [t("model.menu.select"), t("model.menu.favorites_title")];
@@ -183,6 +185,8 @@ export interface ModelSelectionMenuOptions {
   callbackData?: (model: FavoriteModel) => string;
   /** Show the search button (root-session picker only). Defaults to true. */
   withSearch?: boolean;
+  /** Reserve space for buttons appended by the caller. */
+  reservedButtons?: number;
 }
 
 export async function buildModelSelectionMenu(
@@ -197,6 +201,18 @@ export async function buildModelSelectionMenu(
   const available = lists.available;
   const callbackData =
     options.callbackData ?? ((model) => `model:${model.providerID}:${model.modelID}`);
+  const searchSlots = Number(options.withSearch !== false);
+  const reservedButtons =
+    typeof options.reservedButtons === "number" && Number.isFinite(options.reservedButtons)
+      ? Math.min(
+          TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - searchSlots,
+          Math.max(0, Math.floor(options.reservedButtons)),
+        )
+      : 0;
+  let remainingModelButtons = Math.max(
+    0,
+    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - searchSlots - reservedButtons,
+  );
 
   if (options.withSearch !== false) {
     keyboard.text(t("model.search.button"), MODEL_SEARCH_CALLBACK).row();
@@ -219,9 +235,16 @@ export async function buildModelSelectionMenu(
     keyboard.text(labelWithCheck, callbackData(model)).row();
   };
 
-  favorites.forEach((model) => addButton(model, "⭐"));
-  recent.forEach((model) => addButton(model, "🕘"));
-  available.forEach((model) => addButton(model, "📦"));
+  for (const [models, prefix] of [
+    [favorites, "⭐"],
+    [recent, "🕘"],
+    [available, "📦"],
+  ] as const) {
+    const visibleModels = models.slice(0, remainingModelButtons);
+    visibleModels.forEach((model) => addButton(model, prefix));
+    remainingModelButtons -= visibleModels.length;
+    if (remainingModelButtons === 0) break;
+  }
 
   return keyboard;
 }
