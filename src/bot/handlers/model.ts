@@ -187,6 +187,8 @@ export interface ModelSelectionMenuOptions {
   withSearch?: boolean;
   /** Reserve space for buttons appended by the caller. */
   reservedButtons?: number;
+  /** Reserve space for the common Cancel button appended by replyWithInlineMenu. */
+  withCancel?: boolean;
 }
 
 export async function buildModelSelectionMenu(
@@ -202,16 +204,17 @@ export async function buildModelSelectionMenu(
   const callbackData =
     options.callbackData ?? ((model) => `model:${model.providerID}:${model.modelID}`);
   const searchSlots = Number(options.withSearch !== false);
-  const reservedButtons =
+  const cancelSlots = Number(options.withCancel === true);
+  const extraReservedButtons =
     typeof options.reservedButtons === "number" && Number.isFinite(options.reservedButtons)
       ? Math.min(
-          TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - searchSlots,
+          TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - searchSlots - cancelSlots,
           Math.max(0, Math.floor(options.reservedButtons)),
         )
       : 0;
   let remainingModelButtons = Math.max(
     0,
-    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - searchSlots - reservedButtons,
+    TELEGRAM_INLINE_KEYBOARD_BUTTON_LIMIT - searchSlots - cancelSlots - extraReservedButtons,
   );
 
   if (options.withSearch !== false) {
@@ -254,7 +257,7 @@ export async function showModelSelectionMenu(ctx: Context): Promise<void> {
     const scopeKey = getScopeKeyFromContext(ctx);
     const currentModel = fetchCurrentModel(scopeKey);
     const modelLists = await getModelSelectionLists(scopeKey);
-    const keyboard = await buildModelSelectionMenu(currentModel, modelLists);
+    const keyboard = await buildModelSelectionMenu(currentModel, modelLists, { withCancel: true });
 
     const text = buildModelSelectionMenuText(modelLists);
 

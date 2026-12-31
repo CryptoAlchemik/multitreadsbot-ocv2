@@ -8,6 +8,7 @@ import {
   replyWithInlineMenu,
 } from "../../../src/bot/handlers/inline-menu.js";
 import { t } from "../../../src/i18n/index.js";
+import { buildModelSelectionMenu } from "../../../src/bot/handlers/model.js";
 
 function createReplyContext(messageId: number = 1, threadId?: number): Context {
   return {
@@ -100,6 +101,33 @@ describe("bot/handlers/inline-menu", () => {
       .flat()
       .filter((btn) => getCallbackData(btn) === "inline:cancel:model");
     expect(cancelButtons).toHaveLength(1);
+  });
+
+  it("keeps the final keyboard within the button limit when adding Cancel", async () => {
+    const ctx = createReplyContext();
+    const keyboard = await buildModelSelectionMenu(
+      undefined,
+      {
+        favorites: [],
+        recent: [],
+        available: Array.from({ length: 100 }, (_, index) => ({
+          providerID: "provider",
+          modelID: `menu-${index}`,
+        })),
+      },
+      { withCancel: true, withSearch: false },
+    );
+
+    await replyWithInlineMenu(ctx, {
+      menuKind: "model",
+      text: "Select model",
+      keyboard,
+    });
+
+    const [, options] = (ctx.reply as ReturnType<typeof vi.fn>).mock.calls[0];
+    const replyMarkup = options.reply_markup as InlineKeyboard;
+    expect(replyMarkup.inline_keyboard.flat()).toHaveLength(100);
+    expect(replyMarkup.inline_keyboard.flat().at(-1)?.callback_data).toBe("inline:cancel:model");
   });
 
   it("replies with inline menu and registers active interaction state", async () => {

@@ -7,6 +7,36 @@ const buttonCount = (keyboard: Awaited<ReturnType<typeof buildModelSelectionMenu
   keyboard.inline_keyboard.flat().length;
 
 describe("buildModelSelectionMenu", () => {
+  it("reserves exactly one model slot for the common Cancel button", async () => {
+    const keyboard = await buildModelSelectionMenu(
+      undefined,
+      {
+        favorites: [],
+        recent: [],
+        available: Array.from({ length: 100 }, (_, index) => makeModel(`cancel-${index}`)),
+      },
+      { withCancel: true },
+    );
+
+    expect(buttonCount(keyboard)).toBe(99);
+    expect(keyboard.inline_keyboard.flat().at(-1)?.callback_data).toBe("model:provider:cancel-97");
+  });
+
+  it("reserves Cancel alongside the Search slot", async () => {
+    const keyboard = await buildModelSelectionMenu(
+      undefined,
+      {
+        favorites: [],
+        recent: [],
+        available: Array.from({ length: 100 }, (_, index) => makeModel(`search-${index}`)),
+      },
+      { withCancel: true, withSearch: true, reservedButtons: 1 },
+    );
+
+    expect(buttonCount(keyboard)).toBe(98);
+    expect(keyboard.inline_keyboard.flat().at(-1)?.callback_data).toBe("model:provider:search-96");
+  });
+
   it("caps total buttons while keeping favorites then recent ahead of available", async () => {
     const favorites = [makeModel("favorite")];
     const recent = [makeModel("recent")];

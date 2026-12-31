@@ -130,13 +130,13 @@ describe("orchestration model picker", () => {
     expect(all.at(-1)?.callback_data).toBe("orch:s:back");
   });
 
-  it("caps provider section including its back button", async () => {
+  it("keeps the full model budget when reserving Cancel and Back", async () => {
     mocks.getModelSelectionLists.mockResolvedValue({
       favorites: [],
       recent: [],
       available: Array.from({ length: 101 }, (_, index) => ({
         providerID: "openai",
-        modelID: `m${index}`,
+        modelID: `budget-${index}`,
       })),
     });
     await handleOrchestrationCallback(createCtx("orch:enable").ctx);
@@ -145,7 +145,7 @@ describe("orchestration model picker", () => {
     await handleOrchestrationCallback(ctx);
 
     const all = buttons(editMessageText);
-    expect(all.length).toBeLessThanOrEqual(100);
+    expect(all).toHaveLength(99);
     expect(all.at(-1)?.callback_data).toBe("orch:s:back");
   });
 
