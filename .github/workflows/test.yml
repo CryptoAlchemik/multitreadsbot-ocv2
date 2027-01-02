@@ -46,7 +46,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   e2e:
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && github.repository == 'CryptoAlchemik/multitreadsbot-ocv2'
     needs: test
     runs-on: ubuntu-latest
     steps:
